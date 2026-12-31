@@ -94,16 +94,16 @@ fn daylightAt(w:vec3f,n:vec3f)->f32{
 fn hewn(w:vec3f,n:vec3f,m:f32,shade:f32,width:f32)->Sheet{
  var sh=shade;
  var detail=0.;
- if(m==4.||m==6.||m==7.){
+ if(m==MOSSY||m==TIMBER||m==LATH){
   let f=abs(dot(n,normalize(frame.eye-w)));
   detail=.58*(1.-smoothstep(.04,.31,f));
  }
- if(m<=5.){
+ if(m<=WETROCK){
   // Intermittent bedding planes meet ragged cross-joints. Reject
   // subpixel grooves before the strata can alias.
   var p=vec2f(w.x-.73*w.z+.31*w.y,w.y+.076*w.z-.09*w.x);
   if(abs(n.y)>.71){p=vec2f(w.x+.41*w.z,w.z-.38*w.x);}
-  let rock=step(3.5,m);
+  let rock=step(MOSSY,m);
   p*=mix(2.25,1.,rock);
   let rumple=smoothN(p*1.22)+.38*smoothN(p*4.3)+.117*paperNoise(p*14.);
   let bed=p.y+.33*rumple+.064*sin(p.x*2.7+.3*rumple);
@@ -143,9 +143,9 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
   let chip=noise4(p*6.4)-.5;
   let grain=splinter.r*.14+chip.r*.042;
   let chips=(1.-smoothstep(.01,.064,abs(splinter.a+.17*chip.g)))*smoothstep(.13,.41,splinter.g);
-  let dip=w.y+.24*w.x-.17*w.z+mass.g*3.1+mass.r*.9;
+  let dip=w.y+frame.look.dip.x*w.x+frame.look.dip.y*w.z+mass.g*3.1+mass.r*.9;
   let fracture=noise4(vec2f(.37*w.x+.29*w.z-.07*w.y,dip*.52)+splinter.gb*.13);
-  let stratum=dip*.48+grain+.29*fracture.b;
+  let stratum=dip*frame.look.dip.z+grain+.29*fracture.b;
   let ledge=fract(stratum)-.5;
   // Interlock two sets of cracks. Offset the shorter one at each bed
   // so its vertical ends do not read as a single trace down the cliff.
@@ -167,7 +167,7 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
  }
  // Snow collects on upward faces, never as an altitude fill.
  let snow=climate*smoothstep(.49,.74,n.y)*smoothstep(.58,.93,shelf+.49*(mass.a-.5));
- var sheet=sketch(w,n,shade*(1.-.49*snow),19.,joint*(1.-.84*snow),1.);
+ var sheet=sketch(w,n,shade*(1.-.49*snow),CRAG,joint*(1.-.84*snow),1.);
  sheet.dye=pack4x8unorm(vec4f(snow,mineral,near,0.));
  return sheet;
 }
@@ -189,12 +189,12 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
    let lip=abs(fract(bond)-.5);
    let gap=smoothstep(.423,.49,max(lip.x,lip.y));
    let flag=ragged>.54 && smoothN(floor(bond)*1.57)>.38;
-   return sketch(w,n,1.-daylightAt(w,n),select(18.,35.,flag),select(.0,.56*gap,flag),.59);
+   return sketch(w,n,1.-daylightAt(w,n),select(SAND,TRIM+KEPT,flag),select(.0,.56*gap,flag),.59);
   }
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
- if(n.y<.85||alpine>43.||i.climate.y>.5){
-  return outcrop(w,n,d,max(i.climate.y,smoothstep(43.,62.,alpine)));
+ if(n.y<frame.look.crest.z||alpine>frame.look.crest.x||i.climate.y>.5){
+  return outcrop(w,n,d,max(i.climate.y,smoothstep(frame.look.crest.x,frame.look.crest.y,alpine)));
  }
  let wash=smoothN(p*.72)+.46*smoothN(p*3.1)+.26*paperNoise(p*9.);
  var sh=1.-daylightAt(w,n);
@@ -210,9 +210,9 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
   det=.47*(1.-smoothstep(.0,.034,abs(mark-.51)))*smoothstep(.52,.81,paperNoise(p*vec2f(3.2,12.)));
  }
  // One material across the whole slope, including Ink's crease pass.
- var slope=sketch(w,n,sh,17.,det*path,mix(.62,.9,stone));
+ var slope=sketch(w,n,sh,TURF,det*path,mix(.62,.9,stone));
  if(stone>0.){
-  let rock=hewn(w,n,4.,sh,.9);
+  let rock=hewn(w,n,MOSSY,sh,.9);
   slope.detail.r=mix(sh,rock.detail.r,stone);
   slope.detail.b=mix(slope.detail.b,rock.detail.b,stone);
  }
@@ -227,7 +227,7 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  let q=abs(fract(lane*6.3+.44*b)-.5);
  let lines=(1.-smoothstep(.0,.028+fwidth(lane)*3.,q))*smoothstep(.29,.72,paperNoise(vec2f(floor(lane*6.3)*.74,w.y*1.23+time*3.)));
  let threads=.85*lines+.23*smoothstep(.64,.89,a)+.23*smoothstep(.77,.96,paperNoise(vec2f(lane*29.,w.y*1.42+time*3.)));
- return sketch(w,vec3f(0.,0.,.09),froth,23.,threads*(1.-froth),.08);
+ return sketch(w,vec3f(0.,0.,.09),froth,FALLS,threads*(1.-froth),.08);
 }
 @fragment fn rapids(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye;
@@ -290,7 +290,7 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  froth=max(max(froth,glint*.81),max(shore,wake))*smoothstep(.0,.034,depth);
  let ink=max(curl*.42*wet,max(shore*.19,wakeEdge*.72))*(1.-wake);
  let n=mix(normalize(i.n),vec3f(0.,.6,0.),wet);
- var sheet=sketch(w,n,froth,27.,ink,.06);
+ var sheet=sketch(w,n,froth,RIVER,ink,.06);
  sheet.dye=pack4x8unorm(vec4f(wet,smoothstep(.06,1.08,depth),pool.r,1.-daylightAt(w,n)));
  return sheet;
 }
@@ -398,11 +398,13 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
 
 // The extra bit belongs to stone, not a screen-space radius: no grass,
 // travelling leaves, cloth, heroes or water can ever catch the reclaim fire.
+// What the kit's masks ask for that is no plain material.
+const SHINGLE=20.;const PLASTER=21.;const WINDOW=22.;const BRAZIER=23.;const RUNE=24.;const FIRE=25.;const CORE=26.;
 @fragment fn propPaint(i:PropVertex)->Sheet{
  var sheet=propSurface(i);
  let tag=round(i.extra.y);
- if(i.kind>=ARCADE&&i.kind<=VIGIL&&(tag<=4.||tag==24.)){
-  sheet.detail.g+=.5;
+ if(i.kind>=ARCADE&&i.kind<=VIGIL&&(tag<=MOSSY||tag==RUNE)){
+  sheet.detail.g+=KEPT/64.;
  }
  return sheet;
 }
@@ -435,52 +437,52 @@ fn propSurface(i:PropVertex)->Sheet{
   let shade=saturate(max(baseShade,(1.-ao)*.62));
   let frost=snow*smoothstep(.42,.74,n.y+.18*(paperNoise(w.xz*1.9)-.5));
 
-  if(tag==25.||tag==26.){
-   let core=tag==26.;
+  if(tag==FIRE||tag==CORE){
+   let core=tag==CORE;
    let hot=smoothstep(.19,.62,dot(n,normalize(frame.eye-w)));
    let fire=select(mix(vec3f(.94,.104,.01),vec3f(1.,.468,.012),hot),vec3f(1.,.897,.361),core);
-   var flame=sketch(w,n,0.,28.,0.,.39);
+   var flame=sketch(w,n,0.,FLAME,0.,.39);
    flame.dye=pack4x8unorm(vec4f(fire,1.));
    flame.colour=vec4f(fire*here*(.08+.07*lit),0.);
    return flame;
   }
   // Lantern brazier ember & flame core (charcoal unlit -> glowing amber + dusk bloom on lit).
-  if(tag==23.){
+  if(tag==BRAZIER){
    if(lit>.05){
     let flicker=.92+.08*sin(frame.time*7.3+seed*29.+w.y*5.)*run.moves;
     let glowBoost=(.72+1.25*max(dusk,sunset*.75))*lit*flicker*here;
-    return emissive(sketch(w,n,.02,28.,0.,.48),mix(vec3f(1.,.74,.22),vec3f(1.,.88,.44),dusk),vec3f(1.08,.66,.16)*glowBoost);
+    return emissive(sketch(w,n,.02,FLAME,0.,.48),mix(vec3f(1.,.74,.22),vec3f(1.,.88,.44),dusk),vec3f(1.08,.66,.16)*glowBoost);
    }
-   return sketch(w,n,max(shade,.74),16.,0.,.85);
+   return sketch(w,n,max(shade,.74),IRON,0.,.85);
   }
 
   // Carved shrine rune diamonds & spirals (deep stone groove unlit -> radiant sacred rune on lit).
-  if(tag==24.){
+  if(tag==RUNE){
    if(lit>.05){
     let pulse=.52+.26*sin(frame.time*2.6+w.y*1.4+seed*11.)*run.moves;
     let runeCol=mix(vec3f(.98,.48,.10),vec3f(1.,.84,.30),pulse);
     let glowBoost=(.58+1.05*max(dusk,sunset*.7))*lit*here;
-    return wall(emissive(sketch(w,n,.05,28.,.18,.82),runeCol,vec3f(1.04,.60,.14)*glowBoost),n);
+    return wall(emissive(sketch(w,n,.05,FLAME,.18,.82),runeCol,vec3f(1.04,.60,.14)*glowBoost),n);
    }
-   var sheet=sketch(w,n,max(shade,.58),25.,.52,.92);
+   var sheet=sketch(w,n,max(shade,.58),DYED,.52,.92);
    sheet.dye=pack4x8unorm(vec4f(.31,.29,.28,1.));
    return wall(sheet,n);
   }
 
   // Chalet & watchtower windows (dark twilight slate unlit -> cozy glowing amber on lit).
-  if(tag==22.){
+  if(tag==WINDOW){
    if(lit>.05){
     let glowBoost=(.48+.92*max(dusk,sunset*.65))*lit*here;
-    return wall(emissive(sketch(w,n,.06,25.,0.,.72),mix(vec3f(.98,.74,.28),vec3f(1.,.86,.46),dusk),vec3f(1.02,.64,.18)*glowBoost),n);
+    return wall(emissive(sketch(w,n,.06,DYED,0.,.72),mix(vec3f(.98,.74,.28),vec3f(1.,.86,.46),dusk),vec3f(1.02,.64,.18)*glowBoost),n);
    }
-   var sheet=sketch(w,n,max(shade,.44),25.,.18,.88);
+   var sheet=sketch(w,n,max(shade,.44),DYED,.18,.88);
    sheet.dye=pack4x8unorm(vec4f(.19,.24,.31,1.));
    return wall(sheet,n);
   }
 
   // Steep muted alpine shingled roofs (per-instance tone + world-registered shingle ink + snow).
-  if(tag==20.){
-   if(frost>.48){return sketch(w,n,shade*.52,15.,0.,.74);}
+  if(tag==SHINGLE){
+   if(frost>.48){return sketch(w,n,shade*.52,WHITE,0.,.74);}
    let v=fract(seed*3.71);
    var roofCol=mix(vec3f(.34,.39,.46),vec3f(.48,.36,.28),smoothstep(.15,.55,v));
    roofCol=mix(roofCol,vec3f(.41,.35,.38),smoothstep(.55,.80,v));
@@ -492,44 +494,44 @@ fn propSurface(i:PropVertex)->Sheet{
    let course=(1.-smoothstep(.0,.035+dx*1.4,min(row,1.-row)))*.62;
    let tab=(1.-smoothstep(.0,.028+dx*1.1,min(col,1.-col)))*.38;
    let ink=max(course,tab)*(1.-smoothstep(.08,.28,dx));
-   var sheet=sketch(w,n,shade,25.,ink,.92);
+   var sheet=sketch(w,n,shade,DYED,ink,.92);
    sheet.dye=pack4x8unorm(vec4f(roofCol,1.));
    return sheet;
   }
 
   // Weathered warm lime plaster infill panels (chalet half-timber).
-  if(tag==21.){
+  if(tag==PLASTER){
    let plaster=mix(vec3f(.88,.81,.69),vec3f(.81,.73,.60),fract(seed*4.13));
    let stain=paperNoise(w.xz*2.1+w.y*1.7);
-   var sheet=sketch(w,n,saturate(shade*.88+.08*(stain-.5)),25.,0.,.86);
+   var sheet=sketch(w,n,saturate(shade*.88+.08*(stain-.5)),DYED,0.,.86);
    sheet.dye=pack4x8unorm(vec4f(plaster,1.));
    return wall(sheet,n);
   }
 
   // Bright vermilion cloth wraps, banners & fluttering ribbons.
-  if(tag==12.||tag==11.){return sketch(w,n,baseShade*.85,tag,0.,.92);}
+  if(tag==VERMILION||tag==AMBER){return sketch(w,n,baseShade*.85,tag,0.,.92);}
 
   // 3D folded ivy leaves.
-  if(tag==9.){return sketch(w,n,shade*.82,9.,0.,.78);}
+  if(tag==LEAF){return sketch(w,n,shade*.82,LEAF,0.,.78);}
 
   // Dark weathered timber & lighter cedar trim.
-  if(tag==6.||tag==7.){
+  if(tag==TIMBER||tag==LATH){
    var sheet=hewn(w,n,tag,shade,.92);
-   sheet.detail.r=select(.34+.66*shade,.24+.76*shade,tag==7.);
+   sheet.detail.r=select(.34+.66*shade,.24+.76*shade,tag==LATH);
    return wall(sheet,n);
   }
 
   // Hammered bronze/iron fittings or deep shadow recesses.
-  if(tag==14.||tag==16.){return wall(sketch(w,n,select(shade,max(shade,.68),tag==16.),tag,0.,.88),n);}
+  if(tag==BRONZE||tag==IRON){return wall(sketch(w,n,select(shade,max(shade,.68),tag==IRON),tag,0.,.88),n);}
 
   if(i.kind==VIGIL){
    // Carved folds and chisel ridges, not masonry bond lines across a face.
-   return wall(sketch(w,n,saturate(shade+.27*(1.-ao)),select(2.,3.,tag==1.),0.,1.),n);
+   return wall(sketch(w,n,saturate(shade+.27*(1.-ao)),select(RECESS,TRIM,tag==ASHLAR),0.,1.),n);
   }
   // Varied weathered limestone ashlar (tags 1, 2, 3) & mossy stone base (tag 4).
-  let m=select(clamp(tag,1.,4.),15.,frost>.54);
-  var sheet=hewn(w,n,m,select(shade,shade*.52,m==15.),1.);
-  if(m==4.){sheet.detail.r*=.91;}
+  let m=select(clamp(tag,ASHLAR,MOSSY),WHITE,frost>.54);
+  var sheet=hewn(w,n,m,select(shade,shade*.52,m==WHITE),1.);
+  if(m==MOSSY){sheet.detail.r*=.91;}
   // Subtle warm local lantern firelight bounce on the stone brazier & hood when lit!
   if(i.kind==LANTERN && lit>.05){
    let bounce=(.16+.52*max(dusk,sunset*.6))*lit*here*(.35+.65*saturate(.5-n.y*.5));
@@ -539,16 +541,16 @@ fn propSurface(i:PropVertex)->Sheet{
  }
 
  let tree=i.kind>=OAK&&i.kind<=BIRCH;
- var m=select(max(1.,round(i.extra.y)),6.,tree);
- if(i.kind==OAK){m=select(7.,9.,i.extra.y==9.);}
- if(i.kind==BIRCH){m=13.;}
- if(i.kind==RING){m=14.;}
+ var m=select(max(ASHLAR,round(i.extra.y)),TIMBER,tree);
+ if(i.kind==OAK){m=select(LATH,LEAF,i.extra.y==LEAF);}
+ if(i.kind==BIRCH){m=SILVER;}
+ if(i.kind==RING){m=BRONZE;}
  let shade=max(formShade(n),shadowAt(w,n)*.74);
  var sheet=hewn(w,n,m,shade,1.);
- if(m==4.){sheet.detail.r*=.91;}
- if(m==6.){sheet.detail.r=.37+.63*shade;}
- if(m==9.){sheet.detail.r*=.67;sheet.detail.a=.61;}
- if(m==7.){
+ if(m==MOSSY){sheet.detail.r*=.91;}
+ if(m==TIMBER){sheet.detail.r=.37+.63*shade;}
+ if(m==LEAF){sheet.detail.r*=.67;sheet.detail.a=.61;}
+ if(m==LATH){
   let st=i.uv*vec2f(1.,10.);
   var p=vec2f(st.x*40.+1.02*sin(st.y*2.+st.x*43.)+.35*sin(st.y*5.7+st.x*84.)+.11*sin(st.y*11.),st.y);
   p.x+=.145*(paperNoise(vec2f(p.x*1.5,p.y*4.))-.5);
@@ -574,10 +576,10 @@ fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
  let plane=normalize(mix(n,flatFace(w),.24));
  let marks=floor(5.*(leaf.r+.69*sprays.g-.38*dab.a))/5.-.54;
  let shade=saturate(.21+.71*(1.-daylightAt(w,plane))+.74*marks-.14*plane.y);
- return sketch(w,plane,shade,select(species,15.,snow>.55&&plane.y>.45),.36*smoothstep(1.75,2.,pressure),.64);
+ return sketch(w,plane,shade,select(species,WHITE,snow>.55&&plane.y>.45),.36*smoothstep(1.75,2.,pressure),.64);
 }
 @fragment fn propFoliage(i:PropVertex)->Sheet{
- return foliage(i.w,normalize(i.n),select(9.,8.,i.kind==PINE),i.snow);
+ return foliage(i.w,normalize(i.n),select(LEAF,NEEDLE,i.kind==PINE),i.snow);
 }
 
 fn heelTrail(root:vec3f)->vec2f{
@@ -642,20 +644,20 @@ fn hash22(p:vec2f)->vec2f{
  let clump=patchNoise.r*.72+tuftHash.y*.28;
  let slope=length(i.a.xy);
  let aboveWater=root.y-i.b.z;
- let isReed=aboveWater>-.14 && aboveWater<.33 && slope<.84 && i.b.w<.14 && patchNoise.b>.49;
+ let isReed=aboveWater>-.14 && aboveWater<.33 && slope<.84 && i.b.w<.14 && patchNoise.b>frame.look.luck.x;
  let camDist=distance(root,frame.eye);
 
  let onTrail=trackWear(root.xz)*smoothstep(-.45,.16,-i.a.z)*(1.-smoothstep(.19,.42,slope));
- let meadow=smoothstep(.10,.38,aboveWater)*(1.-smoothstep(.56,1.01,slope))*(1.-onTrail*.84);
+ let meadow=smoothstep(.10,.38,aboveWater)*(1.-smoothstep(.56,1.01,slope))*(1.-onTrail*.84)*frame.look.growth.x;
  // Short, broad ferns in the rock joints beside fast water. Use the
  // actual supporting triangle, not just the averaged bank gradient.
  let riseAlong=select(vec2f(i.cell.z-i.cell.y,i.cell.y),vec2f(i.cell.x,i.cell.z-i.cell.x),offset.x>offset.y);
  let shelf=smoothstep(.34,.72,slope)*(1.-smoothstep(1.63,2.78,length(riseAlong)));
  let damp=1.-smoothstep(1.8,5.,aboveWater);
- let fern=(1.-smoothstep(.12,.62,i.b.w))*shelf*damp*smoothstep(.02,.25,aboveWater)*smoothstep(.26,.55,clump)*(1.12+.56*patchNoise.b);
+ let fern=(1.-smoothstep(.12,.62,i.b.w))*shelf*damp*smoothstep(.02,.25,aboveWater)*smoothstep(.26,.55,clump)*(1.12+.56*patchNoise.b)*frame.look.growth.y;
  let allow=select(max(fern,meadow),1.,isReed)*(1.-smoothstep(.08,.42,i.a.w))*bandFade;
  if(allow<.08){return blankBlade;}
- let isFlower=!isReed && fern<.22 && bladeIdx==0u && patchNoise.g>.61 && tileDist<20. && tuftHash.x>.57;
+ let isFlower=!isReed && fern<.22 && bladeIdx==0u && patchNoise.g>frame.look.luck.y && tileDist<20. && tuftHash.x>.57;
  let mass=.28+.35*smoothstep(.09,.87,clump);
  // Fold near stems along the boot sightline instead of triggering
  // the solid-colour occlusion silhouette on the lower legs.
@@ -678,7 +680,7 @@ fn hash22(p:vec2f)->vec2f{
  let windLean=gustLean*(.29*frame.gale+g*.98)*select(1.-.43*fern,.51,isReed)+bladeSide*(fan+.86*(patchNoise.b-.41))+bootPush;
  let hillNorm=normalize(vec3f(i.a.x,1.,i.a.y));
  let tipNorm=normalize(vec3f(i.a.x+windDir.x*g*.19,1.23,i.a.y+windDir.y*g*.19));
- let shrub=step2&&thinning>.74&&clump>.37&&meadow>.24&&!isReed;
+ let shrub=step2&&thinning>frame.look.luck.z&&clump>.37&&meadow>.24&&!isReed;
  let t=array<f32,12>(0.,0.,.49,0.,.49,.49,.49,.49,1.,.49,1.,1.)[vIdx];
  let signX=array<f32,6>(-1.,1.,-1.,1.,1.,-1.)[vIdx%6u];
  if(shrub){
@@ -755,7 +757,7 @@ fn hash22(p:vec2f)->vec2f{
  let side=id%12u;
  let t=f32(row)/12.;
  let root=inst.posKind.xyz;
- let spire=inst.posKind.w==8.;
+ let spire=inst.posKind.w==NEEDLE;
  let seed=inst.rotEnv.z;
  let fade=1.-smoothstep(222.,268.,distance(root.xz,frame.eye.xz));
  let size=inst.scaleSeed.xyz*fade;
@@ -775,25 +777,25 @@ fn hash22(p:vec2f)->vec2f{
 }
 @fragment fn canopy(i:CountryVertex)->Sheet{
  let n=normalize(i.n);
- let trunk=select(.34,.17,i.kind==8.);
+ let trunk=select(.34,.17,i.kind==NEEDLE);
  if(i.climate.x<trunk){
   let groove=noise4(i.w.xz*12.+i.w.y*vec2f(-.54,.7));
-  return sketch(i.w,n,.32+.43*groove.r,7.,.21*groove.g,.88);
+  return sketch(i.w,n,.32+.43*groove.r,LATH,.21*groove.g,.88);
  }
  return foliage(i.w,n,i.kind,0.);
 }
 
 @fragment fn tuft(i:CountryVertex)->Sheet{
  let t=i.climate.w;
- if(i.kind==13.){return sketch(i.w,i.n,.24+.46*(1.-i.light),select(20.,6.,t>.81),0.,.78);}
+ if(i.kind==13.){return sketch(i.w,i.n,.24+.46*(1.-i.light),select(GRASS,TIMBER,t>.81),0.,.78);}
  if(i.kind==8.||i.kind==9.){
-  return sketch(i.w,i.n,.08,select(20.,22.,t>.7),.12,.56);
+  return sketch(i.w,i.n,.08,select(GRASS,PETAL,t>.7),.12,.56);
  }
  let tile=select(4.+i.climate.y%4.,6.,i.kind>9.5);
  let tex=cutout(tile,vec2f(.5+.5*i.climate.x,1.-t));
  if(tex.a<.27){discard;}
  let sh=saturate(.47*tex.r+(1.-i.light)*.63+.14*(1.-t));
- return sketch(i.w,i.n,sh,select(20.,22.,tex.b>.54),max(tex.g,.95*(1.-tex.a))*(1.-.56*smoothstep(6.,24.,distance(i.w,frame.eye))),.56);
+ return sketch(i.w,i.n,sh,select(GRASS,PETAL,tex.b>.54),max(tex.g,.95*(1.-tex.a))*(1.-.56*smoothstep(6.,24.,distance(i.w,frame.eye))),.56);
 }
 
 // One short ballistic fan per wet contact, shared by rivers and the pool.
@@ -875,7 +877,7 @@ fn hash22(p:vec2f)->vec2f{
 }
 @fragment fn vermilion(i:CountryVertex)->Sheet{
  let n=flatFace(i.w);
- return sketch(i.w,n,formShade(n),12.,0.,1.);
+ return sketch(i.w,n,formShade(n),VERMILION,0.,1.);
 }
 
 // Two tapered nib strokes and seven turning leaves travel down the same
@@ -913,5 +915,5 @@ fn hash22(p:vec2f)->vec2f{
  let n=flatFace(i.w);
  let edge=smoothstep(.57,.98,abs(i.climate.y));
  let vein=1.-smoothstep(.04,.19,abs(i.climate.y));
- return sketch(i.w,n,select(.03,.24+.25*vein,leaf),select(15.,select(9.,18.,i.kind>5.),leaf),edge*.32,select(.25,.65,leaf));
+ return sketch(i.w,n,select(.03,.24+.25*vein,leaf),select(WHITE,select(LEAF,SAND,i.kind>5.),leaf),edge*.32,select(.25,.65,leaf));
 }

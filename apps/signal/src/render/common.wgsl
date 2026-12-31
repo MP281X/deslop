@@ -202,6 +202,8 @@ fn cageLight(w:vec3f,n:vec3f)->vec3f{
 // Pack dye into one integer to fit the 32-byte render-target cost limit.
 const PAPER=vec3f(242.,233.,214.)/255.;
 const GRAPHITE=vec3f(21.,19.,17.)/255.;
+// Added to the number of a material that turns back to ink around a dark shrine.
+const KEPT=32.;
 struct Sheet {
  @location(0) colour:vec4f, @location(1) marks:vec4f,
  @location(2) detail:vec4f, @location(3) metres:f32, @location(4) dye:u32

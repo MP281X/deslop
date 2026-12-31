@@ -3,6 +3,7 @@ import {Number} from 'effect'
 
 import {MASK_WORDS} from './contacts.ts'
 import type {hourOf} from './hour.ts'
+import {LOOK} from './materials.ts'
 import {shared} from './words.ts'
 
 import {f32, forRange} from '#rules/math.ts'
@@ -33,6 +34,8 @@ export const FRAME = shared('Frame', {
 	hero: 'vec3f',
 	key: 'vec3f',
 	lightVP: 'mat4x4f',
+	// The biome he stands in.
+	look: LOOK,
 	// 0 under reduced motion.
 	moves: 'f32',
 	night: 'f32',

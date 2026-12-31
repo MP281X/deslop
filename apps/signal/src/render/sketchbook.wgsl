@@ -62,21 +62,21 @@ fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,point:vec3f,up:f32)->f32{
  let uv=q*exp2(-floor(level));
  // Leave pockets of paper between the leaves, and separate the dark
  // underside of the timber bridge from the cliff behind it.
- let leaf=m==8.||m==9.;
- let lift=select(select(0.,.109,m==5.||m==6.),.19,leaf);
+ let leaf=m==NEEDLE||m==LEAF;
+ let lift=select(select(0.,.109,m==WETROCK||m==TIMBER),.19,leaf);
  let tone=shade+.13*grit.b+.08*grit.r-lift;
  // Crossfade marks instead of rescaling their phase as the eye moves.
  var density=hatch(uv,tone,grit.g);
  if(fract(level)>.56){density=mix(density,hatch(uv*.5,tone,grit.g),smoothstep(.56,1.,fract(level)));}
  let core=select(.919,.784,leaf);
  density=max(density,smoothstep(core-.018,core+.018,tone+.063*grit.a));
- if(m==17.||m==18.||m==19.||m==20.){
+ if(m>=TURF&&m<=GRASS){
   density*=smoothstep(-.02,.16,grit.r);
   // Strata break sloped banks, never a horizontal meadow or court.
   let terrace=cutLine(point.y*1.27+.056*grit.g,.037)*step(.15,grit.g)*(1.-smoothstep(.72,.93,abs(up)));
   density=max(density,terrace);
  }
- if(m==16.||m==12.||m==11.){density=1.;}
+ if(m==IRON||m==VERMILION||m==AMBER){density=1.;}
  return density*(1.-smoothstep(80.,231.,d));
 }
 fn rippleInk(p:vec2f,t:f32,d:f32)->f32{
@@ -98,15 +98,15 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  let overlay=textureLoad(page,xy,0);
  let colour=unpack4x8unorm(textureLoad(dyes,xy,0).x);
  let id=round(info.g*64.);
- let m=id%32.;
+ let m=id%KEPT;
  let sh=info.r;
  let ray=viewRay(p);
  let d=textureLoad(ranges,xy,0).r;
  let pt=frame.eye+ray*d;
  let normal=a.rgb*2.-1.;
- let sky=m==0.||m==21.;
- let river=m==27.;
- let water=river||m==24.||m==29.;
+ let sky=m==0.||m==SKY;
+ let river=m==RIVER;
+ let water=river||m==SHALLOWS||m==KOI;
  let time=frame.time*frame.moves;
  let solar=frame.sun;
  let sunset=sunsetAmount();
@@ -116,7 +116,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  if(plate<0&&sky){dome=smoothstep(.02,.67,ray.y);}
  rip(pt);
  let hidden=abs(info.a-HIDDEN)<.001;
- let reclaims=id>=32.&&frame.shrine.w>.5&&frame.shrine.z<19.;
+ let reclaims=id>=KEPT&&frame.shrine.w>.5&&frame.shrine.z<19.;
  var drawing=PAPER;
  var wash=colour.rgb;
  if(sky){
@@ -131,24 +131,24 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   let u=vec2f(pixel.x*width,0.);
   let b=vec2f(0.,pixel.y*width);
   let e=max(max(edge(a,p+u),edge(a,p-u)),max(edge(a,p+b),edge(a,p-b)));
-  let plant=m==8.||m==9.||m==20.||m==22.;
+  let plant=m==NEEDLE||m==LEAF||m==GRASS||m==PETAL;
   let fold=smoothstep(.44,.89,e.y)*smoothstep(.09,.34,press);
   let outline=max(e.x,fold*(.52+.41*far))*info.a;
   var pen=max(outline,info.b*(.61+.84*press));
-  if(plant){pen*=select(.87,.64,m==20.);}
+  if(plant){pen*=select(.87,.64,m==GRASS);}
   if(plate!=1&&(here<1.||reclaims)){
    var amount=pen;
    if(water){
-    amount=max(rippleInk(pt.xz,time,d),select(0.,.72,m==29.));
-   }else if(m==23.){
+    amount=max(rippleInk(pt.xz,time,d),select(0.,.72,m==KOI));
+   }else if(m==FALLS){
     amount=smoothstep(.37,.68,info.b);
    }else{
     amount=max(amount,engraving(q,m,d,sh,dry,pt,normal.y));
    }
    let black=smoothstep(.22,.62,amount);
    drawing=mix(PAPER,GRAPHITE,black);
-   if(m==28.){drawing=EMBER;}
-   if(m==26.&&colour.a>.5){drawing=mix(colour.rgb,GRAPHITE,black);}
+   if(m==FLAME){drawing=EMBER;}
+   if(m==ACCENT&&colour.a>.5){drawing=mix(colour.rgb,GRAPHITE,black);}
    // Overlaid graphite is premultiplied; keep spray and light off the ink plate.
    drawing=mix(drawing,GRAPHITE,overlay.a*step(overlay.r,.12*overlay.a));
   }
@@ -160,44 +160,36 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    let fibre=textureSampleLevel(nib,coreRepeat,brushUV*.32,clamp(log2(max(.001,d*280.*pixel.y)),0.,6.));
    let tone=.53*broad.r+.31*plaster.r+.16*dry.g;
    let tip=smoothstep(.12,.23,tone+.14*dry.a);
-   var base=mix(vec3f(.483,.515,.536),vec3f(.857,.802,.674),saturate(.51+.91*tone+.21*normal.y));
+   let look=frame.look;
+   let pigment=PIGMENTS[u32(m)];
+   var base=mix(pigment.low,pigment.high,saturate(pigment.tone.x+pigment.tone.y*tone+pigment.tone.z*normal.y+select(0.,sh,m==FALLS)));
    var shade=sh;
    let moss=smoothstep(.21,.41,.26*normal.y+tone+.14*plaster.b);
-   let slate=mix(vec3f(.295,.356,.41),vec3f(.65,.687,.666),saturate(.49+tone+.28*normal.y));
-   let rock=mix(slate,vec3f(.414,.475,.264),moss*.69);
+   let slate=mix(look.slate[0].rgb,look.slate[1].rgb,saturate(.49+tone+.28*normal.y));
+   let rock=mix(slate,look.moss[0].rgb,moss*.69);
    var field=0.;
-   if(m==8.||m==9.||m==17.||m==20.){field=noise4(pt.xz*.119).r;}
+   if(m==NEEDLE||m==LEAF||m==TURF||m==GRASS){field=noise4(pt.xz*.119).r;}
    let yellow=smoothstep(.25,.78,field+.54*tone+.14*sin(.37*pt.x-.23*pt.z));
-   let grass=mix(vec3f(.245,.353,.234),vec3f(.739,.601,.309),.87*yellow);
-   let sand=mix(vec3f(.456,.325,.215),vec3f(.866,.735,.477),saturate(.63+tone));
-   if(m<=3.){
-    base+=select(select(0.,.065,m==3.),-.077,m==2.);
-   }else if(m==4.||m==5.){
-    base=mix(rock,vec3f(.156,.29,.278),select(0.,1.-smoothstep(.02,.84,pt.y+tone*.41),m==5.));
-   }else if(m==6.||m==7.){
-    base=mix(vec3f(.217,.147,.13),vec3f(.652,.413,.225),saturate(.45+1.26*tone+.18*normal.y));
-    if(m==6.){base*=.74;}
-   }else if(m==8.||m==9.){
+   let grass=mix(look.grass[0].rgb,look.grass[1].rgb,.87*yellow);
+   let sand=mix(look.sand[0].rgb,look.sand[1].rgb,saturate(.63+tone));
+   if(m==MOSSY){base=rock;}
+   else if(m==WETROCK){base=mix(rock,look.algae[0].rgb,1.-smoothstep(.02,.84,pt.y+tone*.41));}
+   else if(m==NEEDLE||m==LEAF){
     let gleam=smoothstep(.31,.63,.36*field+.42*normal.y+.78*tone+.24*plaster.g);
-    base=mix(vec3f(.103,.273,.225),mix(vec3f(.354,.502,.284),vec3f(.732,.677,.291),gleam),saturate(.53+tone+.38*normal.y));
-    if(m==8.){base*=vec3f(.66,.83,.94);}
-   }else if(m==11.||m==12.){base=select(vec3f(.899,.115,.042),vec3f(.967,.57,.046),m==11.);}
-   else if(m==13.){base=vec3f(.789,.779,.707)+.23*tone;}
-   else if(m==14.){base=mix(vec3f(.42,.239,.102),vec3f(1.,.762,.356),saturate(.52+tone+.32*normal.y));}
-   else if(m==15.||m==22.){base=vec3f(.974,.965,.846);}
-   else if(m==16.){base=vec3f(.144,.102,.083);}
-   else if(m==17.){base=mix(mix(grass,sand,colour.g),rock,colour.r);}
-   else if(m==18.){base=sand;}
-   else if(m==19.){base=mix(rock+vec3f(.13,.1,.07)*(colour.g-.4),vec3f(.96,.969,.916),colour.r);}
-   else if(m==20.){base=grass+vec3f(.107,.079,.023)*tip;}
-   else if(m==23.){base=mix(vec3f(.358,.628,.689),vec3f(.96,.976,.936),saturate(.54+tone+sh));shade=.09;}
-   else if(m==24.||m==29.){base=colour.rgb;shade=0.;}
+    base=mix(look.leaf[0].rgb,mix(look.leaf[1].rgb,look.leaf[2].rgb,gleam),saturate(.53+tone+.38*normal.y));
+    if(m==NEEDLE){base*=look.needle[0].rgb;}
+   }
+   else if(m==TURF){base=mix(mix(grass,sand,colour.g),rock,colour.r);}
+   else if(m==SAND){base=sand;}
+   else if(m==CRAG){base=mix(rock+look.vein[0].rgb*(colour.g-.4),look.snow[0].rgb,colour.r);}
+   else if(m==GRASS){base=grass+look.tip[0].rgb*tip;}
+   else if(m==FALLS){shade=.09;}
    else if(river){
-    let pool=mix(vec3f(.267,.511,.467),vec3f(.103,.269,.347),colour.g)+.17*(colour.b-.5);
+    let pool=mix(look.pool[0].rgb,look.pool[1].rgb,colour.g)+.17*(colour.b-.5);
     base=mix(mix(sand,pool,colour.r),vec3f(.96,.983,.903),sh);
     shade=colour.a*(1.-.84*colour.r)*(1.-sh);
-   }else if(m==25.||m==26.||m==28.){base=colour.rgb;}
-   if(plant&&m!=22.){
+   }else if(m>=SHALLOWS){base=colour.rgb;if(water){shade=0.;}}
+   if(plant&&m!=PETAL){
     let fleck=noise4(brushUV*vec2f(21.,31.)+broad.rg).b;
     base+=vec3f(.112,.103,.057)*smoothstep(.59,.71,fleck+plaster.g*.32);
    }
@@ -210,10 +202,10 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    let rim=pow(1.-saturate(dot(normal,-ray)),3.)*smoothstep(-.22,.64,dot(normal,solar));
    let grain=.107*tone+.046*plaster.g+.039*(fibre.g-.5)+.043*tip;
    wash=mix(base*light,shadow,plane)+grain+rim*vec3f(.34,.273,.168);
-   if(m==25.||m==26.){wash=mix(wash,base,.48);}
+   if(m==DYED||m==ACCENT){wash=mix(wash,base,.48);}
    wash*=mix(vec3f(1.),vec3f(.48,.602,.856),dusk);
-   if(m==28.){wash=base;}
-   if(plate!=0&&frame.shrine.w>.5&&m!=28.){
+   if(m==FLAME){wash=base;}
+   if(plate!=0&&frame.shrine.w>.5&&m!=FLAME){
     let flame=vec3f(frame.shrine.x+.925,frame.flameY,frame.shrine.y-4.77);
     let r=distance(pt,flame);
     wash+=vec3f(.64,.213,.042)*max(.21,-normal.y+.46)/(1.+1.72*r*r);

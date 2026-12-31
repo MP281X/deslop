@@ -15,16 +15,13 @@ export type Kind = typeof Kind.Type
 export const Kind = Schema.Literals(Record.keys(KINDS))
 export type Item = Kind | {readonly name: string; readonly words: number}
 // One value, or a row of them.
-export type Field = Kind | readonly [of: Item, count: number]
+export type Field = Item | readonly [of: Item, count: number]
 
 function measured(field: Field) {
-	const [of, count] = Predicate.isString(field) ? [field, 1] : field
+	const rows = Array.isArray<Field>(field)
+	const [of, count] = rows ? field : [field, 1]
 	const kind = Predicate.isString(of) ? {...KINDS[of], name: of} : {...of, align: 4}
-	return {
-		align: kind.align,
-		type: Predicate.isString(field) ? kind.name : `array<${kind.name},${count}>`,
-		words: kind.words * count
-	}
+	return {align: kind.align, type: rows ? `array<${kind.name},${count}>` : kind.name, words: kind.words * count}
 }
 
 export function shared<Name extends string>(name: string, fields: Readonly<Record<Name, Field>>) {

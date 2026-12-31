@@ -6,6 +6,7 @@ import type {Engine, Journey} from './engine.ts'
 import {Crowns, Grass} from './grass.ts'
 import type {GroveKit} from './grove.ts'
 import {Guide} from './guide.ts'
+import {lookOf} from './materials.ts'
 import {Count, Held} from './meter.ts'
 import type {Meter} from './meter.ts'
 import {Pieces} from './pieces.ts'
@@ -98,6 +99,7 @@ export class Land {
 	// stamp; the first stamp can instead be three independent petals.
 	private readonly order: GPUBuffer
 	private readonly shelves: Float32Array
+	private readonly look: Float32Array
 	private readonly last = new Last()
 	private readonly eye = {x: 0, z: 0}
 	private readonly warmed = {x: Infinity, z: Infinity}
@@ -125,6 +127,7 @@ export class Land {
 		this.grass = new Grass(device)
 		this.crowns = new Crowns(device)
 		this.guide = new Guide(options.country)
+		this.look = lookOf(options.country.map.biome.look)
 		this.props = new Props(engine, options.grove, programs.culling)
 		this.shelves = boundStamps(LIMESTONE, options.grove.bounds[this.props.bed] ?? extent())
 		this.sprays = device.createBuffer({
@@ -151,6 +154,7 @@ export class Land {
 		const jumped = Math.abs(x - this.eye.x) + Math.abs(z - this.eye.z) > FIELD
 		this.eye.x = x
 		this.eye.z = z
+		journey.frame.look.set(this.look)
 		if (this.last.is(journey, this.eye)) {
 			this.guide.step(journey, this.eye, Function.constVoid)
 			return true

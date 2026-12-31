@@ -1,8 +1,10 @@
 import {Array, Number} from 'effect'
 
 import type {Extent} from './bounds.ts'
+import {MATERIAL} from './materials.ts'
 import {stageField} from './props.ts'
 
+import type {Biome} from '#rules/biome.ts'
 import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
@@ -68,22 +70,27 @@ function bears(values: Float32Array, at: number) {
 	)
 }
 
-function crownAt(values: Float32Array, at: number, i: number, j: number, seed: number) {
+function crownAt(
+	values: Float32Array,
+	at: number,
+	i: number,
+	j: number,
+	one: {readonly seed: number; readonly spire: boolean}
+) {
 	const size = scatter(j, i, 721)
-	const spire = seed < 0.009
-	const height = (spire ? 5.3 : 2.7) * (0.68 + 0.86 * size)
+	const height = (one.spire ? 5.3 : 2.7) * (0.68 + 0.86 * size)
 	return [
 		i * PITCH,
 		f32(values, at + AT.bed),
 		j * PITCH,
-		spire ? 8 : 9,
-		height * (spire ? 0.124 : 0.36),
+		one.spire ? MATERIAL.needle : MATERIAL.leaf,
+		height * (one.spire ? 0.124 : 0.36),
 		height,
-		height * (spire ? 0.114 : 0.32),
+		height * (one.spire ? 0.114 : 0.32),
 		size,
 		f32(values, at + AT.dx),
 		f32(values, at + AT.dz),
-		seed * 109,
+		one.seed * 109,
 		0
 	]
 }
@@ -155,6 +162,7 @@ class Ground {
 
 	// Writes every plot of the tile. Returns what grows and foams on it.
 	rise(values: Float32Array) {
+		const growth: Biome['look']['growth'] = this.country.map.biome.look.growth
 		const state = {crowns: Array.empty<readonly number[]>(), foam: Array.empty<readonly number[]>(), wet: false}
 		forRange(0, GRID, k => {
 			const i = this.x + (k % 26) * this.step
@@ -191,8 +199,8 @@ class Ground {
 				k * PLOT
 			)
 			const seed = scatter(i, j, this.country.map.seed)
-			if (seed < 0.052 && rooted(k, i, j) && bears(values, k * PLOT)) {
-				state.crowns[state.crowns.length] = crownAt(values, k * PLOT, i, j, seed)
+			if (seed < growth.crown && rooted(k, i, j) && bears(values, k * PLOT)) {
+				state.crowns[state.crowns.length] = crownAt(values, k * PLOT, i, j, {seed, spire: seed < growth.spire})
 			}
 		})
 		return state

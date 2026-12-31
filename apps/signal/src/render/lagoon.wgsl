@@ -299,8 +299,8 @@ fn cascade(i:BankVertex)->vec3f{
  let w=i.w;
  let sand=(i.uv.x>.25 && i.uv.x<.5)||i.fitting==FLAGSTONE;
  let timber=i.uv.x>.5;
- let m=select(select(5.,18.,sand),select(6.,7.,i.bark>0.),timber);
- if(i.uv.x>.75){return sketch(w,n,0.,15.,0.,.71);}
+ let m=select(select(WETROCK,SAND,sand),select(TIMBER,LATH,i.bark>0.),timber);
+ if(i.uv.x>.75){return sketch(w,n,0.,WHITE,0.,.71);}
  let open=sun(w,n)*dapple(w);
  var shade=max(formShade(n),(1.-open)*.74);
  shade=max(shade,.68*(1.-saturate(i.shade))+.25*cavern(w));
@@ -339,19 +339,19 @@ fn cascade(i:BankVertex)->vec3f{
  let grass=i.uv.y>.5&&i.uv.y<.75&&i.uv.x>.25&&i.uv.x<.5;
  let flower=i.uv.y>.75&&i.uv.x<.25;
  let n=normalize(i.n);
- if(canopy){return foliage(i.w,n,9.,0.);}
+ if(canopy){return foliage(i.w,n,LEAF,0.);}
  if(grass){
   let uv=fract(i.uv*4.);
   let tex=cutout(floor(i.uv.x*4.)+4.,uv);
   if(tex.a<.27){discard;}
   let shade=max(tex.r*.62,shadowAt(i.w,n)*.43);
   let root=1.-smoothstep(.72,.975,uv.y);
-  return sketch(i.w,n,shade,20.,tex.g*root,.58*root);
+  return sketch(i.w,n,shade,GRASS,tex.g*root,.58*root);
  }
  let pigment=textureSample(paint,brush,i.uv);
  if(pigment.a<.42){discard;}
  let detail=.45*smoothstep(.04,.31,length(fwidth(pigment.rgb)));
- return sketch(i.w,n,.64*(1.-pigment.g),select(8.,22.,flower),detail,.58);
+ return sketch(i.w,n,.64*(1.-pigment.g),select(NEEDLE,PETAL,flower),detail,.58);
 }
 // Swim below the surface, then project onto the water depth. This keeps
 // parallax from the submerged mesh without cutting through a passing boot.
@@ -411,7 +411,7 @@ fn column(w:vec3f,lamp:vec3f,wave:vec2f)->f32{
 // Koi replace the bed pigment, never the reflection, wake or foam above it.
 fn shallows(i:BankVertex,koi:bool)->Sheet{
  let w=vec3f(i.w.x,0.,i.w.z);
- let material=select(24.,29.,koi);
+ let material=select(SHALLOWS,KOI,koi);
  if(frame.style==0.){return sketch(w,vec3f(0.,1.,0.),0.,material,0.,.061);}
  let v=normalize(frame.eye-w);
  let t=frame.time;
@@ -646,7 +646,7 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
  let direction=viewRay(i.uv);
  let w=frame.eye+direction*1023.;
  let cloud=skyPaint(direction);
- var sky=sketch(w,direction,0.,21.,cloud.a,0.);
+ var sky=sketch(w,direction,0.,SKY,cloud.a,0.);
  sky.dye=pack4x8unorm(cloud);
  return sky;
 }

@@ -3,6 +3,7 @@
 import {Array, MutableHashMap, MutableHashSet, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {FRAME} from './frame.ts'
+import {LOOK, MATERIAL_WGSL} from './materials.ts'
 
 const NOTE_RE = /\/\/[^\n]*|\/\*[\s\S]*?\*\//gu
 const EDGE_RE = /[(){};]/gu
@@ -101,7 +102,9 @@ export class Shader {
 		this.device = device
 		this.label = label
 		// Every text may read the picture's own numbers.
-		this.text = new ShaderText(`diagnostic(off, derivative_uniformity);${FRAME.wgsl}${code}`)
+		this.text = new ShaderText(
+			`diagnostic(off, derivative_uniformity);${LOOK.wgsl}${FRAME.wgsl}${MATERIAL_WGSL}${code}`
+		)
 	}
 
 	stage(entryPoint: string) {
