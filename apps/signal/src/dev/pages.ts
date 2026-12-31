@@ -480,7 +480,7 @@ export class DevTab implements DevSheet {
 						PASS: PASS_WORDS[name]
 					}
 					pen.write(words[line], x + (i + 2) * column, at, {
-						colour: line === 'P99' && pass.budget > 1 ? RED : TEAL,
+						colour: line === 'P99' && pass.p99 > BUDGET ? RED : TEAL,
 						right: true,
 						unit: size,
 						width: 1.15

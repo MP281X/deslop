@@ -3,10 +3,10 @@
 import {Array, Number, Option, Predicate} from 'effect'
 
 import {bone} from './bone.ts'
-import {PerBody, standingAt} from './effect.ts'
-import type {FightEffect, Kit, Picture} from './effect.ts'
+import {WithKit, PerBody, standingAt} from './effect.ts'
+import type {FightEffect, Picture} from './effect.ts'
 import {MARK, grain, ink} from './pen.ts'
-import type {Pen, Point} from './pen.ts'
+import type {Point} from './pen.ts'
 import {DYE, VALUES, beat} from './values.ts'
 
 import type {Pose} from '#figure/pose.ts'
@@ -143,12 +143,8 @@ class Trail {
 	}
 }
 
-export class Trails implements FightEffect {
-	private readonly pen: Pen
+export class Trails extends WithKit implements FightEffect {
 	private readonly trails = new PerBody(() => new Trail())
-	constructor(kit: Kit) {
-		this.pen = kit.pen
-	}
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n !== 'dashend') return
 		Option.map(standingAt(frame, event.source), one => {
@@ -158,7 +154,7 @@ export class Trails implements FightEffect {
 	draw(frame: Picture) {
 		for (const one of frame.standing) {
 			if (!one.body.kind.foe) {
-				this.pen.dip(one.colour)
+				this.kit.pen.dip(one.colour)
 				Option.map(frame.pose(one.nth), pose => {
 					const trail = this.trails.of(one.body)
 					trail.follow(one.body, pose, frame.seconds)
@@ -177,11 +173,11 @@ export class Trails implements FightEffect {
 				if (far < gap + 0.25) return
 				const from = lerp(smaller(far + 0.25, spec.long * trail.stretch + gap), gap, eaten.share)
 				const seed = trail.seed + nth * 0.13
-				this.pen.choose(ink(MARK.line, DYE.ink), seed, VALUES.trail.lift.edge)
-				this.pen.fade(eaten.step * VALUES.trail.wear.edge)
+				this.kit.pen.choose(ink(MARK.line, DYE.ink), seed, VALUES.trail.lift.edge)
+				this.kit.pen.fade(eaten.step * VALUES.trail.wear.edge)
 				this.stroke(trail, line, spec, {from, rim: VALUES.trail.pixels.edge, to: gap})
-				this.pen.choose(ink(MARK.brush, spec.light, spec.dark), seed, VALUES.trail.lift.paint)
-				this.pen.fade(eaten.step * VALUES.trail.wear.paint)
+				this.kit.pen.choose(ink(MARK.brush, spec.light, spec.dark), seed, VALUES.trail.lift.paint)
+				this.kit.pen.fade(eaten.step * VALUES.trail.wear.paint)
 				this.stroke(trail, line, spec, {from, rim: 0, to: gap})
 			})
 		})
@@ -193,12 +189,13 @@ export class Trails implements FightEffect {
 		part: {readonly from: number; readonly rim: number; readonly to: number}
 	) {
 		const wide = VALUES.trail.pixels.paint * larger(1, trail.stretch * 0.75)
-		this.pen.strip(16, (point: Point, t, i) => {
+		this.kit.pen.strip(16, (point: Point, t, i) => {
 			line.place(lerp(part.from, part.to, t), trail, point)
 			point.put(point.x, larger(trail.low, point.y + spec.offset), point.z)
 			const half =
-				smaller(spec.width * trail.stretch, this.pen.wide(wide, point)) * Math.sin(Math.PI * t ** 1.35) ** 0.8 + 0.001
-			const rim = part.rim === 0 ? 0 : this.pen.wide(part.rim, point) * Math.sin((Math.PI * (i + 0.5)) / 16)
+				smaller(spec.width * trail.stretch, this.kit.pen.wide(wide, point)) * Math.sin(Math.PI * t ** 1.35) ** 0.8 +
+				0.001
+			const rim = part.rim === 0 ? 0 : this.kit.pen.wide(part.rim, point) * Math.sin((Math.PI * (i + 0.5)) / 16)
 			point.setTip(half + rim, larger((1 - t) ** 1.5 * 0.6, smooth(t, 0.72, 1) * 0.5))
 		})
 	}

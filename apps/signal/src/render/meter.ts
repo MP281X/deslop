@@ -1,17 +1,18 @@
 // What the graphics device holds and what each picture asks of it. Counted at the device itself, so no asset, upload
 // or draw can be forgotten: whoever makes a resource only names what it is for in its label.
-import {Array, MutableRef, Number, Predicate, Record, Schema, String, Tuple} from 'effect'
+import {Array, MutableRef, Number, Predicate, Record, String, Tuple} from 'effect'
 
 import {f64, forRange, larger} from '#rules/math.ts'
 import {Step} from '#stage/steps.ts'
 
 // Of one texel. Everything else here has four bytes.
 const TEXEL: Readonly<Record<string, number>> = {'astc-4x4-unorm': 1, depth16unorm: 2, r8unorm: 1, rg8unorm: 2}
-// Labels of resources. One without any is a uniform or a clock.
+// Labels of resources.
 export const Held = {
 	Atlas: 'atlases',
 	Effect: 'effects',
 	Figure: 'figures',
+	Other: 'other',
 	Prop: 'props',
 	Shadow: 'shadows',
 	Sheet: 'sheets',
@@ -76,15 +77,10 @@ export type Metered = {
 	}
 }
 
-type Kind = typeof Kind.Type
-const Kind = Schema.Literals(['buffers', 'textures'])
-
 export class Meter {
-	readonly held: Record<string, number> = {...Record.fromIterableWith(Record.values(Held), name => [name, 0]), other: 0}
-	buffers = 0
-	textures = 0
+	readonly held: Record<string, number> = Record.fromIterableWith(Record.values(Held), name => [name, 0])
 	private readonly device: Metered
-	private readonly watch: Timer
+	readonly watch: Timer
 	private readonly now = new Float64Array(COUNTS.length)
 	private readonly last = new Float64Array(COUNTS.length)
 	private readonly sums = new Float64Array(COUNTS.length)
@@ -103,13 +99,12 @@ export class Meter {
 		const makeTexture = this.device.createTexture.bind(this.device)
 		this.device.createBuffer = descriptor => {
 			const made = makeBuffer(descriptor)
-			if (descriptor.mappedAtCreation === true) this.add(Count.UploadBytes, made.size)
-			made.destroy = this.hold(made, made.size, 'buffers')
+			made.destroy = this.hold(made, made.size)
 			return made
 		}
 		this.device.createTexture = descriptor => {
 			const made = makeTexture(descriptor)
-			made.destroy = this.hold(made, textureBytes(made), 'textures')
+			made.destroy = this.hold(made, textureBytes(made))
 			return made
 		}
 	}
@@ -147,11 +142,10 @@ export class Meter {
 	}
 
 	// Its bytes are given back once, however often it is destroyed.
-	private hold(made: GPUBuffer | GPUTexture, bytes: number, kind: Kind) {
-		const name = Record.has(this.held, made.label) ? made.label : 'other'
+	private hold(made: GPUBuffer | GPUTexture, bytes: number) {
+		const name = Record.has(this.held, made.label) ? made.label : Held.Other
 		const count = (by: number) => {
 			this.held[name] = (this.held[name] ?? 0) + by
-			this[kind] += by
 		}
 		count(bytes)
 		const destroy = made.destroy.bind(made)
@@ -206,11 +200,6 @@ export class Meter {
 
 	add(count: number, by: number) {
 		this.now[count] = f64(this.now, count) + by
-	}
-
-	// What passed since the last mark was this step.
-	mark(step: number) {
-		this.watch.mark(step)
 	}
 
 	// The picture is drawn. What is counted from now on belongs to the next one.

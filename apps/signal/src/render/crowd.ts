@@ -2,6 +2,7 @@
 // paint, reflection, shadow, pen lines and the individual hit/sink draws.
 import {Array, Number, Option, pipe} from 'effect'
 
+import {bufferOf} from './buffers.ts'
 import type {FigureSlot, Geometry} from './figure.ts'
 import {Held} from './meter.ts'
 
@@ -31,9 +32,14 @@ export class SkinRows {
 		this.device = crowd.device
 		this.poses = new Float32Array(count * POSE_WORDS)
 		this.ribbons = new Float32Array(count * BAND_WORDS)
-		this.live = this.buffer(this.poses.byteLength, GPUBufferUsage.COPY_DST)
-		this.bands = this.buffer(this.ribbons.byteLength, GPUBufferUsage.COPY_DST)
-		this.out = this.buffer(crowd.geometry.points * 20 * count, GPUBufferUsage.VERTEX)
+		this.live = bufferOf(this.device, Held.Figure, GPUBufferUsage.STORAGE, this.poses.byteLength)
+		this.bands = bufferOf(this.device, Held.Figure, GPUBufferUsage.STORAGE, this.ribbons.byteLength)
+		this.out = bufferOf(
+			this.device,
+			Held.Figure,
+			GPUBufferUsage.STORAGE + GPUBufferUsage.VERTEX,
+			crowd.geometry.points * 20 * count
+		)
 		const pose = [
 			{binding: 0, resource: {buffer: this.live}},
 			{binding: 1, resource: {buffer: this.bands}},
@@ -56,10 +62,6 @@ export class SkinRows {
 			],
 			layout: crowd.layouts.skin
 		})
-	}
-
-	private buffer(size: number, usage: number) {
-		return this.device.createBuffer({label: Held.Figure, size, usage: GPUBufferUsage.STORAGE + usage})
 	}
 
 	destroy() {

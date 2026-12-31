@@ -4,7 +4,7 @@ import {Array, Effect, MutableHashMap, Number, Option, Predicate, pipe} from 'ef
 
 import {Crowd} from './crowd.ts'
 import type {FigurePrograms, LaterPrograms} from './figure-programs.ts'
-import {FigureModel, FigureSlot, FigureStore} from './figure.ts'
+import {FigureModel, FigureSlot} from './figure.ts'
 import type {CastView, CutIndex, FigureAsset, Geometry, Slim} from './figure.ts'
 
 import {HERO_LOOK, PAVING_LOOK, STALKER_LOOK} from '#figure/looks.ts'
@@ -81,7 +81,7 @@ function body(pass: GPURenderPassEncoder, slot: FigureSlot, paints: Paints, cut:
 export class Cast {
 	private readonly programs: FigurePrograms
 	private later = Option.none<LaterPrograms>()
-	private readonly store: FigureStore
+	private readonly device: GPUDevice
 	private readonly models = MutableHashMap.empty<Look, FigureModel>()
 	private readonly slims = MutableHashMap.empty<Look, Slim>()
 	private readonly crowds = Array.empty<Crowd>()
@@ -94,7 +94,7 @@ export class Cast {
 
 	constructor(device: GPUDevice, programs: FigurePrograms) {
 		this.programs = programs
-		this.store = new FigureStore(device)
+		this.device = device
 	}
 
 	get warm() {
@@ -105,7 +105,7 @@ export class Cast {
 
 	// From now on bodies of this kind can be shown.
 	add(asset: FigureAsset) {
-		MutableHashMap.set(this.models, asset.look, new FigureModel(this.store, asset))
+		MutableHashMap.set(this.models, asset.look, new FigureModel(this.device, asset))
 		this.dress(asset.look)
 	}
 	slim(look: Look, slim: Slim) {
@@ -115,7 +115,7 @@ export class Cast {
 	private dress(look: Look) {
 		Option.map(Option.all([MutableHashMap.get(this.models, look), MutableHashMap.get(this.slims, look)]), both => {
 			const [model, slim] = both
-			model.dress(this.store, slim)
+			model.dress(this.device, slim)
 			MutableHashMap.remove(this.slims, look)
 		})
 	}
@@ -181,7 +181,7 @@ export class Cast {
 			this.crowds,
 			Array.findFirst(one => one.geometry === mesh),
 			Option.getOrElse(() => {
-				const made = new Crowd(this.store.device, this.programs.layouts, mesh, slot.model.tex)
+				const made = new Crowd(this.device, this.programs.layouts, mesh, slot.model.tex)
 				this.crowds[this.crowds.length] = made
 				return made
 			})
@@ -273,10 +273,5 @@ export class Cast {
 			}
 		}
 		return used.feet
-	}
-
-	destroy() {
-		for (const crowd of this.crowds) crowd.destroy()
-		this.store.destroy()
 	}
 }

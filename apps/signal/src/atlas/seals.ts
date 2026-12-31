@@ -6,7 +6,6 @@ import type {Footprint, Trail} from './trail.ts'
 
 import {INK, RED, SEPIA, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
-import type {Pen} from '#menu/pen.ts'
 import {isBoss} from '#rules/encounter.ts'
 import {encounterAt} from '#rules/land.ts'
 import type {Land} from '#rules/land.ts'
@@ -197,37 +196,15 @@ function arcPath(radius: number, from: number, to: number, steps: number) {
 	return path
 }
 
-function disc(pen: Pen, radius: number, style: string, at = CENTRE) {
-	const ctx: CanvasRenderingContext2D = pen.g
-	ctx.beginPath()
-	ctx.arc(at.x, at.y, radius, 0, Math.PI * 2)
-	ctx.fillStyle = style
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
-	ctx.fill()
-}
-
-function fillPoly(pen: Pen, points: readonly (readonly [number, number])[], style: string) {
-	const first = points[0]
-	if (Predicate.isUndefined(first)) return
-	const ctx: CanvasRenderingContext2D = pen.g
-	ctx.beginPath()
-	ctx.moveTo(first[0], first[1])
-	for (const point of Array.drop(points, 1)) ctx.lineTo(point[0], point[1])
-	ctx.closePath()
-	ctx.fillStyle = style
-	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
-	ctx.fill()
-}
-
 export function makeSealStamps(): SealStamps {
 	const c = SEAL_HALF
 
 	// Uncleared shrine seal: weathered sepia stone archway & hollow unlit diamond in a broken ink ring.
 	const sealed = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	sealed.reset(109)
-	disc(sealed, 15.8, '#fbf6eae8')
-	disc(sealed, 13.6, '#8f725030')
-	disc(sealed, 10.2, '#62483124', {x: 29.6, y: 29.8})
+	sealed.disc(CENTRE, 15.8, '#fbf6eae8')
+	sealed.disc(CENTRE, 13.6, '#8f725030')
+	sealed.disc({x: 29.6, y: 29.8}, 10.2, '#62483124')
 	sealed.line(arcPath(13.4, -0.35, Math.PI - 0.52, 14), 2, SEPIA, 0.06)
 	sealed.line(arcPath(13.4, Math.PI - 0.14, Math.PI * 2 - 0.72, 14), 2, SEPIA, 0.06)
 	// Stepped altar plinth, tapered steles and curved stone lintel.
@@ -237,16 +214,7 @@ export function makeSealStamps(): SealStamps {
 	sealed.line([33.6, 31.8, 32.9, 22.3], 2.1, INK)
 	sealed.line([18.8, 22.7, 28, 20.6, 37.2, 22.7], 2.3, INK)
 	// Unlit hollow diamond inside the gate.
-	fillPoly(
-		sealed,
-		[
-			[28, 24.4],
-			[31.1, 27.6],
-			[28, 30.8],
-			[24.9, 27.6]
-		],
-		'#fbf2da'
-	)
+	sealed.shape([28, 24.4, 31.1, 27.6, 28, 30.8, 24.9, 27.6], '#fbf2da')
 	sealed.line([28, 24.4, 31.1, 27.6, 28, 30.8, 24.9, 27.6, 28, 24.4], 1.5, SEPIA)
 	// Fine sketchbook hatching ticks on the shaded rim.
 	sealed.line([34.5, 34.8, 37.4, 32], 1.1, SEPIA)
@@ -255,45 +223,13 @@ export function makeSealStamps(): SealStamps {
 	// Cleared shrine seal: radiant vermilion & ochre compass-ring wax seal with lit spark core.
 	const cleared = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	cleared.reset(211)
-	disc(cleared, 19.2, '#fbf6eaf2')
-	fillPoly(
-		cleared,
-		[
-			[c, c - 22.4],
-			[c + 3.8, c - 16],
-			[c - 3.8, c - 16]
-		],
-		WHITE
-	)
-	fillPoly(
-		cleared,
-		[
-			[c, c + 22.4],
-			[c + 3.8, c + 16],
-			[c - 3.8, c + 16]
-		],
-		WHITE
-	)
-	fillPoly(
-		cleared,
-		[
-			[c - 22.4, c],
-			[c - 16, c - 3.8],
-			[c - 16, c + 3.8]
-		],
-		WHITE
-	)
-	fillPoly(
-		cleared,
-		[
-			[c + 22.4, c],
-			[c + 16, c - 3.8],
-			[c + 16, c + 3.8]
-		],
-		WHITE
-	)
-	disc(cleared, 16.4, '#e2431e34')
-	disc(cleared, 11.8, '#e39a3b4f')
+	cleared.disc(CENTRE, 19.2, '#fbf6eaf2')
+	cleared.shape([c, c - 22.4, c + 3.8, c - 16, c - 3.8, c - 16], WHITE)
+	cleared.shape([c, c + 22.4, c + 3.8, c + 16, c - 3.8, c + 16], WHITE)
+	cleared.shape([c - 22.4, c, c - 16, c - 3.8, c - 16, c + 3.8], WHITE)
+	cleared.shape([c + 22.4, c, c + 16, c - 3.8, c + 16, c + 3.8], WHITE)
+	cleared.disc(CENTRE, 16.4, '#e2431e34')
+	cleared.disc(CENTRE, 11.8, '#e39a3b4f')
 	// Hand-inked outer compass ring & warm inner hairline.
 	cleared.line(arcPath(15.4, 0, Math.PI * 2, 28), 2.3, SEPIA)
 	cleared.line(arcPath(11.4, 0, Math.PI * 2, 22), 1.1, '#90332199', 0.08)
@@ -303,52 +239,24 @@ export function makeSealStamps(): SealStamps {
 	cleared.line([c - 14, c, c - 20.6, c], 2.2, SEPIA)
 	cleared.line([c + 14, c, c + 20.6, c], 2.2, SEPIA)
 	// Lit vermilion diamond seal with shaded & sunlit facets matching the hero arrow palette.
-	fillPoly(
-		cleared,
-		[
-			[c, c - 10.6],
-			[c + 8.6, c],
-			[c, c + 10.6],
-			[c - 8.6, c]
-		],
-		RED
-	)
+	cleared.shape([c, c - 10.6, c + 8.6, c, c, c + 10.6, c - 8.6, c], RED)
 	cleared.line([c, c - 9.4, c - 7.3, c, c, c + 9.4], 1.8, '#903321')
 	cleared.line([c + 0.6, c - 9.2, c + 7.2, c - 0.5], 1.8, '#ffbe82')
 	cleared.line([c, c - 10.6, c + 8.6, c, c, c + 10.6, c - 8.6, c, c, c - 10.6], 2.1, SEPIA)
 	// Bright four-point bone spark at the heart of the cleared seal.
-	fillPoly(
-		cleared,
-		[
-			[c, c - 4.8],
-			[c + 2.3, c],
-			[c, c + 4.8],
-			[c - 2.3, c]
-		],
-		WHITE
-	)
+	cleared.shape([c, c - 4.8, c + 2.3, c, c, c + 4.8, c - 2.3, c], WHITE)
 	cleared.line([c - 3.6, c, c + 3.6, c], 1.4, WHITE)
 
 	// A beaten boss: its bowed horns and brow in ink on a torn ring, struck through once.
 	const beaten = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	beaten.reset(521)
-	disc(beaten, 17.4, '#fbf6eaf2')
-	disc(beaten, 14.6, '#46332926')
+	beaten.disc(CENTRE, 17.4, '#fbf6eaf2')
+	beaten.disc(CENTRE, 14.6, '#46332926')
 	beaten.line(arcPath(15.6, -0.5, Math.PI * 0.62, 14), 2.2, SEPIA, 0.07)
 	beaten.line(arcPath(15.6, Math.PI * 0.74, Math.PI * 1.38, 14), 2.2, SEPIA, 0.07)
 	beaten.line([c - 4.5, c - 1.1, c - 9.5, c - 3, c - 11, c - 9.5], 2.8, INK)
 	beaten.line([c + 4.5, c - 1.1, c + 9.5, c - 3, c + 11, c - 9.5], 2.8, INK)
-	fillPoly(
-		beaten,
-		[
-			[c - 6.6, c - 3],
-			[c + 6.6, c - 3],
-			[c + 4.4, c + 6],
-			[c, c + 10],
-			[c - 4.4, c + 6]
-		],
-		INK
-	)
+	beaten.shape([c - 6.6, c - 3, c + 6.6, c - 3, c + 4.4, c + 6, c, c + 10, c - 4.4, c + 6], INK)
 	beaten.line([c - 3.9, c + 0.9, c - 1.5, c + 2.2], 1.6, WHITE)
 	beaten.line([c + 3.9, c + 0.9, c + 1.5, c + 2.2], 1.6, WHITE)
 	beaten.line([c - 13, c + 11, c + 13, c - 10], 3, RED)

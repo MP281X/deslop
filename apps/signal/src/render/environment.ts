@@ -69,7 +69,7 @@ export class Environment {
 		focus: Focus,
 		standing: readonly Standing[],
 		events: readonly WireEvent[],
-		options: {readonly calm: boolean; readonly resumed: boolean; readonly time: number; readonly wind?: number}
+		options: {readonly calm: boolean; readonly resumed: boolean; readonly time: number; readonly wind: number}
 	) {
 		this.reset = options.resumed || options.time - this.time > 0.5 || Math.hypot(focus.x - this.x, focus.z - this.z) > 2
 		this.time = options.time
@@ -87,8 +87,7 @@ export class Environment {
 		forRange(0, 64, i => {
 			const t = options.time + (i - 32) / RATE
 			const front = 0.5 + 0.5 * Math.sin(t * 2.37 + 0.87 * Math.sin(t * 1.31))
-			this.run.front[i] =
-				(options.wind ?? 1) * ((0.18 + 0.82 * gustAt(t)) * (0.12 + front * front) + 0.08 * Math.sin(t * 6.7))
+			this.run.front[i] = options.wind * ((0.18 + 0.82 * gustAt(t)) * (0.12 + front * front) + 0.08 * Math.sin(t * 6.7))
 		})
 		this.run.moves.set([1])
 		this.run.origin.set([focus.x * WIND_UNIT.x + focus.z * WIND_UNIT.z])

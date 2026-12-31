@@ -2,6 +2,7 @@
 // buffer, one instance for each; which of them it is follows from its place in the row.
 import {Array} from 'effect'
 
+import {bufferOf} from './buffers.ts'
 import {Held} from './meter.ts'
 import type {Tile} from './pieces.ts'
 import type {Programs} from './programs.ts'
@@ -22,12 +23,8 @@ export class Haze {
 
 	constructor(device: GPUDevice, steps: number) {
 		this.queue = device.queue
-		this.instances = device.createBuffer({
-			label: Held.Prop,
-			// 32 drops for each step.
-			size: (DROPS + steps * 32) * 16,
-			usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.VERTEX
-		})
+		// 32 drops for each step.
+		this.instances = bufferOf(device, Held.Prop, GPUBufferUsage.VERTEX, (DROPS + steps * 32) * 16)
 	}
 
 	// The same wet corners that paint the foam at the foot of the falls throw the spray over it.

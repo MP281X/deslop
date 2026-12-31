@@ -2,10 +2,8 @@
 import {
 	Array,
 	Cause,
-	Clock,
 	Context,
 	Deferred,
-	Duration,
 	Effect,
 	FiberSet,
 	Function,
@@ -43,6 +41,8 @@ import {Phone} from '#rules/phone.ts'
 import {BLOCK, FRIENDS, HZ, LANES} from '#rules/wire.ts'
 import type {ActorInput} from '#rules/wire.ts'
 import {LINE, Retries, takeTurn} from '#stage/retries.ts'
+import {Step} from '#stage/steps.ts'
+import type {Watch} from '#stage/watch.ts'
 import {SIGNS, pictured, unseen} from '#stretch/signs.ts'
 
 // Written only when leaving: opening a second tab during play must give it its own seat.
@@ -127,18 +127,37 @@ const Reason = Schema.Literals([
 	'unheard'
 ])
 
+// What waits to be said on a line.
+const queued = Effect.all(
+	{
+		// Asks for the state once more.
+		doubts: Queue.sliding<void>(1),
+		lanes: Effect.all(
+			Array.makeBy(LANES, () => Queue.sliding<Uint8Array<ArrayBuffer>>(1)),
+			{concurrency: 1}
+		),
+		orders: Queue.sliding<AdminAction>(8),
+		renames: Queue.sliding<string>(1)
+	},
+	{concurrency: 1}
+)
+
+// Says all that comes to wait there, and forgets what could not be said.
+function says<A, E>(queue: Queue.Queue<A>, what: string, say: (one: A) => Effect.Effect<unknown, E>, concurrency = 1) {
+	return Stream.fromQueue(queue).pipe(
+		Stream.mapEffect(one => Effect.ignore(say(one), {log: 'Debug', message: `${what} dropped`}), {concurrency}),
+		Stream.runDrain
+	)
+}
+
 // One connection, from the first request to the end. The next one starts with nothing of it.
 class Line {
 	readonly clock = new ServerClock()
 	// Ends the line although its sockets may still be open.
 	readonly dead = Deferred.makeUnsafe<Reason>()
 	readonly seated = Deferred.makeUnsafe<void>()
-	// Asks for the state once more.
-	readonly doubts: Queue.Queue<void>
-	readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
-	readonly orders: Queue.Queue<AdminAction>
-	readonly renames: Queue.Queue<string>
 	readonly client: Client
+	readonly queues: Effect.Success<typeof queued>
 	// The server's state has come: it begins the game anew on every line, and corrects it from then on.
 	begun = false
 	pins: readonly AtlasPin[] = []
@@ -153,30 +172,10 @@ class Line {
 	private lastTick = 0
 	private unheardSince = 0
 
-	private constructor(options: {
-		readonly client: Client
-		readonly doubts: Queue.Queue<void>
-		readonly lanes: readonly Queue.Queue<Uint8Array<ArrayBuffer>>[]
-		readonly orders: Queue.Queue<AdminAction>
-		readonly renames: Queue.Queue<string>
-	}) {
-		this.client = options.client
-		this.doubts = options.doubts
-		this.lanes = options.lanes
-		this.orders = options.orders
-		this.renames = options.renames
+	constructor(client: Client, queues: Effect.Success<typeof queued>) {
+		this.client = client
+		this.queues = queues
 	}
-
-	static readonly make = Effect.fnUntraced(function* (client: Client) {
-		const lanes = yield* Effect.all(
-			Array.makeBy(LANES, () => Queue.sliding<Uint8Array<ArrayBuffer>>(1)),
-			{concurrency: 1}
-		)
-		const doubts = yield* Queue.sliding<void>(1)
-		const orders = yield* Queue.sliding<AdminAction>(8)
-		const renames = yield* Queue.sliding<string>(1)
-		return new Line({client, doubts, lanes, orders, renames})
-	})
 
 	begins(now: number, step: number, faults: number) {
 		this.begun = true
@@ -218,7 +217,7 @@ class Line {
 		if (more === 0) return 0
 		this.faults = faults
 		this.doubted = true
-		Queue.offerUnsafe(this.doubts, undefined)
+		Queue.offerUnsafe(this.queues.doubts, undefined)
 		return more
 	}
 
@@ -251,6 +250,21 @@ class Line {
 		)
 	}
 
+	// The first ping also waits for the line to open, and only on its way there: its clock would run ahead.
+	pings() {
+		const ask = this.client('lobby.ping', undefined)
+		const timed = Effect.suspend(() => {
+			const sent = performance.now()
+			return Effect.map(ask, step => {
+				this.clock.answers(sent, performance.now(), step)
+			})
+		})
+		return ask.pipe(
+			Effect.ignore({log: 'Debug', message: 'First lobby ping missed'}),
+			Effect.andThen(timed.pipe(Effect.ignore({log: 'Debug', message: 'Lobby ping missed'}), Effect.repeat(PINGS)))
+		)
+	}
+
 	reasonOf(error: unknown) {
 		if (Schema.is(LobbyError)(error) && error.message === WORLD_FULL) return 'full' as const
 		if (Schema.is(DecompressError)(error)) return 'checkpoint_failed' as const
@@ -262,17 +276,6 @@ export class LobbyLink {
 	// A clean departure vanishes promptly. A broken connection leaves a dry impression until the lease ends.
 	readonly away = new Float64Array(FRIENDS)
 	readonly names: string[] = Array.makeBy(FRIENDS, Function.constant(''))
-	onEvent: (event: WireEvent) => void = Function.constVoid
-	// What it costs and does, for who measures the play.
-	onReceived: (ms: number) => void = Function.constVoid
-	onReplay: (begins: boolean) => void = Function.constVoid
-	// Shrines anybody in the lobby has just reclaimed, and bosses just beaten for the first time.
-	onReclaim: (shrines: number) => void = Function.constVoid
-	onRetry: (reason: string) => void = Function.constVoid
-	// The fight here was not the server's, and has been put right.
-	onRollback: () => void = Function.constVoid
-	onSeat: (seat: {readonly kept: boolean}) => void = Function.constVoid
-	onState: () => void = Function.constVoid
 	// The fight, kept from one line to the next while the server keeps his seat.
 	phone: Option.Option<Phone> = Option.none()
 	full = false
@@ -288,27 +291,25 @@ export class LobbyLink {
 	private silence = 0
 	private wrong = 0
 	private readonly retries = new Retries(LINE)
-	private readonly clockService: Clock.Clock
 	private readonly key: SeatKey
 	private readonly makeGame: () => Game
+	private readonly watch: Watch
+	// Told in the fight and not yet taken.
+	private told: WireEvent[] = []
 
-	private constructor(options: {
-		readonly clockService: Clock.Clock
-		readonly key: SeatKey
-		readonly makeGame: () => Game
-	}) {
-		this.clockService = options.clockService
-		this.key = options.key
-		this.makeGame = options.makeGame
+	private constructor(key: SeatKey, makeGame: () => Game, watch: Watch) {
+		this.key = key
+		this.makeGame = makeGame
+		this.watch = watch
 	}
 
-	static readonly make = Effect.fnUntraced(function* (makeGame: () => Game) {
+	static readonly make = Effect.fnUntraced(function* (makeGame: () => Game, watch: Watch) {
 		const key = yield* pipe(
 			takeSeat(),
 			Option.flatMap(Schema.decodeUnknownOption(SeatKey)),
 			Option.match({onNone: () => randomSeatKey, onSome: Effect.succeed})
 		)
-		const link = new LobbyLink({clockService: yield* Clock.Clock, key, makeGame})
+		const link = new LobbyLink(key, makeGame, watch)
 		const signal = yield* Effect.abortSignal
 		const run = yield* FiberSet.makeRuntime()
 		// A phone may never come back to a hidden page, so the page that opens in its place gets the seat.
@@ -336,7 +337,7 @@ export class LobbyLink {
 	}
 
 	get lost() {
-		return Option.isSome(this.phone) && !Option.exists(this.playing, line => this.nowMs() - line.received <= LOST)
+		return Option.isSome(this.phone) && !Option.exists(this.playing, line => performance.now() - line.received <= LOST)
 	}
 
 	get roster() {
@@ -349,7 +350,7 @@ export class LobbyLink {
 
 	sendAdmin(action: AdminAction) {
 		if (!this.admin) return
-		Option.map(this.line, line => Queue.offerUnsafe(line.orders, action))
+		Option.map(this.line, line => Queue.offerUnsafe(line.queues.orders, action))
 	}
 
 	rename(name: string) {
@@ -358,12 +359,15 @@ export class LobbyLink {
 			hand.name = cleaned
 			hand.shownName = cleaned
 			saveName(cleaned)
-			Option.map(this.line, line => Queue.offerUnsafe(line.renames, cleaned))
+			Option.map(this.line, line => Queue.offerUnsafe(line.queues.renames, cleaned))
 		})
 	}
 
-	private nowMs() {
-		return Duration.toMillis(Duration.nanos(this.clockService.monotonicTimeNanosUnsafe()))
+	// What was told since it was last asked for.
+	events() {
+		const told = this.told
+		this.told = []
+		return told
 	}
 
 	// Since the last window ended: the longest the server was silent, how often the fight was not what it said,
@@ -404,7 +408,7 @@ export class LobbyLink {
 			},
 			readInput,
 			(step, bytes) => {
-				const lane = line.lanes[Math.floor(step / BLOCK) % LANES]
+				const lane = line.queues.lanes[Math.floor(step / BLOCK) % LANES]
 				if (Predicate.isNotUndefined(lane)) Queue.offerUnsafe(lane, bytes)
 			}
 		)
@@ -431,23 +435,24 @@ export class LobbyLink {
 			if (phone.closed.m.on[slot] === 1) this.away[slot] = 0
 		})
 		if (line.begun) {
-			if (line.settles()) this.onRollback()
+			if (line.settles()) this.watch.counts('rollbacks')
 			return
 		}
-		line.begins(this.nowMs(), seat.clock, phone.faults)
+		line.begins(performance.now(), seat.clock, phone.faults)
 		this.phone = Option.some(phone)
 		this.full = false
 		this.retries.works()
-		this.onSeat({kept: Option.isSome(kept)})
+		this.watch.seated({kept: Option.isSome(kept)})
 	}
 
 	private opens(slot: number, state: Float64Array) {
 		const phone = new Phone(this.makeGame, slot, state)
 		phone.onReplay = begins => {
-			this.onReplay(begins)
+			this.watch.picture.mark(begins ? Step.Simulation : Step.Replay)
 		}
-		phone.show = Option.some(told => {
-			this.onEvent(told)
+		phone.show = Option.some(event => {
+			if (this.told.length >= 64) this.told = Array.drop(this.told, 1)
+			this.told[this.told.length] = event
 		})
 		return phone
 	}
@@ -488,7 +493,7 @@ export class LobbyLink {
 				}),
 			Checkpoint: checkpoint => {
 				const taken = Effect.map(unpackState(checkpoint.bytes), state => {
-					this.onState()
+					this.watch.happened('state from the server')
 					this.admin = checkpoint.admin
 					this.takes(line, state, checkpoint)
 					this.syncSeals(checkpoint.seals)
@@ -499,7 +504,7 @@ export class LobbyLink {
 			},
 			Departure: notice =>
 				Effect.sync(() => {
-					this.away[notice.slot] = notice.lost ? this.nowMs() + 20_000 : 0
+					this.away[notice.slot] = notice.lost ? performance.now() + 20_000 : 0
 				}),
 			Names: notice =>
 				Effect.sync(() => {
@@ -518,18 +523,21 @@ export class LobbyLink {
 			Packet: packet =>
 				Effect.sync(() => {
 					Option.map(this.phone, phone => {
-						const now = this.nowMs()
+						const now = performance.now()
 						this.silence = Number.max(this.silence, line.hears(now, packet))
 						const before: number = phone.closed.m.tick
 						phone.receive(packet.bytes)
 						if (phone.closed.m.tick > before) phone.newsArrived(now)
-						this.onReceived(this.nowMs() - now)
+						this.watch.receives(performance.now() - now)
 					})
 				}),
 			Seals: notice =>
 				Effect.sync(() => {
 					Option.map(this.phone, phone => {
-						this.onReclaim(Array.countBy(notice.seals, key => !phone.closed.cleared(key)))
+						this.watch.counts(
+							'reclaims',
+							Array.countBy(notice.seals, key => !phone.closed.cleared(key))
+						)
 					})
 					this.syncSeals(notice.seals)
 				})
@@ -544,55 +552,18 @@ export class LobbyLink {
 		)
 	}
 
-	// The first ping also waits for the line to open, and only on its way there: its clock would run ahead.
-	private pings(line: Line) {
-		const ask = line.client('lobby.ping', undefined)
-		const timed = Effect.suspend(() => {
-			const sent = this.nowMs()
-			return Effect.map(ask, step => {
-				line.clock.answers(sent, this.nowMs(), step)
-			})
-		})
-		return ask.pipe(
-			Effect.ignore({log: 'Debug', message: 'First lobby ping missed'}),
-			Effect.andThen(timed.pipe(Effect.ignore({log: 'Debug', message: 'Lobby ping missed'}), Effect.repeat(PINGS)))
-		)
-	}
-
 	private sends(client: Client, lane: Queue.Queue<Uint8Array<ArrayBuffer>>) {
-		return Stream.fromQueue(lane).pipe(
-			Stream.mapEffect(
-				packet =>
-					Effect.ignore(client('lobby.input', LobbyInput.make({key: this.key, packet})), {
-						log: 'Debug',
-						message: 'Input dropped'
-					}),
-				{concurrency: 4}
-			),
-			Stream.runDrain
-		)
+		return says(lane, 'Input', packet => client('lobby.input', LobbyInput.make({key: this.key, packet})), 4)
 	}
 
 	// All he says on this line. The first lane shares its socket; the others open once it has brought a seat, or they
 	// would stand in its way. Each socket opens itself again after a drop.
 	private speaks(line: Line, layer: Layer.Layer<LobbyClient>) {
-		const [first, ...others] = line.lanes
-		const doubts = Stream.runForEach(Stream.fromQueue(line.doubts), () =>
+		const [first, ...others] = line.queues.lanes
+		const doubts = Stream.runForEach(Stream.fromQueue(line.queues.doubts), () =>
 			line
 				.client('lobby.again', {key: this.key})
 				.pipe(Effect.ignore({log: 'Debug', message: 'State not asked for'}), Effect.andThen(Effect.sleep('1 second')))
-		)
-		const orders = Stream.runForEach(Stream.fromQueue(line.orders), action =>
-			Effect.ignore(line.client('lobby.admin', LobbyAdmin.make({action, key: this.key})), {
-				log: 'Debug',
-				message: 'Admin action dropped'
-			})
-		)
-		const renames = Stream.runForEach(Stream.fromQueue(line.renames), name =>
-			Effect.ignore(line.client('lobby.name', LobbyName.make({key: this.key, name})), {
-				log: 'Debug',
-				message: 'Name change dropped'
-			})
 		)
 		const lanes = Array.map(others, lane =>
 			Deferred.await(line.seated).pipe(
@@ -603,11 +574,15 @@ export class LobbyLink {
 		)
 		return Effect.all(
 			[
-				this.pings(line),
+				line.pings(),
 				doubts,
-				orders,
-				renames,
-				...Option.toArray(Option.map(Option.fromUndefinedOr(first), lane => this.sends(line.client, lane))),
+				says(line.queues.orders, 'Admin action', action =>
+					line.client('lobby.admin', LobbyAdmin.make({action, key: this.key}))
+				),
+				says(line.queues.renames, 'Name change', name =>
+					line.client('lobby.name', LobbyName.make({key: this.key, name}))
+				),
+				...Array.map(Array.fromNullishOr(first), lane => this.sends(line.client, lane)),
 				...lanes
 			],
 			{concurrency: 'unbounded', discard: true}
@@ -629,7 +604,7 @@ export class LobbyLink {
 	// One line from its first request until it is over, and why it is.
 	private connects(layer: Layer.Layer<LobbyClient>) {
 		return Layer.build(Layer.fresh(layer)).pipe(
-			Effect.flatMap(services => Line.make(Context.get(services, LobbyClient))),
+			Effect.zipWith(queued, (services, queues) => new Line(Context.get(services, LobbyClient), queues)),
 			Effect.tap(line =>
 				Effect.sync(() => {
 					this.line = Option.some(line)
@@ -664,7 +639,7 @@ export class LobbyLink {
 					this.why = why
 					this.full = why === 'full'
 					if (this.full) MutableRef.increment(SIGNS)
-					this.onRetry(why)
+					this.watch.lobbyRetry(why)
 				})
 			)
 		}).pipe(Effect.andThen(Effect.suspend(() => takeTurn(this.retries, renew))), Effect.forever)

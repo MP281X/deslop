@@ -11,7 +11,7 @@ import {Feet} from './lens.ts'
 import type {Lens} from './lens.ts'
 import {drawn} from './strokes.ts'
 import type {Dot, Strokes} from './strokes.ts'
-import {shiftOf} from './subject.ts'
+import {heroOf, shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
 import type {Touch} from './touch.ts'
 
@@ -268,13 +268,9 @@ export class Marks {
 	}
 
 	dash(me: Fighter, scene: Sheet) {
-		pipe(
-			scene.living,
-			Array.findFirst(one => one.nth === 0),
-			Option.map(one => {
-				this.bow.draw(this.strokes, me, {...this.bowAt(one, scene), ink: one.dyes.main}, scene)
-			})
-		)
+		Option.map(heroOf(scene.living), one => {
+			this.bow.draw(this.strokes, me, {...this.bowAt(one, scene), ink: one.dyes.main}, scene)
+		})
 	}
 
 	private bowAt(one: Living, scene: Sheet) {
@@ -308,13 +304,11 @@ export class Marks {
 			this.strokes.add({
 				alpha: 1 - u,
 				by: {x: spot.x + d * 0.85, y: y - up * 1.35},
-				end: 1,
 				from: {x: spot.x + d * 0.76, y},
 				half: 2.4,
 				ink: i % 4 === 0 ? Ink.Teal : Ink.Bone,
 				rim: 0.6,
 				seed: i,
-				start: 0,
 				tear: 1,
 				to: {x: spot.x + d * 1.28, y: y - up * 0.68}
 			})
@@ -322,13 +316,11 @@ export class Marks {
 				this.strokes.add({
 					alpha: 1 - u,
 					by: {x: spot.x + d * 1.42, y: y - up * 0.86},
-					end: 1,
 					from: {x: spot.x + d * 1.38, y: y - up * 0.81},
 					half: 2,
 					ink: Ink.Bone,
 					rim: 0.5,
 					seed: i,
-					start: 0,
 					tear: 0.5,
 					to: {x: spot.x + d * 1.46, y: y - up * 0.84}
 				})
@@ -501,7 +493,6 @@ export class Marks {
 		}
 		for (const wing of WINGS) {
 			this.strokes.add({
-				alpha: 1,
 				by: turned(at, flick.way, {x: (wing.ax + wing.bx) / 2 + wing.lean * 1.6, y: (wing.ay + wing.by) / 2 - 1.4}),
 				end: scene.still ? 1 : drawn(clamp((gone + 9 - wing.late) / 82)),
 				from: turned(at, flick.way, {x: wing.ax, y: wing.ay}),

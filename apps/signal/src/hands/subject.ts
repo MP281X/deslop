@@ -23,6 +23,10 @@ export type Standing = {
 	// 0 is who plays here, else one more than his slot.
 	readonly nth: number
 }
+// Who plays here.
+export function heroOf<T extends {readonly nth: number}>(standing: readonly T[]) {
+	return Array.findFirst(standing, one => one.nth === 0)
+}
 // The pose already includes the slope offset. Shift only by the difference
 // between the displayed and simulated points on that same slope.
 export function shiftOf(one: Standing, out = new Vec()) {

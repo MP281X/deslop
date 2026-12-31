@@ -1,11 +1,12 @@
 // Ten seconds of play: every picture that ended in them, what each cost, and the few that stand for the worst.
 // A picture counts once its graphics work has ended, not when the browser asks for it: Safari asks 120 times a second
 // however far behind the graphics chip is.
-import {Array, MutableRef, Number, Record, Schema, String, Tuple, pipe} from 'effect'
+import {Array, Number, Record, Schema, pipe} from 'effect'
 
-import {BUDGET, Samples, cadence, passStats} from './cadence.ts'
-import type {PassStats} from './cadence.ts'
+import {BUDGET, Samples, cadence, spread} from './cadence.ts'
+import type {Spread} from './cadence.ts'
 import type {ChipLoad, Handed, Yardstick} from './load.ts'
+import {under} from './spans.ts'
 import type {Attributes, Spans} from './spans.ts'
 import {NO_STEPS, STEPS, stepAttributes} from './steps.ts'
 import type {Picture} from './steps.ts'
@@ -55,50 +56,13 @@ export const LATE = 12.5
 export type Deed = typeof Deed.Type
 const Deed = Schema.Literals(Record.keys(DEEDS))
 
-export type Slow = {
-	readonly at: number
-	readonly during: string
-	readonly gap: number
-	readonly graphics: number
-	readonly pictured: Attributes
-	readonly steps: Float64Array
-	readonly waiting: number
-}
+// One picture that came late, and all that is known of it.
+export type Slow = {readonly at: number; readonly attributes: Attributes; readonly gap: number}
 
-export function passAttributes(passes: Readonly<Record<GpuPass, PassStats>>): Attributes {
+export function passAttributes(passes: Readonly<Record<GpuPass, Spread>>) {
 	return Record.fromEntries(
-		Array.flatMap(GPU_PASSES, name =>
-			Array.map(Record.toEntries(passes[name]), entry => Tuple.make(`gpu.${name}.${entry[0]}`, entry[1]))
-		)
+		Array.flatMap(GPU_PASSES, name => Record.toEntries<string, number>(under(`gpu.${name}`, passes[name])))
 	)
-}
-
-function tellSlow(spans: Spans, slow: Slow) {
-	const longest = Array.reduce(STEPS, 0, (most, _, step) =>
-		f64(slow.steps, step) > f64(slow.steps, most) ? step : most
-	)
-	const work = Number.sumAll(slow.steps)
-	const span = spans.tell('Play.slow', {
-		attributes: {
-			...slow.pictured,
-			// Whether the processor or the graphics chip held it up. The longest step alone would blame an innocent one.
-			bound: 2 * work > slow.gap ? 'work' : 'graphics',
-			play: spans.play,
-			step: String.toLowerCase(STEPS[longest] ?? ''),
-			'step.ms': Number.round(f64(slow.steps, longest), 2),
-			work: Number.round(work, 2)
-		},
-		from: slow.at,
-		ms: slow.gap
-	})
-	spans.tellSteps(span, slow.at, step => f64(slow.steps, step))
-	spans.say(span, `Play ${spans.play}: a slow picture`, {
-		after: Number.round(slow.gap, 2),
-		during: slow.during,
-		graphics: Number.round(slow.graphics, 2),
-		waiting: slow.waiting,
-		...stepAttributes(slow.steps)
-	})
 }
 
 export class Window {
@@ -234,16 +198,13 @@ export class Window {
 
 	// `played` is when the play began; `more` is what the play knows of itself.
 	tell(spans: Spans, played: number, more: Attributes) {
-		const works = this.works.spread()
-		const gaps = this.gaps.spread()
-		const passes = eachPass(name => passStats(this.passes[name].values))
 		const second = larger(1, this.totals.time) / 1000
 		const rate = Number.round(this.totals.seen / second, 1)
+		const middle = spread(this.gaps.values).p50
 		// Told once, on the span and not on its log: a page that is left may send 64 KB in all, and two windows have to fit.
 		const attributes = {
 			...more,
-			...passAttributes(passes),
-			...this.chipAttributes,
+			...passAttributes(eachPass(name => spread(this.passes[name].values))),
 			...this.pictureAttributes,
 			...this.workAttributes,
 			...this.deeds,
@@ -251,64 +212,38 @@ export class Window {
 			asked: Number.round(this.totals.asked / second, 1),
 			minute: Math.floor((this.opened - played) / 60_000),
 			pictures: this.totals.seen,
-			play: spans.play,
 			rate
 		}
 		spans.say(
-			spans.tell('Play.picture', {attributes, from: this.opened, ms: gaps.middle}),
+			spans.tell('Play.picture', {attributes, from: this.opened, ms: middle}),
 			`Play ${spans.play}: ${rate} pictures a second`
 		)
-		spans.tell('Play.pictureWorst', {from: this.opened, ms: gaps.worst})
-		spans.tellSteps(
-			spans.tell('Play.work', {from: this.opened, ms: works.middle}),
-			this.opened,
-			step => f64(this.sums, step) / this.totals.asked
-		)
-		spans.tell('Play.workWorst', {from: this.opened, ms: works.worst})
-		if (this.chips.size > 0) this.tellPasses(spans, passes)
-		for (const slow of this.slow) tellSlow(spans, slow)
-	}
-
-	private get chipAttributes() {
-		const chips = this.chips.spread()
-		const steady = this.steady.spread()
-		return {
-			'chip.late': this.steady.over(LATE),
-			'chip.mean': this.chips.mean,
-			'chip.middle': chips.middle,
-			'chip.steady': steady.middle,
-			'chip.steadyMean': this.steady.mean,
-			'chip.steadyWorst1': steady.worst,
-			'chip.worst1': chips.worst,
-			'gpu.overBudget120': this.chips.size > 0 ? this.chips.over(BUDGET) : -1
+		for (const slow of this.slow) {
+			spans.say(
+				spans.tell('Play.slow', {attributes: slow.attributes, from: slow.at, ms: slow.gap}),
+				`Play ${spans.play}: a slow picture`
+			)
 		}
 	}
 
 	private get pictureAttributes() {
-		const delays = this.delays.spread()
-		const fingers = this.fingers.spread()
-		const gaps = this.gaps.spread()
-		const completed = cadence(this.gaps.values)
 		return {
+			...under('chip', spread(this.chips.values)),
+			'chip.late': this.steady.over(LATE),
+			'chip.overBudget120': this.chips.over(BUDGET),
+			...under('finger', spread(this.fingers.values)),
 			'finger.arrives': Number.round(this.totals.slowestTouch, 2),
-			'finger.middle': fingers.middle,
-			'finger.worst1': fingers.worst,
 			graphics: this.delays.size > 0 ? Number.round(this.totals.busy / this.delays.size, 2) : -1,
-			'handed.middle': delays.middle,
-			'handed.worst1': delays.worst,
+			...under('handed', spread(this.delays.values)),
 			held: this.totals.asked - this.works.size,
 			late: this.gaps.over(LATE),
-			'picture.middle': gaps.middle,
-			'picture.missed120': completed.missed120,
-			'picture.overBudget120': completed.overBudget120,
-			'picture.slowest': gaps.last,
-			'picture.worst1': gaps.worst,
+			...under('picture', {...spread(this.gaps.values), ...cadence(this.gaps.values)}),
+			...under('steady', spread(this.steady.values)),
 			waiting: this.totals.crowded
 		}
 	}
 
 	private get workAttributes() {
-		const works = this.works.spread()
 		return {
 			'cloth.substeps.max': this.totals.clothMost,
 			'cloth.substeps.mean': Number.round(this.totals.cloths / this.totals.asked, 2),
@@ -319,28 +254,7 @@ export class Window {
 			'sim.substeps.mean': Number.round(this.totals.sims / this.totals.asked, 2),
 			...stepAttributes(this.sums, this.totals.asked),
 			...Record.mapKeys(stepAttributes(this.peaks), name => `${name}.max`),
-			'work.middle': works.middle,
-			'work.slowest': works.last,
-			'work.worst1': works.worst
-		}
-	}
-
-	private tellPasses(spans: Spans, passes: Readonly<Record<GpuPass, PassStats>>) {
-		const parent = spans.tell('Play.gpu', {
-			attributes: {count: this.chips.size, play: spans.play},
-			from: this.opened,
-			ms: this.chips.mean
-		})
-		const at = MutableRef.make(this.opened)
-		for (const name of GPU_PASSES) {
-			const ms = larger(0, passes[name].mean)
-			spans.tell(`Play.gpu.${name}`, {
-				attributes: {count: passes[name].count, target: name},
-				from: at.current,
-				ms,
-				parent
-			})
-			at.current += ms
+			...under('work', spread(this.works.values))
 		}
 	}
 }

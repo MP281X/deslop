@@ -1,8 +1,9 @@
 // One picture from the graphics chip: who fights is posed, the sun and the pool are drawn, then what is seen where, and
 // from that the paint and the ink.
-import {Effect, Fiber, MutableRef, Number, Option, pipe} from 'effect'
+import {Effect, Fiber, MutableRef, Number, Option} from 'effect'
 
 import {synthesize, uploadLevels} from './brushwork.ts'
+import {bufferOf} from './buffers.ts'
 import {Cast} from './cast.ts'
 import {ChipClock} from './chip-clock.ts'
 import type {Times} from './chip-clock.ts'
@@ -12,7 +13,7 @@ import {FIGURE_PROGRAMS, buildFigurePrograms} from './figure-programs.ts'
 import {FRAME, lightHour, projectEye} from './frame.ts'
 import type {Frame} from './frame.ts'
 import {hourOf} from './hour.ts'
-import {Meter} from './meter.ts'
+import {Held, Meter} from './meter.ts'
 import type {Timer} from './meter.ts'
 import {drawPool} from './paper.ts'
 import type {Page, Paper} from './paper.ts'
@@ -41,25 +42,29 @@ export type Ebb = {readonly radius: number; readonly x: number; readonly y: numb
 
 export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number, pitch: number, fov: number]
 
+// What the fight does to the picture.
 export type RenderStateOptions = {
 	readonly brush?: Float32Array
 	// The light in the nearest cage: place, strength and turn.
 	readonly cage?: Float32Array
-	readonly calm?: boolean
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
 	readonly flip?: boolean
-	readonly hero?: readonly [x: number, y: number, z: number, cloak: number]
-	readonly near?: number
-	readonly punch?: number
-	readonly seals?: readonly number[]
-	readonly sink?: number
 	// 1 is paint, 0 ink.
 	readonly style?: number
 	readonly zone?: Zone
 }
 
-export type Journey = {readonly frame: Frame; readonly state: RenderStateOptions; readonly time: number}
+// Who plays here, and how his picture is held.
+export type Hold = {
+	readonly calm: boolean
+	readonly hero: readonly [x: number, y: number, z: number, cloak: number]
+	readonly punch: number
+	readonly seals: readonly number[]
+	readonly sink: number
+}
+
+export type Journey = {readonly frame: Frame; readonly state: Hold; readonly time: number}
 
 export type DrawOptions = {
 	readonly cam: CameraTuple
@@ -70,18 +75,18 @@ export type DrawOptions = {
 		readonly glass: (pass: GPURenderPassEncoder, viewProj: Float32Array<ArrayBuffer>) => void
 	}
 	readonly sky: Readonly<Sky>
-	readonly state?: RenderStateOptions
+	readonly state: Hold
 	// Of the pictures.
 	readonly time: number
 }
 
 export type EngineOptions = {
-	readonly effects?: (pass: GPURenderPassEncoder) => void
-	readonly mobile?: boolean
-	readonly onCompile?: (group: string, count: number, start: number, ms: number) => void
-	readonly onDeviceLost?: (reason: string) => void
-	readonly onProgram?: (ratio: number) => void
-	readonly onTimes?: Times
+	readonly effects: (pass: GPURenderPassEncoder) => void
+	readonly mobile: boolean
+	readonly onCompile: (group: string, count: number, start: number, ms: number) => void
+	readonly onDeviceLost: (reason: string) => void
+	readonly onProgram: (ratio: number) => void
+	readonly onTimes: Times
 	readonly watch: Timer
 }
 
@@ -158,17 +163,12 @@ export class Engine {
 		this.frameLayout = parts.layouts.frame
 		this.glass = parts.glass
 		this.meter = parts.meter
-		this.poolScale = options.mobile === true ? 0.25 : 0.32
+		this.poolScale = options.mobile ? 0.25 : 0.32
 		this.shadowLayout = parts.layouts.shadow
-		this.clock = pipe(
-			Option.fromUndefinedOr(options.onTimes),
-			Option.filter(() => device.features.has('timestamp-query')),
-			Option.map(tell => new ChipClock(device, tell))
-		)
-		this.frameBuffer = device.createBuffer({
-			size: this.words.byteLength,
-			usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
-		})
+		this.clock = device.features.has('timestamp-query')
+			? Option.some(new ChipClock(device, options.onTimes))
+			: Option.none()
+		this.frameBuffer = bufferOf(device, Held.Other, GPUBufferUsage.UNIFORM, this.words.byteLength)
 		this.sunlight = new Sunlight(device)
 		this.tear = new Tear(device)
 		const linear: GPUSamplerDescriptor = {magFilter: 'linear', minFilter: 'linear'}
@@ -208,17 +208,15 @@ export class Engine {
 	// Whether the land for this view was here. Otherwise the last picture stays.
 	draw(scenery: Scenery, options: DrawOptions) {
 		const time: number = options.time
-		const state = options.state ?? {}
 		const page = this.page(scenery.paper)
 		const look = this.look(options, page)
-		if (!scenery.step(look.eye[0], look.eye[2], {frame: this.frame, state, time})) return false
+		if (!scenery.step(look.eye[0], look.eye[2], {frame: this.frame, state: options.state, time})) return false
 		const picture = options.picture()
-		const paint = {...picture.colour, ...state}
-		const painted = (paint.style ?? 1) > 0
+		const painted = (picture.colour.style ?? 1) > 0
 		const passes = new Passes(this.device, this.meter, this.clock)
-		this.meter.mark(Step.Encode)
+		this.meter.watch.mark(Step.Encode)
 		this.sunlight.aim(this.frame, look.eye, {cove: scenery.cove, hour: hourOf(options.sky)})
-		this.tell(paint, look, {page, time})
+		this.tell(options, picture.colour, look, page)
 		this.pose(passes, look)
 		this.tread(scenery.heels, time)
 		this.device.queue.writeBuffer(this.frameBuffer, 0, this.words)
@@ -243,25 +241,23 @@ export class Engine {
 
 	private look(options: DrawOptions, page: Page) {
 		const [x, y, z, yaw, pitch, wide] = options.cam
-		const state = options.state ?? {}
 		const aspect = page.width / page.height
-		const angle =
-			(wide > 0 ? wide : Number.clamp(1.2 / aspect, {maximum: 1.39, minimum: 1.04})) * (1 - (state.punch ?? 0))
-		const look = {angle, aspect, eye: [x, y, z], sink: state.sink ?? 0} satisfies Look
-		projectEye({...look, fov: angle, near: state.near, out: this.frame.viewProj, pitch, reach: this.frame.reach, yaw})
-		lightHour(this.frame, hourOf(options.sky), {calm: state.calm === true})
+		const angle = wide * (1 - options.state.punch)
+		const look = {angle, aspect, eye: [x, y, z], sink: options.state.sink} satisfies Look
+		projectEye({...look, fov: angle, out: this.frame.viewProj, pitch, reach: this.frame.reach, yaw})
+		lightHour(this.frame, hourOf(options.sky), {calm: options.state.calm})
 		return look
 	}
 
 	// The fight in the picture's numbers.
-	private tell(paint: RenderStateOptions, look: Look, options: {readonly page: Page; readonly time: number}) {
+	private tell(options: DrawOptions, paint: RenderStateOptions, look: Look, page: Page) {
 		const frame: Frame = this.frame
 		const ebb: Ebb = paint.ebb ?? {radius: 0, x: 0, y: 0, z: 0}
 		const zone: Zone = paint.zone ?? {hole: 0, radius: 0, rim: 0, wash: 0, x: 0, z: 0}
-		const [x, y, z, cloak] = paint.hero ?? [...look.eye, 0]
+		const [x, y, z, cloak] = options.state.hero
 		frame.eye.set(look.eye)
 		frame.time.set([options.time])
-		frame.screen.set([options.page.width, options.page.height])
+		frame.screen.set([page.width, page.height])
 		frame.style.set([paint.style ?? 1])
 		frame.hero.set([x, y, z])
 		frame.cloak.set([cloak])
@@ -310,7 +306,7 @@ export class Engine {
 		if (options.painted) paper.bloom(passes, page)
 		paper.print(passes, page, {
 			over: pass => {
-				this.effects?.(pass)
+				this.effects(pass)
 				options.glass(pass, this.frame.viewProj)
 			},
 			view: this.context.getCurrentTexture().createView()
@@ -333,7 +329,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const opened = yield* openDevice(canvas)
 	const device: GPUDevice = opened.device
 	yield* Effect.promise(() => device.lost).pipe(
-		Effect.map(lost => options.onDeviceLost?.(lost.reason)),
+		Effect.map(lost => options.onDeviceLost(lost.reason)),
 		Effect.forkScoped
 	)
 	const meter = new Meter(device, options.watch)
@@ -348,11 +344,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		frame: layouts.frame,
 		glass,
 		onProgram() {
-			options.onProgram?.(MutableRef.incrementAndGet(ready) / FIGURE_PROGRAMS)
+			options.onProgram(MutableRef.incrementAndGet(ready) / FIGURE_PROGRAMS)
 		},
 		shadow: layouts.shadow
 	})
-	options.onCompile?.('figures', FIGURE_PROGRAMS, compiled, performance.now() - compiled)
+	options.onCompile('figures', FIGURE_PROGRAMS, compiled, performance.now() - compiled)
 	timed('firstPrograms', compiled)
 	return new Engine({
 		...opened,

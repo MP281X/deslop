@@ -9,6 +9,7 @@ import {MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES} from './values.ts'
 
+import {heroOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {KindName} from '#rules/kinds.ts'
@@ -169,7 +170,7 @@ export class Health implements FightEffect {
 	}
 
 	state(frame: Picture) {
-		const self = Array.findFirst(frame.standing, one => one.nth === 0)
+		const self = heroOf(frame.standing)
 		this.tide = pipe(
 			frame.standing,
 			Array.filter(one => one.body.kind.role === 'boss'),
