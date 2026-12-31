@@ -50,7 +50,7 @@ export class Sharpness {
 	}
 }
 
-type Size = {readonly height: number; readonly width: number}
+export type Size = {readonly height: number; readonly width: number}
 export function pixelsOf(
 	shown: Size,
 	options: {readonly density: number; readonly device: Device; readonly scale: number}

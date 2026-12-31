@@ -12,6 +12,15 @@ import {Sheet} from '#menu/sheet.ts'
 import type {Engine} from '#render/engine.ts'
 import type {Land} from '#rules/land.ts'
 
+export type World = {
+	readonly actors: Actors
+	readonly atlas: Atlas
+	readonly brushes: Effect.Success<ReturnType<typeof makeBrushes>>
+	readonly camera: Camera
+	readonly hands: Hands
+	readonly sheet: Sheet
+}
+
 export const running = Effect.fn('Stage.running')(function* (options: {
 	readonly canvas: HTMLCanvasElement
 	readonly engine: Engine
@@ -53,5 +62,5 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 			roster: options.roster,
 			run: options.run
 		})
-	}
+	} satisfies World
 })

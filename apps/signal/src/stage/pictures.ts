@@ -8,7 +8,7 @@ import type {Door} from './door.ts'
 import type {OpeningScreen} from './opening.ts'
 import type {FriendsSession, PlayFocus} from './play.ts'
 import {crowdOf, deedsOf} from './player.ts'
-import type {running} from './running.ts'
+import type {World} from './running.ts'
 import type {Wardrobe} from './wardrobe.ts'
 import {Step} from './watch.ts'
 import type {Watch} from './watch.ts'
@@ -54,7 +54,7 @@ export type PicturesOptions = {
 	readonly run: (effect: Effect.Effect<void>) => void
 	readonly wardrobe: Wardrobe<StretchError>
 	readonly watch: Watch
-	readonly world: Effect.Success<ReturnType<typeof running>>
+	readonly world: World
 }
 
 // What the fight says of this moment.
@@ -90,7 +90,7 @@ export class Pictures {
 	private readonly run: PicturesOptions['run']
 	private readonly wardrobe: PicturesOptions['wardrobe']
 	private readonly watch: PicturesOptions['watch']
-	private readonly world: PicturesOptions['world']
+	private readonly world: World
 	private readonly started = performance.now()
 	private asked = 0
 	private last = performance.now()
