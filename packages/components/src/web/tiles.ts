@@ -73,11 +73,7 @@ export type TileOptions<M> = {
 }
 
 // A mounted wall remembers each fold’s positions until it goes away.
-type Stood = MasonryBox & {readonly index: number}
-const drawings = new WeakMap<
-	Drawn,
-	{readonly first: () => number; readonly places: MutableHashMap.MutableHashMap<number, HashMap.HashMap<string, Stood>>}
->()
+const drawings = new WeakMap<Drawn, MutableHashMap.MutableHashMap<number, HashMap.HashMap<string, MasonryBox>>>()
 
 function tileAt(tile: HTMLElement) {
 	return pipe(tile.dataset['tile'] ?? '', Number.parse, Option.getOrElse(Function.constant(0)))
@@ -122,7 +118,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		const origin = node.getBoundingClientRect().top
 		return Array.map(Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]')), tile => {
 			const box = tile.getBoundingClientRect()
-			return {bottom: box.bottom - origin, tile, top: box.top - origin}
+			return {bottom: box.bottom - origin, column: tile.style.getPropertyValue('--column'), tile, top: box.top - origin}
 		})
 	}
 
@@ -208,10 +204,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			})
 		)
 	}
-	const wall = {
-		first: () => Option.getOrUndefined(state.top)?.at ?? 0,
-		places: MutableHashMap.empty<number, HashMap.HashMap<string, Stood>>()
-	}
+	const wall = MutableHashMap.empty<number, HashMap.HashMap<string, MasonryBox>>()
 	return watch<Drawn>(out => {
 		// Four times as many tiles as stand there now, so all of them are there a few frames after the first screens.
 		function draw() {
@@ -219,9 +212,33 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			drawings.set(next, wall)
 			Queue.offerUnsafe(out, next)
 		}
+		// A live change shifts each column by a different amount. Keep its pictures in shape and slide it back into line as the reader returns to the head or foot.
+		const shifts = MutableHashMap.empty<
+			number,
+			readonly {column: string; distance: number; end: number; start: number}[]
+		>()
+		function clearSlides() {
+			for (const slide of pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
+				node.style.removeProperty(`--column-${slide.column}`)
+			}
+		}
+		function align() {
+			const scroller = scrollerOf(node)
+			const room = scroller.scrollHeight - scroller.clientHeight
+			for (const slide of pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
+				const range = Math.abs(slide.distance) * 3
+				const share = pipe(
+					(scroller.scrollTop - slide.end) / Number.clamp(slide.start - slide.end, {maximum: range, minimum: 1}),
+					Number.min((room - scroller.scrollTop) / Number.clamp(room - slide.start, {maximum: range, minimum: 1})),
+					Number.clamp({maximum: 1, minimum: 0})
+				)
+				node.style.setProperty(`--column-${slide.column}`, `${share * slide.distance}px`)
+			}
+		}
 		function scrolled(event: Event) {
 			if (!(event.target instanceof Node) || !event.target.contains(node)) return
 			state.stood = scrollerOf(node).scrollTop
+			align()
 			remember({moved: false})
 		}
 		function settle() {
@@ -247,13 +264,32 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			if (state.columns > 0 && drawnIn(node) < count) draw()
 		}
 		const changed = new MutationObserver(changes => {
+			// A picture can get its shape without changing the height of the tallest column.
+			if (
+				!Array.some(
+					changes,
+					change =>
+						change.attributeName !== 'style' ||
+						(change.target instanceof HTMLElement &&
+							change.target.hasAttribute('data-tile') &&
+							Predicate.isNotNull(change.oldValue))
+				)
+			) {
+				return
+			}
 			// The first tiles drawn: the page may be on its way to where it was left.
-			if (Array.some(changes, change => Option.exists(Option.fromNullOr(change.oldValue), String.isEmpty))) {
+			if (
+				Array.some(
+					changes,
+					change =>
+						change.attributeName === 'data-foot' && Option.exists(Option.fromNullOr(change.oldValue), String.isEmpty)
+				)
+			) {
 				settle()
 				return
 			}
 			// Other columns: the tile held goes to its line before they are painted, also for whoever scrolls on from there.
-			if (Array.some(changes, change => change.attributeName === 'data-columns')) {
+			if (Array.some(changes, (change: MutationRecord) => change.attributeName === 'data-columns')) {
 				Option.map(state.held, hold => hold.place())
 				state.stood = scrollerOf(node).scrollTop
 				settle()
@@ -261,32 +297,59 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			}
 			// At the top, show the newest arrival instead of following the former first tile.
 			if (state.stood <= 0) {
+				clearSlides()
+				MutableHashMap.remove(shifts, state.columns)
 				scrollerOf(node).scrollTop = 0
 			} else if (node.dataset['foot'] !== '0' && !holding() && node.clientWidth === state.drawnAt) {
 				// One that came or went moves the others, each its own way: the page goes along with the middle one of those in view, so that together they move least.
 				const scroller = scrollerOf(node)
 				const origin = node.getBoundingClientRect().top
 				const above = state.stood - (origin - edge() + scroller.scrollTop)
-				const moves = pipe(
+				const visible = Array.filter(
 					state.positions,
-					Array.filter(
-						position =>
-							position.tile.isConnected && position.bottom - above > 1 && position.top < above + scroller.clientHeight
-					),
+					position =>
+						position.tile.isConnected && position.bottom - above > 1 && position.top < above + scroller.clientHeight
+				)
+				const moves = pipe(
+					visible,
 					Array.map(position => position.tile.getBoundingClientRect().top - origin - position.top),
 					Array.sort(Order.Number)
 				)
-				// From where it stood, as the browser has already cut it to a shorter page.
-				scroller.scrollTop = pipe(
-					moves,
-					Array.get(Math.floor(moves.length / 2)),
-					Option.match({onNone: Function.constant(state.stood), onSome: Number.sum(state.stood)})
-				)
+				const by = moves[Math.floor(moves.length / 2)] ?? 0
+				scroller.scrollTop = state.stood + by
+				if (Array.some(moves, move => Math.abs(move) >= 1)) {
+					const lead = node.querySelector('[data-tile="0"]')?.getBoundingClientRect().height ?? 0
+					const slides = pipe(
+						visible,
+						Array.filter(
+							position =>
+								position.column === position.tile.style.getPropertyValue('--column') && tileAt(position.tile) > 0
+						),
+						Array.dedupeWith((a, b) => a.column === b.column),
+						Array.map(position => ({
+							column: position.column,
+							distance: scroller.scrollTop - state.stood + position.top - position.tile.offsetTop,
+							end: position.column === '0' || position.column === '1' ? lead : 0,
+							start: scroller.scrollTop
+						}))
+					)
+					clearSlides()
+					MutableHashMap.set(
+						shifts,
+						state.columns,
+						Array.filter(slides, slide => Math.abs(slide.distance) >= 1)
+					)
+					align()
+				}
 				state.stood = scroller.scrollTop
 			}
 			settle()
 		})
-		changed.observe(node, {attributeFilter: ['data-columns', 'data-count', 'data-foot'], attributeOldValue: true})
+		changed.observe(node, {
+			attributeFilter: ['data-columns', 'data-count', 'data-foot', 'style'],
+			attributeOldValue: true,
+			subtree: true
+		})
 		function focusIn(event: FocusEvent) {
 			// Focus that left stays where it went, also once that is gone.
 			if (!(event.target instanceof HTMLElement && node.contains(event.target))) {
@@ -315,7 +378,9 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			state.drawnAt = node.clientWidth
 			state.positions = measureTiles()
 			if (state.columns !== fits) {
+				clearSlides()
 				state.columns = fits
+				align()
 				draw()
 			}
 			Option.getOrUndefined(state.held)?.stop()
@@ -490,34 +555,18 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 	const placed = byColumns((drawn, rows) => {
 		const wall = drawings.get(drawn)
 		const before = Predicate.isUndefined(wall)
-			? Option.none<HashMap.HashMap<string, Stood>>()
-			: MutableHashMap.get(wall.places, drawn.columns)
+			? Option.none<HashMap.HashMap<string, MasonryBox>>()
+			: MutableHashMap.get(wall, drawn.columns)
 		const keys = Array.zipWith(rows, shapes, (row, shape) => `${row.id}:${Option.getOrUndefined(shape)}`)
 		const prior = Array.map(keys, key => Option.flatMap(before, HashMap.get(key)))
-		// Only a change above the reading line can move it. Otherwise close a gap below it.
-		const first = wall?.first() ?? 0
-		const above = pipe(
-			prior,
-			Array.take(first),
-			Array.some((place, index) => !Option.exists(place, old => old.index === index))
-		)
-		const boxes = masonry(shapes, {columns: drawn.columns, first: above ? first : 0, gap: MASONRY_GAP.square, prior})
-		return {
-			boxes,
-			foot: masonryFoot(boxes),
-			positions: HashMap.fromIterable(
-				Array.zip(
-					keys,
-					Array.map(boxes, (box, index) => ({...box, index}))
-				)
-			)
-		}
+		const boxes = masonry(shapes, {columns: drawn.columns, gap: MASONRY_GAP.square, prior})
+		return {boxes, foot: masonryFoot(boxes), positions: HashMap.fromIterable(Array.zip(keys, boxes))}
 	})
 	return (drawn, rows) => {
 		const page = drawn.tiles === 0 ? {boxes: [], foot: shapes.length, positions: undefined} : placed(drawn, rows)
 		const wall = drawings.get(drawn)
 		if (Predicate.isNotUndefined(wall) && Predicate.isNotUndefined(page.positions)) {
-			MutableHashMap.set(wall.places, drawn.columns, page.positions)
+			MutableHashMap.set(wall, drawn.columns, page.positions)
 		}
 		return {
 			count: shapes.length,
@@ -532,7 +581,8 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 						'--column': `${box.column}`,
 						'--height': `${box.height}`,
 						'--span': `${box.span}`,
-						'--top': `${box.top}`
+						'--top': `${box.top}`,
+						transform: box.span === 1 ? `translateY(var(--column-${box.column}, 0px))` : 'none'
 					},
 					wide: box.span / drawn.columns
 				}))

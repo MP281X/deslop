@@ -46,12 +46,7 @@ function put(
 // Each picture in its own shape, the newest two columns wide with the next ones beside it, in at least three columns. The rest are dealt from the oldest up and stand from the foot up, so a new one leaves every older one where it is.
 export function masonry(
 	shapes: readonly Option.Option<number>[],
-	wall: {
-		readonly columns: number
-		readonly first?: number
-		readonly gap: number
-		readonly prior?: readonly Option.Option<MasonryBox & {readonly index: number}>[]
-	}
+	wall: {readonly columns: number; readonly gap: number; readonly prior?: readonly Option.Option<MasonryBox>[]}
 ): readonly MasonryBox[] {
 	return Array.match(shapes, {
 		onEmpty: Array.empty,
@@ -63,15 +58,15 @@ export function masonry(
 				shape => 1 / Option.match(shape, {onNone: () => PLAIN.tile, onSome: Number.clamp(SHAPES)})
 			)
 			const empty: readonly Column[] = Array.makeBy(wall.columns, at => ({at, top: 0}))
-			function underLead(height: number) {
-				return Array.map(empty, column => (column.at < 2 ? {...column, top: height + wall.gap} : column))
-			}
-			const [heads, near] = Array.mapAccum(heights, underLead(large), (columns: readonly Column[], height) =>
-				put(columns, {
-					gap: wall.gap,
-					height,
-					on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
-				})
+			const [heads, near] = Array.mapAccum(
+				heights,
+				Array.map(empty, column => (column.at < 2 ? {...column, top: large + wall.gap} : column)),
+				(columns: readonly Column[], height) =>
+					put(columns, {
+						gap: wall.gap,
+						height,
+						on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
+					})
 			)
 			const beside = Array.getSomes(near)
 			const [feet, up] = Array.mapAccum(
@@ -90,60 +85,15 @@ export function masonry(
 			)
 			const dealt = Array.reverse(Array.getSomes(up))
 			if (Predicate.isNotUndefined(wall.prior) && Array.some(wall.prior, Option.isSome)) {
-				const first = wall.first ?? 0
-				const priorLead = Option.getOrUndefined(wall.prior[0])
-				const initial = priorLead?.span === 2 ? priorLead.height : large
-				const tiles = Array.map([...beside, ...dealt], (box, index) => {
-					const old = Option.getOrUndefined(wall.prior?.[Number.increment(index)] ?? Option.none())
-					const kept = old?.column === box.column && old.span === 1
-					return {
-						anchor: kept && old.index >= first ? Option.some(old.top) : Option.none<number>(),
-						column: box.column,
-						height: kept ? old.height : box.height,
-						index
-					}
-				})
-				// Stop at the reading line in each column. Only the pictures above it share a change.
-				const groups = Array.groupBy(tiles, tile => `${tile.column}`)
-				const bands = Array.map(empty, column => {
-					const group = groups[`${column.at}`] ?? []
-					const prefix = Array.takeWhile(group, tile => Option.isNone(tile.anchor))
-					const height = Number.sumAll(Array.map(prefix, Struct.get('height')))
-					const under = column.at < 2 ? initial + wall.gap : 0
-					const end = Option.getOrUndefined(group[prefix.length]?.anchor ?? Option.none<number>())
-					return {
-						count: prefix.length,
-						height,
-						last: Array.last(prefix),
-						shift: Predicate.isUndefined(end) ? 0 : under + height + prefix.length * wall.gap - end
-					}
-				})
-				// When nothing else fits above the reader under the two-wide picture, its height alone sets the shift.
-				const shift = Number.sumAll(Array.map(bands, Struct.get('shift'))) / wall.columns
-				const lead = pipe(
-					bands,
-					Array.take(2),
-					Array.findFirst(band => first > 0 && band.count === 0),
-					Option.match({
-						onNone: () => initial,
-						onSome: band => Number.clamp(initial + shift - band.shift, {maximum: 3.2, minimum: 1})
-					})
-				)
-				const scales = Array.map(bands, (band, column) => {
-					const extra = column < 2 ? initial - lead : 0
-					return first === 0 || band.height === 0 ? 1 : 1 + (shift - band.shift + extra) / band.height
-				})
-				const [, packed] = Array.mapAccum(tiles, underLead(lead), (filled: readonly Column[], tile) =>
-					put(filled, {
+				const [, packed] = Array.mapAccum(dealt, heads, (filled, box, index) => {
+					const old = Option.getOrUndefined(wall.prior?.[Number.increment(index + beside.length)] ?? Option.none())
+					return put(filled, {
 						gap: wall.gap,
-						// Bound the result, not each adjustment: a run of arrivals must not shrink a picture to a line.
-						height: Option.exists(bands[tile.column]?.last ?? Option.none(), last => tile.index <= last.index)
-							? Number.clamp(tile.height * (scales[tile.column] ?? 1), {maximum: 2.4, minimum: 0.35})
-							: tile.height,
-						on: Array.get(filled, tile.column)
+						height: old?.column === box.column && old.span === 1 ? old.height : box.height,
+						on: Array.get(filled, box.column)
 					})
-				)
-				return [{column: 0, height: lead, span: 2, top: 0}, ...Array.getSomes(packed)]
+				})
+				return [{column: 0, height: large, span: 2, top: 0}, ...beside, ...Array.getSomes(packed)]
 			}
 			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
 			const columns = Array.zipWith(heads, feet, (head, foot) => ({
