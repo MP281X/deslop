@@ -13,33 +13,19 @@ import {VALUES} from './values.ts'
 
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
+import {packed} from '#render/programs.ts'
 import {Shader} from '#render/shader.ts'
 
-export const makeProgram = Effect.fnUntraced(function* (engine: Engine, pen: Pen, prints: Prints, ground: Ground) {
+export const makeStrokes = Effect.fnUntraced(function* (engine: Engine, pen: Pen, prints: Prints, ground: Ground) {
 	const queue: GPUQueue = engine.device.queue
 	const drawn = new Shader(engine.device, 'Fight strokes', common + strokes)
 	const dyes = new Float32Array(VALUES.dyes.length * 4)
 	const [layer, print, press] = yield* Effect.all(
 		[
 			makeLayer(engine, {
-				blend: {
-					alpha: {dstFactor: 'one', srcFactor: 'zero'},
-					color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
-				},
 				drawn,
-				fragment: 'markInk',
 				indices: pen.indices,
-				label: 'Fight strokes',
-				layout: {
-					arrayStride: STRIDE * 4,
-					attributes: [
-						{format: 'float32x4', offset: 0, shaderLocation: 0},
-						{format: 'float32x2', offset: 16, shaderLocation: 1},
-						{format: 'float32x2', offset: 24, shaderLocation: 2},
-						{format: 'float32x4', offset: 32, shaderLocation: 3}
-					]
-				},
-				vertex: 'mark',
+				program: {buffers: [packed([4, 2, 2, 4])], fragment: 'markInk', onto: 'inked', vertex: 'mark'},
 				vertices: pen.vertices,
 				words: dyes
 			}),

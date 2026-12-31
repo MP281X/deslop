@@ -1,6 +1,6 @@
 // Every program the world is drawn with. All land, whatever its biome or structure, goes through these: a new one brings
 // meshes, stamps and numbers, never a program.
-import {Array, Effect, Fiber, Predicate, Record, Schema} from 'effect'
+import {Array, Effect, Fiber, Number, Predicate, Record, Schema} from 'effect'
 
 import type {Engine, GlassPassInfo} from './engine.ts'
 import type {Shader} from './shader.ts'
@@ -24,30 +24,53 @@ const OVER = {
 	alpha: {dstFactor: 'one-minus-src-alpha', srcFactor: 'one'},
 	color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
 } as const satisfies GPUBlendState
+// Its colour is already mixed with how much there is of it.
+const MIXED = {
+	alpha: {dstFactor: 'one-minus-src-alpha', srcFactor: 'one'},
+	color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'one'}
+} as const satisfies GPUBlendState
+// Over the finished picture, whose own cover stays: ink, and what a mark leaves of what lies under it.
+const INKED = {
+	alpha: {dstFactor: 'one', srcFactor: 'zero'},
+	color: {dstFactor: 'one-minus-src-alpha', srcFactor: 'src-alpha'}
+} as const satisfies GPUBlendState
+const PRESSED = {
+	alpha: {dstFactor: 'one', srcFactor: 'zero'},
+	color: {dstFactor: 'src-alpha', srcFactor: 'one'}
+} as const satisfies GPUBlendState
 // Whichever covers less.
 const LEAST = {
 	alpha: {dstFactor: 'one', operation: 'min', srcFactor: 'one'},
 	color: {}
 } as const satisfies GPUBlendState
 
+const FLOATS = ['float32', 'float32x2', 'float32x3', 'float32x4'] as const
+
 // What a picture is mixed from, by `Sheet` in common.wgsl: colour, marks, detail, metres and dye.
 export const SHEET = ['rgba8unorm', 'rgba8unorm', 'rgba8unorm', 'r32float', 'r32uint'] as const
 
-// Rows of four numbers, as many as the shader names.
-function rows(count: number, first: number, stepMode: GPUVertexStepMode) {
+// Numbers side by side: how many each part has, as many parts as the shader names.
+export function packed(parts: readonly number[], stepMode: GPUVertexStepMode = 'vertex', first = 0) {
 	return {
-		arrayStride: 16 * count,
-		attributes: Array.makeBy(count, i => ({format: 'float32x4', offset: 16 * i, shaderLocation: first + i})),
+		arrayStride: 4 * Number.sumAll(parts),
+		attributes: Array.map(parts, (part, i) => ({
+			format: FLOATS[Number.decrement(part)] ?? 'float32',
+			offset: 4 * Number.sumAll(Array.take(parts, i)),
+			shaderLocation: first + i
+		})),
 		stepMode
 	} satisfies GPUVertexBufferLayout
 }
-const STAMP = rows(3, 4, 'instance')
-const PLOT = rows(4, 0, 'vertex')
-const EDGE = rows(2, 0, 'instance')
-const EMITTER = rows(1, 0, 'instance')
+const STAMP = packed([4, 4, 4], 'instance', 4)
+const PLOT = packed([4, 4, 4, 4])
+const EDGE = packed([4, 4], 'instance')
+const EMITTER = packed([4], 'instance')
 
 function sheet(first: Partial<GPUColorTargetState>, others: Partial<GPUColorTargetState> = first) {
 	return Array.map(SHEET, (format, i) => ({format, ...(i === 0 ? first : others)}))
+}
+function printed(target: Partial<GPUColorTargetState> = {}) {
+	return (glass: GPUTextureFormat) => [{format: glass, ...target}]
 }
 // Onto what a program draws, and how it lies over what is there. `glass` is the format of the picture itself.
 const ONTO = {
@@ -61,15 +84,18 @@ const ONTO = {
 		writes: false
 	},
 	// The finished picture or the pool's, in one colour.
-	glass: {compare: 'less-equal', targets: (glass: GPUTextureFormat) => [{format: glass}], writes: true},
-	glassSeed: {
-		compare: 'less-equal',
-		targets: (glass: GPUTextureFormat) => [{format: glass, writeMask: 0}],
-		writes: true
-	},
+	glass: {compare: 'less-equal', targets: printed(), writes: true},
+	glassSeed: {compare: 'less-equal', targets: printed({writeMask: 0}), writes: true},
+	// The finished picture: marks on its ground, strokes in its air, ropes, and what is written on the glass itself.
+	inked: {compare: 'less-equal', targets: printed({blend: INKED}), writes: false},
+	label: {compare: 'always', targets: printed({blend: MIXED}), writes: false},
 	// Strokes and spray over the finished paint.
 	over: {compare: 'less-equal', targets: () => sheet({blend: OVER}, {writeMask: 0}), writes: false},
+	// The whole glass at once.
+	page: {compare: 'always', targets: printed(), writes: false},
 	paint: {compare: 'less-equal', targets: () => sheet({}), writes: true},
+	pressed: {compare: 'less-equal', targets: printed({blend: PRESSED}), writes: false},
+	rope: {compare: 'less-equal', targets: printed({blend: MIXED}), writes: false},
 	// Only its depth, so that what lies behind is never painted.
 	seed: {compare: 'less-equal', targets: () => sheet({writeMask: 0}), writes: true},
 	// Where its seed has already settled what is in front.

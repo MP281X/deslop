@@ -3,16 +3,14 @@ import {Effect} from 'effect'
 
 import type {Engine} from '#render/engine.ts'
 import {Held} from '#render/meter.ts'
+import {makeProgram} from '#render/programs.ts'
+import type {ProgramOptions} from '#render/programs.ts'
 import type {Shader} from '#render/shader.ts'
 
 export type Layer = {
-	readonly blend: GPUBlendState
 	readonly drawn: Shader
-	readonly fragment: string
 	readonly indices: Uint16Array
-	readonly label: string
-	readonly layout: GPUVertexBufferLayout
-	readonly vertex: string
+	readonly program: ProgramOptions
 	readonly vertices: Float32Array
 	readonly words: Float32Array<ArrayBuffer>
 }
@@ -26,14 +24,10 @@ export const makeLayer = Effect.fnUntraced(function* (engine: Engine, layer: Lay
 	const group = device.createBindGroupLayout({
 		entries: [{binding: 0, buffer: {}, visibility: GPUShaderStage.VERTEX + GPUShaderStage.FRAGMENT}]
 	})
-	const program = yield* Effect.promise(() =>
-		device.createRenderPipelineAsync({
-			depthStencil: {depthCompare: 'less-equal', depthWriteEnabled: false, format: engine.glass.depthFormat},
-			fragment: {...layer.drawn.stage(layer.fragment), targets: [{blend: layer.blend, format: engine.glass.format}]},
-			label: layer.label,
-			layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, group]}),
-			vertex: {...layer.drawn.stage(layer.vertex), buffers: [layer.layout]}
-		})
+	const program = yield* makeProgram(
+		{device, glass: engine.glass, shader: layer.drawn},
+		layer.program,
+		device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, group]})
 	)
 	const vertices = hold(device, layer.vertices.byteLength, GPUBufferUsage.VERTEX)
 	const indices = hold(device, layer.indices.byteLength, GPUBufferUsage.INDEX)

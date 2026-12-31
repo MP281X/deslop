@@ -5,6 +5,7 @@ import type {GpuPass} from './chip-clock.ts'
 import type {Engine} from './engine.ts'
 import {Held} from './meter.ts'
 import type {Passes} from './passes.ts'
+import {makeProgram} from './programs.ts'
 import type {Shader} from './shader.ts'
 
 function read(binding: number, sampleType: GPUTextureSampleType = 'float') {
@@ -20,23 +21,19 @@ export const buildPrint = Effect.fn('World.buildPrint')(function* (engine: Engin
 	const record = device.createBindGroupLayout({
 		entries: [read(0), read(1), read(3), read(4), read(5, 'unfilterable-float'), read(6), read(7, 'uint')]
 	})
-	const vertex = shader.stage('domeVertex')
 	return yield* Effect.all(
 		{
 			bloom: Effect.promise(() =>
 				device.createRenderPipelineAsync({
 					fragment: {...shader.stage('bleed'), targets: [{format: 'rgba8unorm'}]},
 					layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, bright]}),
-					vertex
+					vertex: shader.stage('domeVertex')
 				})
 			),
-			print: Effect.promise(() =>
-				device.createRenderPipelineAsync({
-					depthStencil: {depthCompare: 'always', depthWriteEnabled: false, format: engine.glass.depthFormat},
-					fragment: {...shader.stage('impression'), targets: [{format: engine.glass.format}]},
-					layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, record]}),
-					vertex
-				})
+			print: makeProgram(
+				{device, glass: engine.glass, shader},
+				{buffers: [], fragment: 'impression', onto: 'page', vertex: 'domeVertex'},
+				device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, record]})
 			)
 		},
 		{concurrency: 'unbounded'}
