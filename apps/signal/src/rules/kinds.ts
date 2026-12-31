@@ -18,6 +18,8 @@ import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS, SPENT} from './motions
 import type {Tape} from './tape.ts'
 import {TornMind} from './torn-mind.ts'
 
+// An enemy gives way more than the hero to a light blow, and is pushed a little less far.
+const FOE_GIVES = {bends: {hurt: 1.4}, jab: {gives: 1.35}, thrust: {gives: 0.92}}
 const WALKER = {glides: false, runs: false, stout: false}
 // One of many: another takes its place as soon as somebody new comes.
 const GUARD = {away: 0, leash: 12, role: 'guard'} as const
@@ -36,7 +38,7 @@ export const ENEMY_KINDS = [
 		balance: 1,
 		build: FOE,
 		carry: FOE_CARRY,
-		handling: handlingOf(),
+		handling: handlingOf(FOE_GIVES),
 		life: 1,
 		mind: (me, table, dice) =>
 			new FoeMind(me, table, dice, {
@@ -69,7 +71,7 @@ export const ENEMY_KINDS = [
 		balance: 1.3,
 		build: CAGED,
 		carry: CAGED_CARRY,
-		handling: handlingOf({move: {tired: 7}}),
+		handling: handlingOf({...FOE_GIVES, move: {tired: 7}}),
 		life: 1.3,
 		mind: (me, table, dice) =>
 			new CagedMind(me, table, dice, {
@@ -101,7 +103,7 @@ export const ENEMY_KINDS = [
 		balance: 1.3,
 		build: HALF,
 		carry: HALF_CARRY,
-		handling: handlingOf(),
+		handling: handlingOf(FOE_GIVES),
 		life: 1.4,
 		mind: (me, table, dice) =>
 			new HalfMind(me, table, dice, {
@@ -134,7 +136,7 @@ export const ENEMY_KINDS = [
 		build: TORN,
 		carry: TORN_CARRY,
 		glides: true,
-		handling: handlingOf({move: {against: 34, tired: 34}}),
+		handling: handlingOf({...FOE_GIVES, move: {against: 34, tired: 34}}),
 		life: 1.4,
 		mind: (me, table, dice) =>
 			new TornMind(me, table, dice, {
@@ -169,7 +171,7 @@ export const ENEMY_KINDS = [
 		balance: 1.625,
 		build: DOORMAN,
 		carry: DOORMAN_CARRY,
-		handling: handlingOf(),
+		handling: handlingOf(FOE_GIVES),
 		life: 3.97,
 		mind: (me, table, dice) =>
 			new GateMind(me, table, dice, {

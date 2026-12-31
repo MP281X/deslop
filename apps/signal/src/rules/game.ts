@@ -25,7 +25,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_97, 0x3d_91_c4_29] as const
+const RULES = [0x3b_91_c4_29, 0x58_0e_d2_6d] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace).
 const COURT = 12.6
@@ -54,12 +54,9 @@ const ROUND = Array.makeBy(12, nth => (nth % 2 === 0 ? 1 : -1) * Math.ceil(nth /
 // a moment. Nobody comes: he gets up by himself, some way off. All down: all get up where it was last calm.
 export const AID = {hold: 180, immune: 240, max: 25, min: 15, radius: 1.5, wait: 600, wipe: 240} as const
 
-export function gamePage(page: Float64Array) {
-	return page.subarray(-2)[0] === RULES[0]
-}
-
 export function currentRules(page: Float64Array) {
-	return gamePage(page) && page[Number.decrement(page.length)] === RULES[1]
+	const [layout, rules] = page.subarray(-2)
+	return layout === RULES[0] && rules === RULES[1]
 }
 
 type Spot = {readonly x: number; readonly y: number; readonly z: number}
@@ -283,7 +280,7 @@ export class Game {
 	}
 
 	private steep(x: number, z: number, y: number, limit: number) {
-		const most = (this.land.slick(x, z, y) ? 0.65 : limit) * 0.6
+		const most = limit * 0.6
 		return !(
 			exactHypot(
 				this.land.floor(x + 0.3, z, y) - this.land.floor(x - 0.3, z, y),

@@ -9,8 +9,8 @@ import type {OpeningScreen} from './opening.ts'
 import type {FriendsSession, PlayFocus} from './play.ts'
 import {crowdOf, deedsOf} from './player.ts'
 import type {World} from './running.ts'
+import {Step} from './steps.ts'
 import type {Wardrobe} from './wardrobe.ts'
-import {Step} from './watch.ts'
 import type {Watch} from './watch.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
@@ -336,7 +336,6 @@ export class Pictures {
 			onNone: () => ({}),
 			onSome: fx =>
 				fx.update({
-					aspect: this.canvas.element.width / this.canvas.element.height,
 					calm: this.calm.matches,
 					cam,
 					environment,

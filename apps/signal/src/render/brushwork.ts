@@ -1,27 +1,25 @@
 import {Array, Effect} from 'effect'
 
 import {Held} from './meter.ts'
-import type {Levels} from './nib-worker.ts'
+import type {Levels, NibWork} from './nib-worker.ts'
 
-export const synthesize = Effect.fn('Brushwork.synthesize')(function* (plate: ArrayBuffer = new ArrayBuffer(0)) {
-	return yield* Effect.callback<Levels>(resume => {
-		const worker = new Worker(new URL('nib-worker.ts', import.meta.url), {type: 'module'})
-		worker.addEventListener('message', (event: MessageEvent<Levels>) => {
-			worker.terminate()
-			resume(Effect.succeed(event.data))
+import {hire} from '#stretch/workers.ts'
+
+export const synthesize = Effect.fn('Brushwork.synthesize')((plate: ArrayBuffer = new ArrayBuffer(0)) =>
+	Effect.callback<Levels>(resume => {
+		const worker = hire<NibWork>(new Worker(new URL('nib-worker.ts', import.meta.url), {type: 'module'}), {
+			answers: levels => {
+				worker.terminate()
+				resume(Effect.succeed(levels))
+			},
+			fails: reason => {
+				resume(Effect.die(`Brush worker failed: ${reason}`))
+			}
 		})
-		worker.addEventListener('error', event => {
-			worker.terminate()
-			resume(Effect.die(event.message))
-		})
-		worker.addEventListener('messageerror', () => {
-			worker.terminate()
-			resume(Effect.die('Invalid brush data'))
-		})
-		worker.postMessage(plate, {transfer: [plate]})
-		return Effect.sync(() => worker.terminate())
+		worker.send(plate, [plate])
+		return Effect.sync(worker.terminate)
 	})
-})
+)
 
 export function brushwork(device: GPUDevice, levels: Levels) {
 	const texture = device.createTexture({

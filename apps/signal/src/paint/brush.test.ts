@@ -1,12 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
 import {Brush} from './brush.ts'
+import {Edges} from './edges.ts'
 
 import {f32} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 it('retains a short stroke, rebounds behind the moving feet and settles', () => {
-	const brush = new Brush()
+	const brush = new Brush({edges: new Edges()})
 	const pieces = new Float32Array(204)
 	const tip = new Vec(3, 0.2, 4)
 	brush.touch(1, pieces, tip, 0)

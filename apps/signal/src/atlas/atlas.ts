@@ -5,6 +5,7 @@ import {SEAL_HALF, SEAL_SIZE, exploredSeals, layoutSeals, makeSealStamps, pickCl
 import type {PlacedSeal, SealStamps} from './seals.ts'
 import {Trail, address} from './trail.ts'
 import type {Request, Footprint} from './trail.ts'
+import type {AtlasWork} from './worker.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
 import type {Standing} from '#hands/subject.ts'
@@ -17,6 +18,7 @@ import type {Country} from '#rules/country.ts'
 import {clamp, forRange, smaller, larger} from '#rules/math.ts'
 import {FIELD} from '#rules/watershed.ts'
 import {FRIENDS} from '#rules/wire.ts'
+import {hire} from '#stretch/workers.ts'
 import {Workshop} from '#stretch/workshop.ts'
 
 const SEPIA = '#463329'
@@ -101,18 +103,16 @@ export class Atlas {
 	private readonly country: Option.Option<Country>
 	private readonly parcel: ArrayBuffer
 	private readonly run: (effect: Effect.Effect<void>) => void
-	private readonly workshop = new Workshop(fails => {
-		const worker = new Worker(new URL('worker.ts', import.meta.url), {type: 'module'})
-		worker.addEventListener('message', (event: MessageEvent<ImageBitmap>) => {
-			this.receive(event.data)
-		})
-		for (const name of ['error', 'messageerror'] as const) {
-			worker.addEventListener(name, () => {
+	private readonly workshop = new Workshop<AtlasWork>(fails => {
+		const worker = hire<AtlasWork>(new Worker(new URL('worker.ts', import.meta.url), {type: 'module'}), {
+			answers: bitmap => {
+				this.receive(bitmap)
+			},
+			fails: () => {
 				fails(performance.now())
-			})
-		}
-		// oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated worker, not a window.
-		worker.postMessage(this.parcel)
+			}
+		})
+		worker.send(this.parcel, [])
 		return worker
 	})
 	// The one page being painted.
@@ -364,10 +364,7 @@ export class Atlas {
 		g.restore()
 	}
 	private ask(request: Request) {
-		this.workshop.ask(address(request.i, request.j), performance.now(), worker => {
-			// oxlint-disable-next-line unicorn/require-post-message-target-origin -- Dedicated worker, not a window.
-			worker.postMessage(request)
-		})
+		this.workshop.ask(address(request.i, request.j), performance.now(), request)
 	}
 	private receive(bitmap: ImageBitmap) {
 		Option.map(this.asked, request => {

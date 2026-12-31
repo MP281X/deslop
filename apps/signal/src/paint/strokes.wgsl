@@ -34,13 +34,11 @@ fn scumble(q:vec2f,d:f32,dark:f32)->f32{
  let wash=mix(marks,.19,smoothstep(1.,3.,footprint));
  return fine+coarse*weight*tone*(.095+.59*wash);
 }
-fn dye(k:u32)->vec3f{
- switch k&7u{case 0u:{return vec3f(.045,.032,.072);}case 1u:{return vec3f(1.,.958,.852);}case 2u:{return vec3f(1.,.235,.066);}case 3u:{return vec3f(.56,.062,.075);}case 4u:{return vec3f(.40,.30,.50);}case 5u:{return vec3f(1.,.70,.28);}case 6u:{return vec3f(1.,1.,.985);}default:{return vec3f(.17,.10,.20);}}
-}
+@group(1) @binding(0) var<uniform> dyes:array<vec4f,8>;
 // Codes 8 and 9 are its owner's own colour and the dark of it; nobody's is an enemy's red and wine.
 fn owned(k:u32,own:f32)->vec3f{
- if(k<8u){return dye(k);}
- if(own<=0.){return dye(k-6u);}
+ if(k<8u){return dyes[k].rgb;}
+ if(own<=0.){return dyes[k-6u].rgb;}
  let c=ownerColour(u32(own));return select(c*vec3f(.50,.44,.54)+vec3f(.02,.0,.03),c,k==8u);
 }
 struct Mark{@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) wear:vec2f,@location(2) @interpolate(flat) k:vec4f}
@@ -61,7 +59,7 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
  let wob=noise4(vec2f(u*11.+seed*37.,sign(v)*9.+seed*13.));
  let fine=noise4(vec2f(u*34.+seed*17.,v*7.+seed*5.));
  // One continuous silhouette: wear fades the whole cut, never isolated pixels.
- if(kind==1u||kind==2u||(code&2048u)!=0u){
+ if(kind==1u||kind==2u){
   let t=i.wear.y;
   let y=v+hand(u*158.,seed,reach).drift*g;
   let aa=min(.24,g*.75);
@@ -129,7 +127,7 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
 // The figure itself in flat ink, with a warning rim or sinking into a pool.
 struct Print{lit:vec4f,dark:vec4f,pull:vec4f,how:vec4f} // how: kind, amount, seed, width
 @group(1) @binding(0) var<uniform> o:Print;
-struct Skin{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f,@location(2) a:f32}
+struct Skin{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) n:vec3f}
 fn stand(p0:vec3f)->vec3f{
  var p=p0;
  if(o.how.x==3.){ // it sinks into its own pool
@@ -140,33 +138,33 @@ fn stand(p0:vec3f)->vec3f{
  return p;
 }
 @vertex fn flat_(@location(0) p0:vec3f,@location(1) n:vec4f)->Skin{
- var p=stand(p0);var a=0.;
+ let p=stand(p0);
  let c=depthLift(p,p+normalize(frame.eye.xyz-p)*o.how.w);
- return Skin(c,p,n.xyz,a);
+ return Skin(c,p,n.xyz);
 }
 @fragment fn flatInk(i:Skin)->@location(0) vec4f{
  let n=normalize(i.n);let v=normalize(frame.eye.xyz-i.w);
  if(o.how.x==2.){ // ink creeps over it from below
   let q=noise4(vec2f((i.w.x+i.w.z)*8.,i.w.y*4.)).r*.65+noise4(vec2f((i.w.x-i.w.z)*27.,i.w.y*13.)).g*.35;
   if(q+(i.w.y-o.pull.y)*.16>o.how.y*1.45){discard;}
-  return vec4f(dye(0u),1.);
+  return vec4f(o.lit.rgb,1.);
  }
- if(o.how.x==3.){let r=smoothstep(.55,.62,noise4(i.w.xz*9.).r+.2*n.y);return vec4f(mix(dye(0u),dye(7u),r),1.);}
- if(o.how.x==5.){if(o.pull.w>0.&&distance(i.w,o.pull.xyz)>o.pull.w*(.62+.75*noise4(i.w.xy*11.+i.w.z*7.+o.how.z*31.).r)){discard;}let k=dot(n,normalize(frame.sun.xyz+v*.9))+.30*(noise4(i.w.xy*17.+i.w.z*9.).r-.5);
-  let stroke=pencil(i.w.y*129.,(k+.11)/max(.001,fwidth(k)),distance(frame.eye.xyz,i.w),o.how.z,1.);
-  return vec4f(mix(o.dark.rgb,o.lit.rgb,smoothstep(-.12,-.09,k)*(1.-stroke)),1.);}
- return vec4f(o.dark.rgb,1.);
+ if(o.how.x==3.){let r=smoothstep(.55,.62,noise4(i.w.xz*9.).r+.2*n.y);return vec4f(mix(o.lit.rgb,o.dark.rgb,r),1.);}
+ // struck
+ if(o.pull.w>0.&&distance(i.w,o.pull.xyz)>o.pull.w*(.62+.75*noise4(i.w.xy*11.+i.w.z*7.+o.how.z*31.).r)){discard;}
+ let k=dot(n,normalize(frame.sun.xyz+v*.9))+.30*(noise4(i.w.xy*17.+i.w.z*9.).r-.5);
+ let stroke=pencil(i.w.y*129.,(k+.11)/max(.001,fwidth(k)),distance(frame.eye.xyz,i.w),o.how.z,1.);
+ return vec4f(mix(o.dark.rgb,o.lit.rgb,smoothstep(-.12,-.09,k)*(1.-stroke)),1.);
 }
-@vertex fn rim(@location(0) p0:vec3f,@location(1) n:vec4f,@location(2) h:vec4f)->Skin{
+@vertex fn rim(@location(0) p0:vec3f,@location(2) h:vec4f)->@builtin(position) vec4f{
  let p=stand(p0);let P=frame.viewProj*vec4f(p,1.);let Q=frame.viewProj*vec4f(p+h.xyz*.02,1.);
  let s=(Q.xy*P.w-P.xy*Q.w)*frame.screen.xy;let d=distance(frame.eye.xyz,p);
  // Keep an unbroken warning core. The outer lip takes the same
  // pressure as every crease, not a second animated noise pattern.
  let stroke=hand((p.y+.39*p.x+.26*p.z)*93.,o.how.z,d);
  let w=o.how.w*max(.64,stroke.width)*max(h.w,.6);
- return Skin(P+vec4f(s/max(length(s),1e-5)*w*2./frame.screen.xy*P.w,.0004*P.w,0.),p,n.xyz,stroke.load);
+ return P+vec4f(s/max(length(s),1e-5)*w*2./frame.screen.xy*P.w,.0004*P.w,0.);
 }
-@fragment fn rimInk(i:Skin)->@location(0) vec4f{
- if(i.a<o.how.y){discard;}
+@fragment fn rimInk()->@location(0) vec4f{
  return vec4f(o.lit.rgb,1.);
 }
