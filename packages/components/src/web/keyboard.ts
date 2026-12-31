@@ -131,12 +131,12 @@ function settleBack() {
 	requestAnimationFrame(() => settle(30))
 }
 
-// The list scrolls by pages, or whole, while nothing has the focus: a browser scrolls only what has it, which on a page just opened is nothing.
+// Scroll the list directly from the page or a focused tile. A browser's own page scroll can still be moving when a fold takes its place.
 function scrollList(event: KeyboardEvent, pages: number) {
 	return pipe(
-		homeRow(),
+		document.activeElement === document.body ? homeRow() : first(`[data-tile] ${ROW}:focus`),
 		// With Shift the others select text.
-		Option.filter(() => document.activeElement === document.body && (event.key === ' ' || !event.shiftKey)),
+		Option.filter(() => event.key === ' ' || !event.shiftKey),
 		Option.map(row => {
 			const scroller = scrollerOf(row)
 			scroller.scrollBy(0, pages * (scroller.clientHeight - PAGE_OVERLAP))

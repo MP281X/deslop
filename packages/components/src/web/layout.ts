@@ -2,7 +2,18 @@ import type {Cause, Queue} from 'effect'
 import {Array, Effect, Number, Option, Order, Predicate, Scheduler, Stream, Struct, pipe} from 'effect'
 
 // What takes a held item over from the page.
-export const TAKES = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+const TAKES = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+
+function offTake(act: (event: Event) => void, target: EventTarget = window) {
+	for (const type of TAKES) target.removeEventListener(type, act, {capture: true})
+}
+
+export function onTake(act: (event: Event) => void, target: EventTarget = window) {
+	for (const type of TAKES) target.addEventListener(type, act, {capture: true, passive: true})
+	return () => {
+		offTake(act, target)
+	}
+}
 
 // The page runs its work in tasks, after a paint. What an observer sends is drawn before it, such as new columns in the same frame as the new width.
 export function watch<A>(install: (out: Queue.Queue<A, Cause.Done>) => () => void) {
@@ -100,7 +111,7 @@ export function keepReading(
 	if (viewport === document) addEventListener('resize', restore)
 	resize.observe(node)
 	// Someone who scrolls before the observer runs scrolls on from the line kept.
-	for (const type of TAKES) addEventListener(type, restore, {capture: true, passive: true})
+	const release = onTake(restore)
 	viewport.addEventListener('scroll', scrolled, {passive: true})
 	return {
 		remember,
@@ -108,7 +119,7 @@ export function keepReading(
 		stop: () => {
 			resize.disconnect()
 			removeEventListener('resize', restore)
-			for (const type of TAKES) removeEventListener(type, restore, {capture: true})
+			release()
 			viewport.removeEventListener('scroll', scrolled)
 		}
 	}
@@ -146,7 +157,7 @@ export function holdPlace(options: {
 	function stop() {
 		cancelAnimationFrame(state.frame)
 		state.holding = false
-		for (const type of TAKES) removeEventListener(type, stop, {capture: true})
+		offTake(stop)
 	}
 	// How far under the edge an item stands, drawn or by about how far down the list it is.
 	function find(selector: string, guess: number) {
@@ -190,7 +201,7 @@ export function holdPlace(options: {
 		if (state.rests >= options.frames.rest || state.frames >= options.frames.most) stop()
 		else state.frame = requestAnimationFrame(hold)
 	}
-	for (const type of TAKES) addEventListener(type, stop, {capture: true, passive: true})
+	onTake(stop)
 	hold()
 	return {holding: () => state.holding, left: () => state.left, place, stop}
 }

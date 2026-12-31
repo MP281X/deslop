@@ -3,13 +3,12 @@ import {Array, Function, MutableRef, Number, Option, Predicate, Schema, pipe} fr
 import {Mount} from 'effect/ui'
 
 import {focusStop} from './focus.ts'
-import {keepReading, sizeOf, watch} from './layout.ts'
+import {keepReading, onTake, sizeOf, watch} from './layout.ts'
 import {DESTRUCTIVE} from './menu.ts'
 
 // How long a list opened far down waits to be tall enough, about half a second.
 const OPENING_FRAMES = 30
 // How someone scrolls: in the list, or by a key while nothing else has the focus.
-const INPUTS = ['keydown', 'pointerdown', 'touchstart', 'wheel'] as const
 const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', 'Tab', ' ', 'j', 'k'] as const
 
 const OPENED = ':scope > [data-row-link][aria-current]'
@@ -26,12 +25,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			Option.getOrElse(Function.constant(0))
 		)
 		const opening = {frame: 0, left: 0, on: top > 0, touched: false}
-		function touch(event: Event) {
-			if (!node.checkVisibility() || !(event.target instanceof Node)) return
-			const scrolls = event instanceof KeyboardEvent ? Array.contains(SCROLL_KEYS, event.key) : true
-			const isHere = node.contains(event.target) || (event.type === 'keydown' && event.target === document.body)
-			if (scrolls && isHere) opening.touched = true
-		}
+
 		// A list far down is short until its rows are measured, and Safari goes back to the top as they take the place of what waited for them, so it is taken there until they stand.
 		function open(frames: number) {
 			if (!opening.on) return
@@ -94,9 +88,14 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			}
 		}
 		node.addEventListener('scroll', scrolled, {passive: true})
-		for (const input of INPUTS) document.addEventListener(input, touch, {capture: true, passive: true})
+		const release = onTake(event => {
+			if (!node.checkVisibility() || !(event.target instanceof Node)) return
+			const scrolls = event instanceof KeyboardEvent ? Array.contains(SCROLL_KEYS, event.key) : true
+			const isHere = node.contains(event.target) || (event.type === 'keydown' && event.target === document.body)
+			if (scrolls && isHere) opening.touched = true
+		}, document)
 		return () => {
-			for (const input of INPUTS) document.removeEventListener(input, touch, {capture: true})
+			release()
 			reading.stop()
 			rows.disconnect()
 			resized.disconnect()

@@ -24,7 +24,7 @@ import {Html} from 'effect/ui/html'
 
 import {Skeleton} from './controls.ts'
 import {Icon} from './icon.ts'
-import {TAKES, holdPlace, observeByFrame, scrollerOf, standingOf, tileToward, watch} from './layout.ts'
+import {holdPlace, observeByFrame, onTake, scrollerOf, standingOf, tileToward, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
@@ -187,15 +187,13 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			Option.filter(tile => tile.shows > 1)
 		)
 	}
-	function unfocused() {
-		remember({moved: false})
-	}
-	// Where a key has just scrolled to: a new width can come before the browser tells of that scroll.
-	function pressed() {
+	// A fold can come before the browser reports a key scroll or a change of focus.
+	function rememberPlace() {
 		remember({moved: false})
 	}
 	function onKeyDown(event: KeyboardEvent) {
 		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
+		if (event.key !== 'Home' && event.key !== 'End' && !String.startsWith(event.key, 'Arrow')) return
 		const tiles = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]'))
 		pipe(
 			Option.liftPredicate(event.target, target => target instanceof HTMLElement),
@@ -320,7 +318,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				state.columns = fits
 				draw()
 			}
-			Option.map(state.held, hold => hold.stop())
+			Option.getOrUndefined(state.held)?.stop()
 			state.held = Option.map(state.top, tile =>
 				holdPlace({
 					at: tile.at,
@@ -334,34 +332,33 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				})
 			)
 		}
-		// Someone who scrolls just as the pane changes, before it is measured, scrolls on from the tile held.
-		function taken() {
-			if (node.clientWidth === state.drawnAt) return
-			measure()
-			Option.map(state.held, hold => hold.stop())
-		}
 		// At once, so the first tiles wait for no other frame.
 		measure()
 		const resized = new ResizeObserver(measure)
 		resized.observe(node)
-		for (const type of TAKES) addEventListener(type, taken, {capture: true, passive: true})
-		addEventListener('keydown', pressed)
+		// Someone who scrolls before the observer runs scrolls on from the tile held.
+		const release = onTake(() => {
+			if (node.clientWidth === state.drawnAt) return
+			measure()
+			Option.getOrUndefined(state.held)?.stop()
+		})
+		addEventListener('keydown', rememberPlace)
 		node.addEventListener('keydown', onKeyDown)
 		document.addEventListener('focusin', focusIn)
-		node.addEventListener('focusout', unfocused)
+		node.addEventListener('focusout', rememberPlace)
 		document.addEventListener('scroll', scrolled, {capture: true, passive: true})
 		settle()
 		return () => {
 			drawn.disconnect()
 			changed.disconnect()
 			resized.disconnect()
-			for (const type of TAKES) removeEventListener(type, taken, {capture: true})
-			removeEventListener('keydown', pressed)
+			release()
+			removeEventListener('keydown', rememberPlace)
 			node.removeEventListener('keydown', onKeyDown)
 			document.removeEventListener('focusin', focusIn)
-			node.removeEventListener('focusout', unfocused)
+			node.removeEventListener('focusout', rememberPlace)
 			document.removeEventListener('scroll', scrolled, {capture: true})
-			Option.map(state.held, hold => hold.stop())
+			Option.getOrUndefined(state.held)?.stop()
 		}
 	})
 })
