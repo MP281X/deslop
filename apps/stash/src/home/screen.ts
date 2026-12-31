@@ -129,14 +129,15 @@ export function failedTitle(model: Pick<Model, 'notes'>, action: Action) {
 	})
 }
 
-// Whether what was asked is not yet in the server's list, which took it.
-export function isAwaited(notes: Model['notes'], action: Action) {
-	const listed = Array.some(notesOf(notes), note => note.id === action.id)
-	return Action.match(action, {
+// Whether what was asked is not yet in what Stash or the phone's queue last said.
+export function isAwaited(from: Model, item: Model['shown'][number]) {
+	const listed = Array.some(notesOf(from.notes), note => note.id === item.action.id)
+	return Action.match(item.action, {
 		Capture: () => !listed,
 		Delete: () => listed,
-		Discard: Function.constFalse,
-		Retry: Function.constFalse
+		Discard: action => Array.some(from.refused, share => share.id === action.id),
+		// A list from before Stash took it still says why it failed.
+		Retry: () => !item.answered
 	})
 }
 
@@ -452,6 +453,18 @@ export function shownOf(model: Model, now: DateTime.Utc) {
 	return before.length === found.length && Array.every(found, (save, at) => save === before[at])
 		? before
 		: MutableRef.setAndGet(drawn, found)
+}
+
+// Whether the open share is neither on its way nor a note: Stash had its link before, and kept that one.
+export function isShareGone(model: Model, now: DateTime.Utc) {
+	const all = shownOf(model, now)
+	return (
+		Option.isSome(AsyncResult.value(model.notes)) &&
+		Option.exists(
+			model.route.search.tile,
+			id => String.startsWith(id, 'share:') && !Array.some(all, save => save.id === id)
+		)
+	)
 }
 
 // A save's own picture, small as a tile draws it.

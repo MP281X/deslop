@@ -29,6 +29,7 @@ import {
 	failedTitle,
 	initialModel,
 	isAwaited,
+	isShareGone,
 	kindOf,
 	kindSearch,
 	kindsOf,
@@ -216,10 +217,7 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 		Act: ($, input) => act($, input.action),
 		Answered: ($, input) => {
 			const action = input.action
-			const next = changed(
-				$,
-				answered($.model, input, item => isAwaited($.model.notes, item))
-			)
+			const next = changed($, answered($.model, input))
 			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
 			if (isDelete(action)) return settleShares(next)
 			// A drop Stash already kept opens the save it found.
@@ -263,7 +261,7 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 		Notes: ($, input) => {
 			const step = changed($, {
 				notes: input.result,
-				shown: caughtUp($.model, action => isAwaited(input.result, action))
+				shown: caughtUp($.model, item => isAwaited({...$.model, notes: input.result}, item))
 			})
 			// A share opened on its way is a note once Stash has it.
 			const next = Option.match(landed(step.model), {onNone: () => step, onSome: tile => renamed(step, tile)})
@@ -288,7 +286,11 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 					}),
 		PictureFailed: ($, input) => $.evolve({lost: Array.append($.model.lost, input.key)}),
 		Place: ($, place) => $.evolve({...place, last: Option.orElse(place.route.search.tile, () => $.model.last)}),
-		Refused: ($, input) => $.evolve({refused: Option.getOrElse(input.refused, () => $.model.refused)}),
+		Refused: ($, input) => {
+			const refused = Option.getOrElse(input.refused, () => $.model.refused)
+			const step = $.evolve({refused, shown: caughtUp($.model, item => isAwaited({...$.model, refused}, item))})
+			return isShareGone(step.model, $.props.now) ? close(step) : step
+		},
 		Wake: $ => settleShares($.evolve({lost: []}))
 	}
 })

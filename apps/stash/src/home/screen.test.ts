@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Function, Option, String, Struct} from 'effect'
+import {Array, DateTime, Option, Record, String, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -9,15 +9,17 @@ import {Failure, answered, begun} from '@deslop/runtime/client/actions'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
 import {Action, Copy, List, Refused, ShareId} from '#reads.ts'
+import type {Wanted} from '#reads.ts'
 
 import {
 	Asked,
 	askedAction,
 	failedTitle,
 	initialModel,
-	landed,
 	isAwaited,
+	isShareGone,
 	kindOf,
+	landed,
 	originOf,
 	savesOf,
 	shownOf,
@@ -27,6 +29,8 @@ import type {Model} from './screen.ts'
 
 import {NoteId, NotePage, NoteTile, TagMark, TagName} from '#notes/contract.ts'
 
+const ASKED = {answered: false, seen: false}
+const NOTHING_READ: Wanted = {gathered: [], opened: Option.none()}
 const ID = NoteId.make('00000000-0000-4000-8000-000000000001')
 const TILE = TileId.make(ID)
 const AI = TagName.make('ai')
@@ -98,14 +102,19 @@ it('shows what was asked as done until the server lists it, and takes back what 
 		]
 	)
 	const failure = Option.some(Failure.make({cause: 'No.', title: Option.some(failedTitle(stuck, remove))}))
-	const refused = answered(asked(stuck, remove), {action: remove, failure}, Function.constTrue)
+	const refused = answered(asked(stuck, remove), {action: remove, failure})
 	assert.deepStrictEqual(refused.shown, [])
 	assert.deepStrictEqual(Option.flatMap(refused.failure, Struct.get('title')), Option.some('Couldn’t delete A post'))
 	// The answer may come before the list that has it.
-	assert.isTrue(isAwaited(stuck.notes, remove))
-	assert.isFalse(isAwaited(holding([]).notes, remove))
-	assert.isTrue(isAwaited(stuck.notes, capture))
-	assert.isFalse(isAwaited(holding([note({id: link})]).notes, capture))
+	assert.isTrue(isAwaited(stuck, {...ASKED, action: remove}))
+	assert.isFalse(isAwaited(holding([]), {...ASKED, action: remove}))
+	assert.isTrue(isAwaited(stuck, {...ASKED, action: capture}))
+	assert.isFalse(isAwaited(holding([note({id: link})]), {...ASKED, action: capture}))
+	assert.isTrue(isAwaited(stuck, {...ASKED, action: discard}))
+	assert.isFalse(isAwaited(holding([]), {...ASKED, action: discard}))
+	// A list sent before the answer still says why it failed.
+	assert.isTrue(isAwaited(stuck, {...ASKED, action: retry}))
+	assert.isFalse(isAwaited(stuck, {...ASKED, action: retry, answered: true}))
 })
 
 it('leads with what is stuck, then the shares on their way, then the notes', () => {
@@ -238,7 +247,10 @@ it('reserves offline words for tiles kept, without charging pages that do not fi
 			Copy.make({list, pages: {[ID]: tooLarge, [NoteId.make('00000000-0000-4000-8000-000000000999')]: page}})
 		),
 		list,
-		{gathered: [], opened: {'00000000-0000-4000-8000-000000001000': page}}
+		{
+			gathered: [{page, tile: note({id: NoteId.make('00000000-0000-4000-8000-000000001000')})}],
+			opened: Option.some(NoteId.make('00000000-0000-4000-8000-000000001000'))
+		}
 	)
 	assert.lengthOf(saved.list.notes, 1000)
 	assert.deepStrictEqual(saved.pages, {[NoteId.make('00000000-0000-4000-8000-000000000999')]: page})
@@ -250,14 +262,18 @@ it('finds the note an open share has become, once the server lists it', () => {
 		route: WallRoute.Home({search: {tile: Option.some(TileId.make(`share:${ID}`))}})
 	}
 	assert.deepStrictEqual(landed(open), Option.some(TILE))
-	assert.deepStrictEqual(landed({...open, ...holding([])}), Option.none())
+	assert.deepStrictEqual(landed({...open, notes: holding([]).notes}), Option.none())
+	// Stash had its link already, so it became no save of its own.
+	assert.isTrue(isShareGone({...open, notes: holding([]).notes}, NOW))
+	assert.isFalse(isShareGone({...open, ...holding([], [share({id: ShareId.make(ID)})]), route: open.route}, NOW))
+	assert.isFalse(isShareGone({...open, notes: AsyncResult.initial()}, NOW))
 })
 
-function missing(copy: Copy) {
-	return Array.map(Copy.missing(copy), Struct.get('id'))
+function missing(copy: Copy, read: Partial<Wanted> = {}) {
+	return Array.map(Copy.missing(copy, {...NOTHING_READ, ...read}), Struct.get('id'))
 }
 
-it('asks for the newest notes it lacks, and again for one that changed', () => {
+it('asks for the open note and the newest ones it lacks, and again for one that changed', () => {
 	const other = NoteId.make('00000000-0000-4000-8000-000000000002')
 	const page = NotePage.make({note: 'Small', shapes: {}})
 	const list = List.make({
@@ -269,12 +285,35 @@ it('asks for the newest notes it lacks, and again for one that changed', () => {
 		revision: 'all',
 		tags: []
 	})
-	const first = Copy.next(Option.none(), list, {gathered: [{page, tile: note({})}], opened: {}})
+	const first = Copy.next(Option.none(), list, {...NOTHING_READ, gathered: [{page, tile: note({})}]})
 	assert.deepStrictEqual(missing(first), [other])
-	const whole = Copy.next(Option.some(first), list, {gathered: [{page, tile: note({id: other})}], opened: {}})
+	assert.deepStrictEqual(missing(Copy.next(Option.none(), list, NOTHING_READ), {opened: Option.some(other)}), [
+		other,
+		ID
+	])
+	const whole = Copy.next(Option.some(first), list, {...NOTHING_READ, gathered: [{page, tile: note({id: other})}]})
 	assert.deepStrictEqual(missing(whole), [])
-	const full = [{page: NotePage.make({note: String.repeat('x', 460_000), shapes: {}}), tile: note({})}]
-	assert.deepStrictEqual(missing(Copy.next(Option.none(), list, {gathered: full, opened: {}})), [])
 	const changed = List.make({notes: [note({title: 'Another'})], revision: 'next', tags: []})
-	assert.deepStrictEqual(missing(Copy.next(Option.some(whole), changed, {gathered: [], opened: {}})), [ID])
+	// What it said before it changed is not what it says.
+	const next = Copy.next(Option.some(whole), changed, {...NOTHING_READ, gathered: [{page, tile: note({})}]})
+	assert.deepStrictEqual(next.pages, {})
+	assert.deepStrictEqual(missing(next), [ID])
+})
+
+it('keeps the newest words first whichever came first, and asks once for what does not fit', () => {
+	const older = NoteId.make('00000000-0000-4000-8000-000000000002')
+	const list = List.make({notes: [note({}), note({id: older})], revision: 'all', tags: []})
+	const page = NotePage.make({note: String.repeat('x', 300_000), shapes: {}})
+	const newest = {page, tile: note({})}
+	const late = {page, tile: note({id: older})}
+	const before = Copy.next(Option.none(), list, {...NOTHING_READ, gathered: [late]})
+	assert.deepStrictEqual(Record.keys(before.pages), [older])
+	const both = {...NOTHING_READ, gathered: [late, newest]}
+	const after = Copy.next(Option.some(before), list, both)
+	assert.deepStrictEqual(Record.keys(after.pages), [ID])
+	assert.deepStrictEqual(missing(after, both), [])
+	assert.deepStrictEqual(
+		Record.keys(Copy.next(Option.some(after), list, {...both, opened: Option.some(older)}).pages),
+		[older]
+	)
 })

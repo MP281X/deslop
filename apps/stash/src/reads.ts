@@ -7,7 +7,6 @@ import {
 	Layer,
 	MutableRef,
 	Option,
-	Predicate,
 	Record,
 	Schema,
 	Stream,
@@ -17,7 +16,7 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
-import {Command, Query, UiRpc} from 'effect/ui'
+import {Command, Query, Router, UiRpc} from 'effect/ui'
 
 import {isLive, revisions} from '@deslop/runtime/client/live-stream'
 import {WriteError} from '@deslop/runtime/client/protocol'
@@ -33,6 +32,8 @@ import {NoteId, NotePage, NoteTile, NotesError, NotesRpcs, TagMark} from '#notes
 const OFFLINE_NOTES = 1000
 // How many characters of what they say, a third of what a device saves.
 const OFFLINE_PAGES = 500_000
+// How many of the newest notes are kept before they are opened; the rest of the room goes to those opened last.
+const OFFLINE_NEWEST = 100
 
 // A save the share extension queued, named by the file it waits in.
 export type ShareId = typeof ShareId.Type
@@ -55,17 +56,17 @@ export class List extends Schema.Class<List, {readonly brand: unique symbol}>('s
 	tags: Schema.Array(TagMark)
 }) {}
 
-// How many of the newest notes are kept before they are opened; the rest of the room goes to those opened last.
-const OFFLINE_NEWEST = 100
-
-// What a note says, got before it was opened, and the note as it then was.
+// What a note says, asked for after the list had the note as it is here: never older than it.
 export type Gathered = {readonly page: NotePage; readonly tile: NoteTile}
 
-// All got since the sign-in in use.
-type Ahead = {readonly generation: number; readonly items: readonly Gathered[]}
+export type Wanted = {readonly gathered: readonly Gathered[]; readonly opened: Option.Option<NoteId>}
 
-function joined(before: Ahead, found: Ahead) {
-	return before.generation === found.generation ? {...found, items: [...before.items, ...found.items]} : found
+// All got since the sign-in in use.
+type Ahead = {readonly generation: number; readonly items: Record.ReadonlyRecord<string, Gathered>}
+
+function joined(before: Ahead, found: {readonly generation: number; readonly items: readonly Gathered[]}) {
+	const items = Record.fromIterableWith(found.items, item => Tuple.make(item.tile.id, item))
+	return {...found, items: before.generation === found.generation ? {...before.items, ...items} : items}
 }
 
 // What a page takes of them.
@@ -73,42 +74,40 @@ function sizeOf(page: NotePage) {
 	return page.note.length + Record.size(page.shapes) * 32
 }
 
-// What a device keeps: the list, and what the newest notes and those opened last say.
+// What a device keeps: the list, and what the open note, the newest ones and those opened last say.
 export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Copy')({
 	list: List,
 	pages: Schema.Record(NoteId, NotePage)
 }) {
-	static next(
-		previous: Option.Option<Copy>,
-		list: List,
-		read: {readonly gathered: readonly Gathered[]; readonly opened: Record.ReadonlyRecord<string, NotePage>}
-	) {
+	static next(previous: Option.Option<Copy>, list: List, read: Wanted) {
 		const notes = Array.take(list.notes, OFFLINE_NOTES)
-		const listed = HashSet.fromIterable<string>(Array.map(notes, Struct.get('id')))
 		// What a note said before it changed is asked again.
 		const same = HashSet.fromIterable(notes)
-		const gathered = pipe(
-			read.gathered,
-			Array.filter(item => HashSet.has(same, item.tile)),
-			Array.map(item => Tuple.make(item.tile.id, item.page)),
-			Record.fromEntries
-		)
 		const changed = pipe(
 			Option.match(previous, {onNone: Array.empty<NoteTile>, onSome: copy => copy.list.notes}),
 			Array.filter(tile => !HashSet.has(same, tile)),
 			Array.map(Struct.get('id'))
 		)
-		const kept = Option.match(previous, {
-			onNone: Record.empty<string, NotePage>,
-			onSome: copy => Struct.omit(copy.pages, changed)
-		})
+		const pages: Record.ReadonlyRecord<string, NotePage> = {
+			...Option.match(previous, {
+				onNone: Record.empty<string, NotePage>,
+				onSome: copy => Struct.omit(copy.pages, changed)
+			}),
+			...pipe(
+				read.gathered,
+				Array.filter(item => HashSet.has(same, item.tile)),
+				Array.map(item => Tuple.make(item.tile.id, item.page)),
+				Record.fromEntries
+			)
+		}
+		const newest = pipe(notes, Array.take(OFFLINE_NEWEST), Array.map(Struct.get('id')))
 		return Copy.make({
 			list: List.make({...Struct.pick(list, ['revision', 'tags']), notes}),
 			pages: pipe(
-				// The opened one stands first with what it says now.
-				{...read.opened, ...gathered, ...kept, ...gathered, ...read.opened},
-				Record.toEntries,
-				Array.filter(entry => HashSet.has(listed, entry[0])),
+				[...Option.toArray(read.opened), ...newest, ...Record.keys(pages)],
+				Array.dedupe,
+				Array.map(id => Option.all([Option.some(id), Record.get(pages, id)])),
+				Array.getSomes,
 				Array.mapAccum(0, (used, entry) => {
 					const size = used + sizeOf(entry[1])
 					return size <= OFFLINE_PAGES ? [size, Option.some(entry)] : [used, Option.none<typeof entry>()]
@@ -120,14 +119,18 @@ export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('s
 		})
 	}
 
-	// The newest notes whose words this copy lacks, while those before them leave room: one that did not fit is not asked for again.
-	static missing(this: void, copy: Copy) {
+	// The open note and the newest ones whose words this copy lacks, while those before them leave room. What was got and did not fit is not asked for again.
+	static missing(this: void, copy: Copy, read: Wanted) {
+		const got = HashSet.fromIterable(Array.map(read.gathered, Struct.get('tile')))
 		return pipe(
-			Array.take(copy.list.notes, OFFLINE_NEWEST),
+			Array.filter(copy.list.notes, tile => Option.contains(read.opened, tile.id)),
+			Array.appendAll(Array.take(copy.list.notes, OFFLINE_NEWEST)),
+			Array.dedupe,
 			Array.mapAccum(0, (before, tile) => {
 				const page = Record.get(copy.pages, tile.id)
 				const used = before + Option.match(page, {onNone: Function.constant(0), onSome: sizeOf})
-				const isMissing = Option.isNone(page) && tile.status === 'ready' && before < OFFLINE_PAGES * 0.9
+				const isMissing =
+					Option.isNone(page) && tile.status === 'ready' && before < OFFLINE_PAGES && !HashSet.has(got, tile)
 				return [used, Option.liftPredicate(tile, () => isMissing)]
 			}),
 			Tuple.get(1),
@@ -148,6 +151,7 @@ export class Page extends Query.StreamService<Page>()(
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
 	const registry = yield* AtomRegistry.AtomRegistry
+	const router = yield* Router.Router
 
 	class Client extends AtomRpc.Service<Client>()('Stash/Rpc', {
 		group: NotesRpcs.middleware(RpcStream),
@@ -175,22 +179,28 @@ const makeReads = Effect.fnUntraced(function* () {
 	const list = listing({})
 	const detail = yield* shell.stream(Client, Page, (call, args) => call('notes.page', args))
 	const pageAtoms = Atom.family((id: NoteId) => detail({id}))
-	// Kept once the save has opened, whose motion a write would hold up.
-	const settledAtoms = Atom.family((id: NoteId) => Atom.debounce(pageAtoms(id), '2 seconds'))
-	const gatheredAtom = Atom.keepAlive(Atom.make<Ahead>({generation: 0, items: []}))
-	// Those of the account signed in now.
+	const openedAtom = Atom.make(
+		Stream.map(router.changes, location =>
+			pipe(
+				WallRoute.parse(location.url),
+				Option.flatMap(route => route.search.tile),
+				Option.flatMap(Schema.decodeUnknownOption(NoteId))
+			)
+		)
+	)
+	const gatheredAtom = Atom.keepAlive(Atom.make<Ahead>({generation: 0, items: {}}))
 	const aheadAtom = Atom.readable(get => {
 		const found = get(gatheredAtom)
-		return AsyncResult.success(found.generation === get(shell.credentials) ? found.items : [])
+		return AsyncResult.success({
+			// Those of the account signed in now.
+			gathered: found.generation === get(shell.credentials) ? Record.values(found.items) : [],
+			opened: Option.flatten(AsyncResult.value(get(openedAtom)))
+		})
 	})
 	// What this device shows offline: the newest notes, their pictures kept apart from them, and what they say.
-	const saved = yield* deviceView(shell, Copy, WallRoute, (read, route, previous) => {
-		const id = Option.getOrUndefined(Option.flatMap(route.search.tile, Schema.decodeUnknownOption(NoteId)))
-		const page = Predicate.isUndefined(id) ? Option.none() : read(settledAtoms(id))
-		const opened = Predicate.isUndefined(id) || Option.isNone(page) ? {} : {[id]: page.value}
-		const gathered = Option.getOrElse(read(aheadAtom), Array.empty<Gathered>)
-		return Option.map(read(list), whole => Copy.next(previous, whole, {gathered, opened}))
-	})
+	const saved = yield* deviceView(shell, Copy, WallRoute, (read, _, previous) =>
+		Option.zipWith(read(list), read(aheadAtom), (whole, wanted) => Copy.next(previous, whole, wanted))
+	)
 	MutableRef.set(
 		reopened,
 		pipe(
@@ -199,42 +209,46 @@ const makeReads = Effect.fnUntraced(function* () {
 			Option.filter(found => found.notes.length < OFFLINE_NOTES)
 		)
 	)
-
 	const ahead = Effect.fnUntraced(function* (tile: NoteTile) {
 		const page = yield* shell.ask(Client, call => Stream.runHead(call('notes.page', {id: tile.id})))
-		return Option.isSome(page) ? [{page: page.value, tile}] : []
+		if (Option.isNone(page)) return Array.empty<Gathered>()
+		return [{page: page.value, tile}]
 	})
-	// Gets what the newest notes say before they are opened, a few at a time, so that one opens at once on a slow connection or none.
-	const gather = Stream.suspend(() => {
-		const generation = registry.get(shell.credentials)
-		return pipe(
-			registry.get(saved.kept),
-			Option.match({onNone: Array.empty<NoteTile>, onSome: Copy.missing}),
-			Stream.fromIterable,
-			// One that did not come is looked for again after the next answer of the list.
-			Stream.mapEffect(
-				tile =>
-					pipe(
-						ahead(tile),
-						Effect.timeout('10 seconds'),
-						Effect.tapError(Effect.logDebug),
-						Effect.option,
-						Effect.map(Option.getOrElse(Array.empty<Gathered>))
-					),
-				{concurrency: 4, unordered: true}
-			),
-			Stream.flattenIterable,
-			// Each write of the copy is of all of it.
-			Stream.groupedWithin(25, '2 seconds'),
-			Stream.map(items => ({generation, items}))
-		)
-	})
+	// Gets what the open note and the newest ones say, a few at a time, so that each opens at once on a slow connection or none.
+	const gather = Stream.unwrap(
+		Effect.sync(() => {
+			const generation = registry.get(shell.credentials)
+			const found = AsyncResult.value(registry.get(aheadAtom))
+			return pipe(
+				Option.zipWith(registry.get(saved.kept), found, Copy.missing),
+				Option.getOrElse(Array.empty<NoteTile>),
+				Stream.fromIterable,
+				// One that did not come is looked for again after the next answer of the list.
+				Stream.mapEffect(
+					tile =>
+						pipe(
+							ahead(tile),
+							Effect.timeout('10 seconds'),
+							Effect.tapError(Effect.logDebug),
+							Effect.option,
+							Effect.map(Option.getOrElse(Array.empty<Gathered>))
+						),
+					{concurrency: 4, unordered: true}
+				),
+				Stream.flattenIterable,
+				// Each write of the copy is of all of it.
+				Stream.groupedWithin(25, '2 seconds'),
+				Stream.map(items => ({generation, items}))
+			)
+		})
+	)
+	const wantedAtom = Atom.readable(get => ({isLive: isLive(get(list)), list: get(list), opened: get(openedAtom)}))
 	yield* pipe(
-		Atom.toStream(list),
-		Stream.filter(isLive),
-		// Whoever opens the app comes first.
-		Stream.debounce('3 seconds'),
-		Stream.switchMap(() => gather),
+		Atom.toStream(wantedAtom),
+		// Whoever opens the app or a save comes first, and an account that leaves takes what it asked with it.
+		Stream.switchMap(wanted =>
+			wanted.isLive ? Stream.concat(Stream.fromEffectDrain(Effect.sleep('3 seconds')), gather) : Stream.empty
+		),
 		Stream.runForEach(found =>
 			Effect.sync(() => {
 				registry.set(gatheredAtom, joined(registry.get(gatheredAtom), found))

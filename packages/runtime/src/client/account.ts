@@ -185,6 +185,7 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		const before = registry.get(currentAtom)
 		const previous = AsyncResult.value(before)
 		const refused = Option.exists(AsyncResult.error(before), isDenied)
+		const signedIn = registry.get(credentialsAtom)
 		if (!Option.contains(previous, account)) {
 			// A locked phone cannot read whose copy it holds, and keeps it.
 			yield* Effect.catchTag(bind(account), 'SnapshotError', () => (browser ? retire : Effect.void))
@@ -192,7 +193,9 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 		if (registry.get(changingAtom)) return
 		misses.answered()
 		Atom.batch(() => {
-			if (refused) advance()
+			// Another tab may have named the new account on this device first: nothing asked as the one before goes on here.
+			const isOther = Option.exists(previous, known => known.id !== account.id)
+			if (refused || (isOther && registry.get(credentialsAtom) === signedIn)) advance()
 			if (registry.get(outsideAtom)) registry.update(connectionAtom, Number.increment)
 			registry.set(reachableAtom, true)
 			registry.set(warningAtom, Option.none())

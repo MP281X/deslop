@@ -423,6 +423,36 @@ it.effect(
 	})
 )
 
+it.effect(
+	'another account closes what the one before asked, also when another tab named it on this device first',
+	Effect.fnUntraced(function* () {
+		const fixture = snapshotFixture()
+		const answers = yield* Queue.unbounded<Effect.Effect<Account, AuthError>>()
+		const app = yield* mount(
+			Layer.succeed(Host, {
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.void,
+				leavesForSignIn: true,
+				read: Effect.flatten(Queue.take(answers)),
+				recordFirstValue: Function.constant(Effect.void),
+				snapshot: fixture.host
+			})
+		)
+		yield* Queue.offer(answers, Effect.succeed(github))
+		yield* AtomRegistry.getResult(app.registry, app.lifecycle.account)
+		const generation = app.registry.get(app.lifecycle.credentials)
+		const other = Account.make(Struct.assign(github, {id: UserId.make('github:2')}))
+		MutableHashMap.set(fixture.entries, 'session', other.id)
+		app.lifecycle.check()
+		yield* Queue.offer(answers, Effect.succeed(other))
+		yield* TestClock.adjust('1 second')
+		assert.deepStrictEqual(AsyncResult.value(app.registry.get(app.lifecycle.account)), Option.some(other))
+		assert.strictEqual(app.registry.get(app.lifecycle.credentials), Number.increment(generation))
+		yield* app.lifecycle.snapshot(Schema.String).save(generation, 'Own flight')
+		assert.isFalse(MutableHashMap.has(fixture.entries, 'copy'))
+	})
+)
+
 const signInAsked = AuthError.make({message: 'Sign in first', reason: 'SignIn'})
 
 // A device that was let in as `owner` and saved a copy, then opened again to `answers`.
