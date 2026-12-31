@@ -4,6 +4,9 @@ import type {Rect} from './controls.ts'
 
 import {clamp, larger, smaller} from '#rules/math.ts'
 
+// How many faces it always has room for.
+const FACES = 6
+
 // The menu sign and the always-visible frame counter occupy this corner.
 export const HUD = {gap: 6, height: 38, sign: 56, width: 118} as const
 export const CORNER = HUD.sign + HUD.width
@@ -18,20 +21,21 @@ export function cell(rect: Rect, count: number, i: number, gap = 0): Rect {
 }
 
 // CSS points, never a scaled hit surface. Wrap the two groups onto one line
-// when height is short. Both grids wrap before any target gets too small.
-export function paper(free: number, room: number) {
+// when height is short. Both grids wrap before any target gets too small. More faces than one line holds take
+// another and make the paper longer.
+export function paper(free: number, room: number, faceCount = FACES) {
 	const across = room < 460 && free >= 480
 	const wide = Number.round(smaller(free - 8, across ? 748 : clamp(free * 0.84, 372, 585)), 0)
 	const gap = 8
-	const portraits = 6 * 44
+	const portraits = FACES * 44
 	const minimum = across ? portraits + gap + 4 * 44 : portraits
 	const inset = clamp((wide - minimum) / 2, 12, 20)
 	const span = wide - inset * 2
 	const column = across ? larger(portraits, (span - gap) / 2) : span
 	const unit = clamp(column / 250, 1.4, 1.7)
-	const faceColumns = column < portraits ? 3 : 6
+	const faceColumns = column < portraits ? 3 : FACES
 	const faceHeight = Number.round(clamp(column / faceColumns - 8, 38, 68), 0) + 32
-	const faces: Rect = [inset, 16, column, faceHeight * (6 / faceColumns)]
+	const faces: Rect = [inset, 16, column, faceHeight * Math.ceil(larger(faceCount, FACES) / faceColumns)]
 	const rule = faces[1] + faces[3] + 2
 	const weather: Rect = [inset, rule + 2, column, 46]
 	const end = weather[1] + weather[3]

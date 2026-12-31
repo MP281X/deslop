@@ -1,15 +1,23 @@
 // What a thumb asks of the hero: words in, a press kept until it can be done, what may be broken off into what.
-import {Array, Number, Option, String} from 'effect'
+import {Array, Number, Option, Record, String, Struct, pipe} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import type {Handling} from './handling.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {HERO_MOTIONS} from './motions.ts'
 import {ROPE} from './passage.ts'
 import type {Tape} from './tape.ts'
 import {ActorInput, DT, HZ, MS, Word} from './wire.ts'
 
+// The cuts that follow one another, by name.
+const ROW = pipe(
+	Record.values(HERO_MOTIONS),
+	Array.filter(move => move.chain > 0),
+	Array.sortWith(Struct.get('chain'), Number.Order),
+	Array.map(Struct.get('name'))
+)
 // Before anything he ever did.
 const LONG_AGO = -1e9
 
@@ -154,10 +162,10 @@ export class Pilot {
 
 	// What met nothing is paid for: a cut, a loaded blow, and a dash before an enemy who was not striking.
 	private late(act: Act) {
-		if (act.name === 'dodge') return this.me.wasted ? this.me.feel.dash.late : 0
+		if (act.def.dash) return this.me.wasted ? this.me.feel.dash.late : 0
 		if (act.struck) return 0
-		if (act.cuts) return this.me.feel.cut.late
-		return act.name === 'heavy' ? this.me.feel.load.late : 0
+		if (act.def.cuts) return this.me.feel.cut.late
+		return act.def.heavy ? this.me.feel.load.late : 0
 	}
 
 	private canDefendAir(word: number) {
@@ -180,7 +188,7 @@ export class Pilot {
 	}
 
 	private unlocked(act: Act) {
-		return act.t < act.def.lock[0] || act.t >= act.def.lock[1] + (act.cuts ? 0 : this.late(act))
+		return act.t < act.def.lock[0] || act.t >= act.def.lock[1] + (act.def.cuts ? 0 : this.late(act))
 	}
 
 	private canDefend(word: number) {
@@ -195,7 +203,7 @@ export class Pilot {
 	private canAttack() {
 		if (this.me.dead || this.me.alt > 0) return false
 		if (!this.me.act.on) return true
-		if (this.me.act.name === 'heavy' && !this.me.act.let) return false
+		if (this.me.act.winds) return false
 		return this.me.act.t >= this.me.act.def.next + this.late(this.me.act) && this.me.slow <= 0
 	}
 
@@ -213,13 +221,13 @@ export class Pilot {
 		this.me.rollBuffered = this.rolls
 		// Asked for on the rope, a cut comes when he stands.
 		if (this.me.act.flies || this.hauling || this.strikes(now)) return
-		if (this.charging && this.me.act.name !== 'heavy' && this.canAttack()) this.load()
+		if (this.charging && !this.me.act.def.heavy && this.canAttack()) this.load()
 	}
 
 	// The blow he asked for, unless he waited too long for it.
 	private strikes(now: number) {
 		if (this.attack === Word.None) return false
-		const keeps = this.me.act.cuts ? this.me.feel.cut.keeps : this.me.feel.press.keeps + MS
+		const keeps = this.me.act.def.cuts ? this.me.feel.cut.keeps : this.me.feel.press.keeps + MS
 		if (now - this.attackAt <= keeps) return this.strike(now)
 		this.attack = Word.None
 		return false
@@ -266,7 +274,7 @@ export class Pilot {
 		const heavy = this.attack === Word.Heavy
 		if (heavy && act.winds) {
 			this.me.loose(clamp(act.held / this.me.feel.load.full))
-		} else if (this.me.alt > this.me.feel.cut.falls && !heavy && act.name !== 'fallcut') {
+		} else if (this.me.alt > this.me.feel.cut.falls && !heavy && act.def.falls === 0) {
 			this.me.strike('fallcut')
 		} else if (this.canAttack() && (heavy || now >= this.cutAt)) {
 			this.begin(now, held / 1000)
@@ -285,8 +293,10 @@ export class Pilot {
 			this.me.chain = 0
 			return
 		}
-		this.me.chain = now - this.me.chainAt < this.me.feel.cut.chain ? Number.increment(this.me.chain % 3) : 1
-		this.me.strike(`cut${this.me.chain}`, this.me.chain === 1 ? smaller(this.me.feel.cut.skips, held) : 0)
+		const follows = now - this.me.chainAt < this.me.feel.cut.chain
+		this.me.chain = follows ? Number.increment(this.me.chain % ROW.length) : 1
+		const first = this.me.chain === 1
+		this.me.strike(ROW[Number.decrement(this.me.chain)] ?? '', first ? smaller(this.me.feel.cut.skips, held) : 0)
 	}
 
 	// A loaded blow belongs to one enemy, chosen at the press: whom he is locked on, else the nearest on any side, unless
@@ -419,11 +429,19 @@ export class Pilot {
 			act.wait = Option.isSome(this.threat)
 			act.let = !act.wait && (act.let || !this.up)
 		}
-		const free = act.def.free + (act.cuts ? 0 : this.late(act))
+		const free = act.def.free + (act.def.cuts ? 0 : this.late(act))
 		if (!this.me.rests && act.t >= free && this.me.slow <= 0) this.me.stop()
-		if (!act.cuts) return
+		if (!act.def.cuts) return
 		this.cutAt = now + (act.def.next + this.late(act) - act.t) * 1000
 		this.me.chainAt = now
+	}
+
+	// Gone, he lets go of all he holds. A blow already on its way goes on.
+	leaves() {
+		this.letGo()
+		this.drop()
+		this.forget()
+		this.input.clear()
 	}
 
 	// Up again, he has nothing in mind.

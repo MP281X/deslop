@@ -1,12 +1,12 @@
 // The world a server and its phones share: the fight on its land, and how friends help each other up.
-import {Array, Function, Number, Option, Order, Predicate, Result, String, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, Result, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
 import {Absences, isBoss, leaderOf} from './encounter.ts'
 import type {Encounter} from './encounter.ts'
 import {SimEvent} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {NAMES, enemyAt, numberOfEnemy} from './kinds.ts'
+import {HERO_KIND, enemyAt, motionOf, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
@@ -28,7 +28,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6c_27_9e_f1, 0x1d_b4_83_5a] as const
+const RULES = [0x2f_a8_15_d3, 0x74_0b_e6_9c] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace).
 const COURT = 12.6
@@ -45,7 +45,7 @@ const STEEP = 0.84
 // Outside both the landmark array and the packed country keys.
 const DEV = -1
 const NEARBY = {max: 8, min: 0} as const
-const BUSY = ['cut', 'heavy', 'charge', 'hurt', 'fall', 'dodge', 'leap', 'broken'] as const
+// What is told as a blow begins, even one that ends in the same step.
 const SWINGS = ['cut', 'charge', 'heavy']
 // Ever less room for those who appear in a crowded court: metres to walls, to each other and to whoever looks on.
 const COURTS = [
@@ -744,8 +744,7 @@ export class Game {
 			friend.lie()
 			return
 		}
-		const move = NAMES[view.move] ?? ''
-		if (Array.some(BUSY, name => String.includes(move, name))) friend.hinder()
+		if (motionOf(HERO_KIND, view.move).busy) friend.hinder()
 		if (!friend.busy && this.isPeaceful(view)) friend.rest(view)
 	}
 

@@ -8,13 +8,11 @@ import type {Game} from './game.ts'
 import {moveOf} from './kinds.ts'
 import {forRange} from './math.ts'
 import type {Sight} from './sight.ts'
+import {Material} from './structures.ts'
 
 // One, as it travels in a byte.
 const ONE = 127
-const SOFT_RE = /crate|bench|tree|trunk|branch|bread/u
-const IRON_RE = /iron|metal|rail|lamp|gate|bike|post|tongs|steel/iu
-const WOOD_RE = /crate|bench|tree|trunk|branch|wood|board|counter|stall/iu
-const THINGS = ['stone', 'wood', 'iron']
+const MATERIALS = {iron: 2, stone: 0, wood: 1} as const satisfies Record<typeof Material.Type, number>
 const KINDS = [
 	'hit',
 	'parry',
@@ -110,10 +108,6 @@ function writeMark(writer: Writer, view: ActorView) {
 	writer.f32(view.y)
 }
 
-export function material(name: string) {
-	if (IRON_RE.test(name)) return 2
-	return WOOD_RE.test(name) ? 1 : 0
-}
 function wall(n: string) {
 	return n === 'wall' || n === 'scrape'
 }
@@ -122,7 +116,7 @@ function writeContact(writer: Writer, event: SimEvent) {
 	writer.i8(event.along.y * ONE)
 	writer.i8(event.along.z * ONE)
 	writer.f32(event.at.y)
-	if (wall(event.n)) writer.u8(material(event.thing) + (SOFT_RE.test(event.thing) ? 3 : 0))
+	if (wall(event.n)) writer.u8(MATERIALS[event.material])
 }
 
 function writeEvent(writer: Writer, event: SimEvent) {
@@ -169,8 +163,7 @@ function readContact(reader: Reader, n: string) {
 	const dy = strike ? reader.i8() / ONE : 0
 	const dz = strike ? reader.i8() / ONE : 0
 	const y = strike ? reader.f32() : 0
-	const thing = wall(n) ? reader.u8() : 0
-	return {dx, dy, dz, soft: thing >= 3, thing: THINGS[thing % 3] ?? '', y}
+	return {dx, dy, dz, material: Material.literals[wall(n) ? reader.u8() : 0] ?? 'stone', y}
 }
 function readEvent(reader: Reader) {
 	const n = KINDS[reader.u8()] ?? ''

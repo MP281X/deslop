@@ -32,6 +32,8 @@ export type Draw = (pen: Pen, plan: Plan) => void
 export type DevSheet = {
 	readonly benchProgress: () => Option.Option<number>
 	readonly dismissResults: () => boolean
+	// How many it shows.
+	readonly faces: number
 	readonly mount: (append: (node: HTMLElement) => void) => Draw
 	readonly stateKey: () => string
 	readonly stopBenchmark: () => void
@@ -56,6 +58,7 @@ export class Sheet {
 	private dev = Option.none<DevSheet>()
 	// What the Dev page and the benchmark's slip showed when they were last drawn.
 	private seen = {bench: '', state: '', view: ''}
+	// The window it was last laid out for, empty to do it again.
 	private shape = ''
 	private down = 0
 
@@ -148,6 +151,7 @@ export class Sheet {
 	attach(dev: DevSheet) {
 		this.dev = Option.some(dev)
 		this.seen = {bench: '', state: dev.stateKey(), view: dev.viewKey()}
+		this.shape = ''
 		this.controls()
 	}
 	detach() {
@@ -155,6 +159,7 @@ export class Sheet {
 		this.measuring = false
 		this.dev = Option.none()
 		this.seen = {bench: '', state: '', view: ''}
+		this.shape = ''
 		this.benchBtn.hidden = true
 		this.controls()
 	}
@@ -219,7 +224,7 @@ export class Sheet {
 		const topBar = larger(edges.top + 6, 8)
 		const from = topBar + HUD.height + 2
 		const room = edges.high - edges.low - from
-		this.plan = paper(free, room)
+		this.plan = paper(free, room, Option.getOrUndefined(this.dev)?.faces)
 		const height = smaller(this.plan.high, room)
 		this.bottom = from + height
 		position(this.box, [edges.left + (free - this.plan.wide) / 2, from, this.plan.wide, height])

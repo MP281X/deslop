@@ -2,6 +2,7 @@
 import {Array, Number, Predicate} from 'effect'
 
 import {exactCos, exactSin} from './exact.ts'
+import type {Material} from './structures.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {MS} from './wire.ts'
@@ -13,6 +14,8 @@ export class SimEvent {
 	readonly at = new Vec()
 	full = false
 	harm = 0
+	// Of what a blade met.
+	material: typeof Material.Type = 'stone'
 	// The move it came from.
 	m = ''
 	ms = 0
@@ -21,7 +24,6 @@ export class SimEvent {
 	rate = 1
 	source = -1
 	target = -1
-	thing = ''
 	tick = 0
 }
 

@@ -165,6 +165,8 @@ function drawClear(pen: Pen, rect: Rect, look: {readonly foes: number; readonly 
 }
 
 export class DevTab implements DevSheet {
+	// One more to clear them all.
+	readonly faces = Number.increment(FACES.length)
 	private readonly door: Door
 	private skyEdit = 0
 
