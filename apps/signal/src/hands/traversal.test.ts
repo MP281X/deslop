@@ -2,9 +2,11 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, MutableRef, Option, Struct} from 'effect'
 
-import {Asks, Press, clicks} from './asks.ts'
+import {Asks} from './asks.ts'
 import {Camera} from './camera.ts'
 import {RAD, feel} from './feel.ts'
+import {clicks} from './mouse.ts'
+import {Press} from './presses.ts'
 import {Touch} from './touch.ts'
 import {coalesced, shortcut} from './waiting.ts'
 
@@ -23,7 +25,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		touch.tick(150)
 		assert.isAbove(Math.hypot(touch.stick.x, touch.stick.y), 1.1)
 		// Lift thumb for 150 ms and land nearby (short regrip).
-		touch.up({at: 200, id: 1, x: 100, y: 460}, {lost: false})
+		touch.up({at: 200, id: 1, x: 100, y: 460}, 'released')
 		touch.tick(200)
 		touch.down({at: 350, id: 2, still: false, x: 108, y: 465})
 		touch.tick(350)
@@ -65,11 +67,11 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 				game.step([input])
 			})
 		}
-		asks.press(one.press, {at: clock.current, down: true, lost: false})
+		asks.press({at: clock.current, hold: 'pressed', press: one.press})
 		hold(HZ)
 		assert.isTrue(me.act.winds)
 		// Over the map the button is let go as ever; the menu takes it.
-		asks.press(one.press, {at: clock.current, down: false, lost: one.over === 'menu'})
+		asks.press({at: clock.current, hold: one.over === 'menu' ? 'taken' : 'released', press: one.press})
 		asks.leave()
 		hold(2)
 		assert.isFalse(me.act.on)
@@ -90,7 +92,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		}
 		touch.down({at: 1000, id: 1, still: false, x: 400, y: 600})
 		for (const at of [1100, 1250, 1400, 1550]) touch.tick(at)
-		touch.up({at: 1560, id: 1, x: 400, y: 600}, {lost: false})
+		touch.up({at: 1560, id: 1, x: 400, y: 600}, 'released')
 		// Nothing was heard yet when the second finger opens the menu.
 		asks.leave()
 		assert.deepStrictEqual(touch.glass.hear(), [])
@@ -105,16 +107,16 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 	})
 
 	it.each([
-		{end: Word.Drop, lost: true},
-		{end: Word.Heavy, lost: false}
-	])('ends a held left button with word $end when the mouse is lost: $lost', one => {
+		{ending: 'taken' as const, word: Word.Drop},
+		{ending: 'released' as const, word: Word.Heavy}
+	])('ends a held left button that is $ending with word $word', one => {
 		const touch = new Touch()
 		const asks = new Asks(touch)
-		for (const press of clicks(0, 1, {lost: false})) asks.press(press.press, {...press, at: 1000})
+		for (const press of clicks(0, 1, 'released')) asks.press({...press, at: 1000})
 		for (const at of [1100, 1250, 1400, 1550]) touch.tick(at)
-		for (const press of clicks(1, 0, {lost: one.lost})) asks.press(press.press, {...press, at: 1600})
+		for (const press of clicks(1, 0, one.ending)) asks.press({...press, at: 1600})
 		const words = Array.map(touch.glass.hear(), Struct.get('word'))
-		assert.deepStrictEqual(words, [Word.Touch, Word.Charge, one.end])
+		assert.deepStrictEqual(words, [Word.Touch, Word.Charge, one.word])
 	})
 
 	it('applies speed-coupled FOV breath, arm pull-back, look-ahead, touchdown dip and slope pitch drift cleanly', () => {

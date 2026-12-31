@@ -5,6 +5,7 @@ import {feel} from './feel.ts'
 import {Finger, Phase} from './finger.ts'
 import type {Landing, Point} from './finger.ts'
 import type {Glass} from './glass.ts'
+import type {Ending} from './presses.ts'
 
 import {clamp, wrap} from '#rules/math.ts'
 import {Word} from '#rules/wire.ts'
@@ -227,11 +228,11 @@ export class FightFinger extends Finger {
 		this.say(Word.Charge, at)
 	}
 
-	protected override left = (at: number, options: {readonly lost: boolean}) => {
+	protected override left = (at: number, ending: typeof Ending.Type) => {
 		if (this.phase === Phase.Spent) {
 			this.letGo(at)
 			this.glass.learn(this.angle)
-		} else if (options.lost) {
+		} else if (ending === 'taken') {
 			this.letGo(at)
 			this.say(Word.Drop, at)
 		} else if (!this.still && this.isLateFlick()) {

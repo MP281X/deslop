@@ -7,6 +7,7 @@ import type {Landing} from './finger.ts'
 import {Glass} from './glass.ts'
 import type {Edges} from './glass.ts'
 import {LookFinger, View} from './look-finger.ts'
+import type {Ending} from './presses.ts'
 import {Stick, WalkFinger} from './walk-finger.ts'
 
 // Thumbs and time in, words out. It runs without a page.
@@ -23,6 +24,8 @@ export class Touch {
 	readonly stick = new Stick()
 	readonly view = new View()
 	fingers: readonly Finger[] = []
+	// When the page last had no finger on it.
+	private emptied = Option.none<number>()
 
 	resize(edges: Edges) {
 		if (edges.wide !== this.glass.edges.wide || edges.high !== this.glass.edges.high) {
@@ -59,7 +62,7 @@ export class Touch {
 
 	down(landing: Landing) {
 		Option.map(this.find(landing.id), finger => {
-			this.up({...landing, x: finger.x, y: finger.y}, {lost: true})
+			this.up({...landing, x: finger.x, y: finger.y}, 'taken')
 		})
 		if (this.fingers.length === MOST) return
 		this.fingers = Array.append(this.fingers, this.land(landing))
@@ -84,15 +87,20 @@ export class Touch {
 		})
 	}
 
-	up(point: Omit<Landing, 'still'>, options: {readonly lost: boolean}) {
+	up(point: Omit<Landing, 'still'>, ending: typeof Ending.Type) {
 		Option.map(this.find(point.id), finger => {
-			finger.lift(point.x, point.y, point.at, options)
+			finger.lift(point, ending)
 			this.fingers = Array.filter(this.fingers, other => other !== finger)
 		})
 	}
 
 	// Once a picture.
 	tick(at: number) {
+		this.emptied = Option.filter(this.emptied, since => {
+			if (at - since <= 40) return true
+			this.drop(since, at)
+			return false
+		})
 		const ms = clamp(at - this.glass.now, 0, 50)
 		this.glass.now = at
 		for (const finger of this.fingers) finger.tick(at)
@@ -100,14 +108,18 @@ export class Touch {
 		this.view.tick({held: Array.some(this.fingers, finger => finger.phase === Phase.Look)})
 	}
 
-	// No finger is on the glass since then: one still known has lost its end.
-	drop(since: number, at: number) {
+	// No finger is on the glass: one still known after a while has lost its end.
+	empty(since: number) {
+		this.emptied = Option.some(since)
+	}
+
+	private drop(since: number, at: number) {
 		const lost = Array.filter(this.fingers, finger => !finger.still && finger.born < since)
-		for (const finger of lost) this.up({at, id: finger.id, x: finger.x, y: finger.y}, {lost: true})
+		for (const finger of lost) this.up({at, id: finger.id, x: finger.x, y: finger.y}, 'taken')
 	}
 
 	clear(at: number) {
-		for (const finger of this.fingers) this.up({at, id: finger.id, x: 0, y: 0}, {lost: true})
+		for (const finger of this.fingers) this.up({at, id: finger.id, x: 0, y: 0}, 'taken')
 		this.stick.forget()
 		this.view.forget()
 	}

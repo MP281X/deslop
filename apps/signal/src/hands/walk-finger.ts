@@ -3,6 +3,7 @@ import {feel} from './feel.ts'
 import {Finger, Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
 import type {Edges, Glass} from './glass.ts'
+import type {Ending} from './presses.ts'
 
 import {clamp, larger, smaller} from '#rules/math.ts'
 import {RUN} from '#rules/wire.ts'
@@ -136,12 +137,12 @@ export class WalkFinger extends Finger {
 		this.stick.aim(x * share, -y * share)
 	}
 
-	protected override left = (at: number, options: {readonly lost: boolean}) => {
+	protected override left = (at: number, ending: typeof Ending.Type) => {
 		this.stick.leave({
 			at,
 			fromX: this.fromX,
 			fromY: this.fromY,
-			lost: options.lost || this.x < 8 || this.y > this.glass.edges.high - 8,
+			lost: ending === 'taken' || this.x < 8 || this.y > this.glass.edges.high - 8,
 			runs: this.runs,
 			x: this.x,
 			y: this.y

@@ -86,7 +86,7 @@ it('keeps the stop and reverse reachable after a sprint regrip near the glass ed
 	touch.down({at: 0, id: 1, still: false, x: 16, y: 510})
 	touch.move({at: 100, id: 1, x: 126, y: 510})
 	touch.tick(100)
-	touch.up({at: 155, id: 1, x: 126, y: 510}, {lost: false})
+	touch.up({at: 155, id: 1, x: 126, y: 510}, 'released')
 	touch.down({at: 255, id: 2, still: false, x: 101, y: 510})
 	touch.tick(255)
 	assert.isAbove(touch.stick.x, 1.1)
