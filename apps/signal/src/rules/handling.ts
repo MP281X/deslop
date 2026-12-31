@@ -20,8 +20,17 @@ const USUAL = {
 		// How far he may turn to whom he is locked on.
 		turns: (45 * Math.PI) / 180
 	},
-	// How much more of a light blow's pose he takes.
-	bends: {hurt: 1},
+	// The pose a blow bends him into, by its strength: from the back or the front, from a side, driven down or lifting.
+	bends: {
+		blade: {lifted: 0.55, sinks: 0.35, turn: 0.7},
+		chest: {aside: 0.42, back: 0.38, driven: 0.55, level: 0.7, lifted: 1.25, on: 0.3, turn: 0.62},
+		hands: {aside: 0.1, lifted: 0.16, sinks: 0.1},
+		head: {driven: 0.35, lifted: 0.45, turn: 0.3},
+		hips: {aside: 0.16, back: 0.1, on: 0.12, turn: 0.28},
+		// How much more of it a light blow brings.
+		hurt: 1,
+		place: {ahead: 0.1, aside: 0.09, driven: 0.13, sinks: 0.03}
+	},
 	climb: {
 		// A lip that a jump just misses: how far above his feet, his speed up at most, and on at least.
 		catch: 0.48,
@@ -143,6 +152,18 @@ const USUAL = {
 		rise: 6.3,
 		// What gravity grows to on the way up once the thumb is lifted.
 		shortens: 1.85
+	},
+	// How his trunk leans by what pulls at it.
+	lean: {
+		// Speeding up, and in a turn.
+		ahead: 0.36,
+		aside: 0.46,
+		brakes: 0.1,
+		// How little it swings, and how soon it answers.
+		damps: 17,
+		// Up a slope, and back down one.
+		slope: 0.26,
+		stiff: 150
 	},
 	// How his weight answers: metres a second squared, and seconds late.
 	move: {
@@ -370,6 +391,7 @@ export function handlingOf(own: Partial<{readonly [Group in keyof Handling]: Par
 		hook: {...USUAL.hook, ...own.hook},
 		jab: {...USUAL.jab, ...own.jab},
 		jump: {...USUAL.jump, ...own.jump},
+		lean: {...USUAL.lean, ...own.lean},
 		move: {...USUAL.move, ...own.move},
 		press: {...USUAL.press, ...own.press},
 		run: {...USUAL.run, ...own.run},

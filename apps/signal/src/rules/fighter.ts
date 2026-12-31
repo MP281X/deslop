@@ -195,6 +195,11 @@ export class Fighter extends Body {
 		return this.wayTo(this.foe)
 	}
 
+	// It is after him, and so near.
+	means(who: Fighter, within: number) {
+		return this.foe === who && !this.dead && this.range < within
+	}
+
 	wayTo(other: Fighter) {
 		return exactAtan2(other.place.x - this.place.x, other.place.z - this.place.z)
 	}
@@ -344,7 +349,7 @@ export class Fighter extends Body {
 			return true
 		}
 		const off = wrap(this.toward - this.course)
-		const meets = this.kind.foe ? !this.foe.dead && this.range <= aim.reach && Math.abs(off) < 1 : this.reaches(off)
+		const meets = this.reaches(off)
 		const most = this.kind.foe ? aim.helps : aim.turns
 		const turns = this.locked ? clamp(off, -most, most) : off
 		this.faceTo(this.course + (meets ? turns : 0))
@@ -352,9 +357,12 @@ export class Fighter extends Body {
 	}
 
 	private reaches(off: number) {
-		if (this.foe.dead || !this.foe.firm) return false
-		if (this.locked) return this.range < this.feel.aim.reach
-		return this.range < this.feel.aim.near && Math.abs(off) < (this.rests ? 4 : this.feel.aim.cone)
+		const aim: Handling['aim'] = this.feel.aim
+		if (this.foe.dead) return false
+		if (this.kind.foe) return this.range <= aim.reach && Math.abs(off) < 1
+		if (!this.foe.firm) return false
+		if (this.locked) return this.range < aim.reach
+		return this.range < aim.near && Math.abs(off) < (this.rests ? 4 : aim.cone)
 	}
 
 	// Let go of: the longer it was held, the further the whole body goes. A foe who has stepped inside the blade's length

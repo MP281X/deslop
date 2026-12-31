@@ -532,17 +532,23 @@ export class Ground {
 		}
 		const sea = this.land.water(body.place.x, body.place.z)
 		if (body.alt <= 0 && body.place.y > sea + 0.08) {
-			this.adrift = 0
-			this.firm -= dt
-			if (this.firm > 0) return
-			this.firm = 0.055
-			if (this.stable(body.place.x, body.place.y, body.place.z)) this.safe.set(body.place)
+			this.remember(dt)
 		} else if (Number.between(body.place.y, {maximum: sea + 0.08, minimum: sea - this.feel.wade})) {
 			// He wades, or jumps from where he does.
 			this.adrift = 0
 		} else {
 			this.sink(dt, sea)
 		}
+	}
+
+	// Where he stands well, to come back to.
+	private remember(dt: number) {
+		const place: Vec = this.body.place
+		this.adrift = 0
+		this.firm -= dt
+		if (this.firm > 0) return
+		this.firm = 0.055
+		if (this.stable(place.x, place.y, place.z)) this.safe.set(place)
 	}
 
 	// Falling, he has a virtual floor forty metres underneath. Only his feet, never that floor, can touch the sea.

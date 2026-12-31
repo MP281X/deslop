@@ -228,19 +228,23 @@ export class Feet {
 
 	private follow(act: Act) {
 		if (this.body.dead && act.def.lying && act.t > 0.45) return
-		const left = this.left.since > 0.05 ? this.left.strain(act) : 0
-		const right = this.right.since > 0.05 ? this.right.strain(act) : 0
+		const left = this.left.strain(act)
+		const right = this.right.strain(act)
 		const worst = right > left ? this.right : this.left
 		const bad = larger(left, right)
 		// How far the body may go from a foot before it takes a step of its own.
 		const loose = act.sinks && act.t < act.def.rises ? 9 : act.def.loose
 		if (bad <= (act.on ? loose : 0.3)) return
-		const drags = worst.index === this.body.rear ? 1 - 0.7 * this.body.tired : 1
-		worst.launch(0.33 * clamp(1.1 - bad, 0.42, 1) * Math.sqrt(this.body.k), {
+		this.catchUp(worst, bad)
+	}
+
+	private catchUp(foot: Foot, bad: number) {
+		const drags = foot.index === this.body.rear ? 1 - 0.7 * this.body.tired : 1
+		foot.launch(0.33 * clamp(1.1 - bad, 0.42, 1) * Math.sqrt(this.body.k), {
 			height: (0.045 + smaller(0.1, bad * 0.1)) * this.body.k * drags,
 			trail: (14 + 30 * smaller(1, bad)) * RAD
 		})
-		worst.plan.drop()
+		foot.plan.drop()
 	}
 
 	// The ankles, once the hips are known.

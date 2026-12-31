@@ -483,22 +483,27 @@ export abstract class Body {
 		const move: Handling['move'] = this.feel.move
 		const fast = exactHypot(this.velocity.x, this.velocity.z)
 		const wish = exactHypot(this.goal.x, this.goal.z)
-		const against = this.velocity.x * this.goal.x + this.velocity.z * this.goal.z < 0.7 * fast * wish
-		this.pull = !act.on && (against || this.whirl > 0) ? lerp(move.against, move.tired, this.tired) : move.pull
+		// More than nothing: he turns round.
+		const turns = 0.7 * fast * wish - (this.velocity.x * this.goal.x + this.velocity.z * this.goal.z)
+		this.pull = !act.on && (turns > 0 || this.whirl > 0) ? lerp(move.against, move.tired, this.tired) : move.pull
 		this.slowness = move.late
-		if (act.on || this.alt > 0 || this.envBlend <= 0) return
-		const soil: Handling['soil'] = this.feel.soil
-		this.pull *= 1 - this.envBlend * (soil.snow * this.snow + soil.marsh * this.marsh)
-		if (this.slickness > 0 && (against || (fast > 1.2 && wish < 0.3))) {
-			this.pull *= 1 - soil.slick * this.slickness * this.envBlend
-		} else if (!against && fast < 3.5 && wish > 1 && this.dry) {
-			this.pull *= 1 + soil.dry * this.envBlend
-			this.slowness = lerp(move.late, soil.dryLate, this.envBlend)
-		}
+		if (!act.on && this.alt <= 0 && this.envBlend > 0) this.gripOn(fast, wish, turns)
 	}
 
-	private get dry() {
-		return this.surface === 'stone' && this.wetness < 0.25 && this.waterDepth <= 0.04
+	// What the ground gives and takes of it.
+	private gripOn(fast: number, wish: number, turns: number) {
+		const soil: Handling['soil'] = this.feel.soil
+		this.pull *= 1 - this.envBlend * (soil.snow * this.snow + soil.marsh * this.marsh)
+		if (turns > 0 || (fast > 1.2 && wish < 0.3)) this.pull *= 1 - soil.slick * this.slickness * this.envBlend
+		else if (fast < 3.5 && wish > 1) this.pushOff()
+	}
+
+	// Dry stone holds his foot as he starts.
+	private pushOff() {
+		if (this.surface !== 'stone' || this.wetness >= 0.25 || this.waterDepth > 0.04) return
+		const soil: Handling['soil'] = this.feel.soil
+		this.pull *= 1 + soil.dry * this.envBlend
+		this.slowness = lerp(this.feel.move.late, soil.dryLate, this.envBlend)
 	}
 
 	// One step of the whole mass over the ground: what the stick and the move ask for, what the legs can give of it, then
@@ -572,12 +577,16 @@ export abstract class Body {
 		}
 	}
 
-	// The clock of the move, and the speed it asks for.
-	private drive(act: Act, dt: number) {
+	private goOn(act: Act, dt: number) {
 		const catches = act.heavy && act.let && act.t < act.def.hold
 		act.pass(dt * act.pace * (catches ? 3 : 1), dt)
 		// Let go of while he still turns: the turn first.
 		if (act.leaves && this.faces && Math.abs(wrap(this.face - this.yaw)) > 0.12) act.wound()
+	}
+
+	// The clock of the move, and the speed it asks for.
+	private drive(act: Act, dt: number) {
+		this.goOn(act, dt)
 		this.steerPull(act)
 		if (act.lunges && act.t > act.def.lunge.from) this.lunge(act, act.pace, dt)
 		if (act.kneels && !act.halt && this.alt <= 0) this.contact.inwards(dt)
@@ -690,21 +699,27 @@ export abstract class Body {
 	}
 
 	private turn(act: Act, dt: number) {
-		const turn: Handling['turn'] = this.feel.turn
 		const off = wrap(this.facing(act) - this.yaw)
 		const keen = act.on || this.faces ? 0 : this.keen()
 		this.eager += (keen - this.eager) * (1 - exactExp(-dt * 11))
-		if (act.on) {
-			const stiff = act.heavy ? turn.stiff : act.def.turn
-			const most = this.swiftest(act)
-			this.turnAt(clamp(off * stiff * 0.55, -most, most), stiff, stiff < 20 ? turn.pushSlow : turn.push, dt)
-			if (act.t > act.def.spin.from && act.t < act.def.spin.to) this.yawSpeed = roundSpeed(act)
-		} else {
-			const free = clamp(off * turn.stiff * 0.55, -turn.most, turn.most)
-			this.turnAt(this.whirl > 0 && !this.faces ? this.spun(free) : free, turn.stiff, turn.push, dt)
-			if (this.alt <= 0 && !this.kind.glides) this.waitForFeet(dt)
-		}
+		if (act.on) this.turnWith(act, off, dt)
+		else this.turnFree(off, dt)
 		this.yaw += this.yawSpeed * dt
+	}
+
+	private turnWith(act: Act, off: number, dt: number) {
+		const turn: Handling['turn'] = this.feel.turn
+		const stiff = act.heavy ? turn.stiff : act.def.turn
+		const most = this.swiftest(act)
+		this.turnAt(clamp(off * stiff * 0.55, -most, most), stiff, stiff < 20 ? turn.pushSlow : turn.push, dt)
+		if (act.t > act.def.spin.from && act.t < act.def.spin.to) this.yawSpeed = roundSpeed(act)
+	}
+
+	private turnFree(off: number, dt: number) {
+		const turn: Handling['turn'] = this.feel.turn
+		const free = clamp(off * turn.stiff * 0.55, -turn.most, turn.most)
+		this.turnAt(this.whirl > 0 && !this.faces ? this.spun(free) : free, turn.stiff, turn.push, dt)
+		if (this.alt <= 0 && !this.kind.glides) this.waitForFeet(dt)
 	}
 
 	private turnAt(speed: number, stiff: number, strong: number, dt: number) {
@@ -814,16 +829,20 @@ export abstract class Body {
 
 	// He stands again, or lands so hard that he has to catch himself.
 	private settleLanding(act: Act, speed: number) {
-		const fall: Handling['fall'] = this.feel.fall
-		const soft = this.surface === 'sand' || this.surface === 'earth' ? fall.soft * this.envBlend : 0
-		if (speed > fall.hard + soft && act.def.falls === 0 && !this.dead && !act.def.lying) {
+		if (this.thuds(act, speed)) {
 			this.start('thud')
-			this.slowDown(this.rollBuffered ? fall.rolls : fall.keeps)
+			this.slowDown(this.rollBuffered ? this.feel.fall.rolls : this.feel.fall.keeps)
 			return
 		}
 		this.rollBuffered = false
 		if (act.name === 'leap' || act.name === 'clamber') this.stop()
 		else if (act.def.falls > 0) this.slowDown(0.2)
+	}
+
+	private thuds(act: Act, speed: number) {
+		if (this.dead || act.def.lying || act.def.falls !== 0) return false
+		const soft = this.surface === 'sand' || this.surface === 'earth' ? this.feel.fall.soft * this.envBlend : 0
+		return speed > this.feel.fall.hard + soft
 	}
 
 	private slowDown(share: number) {

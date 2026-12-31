@@ -67,16 +67,19 @@ export class Tread {
 		if (this.deep <= 0.001) return false
 		const share = this.share(hero, giant)
 		if (share === 0 && this.foot && nth > 2) return false
-		// Pressed inwards or along, he would never come out.
-		if (this.foot && far > 0.01 && nth >= 2 && this.x * x + this.z * z < 0.35 * far) {
-			this.x = x / far
-			this.z = z / far
-		}
+		if (this.foot && nth >= 2) this.outwards(x, z, far)
 		const by = smaller(this.deep, 0.07)
 		const rest = by * (1 - share)
 		hero.shove(this.x * by * share, this.z * by * share, 1)
 		giant.shove(-this.x * rest, -this.z * rest, 1)
 		return true
+	}
+
+	// Pressed inwards or along, he would never come out.
+	private outwards(x: number, z: number, far: number) {
+		if (far <= 0.01 || this.x * x + this.z * z >= 0.35 * far) return
+		this.x = x / far
+		this.z = z / far
 	}
 
 	private share(hero: Fighter, giant: Fighter) {

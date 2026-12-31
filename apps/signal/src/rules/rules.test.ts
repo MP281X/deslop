@@ -332,14 +332,14 @@ describe('a held stick and an upward flick', () => {
 			pilot.keep(new Tape(seed, {loads: false}))
 			const other = new Pilot(hero, () => [])
 			other.keep(new Tape(seed, {loads: true}))
-			assert.isTrue(other.jumpHeld)
+			assert.isTrue(hero.holdingJump)
 			other.input.word = word
 			other.listen(9)
-			assert.isFalse(other.jumpHeld)
+			assert.isFalse(hero.holdingJump)
 		}
 		hero.dead = true
 		pilot.settle(9)
-		assert.isFalse(pilot.jumpHeld)
+		assert.isFalse(hero.holdingJump)
 	})
 
 	it('rejects a checkpoint of the same size under different combat rules', () => {

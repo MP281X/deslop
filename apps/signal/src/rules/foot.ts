@@ -467,7 +467,7 @@ export class Foot {
 
 	// How badly a standing foot wants to go where the body has gone.
 	strain(act: Act) {
-		if (this.rests) return 0
+		if (this.rests || this.since <= 0.05) return 0
 		this.stance(this.place)
 		const x = this.place.x + this.body.velocity.x * 0.28 - this.ball.x
 		const z = this.place.z + this.body.velocity.z * 0.28 - this.ball.z
@@ -524,13 +524,15 @@ export class Foot {
 		if (planned) this.aimAhead(act, state.speed)
 		else if (state.still) this.aimUnder(state.speed)
 		else this.aimAlong(act)
-		if (!this.plan.on) {
-			this.place.add(this.apart(this.place, this.body.hipYaw, this.gait.other(this).there))
-			if (this.body.dead && act.def.lying) this.reachIn()
-		}
+		if (!this.plan.on) this.keepOff(act)
 		const turn = this.plan.splays ? this.splay() : this.plan.yaw
 		this.aim(this.place, planned ? this.body.yaw + turn : this.body.base + this.splay(), dt)
 		this.goal = this.plan.on ? this.plan.strike * RAD : 0
+	}
+
+	private keepOff(act: Act) {
+		this.place.add(this.apart(this.place, this.body.hipYaw, this.gait.other(this).there))
+		if (this.body.dead && act.def.lying) this.reachIn()
 	}
 
 	// Keep a landing target within leg reach along a slope so a dead foot plants and stays down.
@@ -951,19 +953,22 @@ export class Foot {
 		return this.stride >= this.gait.duty && this.stride < 0.94 && (!slows.on || this.gait.other(this).down)
 	}
 
+	// Out of standing the gait begins with this foot.
+	private starts() {
+		if (!this.due || !this.gait.other(this).down) return false
+		this.launch(0.16, {height: 0.06 * this.body.k, trail: 14 * RAD})
+		this.stride = 0
+		this.gait.phase = (this.gait.duty + 0.02 + this.index * 0.5) % 1
+		return true
+	}
+
 	stepOut(gait: {readonly pace: number; readonly slows: boolean; readonly speed: number}, dt: number) {
 		const was: number = this.stride
 		this.stride = (this.gait.phase + this.index * 0.5) % 1
 		const lift = bySpeed(gait.pace, LIFT) * this.body.k
 		const trail = bySpeed(gait.pace, TRAIL) * RAD
 		if (this.down) {
-			if (this.due && this.gait.other(this).down) {
-				this.launch(0.16, {height: 0.06 * this.body.k, trail: 14 * RAD})
-				this.stride = 0
-				this.gait.phase = (this.gait.duty + 0.02 + this.index * 0.5) % 1
-				return
-			}
-			if (!this.leaves({on: gait.slows})) return
+			if (this.starts() || !this.leaves({on: gait.slows})) return
 			const drags = this.index === this.body.rear ? 1 - 0.85 * this.body.tired : 1
 			this.launch((1 - this.stride) * this.gait.stride, {height: lift * drags, trail})
 		}
