@@ -1,6 +1,7 @@
 // The arm is planted before a turn; the animal changes angle between blows, never in the air.
 import {Array, Number, Option, Predicate} from 'effect'
 
+import {STALKER} from './builds.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {keeperContact, keeperStep} from './keeper-strikes.ts'
 import type {SpawnPoint} from './land.ts'
@@ -63,6 +64,11 @@ export class KeeperMind extends Mind<KeeperWays> {
 		const far = this.ways.reach[next] ?? 3
 		if (next === 'crossing' && this.roundFin()) return
 		const clear = this.visible()
+		if (clear && this.cornered()) {
+			this.seenFor = 0
+			this.walks(clamp((this.range - 3) * 3, -3, 3), this.side * this.ways.hunt * 1.5)
+			return
+		}
 		this.seenFor = clear ? this.seenFor + DT : 0
 		if (this.ready(next, far)) {
 			this.attack(next)
@@ -94,6 +100,16 @@ export class KeeperMind extends Mind<KeeperWays> {
 			Math.abs(wrap(this.to - this.me.yaw)) < 0.52 &&
 			this.mayStrike(1.5)
 		)
+	}
+
+	// Fight across the shelf. If a fin is right at his back the hunter must
+	// circle to give him a way out, not drive him blind into the stone.
+	private cornered() {
+		if (this.me.kind.build !== STALKER) return false
+		const hero = this.me.foe
+		const head: Vec = hero.rig.head.at
+		this.ray.put(head.x + 3.4 * exactSin(this.to), head.y + 1.3, head.z + 3.4 * exactCos(this.to))
+		return !hero.contact.clear(head, this.ray)
 	}
 
 	// Both sides of the chest must clear the stone before the warning starts.

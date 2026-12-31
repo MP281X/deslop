@@ -8,6 +8,7 @@ import type {Player} from './hands.ts'
 import type {Sight} from './sight.ts'
 import type {Framed} from './subject.ts'
 
+import {STALKER} from '#rules/builds.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, smooth} from '#rules/math.ts'
 import {ACTORS, FRIENDS} from '#rules/wire.ts'
@@ -174,14 +175,14 @@ export class Tracking {
 	}
 
 	private stays(player: Player, held: Fighter, dt: number) {
-		// Crossing takes the long way round a fin. Keep an existing lock through
-		// that pass; acquiring through cover is still impossible.
-		const crossing = held.finStep > 0 && held.foe.slot >= 0
-		this.hid = !crossing && (this.sight.between(player.me, held) || this.sight.wall) ? this.hid + dt : 0
+		// Once sighted, follow the hunter through cover and its pass back out.
+		// A lock still cannot be acquired through a fin, or kept after it leaves.
+		const hunt = held.kind.build === STALKER && held.foe.slot >= 0
+		this.hid = !hunt && (this.sight.between(player.me, held) || this.sight.wall) ? this.hid + dt : 0
 		return (
 			Option.exists(player.foe(held.slot), foe => foe === held) &&
 			there(player.me, held) &&
-			range(player.me, held) <= (crossing ? 32 : feel.lock.range) &&
+			range(player.me, held) <= (hunt && held.finStep > 0 ? 32 : feel.lock.range) &&
 			this.hid < feel.lock.hidden
 		)
 	}

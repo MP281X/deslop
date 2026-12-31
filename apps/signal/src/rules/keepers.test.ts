@@ -82,8 +82,11 @@ it('keeps the pounce on the same friend and the same bearing after commitment', 
 	assert.closeTo(bout.keeper.yaw, bearing, 0.01)
 })
 
-it('waits to see both shoulders around the fin before warning of a pounce', () => {
-	const bout = duel('stalker', 4, [makeBox({hx: 1, hz: 0.35, stand: false, x: 0, y0: 0, y1: 5, z: 2})])
+it.each([
+	{at: 2, obstacle: 'between them'},
+	{at: 5.3, obstacle: 'behind the hero'}
+])('changes angle before the pounce when a fin is $obstacle', fin => {
+	const bout = duel('stalker', 4, [makeBox({hx: 1.8, hz: 0.35, stand: false, x: 0, y0: 0, y1: 5, z: fin.at})])
 	forRange(0, HZ * 6, () => {
 		if (bout.keeper.act.name !== 'bound') bout.game.step([bout.input])
 	})
