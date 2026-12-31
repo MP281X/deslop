@@ -46,7 +46,7 @@ export class Pilot {
 		return Array.findFirst(
 			this.foes(),
 			foe =>
-				foe.means(this.me, 4.4) &&
+				foe.means(this.me, this.me.feel.aim.parries) &&
 				foe.act.def.warn === 'white' &&
 				!foe.act.struck &&
 				foe.act.t < foe.act.def.touch + 0.08
@@ -58,7 +58,7 @@ export class Pilot {
 		return Array.some(
 			this.foes(),
 			foe =>
-				foe.means(this.me, 5) &&
+				foe.means(this.me, this.me.feel.aim.dashes) &&
 				String.isNonEmpty(foe.act.def.warn) &&
 				foe.act.t < foe.act.def.bite[1] &&
 				foe.act.t > foe.act.def.bite[0] - 0.45
@@ -293,8 +293,9 @@ export class Pilot {
 	// A loaded blow belongs to one enemy, chosen at the press: whom he is locked on, else the nearest on any side, unless
 	// the stick is held clearly another way. Nobody there: where he looks. After that the stick moves only the feet.
 	private load() {
-		const other = this.long > this.me.feel.stick.walks && Math.abs(wrap(this.me.toward - this.to)) > 1.2
-		const near = !this.me.foe.dead && this.me.foe.firm && this.me.range < 6
+		const other =
+			this.long > this.me.feel.stick.walks && Math.abs(wrap(this.me.toward - this.to)) > this.me.feel.aim.loadsOff
+		const near = !this.me.foe.dead && this.me.foe.firm && this.me.range < this.me.feel.aim.loads
 		this.me.aimed = this.me.locked || (near && !other)
 		this.me.strike('heavy')
 	}
@@ -307,7 +308,8 @@ export class Pilot {
 		const long = smaller(1, asked)
 		this.runsOn(long)
 		if (long < stick.creeps) return 0
-		const runs = run.pace + (long - stick.walks) * run.paceMore + run.long * smooth(this.me.sprint, 0.3, 0.7)
+		const runs =
+			run.pace + (long - stick.walks) * run.paceMore + run.long * smooth(this.me.sprint, run.longFrom, run.longTo)
 		const free = long < stick.walks ? run.creep + run.creepMore * long : runs
 		const pace = lerp(smaller(free, this.backwards), run.sprint, smooth(this.me.hurry, 0, 1))
 		return this.me.act.winds ? smaller(pace, run.winds) : pace
@@ -326,8 +328,9 @@ export class Pilot {
 	// The most he runs sideways or back from whom he is locked on.
 	private get backwards() {
 		const off = this.me.locked ? Math.abs(wrap(this.to - this.me.toward)) : 0
-		if (off < 0.8) return Infinity
-		return off < 1.9 ? this.me.feel.run.aside : this.me.feel.run.back
+		const run: Handling['run'] = this.me.feel.run
+		if (off < run.asideFrom) return Infinity
+		return off < run.backFrom ? run.aside : run.back
 	}
 
 	// He sprints soon and stops soon, and is carried through jumps, dashes and ring grapples.

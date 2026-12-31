@@ -97,13 +97,15 @@ export class Search {
 		this.j = Number.round((start.z + end.z) / 2 / CELL, 0)
 		this.far = smaller(39, larger(13, distance(start, end) / 2 + 6) / CELL)
 		// First walk, then drop, and only then start from any nearby floor.
-		for (const mode of [0, 1, 2]) {
-			for (const ring of STARTS) {
-				if (!this.queue.empty) return
-				for (const offset of ring) {
-					this.seed(Number.round(start.x / CELL, 0) + offset.x, Number.round(start.z / CELL, 0) + offset.z, mode)
-				}
-			}
+		for (const mode of [0, 1, 2]) this.begin(mode)
+	}
+
+	private begin(mode: number) {
+		const i = Number.round(this.start.x / CELL, 0)
+		const j = Number.round(this.start.z / CELL, 0)
+		for (const ring of STARTS) {
+			if (!this.queue.empty) return
+			for (const offset of ring) this.seed(i + offset.x, j + offset.z, mode)
 		}
 	}
 

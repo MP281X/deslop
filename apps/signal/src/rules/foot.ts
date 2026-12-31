@@ -2,7 +2,7 @@
 import {Number, Option} from 'effect'
 
 import {Plan} from './act.ts'
-import type {Act} from './act.ts'
+import type {Act, Step} from './act.ts'
 import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactPow, exactSin} from './exact.ts'
 import type {Feet} from './feet.ts'
@@ -440,18 +440,14 @@ export class Foot {
 
 	// The steps the move asks of it, each once.
 	obey(act: Act) {
-		for (const step of act.steps) {
-			if (step.plan.foot === this.index && step.due(act.t)) {
-				step.done = true
-				const lasts = step.plan.till - step.plan.at
-				if (this.down) {
-					this.launch(lasts, {height: step.plan.high * this.body.k, trail: step.plan.trail * RAD})
-				} else {
-					this.rem = larger(this.rem, (step.plan.till - act.t) * 0.9)
-				}
-				this.plan.set(step)
-			}
-		}
+		for (const step of act.steps) if (step.plan.foot === this.index && step.due(act.t)) this.take(step, act.t)
+	}
+
+	private take(step: Step, t: number) {
+		const plan = step.take()
+		if (this.down) this.launch(plan.till - plan.at, {height: plan.high * this.body.k, trail: plan.trail * RAD})
+		else this.rem = larger(this.rem, (plan.till - t) * 0.9)
+		this.plan.set(step)
 	}
 
 	// A shortened stride at a ledge must not be retried until the body

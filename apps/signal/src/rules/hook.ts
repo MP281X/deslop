@@ -539,7 +539,8 @@ export class Hook {
 		const wish = exactHypot(this.fighter.want.x, this.fighter.want.z)
 		const v = this.fighter.velocity
 		const flight = this.flat > 0.2 ? exactAtan2(v.x, v.z) : this.fighter.yaw
-		const turn = wish > 0.3 ? wrap(exactAtan2(this.fighter.want.x, this.fighter.want.z) - flight) : 0
+		const turn =
+			wish > this.fighter.feel.stick.goes ? wrap(exactAtan2(this.fighter.want.x, this.fighter.want.z) - flight) : 0
 		const heading = flight + clamp(turn, -jump.redirect, jump.redirect)
 		this.fighter.hurry = 1
 		this.fighter.sprint = larger(this.fighter.sprint, 0.7)

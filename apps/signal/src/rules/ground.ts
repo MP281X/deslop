@@ -307,11 +307,8 @@ export class Ground {
 	private leave() {
 		for (const nth of THRICE) {
 			const far = this.wall(this.body.place.x, this.body.place.z, this.body.place.y + this.body.alt)
-			if (far === 0) return
-			if (far >= 0.1) {
-				if (nth === 0 && far < 0.13) this.body.contact.lean(this.face.x, this.face.z)
-				return
-			}
+			if (nth === 0 && far >= 0.1 && far < 0.13) this.body.contact.lean(this.face.x, this.face.z)
+			if (far === 0 || far >= 0.1) return
 			this.body.place.x += this.face.x * (0.115 - far)
 			this.body.place.z += this.face.z * (0.115 - far)
 			this.slide(this.face.x, this.face.z)
@@ -344,7 +341,7 @@ export class Ground {
 		const dx = this.body.place.x - this.was.x
 		const dz = this.body.place.z - this.was.z
 		const mean = this.glide()
-		const most = 0.4 + 1.3 * exactHypot(this.body.velocity.x, this.body.velocity.z)
+		const most = this.feel.follows + this.feel.followsRun * exactHypot(this.body.velocity.x, this.body.velocity.z)
 		const soft: number = this.feel.soft
 		const speed = clamp((dx * this.rail.x + dz * this.rail.z) / dt, -most, most)
 		const y = this.body.place.y - up + this.ride
@@ -430,7 +427,7 @@ export class Ground {
 		const up = this.ledge(x, z, fast)
 		if (up === 0) return
 		const vault = larger(climb.vault, fast * lerp(climb.keeps, climb.keepsLeast, smooth(up, 0.65, climb.highest)))
-		body.leave(Math.sqrt(2 * body.feel.fall.gravity * (up + 0.06)))
+		body.leave(Math.sqrt(2 * body.feel.fall.gravity * (up + climb.clears)))
 		body.gain.put(0, 0, 0)
 		body.velocity.x = x * vault
 		body.velocity.z = z * vault
@@ -456,7 +453,7 @@ export class Ground {
 		const gap = top - y
 		if (gap <= 0.04 || gap > climb.catch) return
 		if (!body.contact.roomy(body.place.x + x * 0.62, body.place.z + z * 0.62, top - body.place.y)) return
-		body.leave(smaller(climb.catchRise, Math.sqrt(2 * body.feel.fall.gravity * (gap + 0.14))))
+		body.leave(smaller(climb.catchRise, Math.sqrt(2 * body.feel.fall.gravity * (gap + climb.catchClears))))
 		body.toeCaught = true
 		const lacks = larger(0, climb.catchSpeed - (body.velocity.x * x + body.velocity.z * z))
 		body.velocity.x += x * lacks

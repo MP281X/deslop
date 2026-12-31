@@ -8,14 +8,22 @@ const USUAL = {
 	aim: {
 		// Round the way of his thumb, in which somebody is meant who is not locked on.
 		cone: (60 * Math.PI) / 180,
+		// How near an enemy that strikes has to be for a dash to be in time.
+		dashes: 5,
 		// How far an enemy may turn while it winds up.
 		helps: (12 * Math.PI) / 180,
+		// How near one is whom a loaded blow is meant for, unless the thumb is held so far off him.
+		loads: 6,
+		loadsOff: 1.2,
 		// Between two bodies, at which the outer half of his blade meets.
 		meets: 1.75,
 		// The furthest a loaded blow carries him.
 		most: 1.8,
-		// How near somebody has to be to be meant: not locked on, and locked on.
+		// How near somebody has to be to be meant.
 		near: 3,
+		// The furthest a flick up looks for a blow to parry.
+		parries: 4.4,
+		// Locked on somebody.
 		reach: 5.5,
 		// How far he may turn to whom he is locked on.
 		turns: (45 * Math.PI) / 180
@@ -34,8 +42,11 @@ const USUAL = {
 	climb: {
 		// A lip that a jump just misses: how far above his feet, his speed up at most, and on at least.
 		catch: 0.48,
+		catchClears: 0.14,
 		catchRise: 5.35,
 		catchSpeed: 3.2,
+		// How far his feet come over a ledge, and `catchClears` over a lip.
+		clears: 0.06,
 		// The highest ledge taken at a run.
 		highest: 1.27,
 		// The share of his speed he keeps over a low one, and over the highest.
@@ -85,6 +96,9 @@ const USUAL = {
 	ground: {
 		// How far down he lets a foot hang over before he falls.
 		drop: 0.5,
+		// How fast his body follows it up and down: metres a second standing, and more for each of his speed.
+		follows: 0.4,
+		followsRun: 1.3,
 		// How fast his body comes down after his feet.
 		soft: 40,
 		// The steepest slope he walks up: its rise over a metre.
@@ -216,14 +230,19 @@ const USUAL = {
 	run: {
 		// From the nearest enemy, from where on he runs freely.
 		alone: 4.5,
-		// Locked on somebody, sideways and back.
+		// Locked on somebody, sideways and back, and how far off the way to him each begins.
 		aside: 3.9,
+		asideFrom: 0.8,
 		back: 3.2,
+		backFrom: 1.9,
 		// At the least of the thumb's way, and what half of it adds.
 		creep: 0.5,
 		creepMore: 2.4,
 		// What a while of running adds.
 		long: 1.8,
+		// Seconds of running from which that while begins to count, and until it counts in full.
+		longFrom: 0.3,
+		longTo: 0.7,
 		// At half of the thumb's way, and what all of it would add.
 		pace: 1.7,
 		paceMore: 6.2,

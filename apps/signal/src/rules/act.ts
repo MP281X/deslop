@@ -32,6 +32,11 @@ export class Step {
 		return !this.done && time >= this.plan.at
 	}
 
+	take() {
+		this.done = true
+		return this.plan
+	}
+
 	keep(tape: Tape) {
 		this.done = tape.flag({on: this.done})
 		this.z = tape.num(this.z)
