@@ -1,4 +1,4 @@
-import {Array, Deferred, Effect, Layer, pipe, Number, Predicate, Stream} from 'effect'
+import {Array, Deferred, Effect, pipe, Number, Predicate} from 'effect'
 
 import {REACH} from './trail.ts'
 import type {Request} from './trail.ts'
@@ -6,7 +6,11 @@ import type {Request} from './trail.ts'
 import {readLagoon} from '#rules/lagoon.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {FIELD, scatter} from '#rules/watershed.ts'
-import {serving} from '#stretch/serving.ts'
+import {serve} from '#stretch/workers.ts'
+import type {Work} from '#stretch/workers.ts'
+
+// The parcel first, then its pages.
+export type AtlasWork = Work<ArrayBuffer | Request, ImageBitmap>
 
 const ready = Deferred.makeUnsafe<Effect.Success<ReturnType<typeof readLagoon>>>()
 
@@ -196,19 +200,20 @@ const paint = Effect.fnUntraced(function* (world: Effect.Success<ReturnType<type
 	g.globalCompositeOperation = 'destination-in'
 	g.drawImage(wash, 0, 0)
 	g.globalCompositeOperation = 'source-over'
-	const tile = page.transferToImageBitmap()
-	postMessage(tile, {transfer: [tile]})
+	return page.transferToImageBitmap()
 })
 
 // The parcel is the original GLB backing the live terrain. Decode it once;
 // only ever queue one visible page, so a pan can supersede the rest.
-// oxlint-disable-next-line repository/no-import-side-effects -- Worker entry point.
-pipe(
-	serving(Stream.fromEventListener<MessageEvent<ArrayBuffer | Request>>(self, 'message'), packet =>
-		packet instanceof ArrayBuffer
-			? Effect.flatMap(readLagoon(packet), land => Deferred.succeed(ready, land))
-			: Effect.flatMap(Deferred.await(ready), land => paint(land, packet))
-	),
-	Layer.launch,
-	Effect.runFork
+// oxlint-disable-next-line repository/no-import-side-effects -- A worker is an entry of its own: loading it starts it.
+serve<AtlasWork>((packet, answer) =>
+	packet instanceof ArrayBuffer
+		? Effect.flatMap(readLagoon(packet), land => Deferred.succeed(ready, land))
+		: pipe(
+				Deferred.await(ready),
+				Effect.flatMap(land => paint(land, packet)),
+				Effect.map(tile => {
+					answer(tile, [tile])
+				})
+			)
 )

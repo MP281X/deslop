@@ -1,13 +1,13 @@
 // Module worker that makes every sound off the main thread, one after the other.
-import {Effect, Layer, Schema, pipe, Stream} from 'effect'
+import {Effect, Schema} from 'effect'
 
-import type {MadeSound, WantedSound} from './bank.ts'
+import type {MadeSound, SoundWork, WantedSound} from './bank.ts'
 import {Cue, renderCue} from './cue.ts'
 import {WeatherKind, weatherSound} from './rain.ts'
 import {renderSound} from './synth.ts'
 import {SR} from './tone.ts'
 
-import {serving} from '#stretch/serving.ts'
+import {serve} from '#stretch/workers.ts'
 
 function make(wanted: WantedSound) {
 	if (Schema.is(Cue)(wanted.kind)) return renderCue(wanted.kind, wanted.variant)
@@ -16,13 +16,9 @@ function make(wanted: WantedSound) {
 }
 
 // oxlint-disable-next-line repository/no-import-side-effects -- A worker is an entry of its own: loading it starts it.
-pipe(
-	serving(Stream.fromEventListener<MessageEvent<WantedSound>>(self, 'message'), wanted =>
-		Effect.sync(() => {
-			const made: MadeSound = {...wanted, ...make(wanted)}
-			postMessage(made, {transfer: [made.samples.buffer]})
-		})
-	),
-	Layer.launch,
-	Effect.runFork
+serve<SoundWork>((wanted, answer) =>
+	Effect.sync(() => {
+		const made: MadeSound = {...wanted, ...make(wanted)}
+		answer(made, [made.samples.buffer])
+	})
 )

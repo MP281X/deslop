@@ -22,7 +22,7 @@ import {Door} from './door.ts'
 import type {OpeningScreen} from './opening.ts'
 import {crowdOf, deedsOf} from './player.ts'
 import {part} from './renew.ts'
-import {Retries} from './retries.ts'
+import {GRAPHICS, Retries} from './retries.ts'
 import {Wardrobe} from './wardrobe.ts'
 import {Step, timed} from './watch.ts'
 import type {Watch} from './watch.ts'
@@ -251,7 +251,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 	addEventListener('resize', onWindowResize)
 	syncSize({immediate: true})
 
-	const retries = new Retries()
+	const retries = new Retries(GRAPHICS)
 	const everRan = MutableRef.make(false)
 	// True ONLY once the cover has actually lifted (never disabled before seat/land/wardrobe gates).
 	const begun = MutableRef.make(false)
@@ -446,7 +446,7 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 					run(
 						Effect.promise(() => engine.device.queue.onSubmittedWorkDone()).pipe(
 							Effect.andThen(Effect.sleep('1 second')),
-							Effect.andThen(Effect.sync(() => retries.pictured()))
+							Effect.andThen(Effect.sync(() => retries.works()))
 						)
 					)
 					run(
