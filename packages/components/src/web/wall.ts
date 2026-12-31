@@ -42,6 +42,7 @@ import {Avatar, Mark} from './status.ts'
 
 import {appMarkOf, failureAlert} from '#src/shared/components.ts'
 import {dayOf, inZone, isSameDay, noneOf} from '#src/shared/format.ts'
+import {Profile} from '#src/shared/model.ts'
 import type {Press, Selection} from '#src/shared/model.ts'
 import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
@@ -76,11 +77,7 @@ export function TileIcon<M>(h: Html.H<M>, mark: TileMark) {
 		Brand: found => Mark(h, Struct.pick(found, ['brand'])),
 		Logo: found => Mark(h, Struct.pick(found, ['source'])),
 		Person: found =>
-			h.span
-				.class('ui-mark')
-				.children(
-					Avatar(h, {initial: String.toUpperCase(String.takeLeft(found.name, 1)), url: Option.some(found.source)})
-				),
+			h.span.class('ui-mark').children(Avatar(h, {initial: Profile.initial(found), url: Option.some(found.source)})),
 		Symbol: found => Mark(h, Struct.pick(found, ['symbol']))
 	})
 }
@@ -399,10 +396,24 @@ function peakText(peak: string) {
 	return `peak ${peak}`
 }
 
-// When a chart's peak hour or day stood, in this device's clock.
-function peakWhen(hours: readonly Hour[], options: {readonly days: boolean}) {
-	return Option.flatMap(Hour.peakOf(hours), hour =>
-		Option.flatMap(Hour.end(hours), now => Hour.when(hour, {days: options.days, now}))
+// The highest of a chart's hours or days and when that stood, in this device's clock: as the tile `counted` it, else as the hour says, unless it is `shown` already.
+function peakSaid(
+	counted: Tile['counted'],
+	hours: readonly Hour[],
+	options: {readonly days: boolean; readonly shown?: string}
+) {
+	return pipe(
+		counted,
+		Option.flatMap(Struct.get('peak')),
+		Option.match({
+			onNone: () => Hour.peakText(hours, {...options, prefix: 'peak '}),
+			onSome: peak => {
+				const when = Option.flatMap(Hour.peakOf(hours), hour =>
+					Option.flatMap(Hour.end(hours), now => Hour.when(hour, {days: options.days, now}))
+				)
+				return Option.some(Array.join([peakText(peak), ...Option.toArray(when)], ' · '))
+			}
+		})
 	)
 }
 
@@ -478,31 +489,15 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 				marks: labelsOf(tile.hours),
 				steps: daySteps(tile.hours),
 				to: 'Now',
-				trailing: pipe(
-					tile.counted,
-					Option.flatMap(Struct.get('peak')),
-					Option.match({
-						onNone: () => Hour.peakText(tile.hours, {days: false, prefix: 'peak '}),
-						onSome: peak =>
-							Option.some(Array.join([peakText(peak), ...Option.toArray(peakWhen(tile.hours, {days: false}))], ' · '))
-					}),
-					Option.getOrUndefined
-				)
+				trailing: Option.getOrUndefined(peakSaid(tile.counted, tile.hours, {days: false}))
 			}),
 		// A day with anything in it stands over one with nothing, however little.
 		...Array.map(tile.measures, measure => {
 			const days = Option.isSome(measure.from)
-			const peak = Option.match(
-				pipe(
-					tile.counted,
-					Option.filter(() => Tile.counts(tile, measure)),
-					Option.flatMap(Struct.get('peak'))
-				),
-				{
-					onNone: () => Hour.peakText(measure.hours, {days, prefix: 'peak ', shown: measure.figure}),
-					onSome: found =>
-						Option.some(Array.join([peakText(found), ...Option.toArray(peakWhen(measure.hours, {days}))], ' · '))
-				}
+			const peak = peakSaid(
+				Option.filter(tile.counted, () => Tile.counts(tile, measure)),
+				measure.hours,
+				{days, shown: measure.figure}
 			)
 			return chart(h, {
 				from: Option.getOrElse(measure.from, Function.constant('24 h ago')),

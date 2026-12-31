@@ -1,11 +1,12 @@
 import './system.css'
 
-import {Effect, Option, Predicate} from 'effect'
+import {Effect, Option} from 'effect'
 
-import {Component, Mount} from 'effect/ui'
+import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {isCovered} from './layout.ts'
 import {LEAVE} from './menu.ts'
 import {ListPlace} from './place.ts'
 
@@ -25,36 +26,30 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 			node.focus({preventScroll: true})
 		}
 	}
-	function paste(event: ClipboardEvent) {
-		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
-		if (event.target instanceof Node && node.contains(event.target)) return
-		node.dispatchEvent(new ClipboardEvent('paste', {clipboardData: event.clipboardData}))
-	}
-	return Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				hold()
-				document.addEventListener('paste', paste)
-				addEventListener('resize', hold)
-			}),
-			() => Effect.never,
-			Effect.fnUntraced(function* () {
-				document.removeEventListener('paste', paste)
-				removeEventListener('resize', hold)
-				yield* Effect.yieldNow
-				if (document.activeElement?.matches('body, [data-opened], [data-home]') !== true) return
-				// Its own row in what holds it, else the row of what opened in its place, which Safari never focuses on a click, else its own in the list.
-				const opened = document.querySelector<HTMLElement>('[data-open] > [data-opened]') ?? node
-				const row =
-					opened.querySelector<HTMLElement>(rowOf(node)) ??
-					document.querySelector<HTMLElement>(rowOf(opened)) ??
-					document.querySelector<HTMLElement>(rowOf(node))
-				row?.focus({preventScroll: true})
-				row?.scrollIntoView({block: 'nearest'})
-			})
-		),
-		Component.noop
-	)
+	return Effect.callback<never>((_resume, signal) => {
+		hold()
+		document.addEventListener(
+			'paste',
+			event => {
+				if (isCovered() || (event.target instanceof Node && node.contains(event.target))) return
+				node.dispatchEvent(new ClipboardEvent('paste', {clipboardData: event.clipboardData}))
+			},
+			{signal}
+		)
+		addEventListener('resize', hold, {signal})
+		return Effect.gen(function* () {
+			yield* Effect.yieldNow
+			if (document.activeElement?.matches('body, [data-opened], [data-home]') !== true) return
+			// Its own row in what holds it, else the row of what opened in its place, which Safari never focuses on a click, else its own in the list.
+			const opened = document.querySelector<HTMLElement>('[data-open] > [data-opened]') ?? node
+			const row =
+				opened.querySelector<HTMLElement>(rowOf(node)) ??
+				document.querySelector<HTMLElement>(rowOf(opened)) ??
+				document.querySelector<HTMLElement>(rowOf(node))
+			row?.focus({preventScroll: true})
+			row?.scrollIntoView({block: 'nearest'})
+		})
+	})
 })
 
 // A page as a list of rows (`web/row`, each a `data-row-link`) beside the item open in it. On a phone the list fills the page and the open one lies over it, so Back returns to the same row and scroll.

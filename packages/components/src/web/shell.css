@@ -283,14 +283,12 @@
 		width: 1px;
 		opacity: 0;
 	}
-}
-@media (hover: hover) {
-	.ui-bar > .ui-bar-end > .ui-search:hover:not(:focus-within, :has(> input:not(:placeholder-shown))) {
-		background: var(--press);
+	@media (hover: hover) {
+		&:hover {
+			background: var(--press);
+		}
 	}
-}
-@media (hover: none) {
-	.ui-bar > .ui-bar-end > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+	@media (hover: none) {
 		width: var(--touch);
 	}
 }

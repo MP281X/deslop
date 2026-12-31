@@ -16,6 +16,7 @@
 	min-height: 0;
 	padding-bottom: env(safe-area-inset-bottom);
 	overflow-y: auto;
+	scrollbar-gutter: stable;
 	overscroll-behavior-y: contain;
 }
 .ui-split-list {
@@ -276,11 +277,17 @@
 	.ui-split:not([data-open]) > .ui-opened,
 	.ui-split[data-open] > .ui-split-list {
 		visibility: hidden;
+		pointer-events: none;
 	}
-	/* The second click of a double one lands on what the first uncovered. */
-	.ui-split:not([data-open]) > .ui-split-list,
-	.ui-split[data-open] > .ui-opened {
-		animation: ui-held 300ms;
+	/* The second click of a double one lands on what the first uncovered; a fold uncovers nothing, so it holds no tap. */
+	.ui-split-list,
+	.ui-split > .ui-opened {
+		transition: pointer-events 300ms step-end allow-discrete;
+	}
+	@starting-style {
+		.ui-split[data-open] > .ui-opened {
+			pointer-events: none;
+		}
 	}
 	/* The first is only shown open beside the list. */
 	.ui-row[data-shown] {
@@ -292,12 +299,5 @@
 		> .ui-graph {
 			color: var(--muted);
 		}
-	}
-}
-
-@keyframes ui-held {
-	from,
-	to {
-		pointer-events: none;
 	}
 }

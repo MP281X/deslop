@@ -1,19 +1,6 @@
-import {
-	Array,
-	Effect,
-	Function,
-	Layer,
-	MutableRef,
-	Number,
-	Option,
-	Order,
-	Predicate,
-	Record,
-	String,
-	pipe
-} from 'effect'
+import {Array, Effect, Layer, MutableRef, Number, Option, Order, Predicate, Record, String, pipe} from 'effect'
 
-import {hasModifier, scrollerOf, tileToward} from './layout.ts'
+import {hasModifier, isCovered, isPlainClick, scrollerOf, tileToward} from './layout.ts'
 import {LEAVE, PRESSES, swallow} from './menu.ts'
 
 const ROW = '[data-row-link]'
@@ -155,9 +142,7 @@ function scrollList(event: KeyboardEvent, pages: number) {
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
 function onBack(event: MouseEvent) {
 	if (
-		event.button !== 0 ||
-		event.shiftKey ||
-		hasModifier(event) ||
+		!isPlainClick(event) ||
 		!(event.target instanceof Element) ||
 		Predicate.isNull(event.target.closest('[data-back]'))
 	) {
@@ -311,9 +296,7 @@ function onAnyPress(event: PointerEvent) {
 
 // App keys come first: a key a screen already took, such as its own Escape, is not taken again.
 function onKeyDown(event: KeyboardEvent) {
-	if (event.isComposing || event.defaultPrevented || hasModifier(event)) return
-	// A sheet, menu or popover holds the keys while it is open.
-	if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
+	if (event.isComposing || event.defaultPrevented || hasModifier(event) || isCovered()) return
 	const inField = Option.exists(field(), input => input === event.target)
 	if (typing(event) && !inField) return
 	if (
@@ -333,27 +316,18 @@ const installed = MutableRef.make(false)
 // The keys every app shares: rows walk with ↑↓ or j and k and open with Enter, / searches where a page can, and Escape goes back.
 export function layerKeyboard(root: HTMLElement) {
 	return Layer.effectDiscard(
-		Effect.acquireRelease(
-			Effect.sync(() => {
-				if (MutableRef.getAndSet(installed, true)) return Function.constVoid
-				addEventListener('pointerdown', onAnyPress, true)
-				addEventListener('keydown', onKeyDown)
-				root.addEventListener('focusin', onFocusIn)
-				root.addEventListener('mousedown', onClear)
-				root.addEventListener('click', onClear)
-				root.addEventListener('click', onBack)
-				return () => {
-					MutableRef.set(installed, false)
-					removeEventListener('pointerdown', onAnyPress, true)
-					for (const type of PRESSES) removeEventListener(type, swallow, true)
-					removeEventListener('keydown', onKeyDown)
-					root.removeEventListener('focusin', onFocusIn)
-					root.removeEventListener('mousedown', onClear)
-					root.removeEventListener('click', onClear)
-					root.removeEventListener('click', onBack)
-				}
-			}),
-			cleanup => Effect.sync(cleanup)
-		)
+		Effect.gen(function* () {
+			if (MutableRef.getAndSet(installed, true)) return
+			const signal = yield* Effect.abortSignal
+			signal.addEventListener('abort', () => {
+				MutableRef.set(installed, false)
+			})
+			addEventListener('pointerdown', onAnyPress, {capture: true, signal})
+			addEventListener('keydown', onKeyDown, {signal})
+			root.addEventListener('focusin', onFocusIn, {signal})
+			root.addEventListener('mousedown', onClear, {signal})
+			root.addEventListener('click', onClear, {signal})
+			root.addEventListener('click', onBack, {signal})
+		})
 	)
 }

@@ -13,6 +13,11 @@ export function watch<A>(install: (out: Queue.Queue<A, Cause.Done>) => () => voi
 	)
 }
 
+// A sheet, menu or popover holds the keys and presses while it is open.
+export function isCovered() {
+	return Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))
+}
+
 // Watches a subtree and calls `settle` once a frame, however many changes the frame brings; `disconnect` also drops a call still waiting.
 export function observeByFrame(settle: () => void) {
 	const frame = MutableRef.make(Option.none<number>())
@@ -178,4 +183,9 @@ export function tileToward(key: string, at: number, tiles: readonly HTMLElement[
 
 export function hasModifier(event: KeyboardEvent | MouseEvent) {
 	return event.ctrlKey || event.metaKey || event.altKey
+}
+
+// Any other click keeps what the browser does with a link.
+export function isPlainClick(event: MouseEvent) {
+	return event.button === 0 && !event.shiftKey && !hasModifier(event)
 }

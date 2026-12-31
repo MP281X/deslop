@@ -10,9 +10,24 @@ import {DESTRUCTIVE} from './menu.ts'
 const OPENING_FRAMES = 30
 // How someone scrolls: in the list, or by a key while nothing else has the focus.
 const INPUTS = ['keydown', 'pointerdown', 'touchstart', 'wheel'] as const
-const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' '] as const
+const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', 'Tab', ' ', 'j', 'k'] as const
 
-// On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, and remembers each scroll.
+const ROW = ':scope > [data-row-link]'
+
+function underEdge(list: HTMLElement, row: Element) {
+	return row.getBoundingClientRect().top - list.getBoundingClientRect().top
+}
+
+// The first row in sight of a list scrolled down, and how far under its edge it stands.
+function topRow(list: HTMLElement) {
+	return pipe(
+		Array.fromIterable(list.querySelectorAll(ROW)),
+		Array.findFirst(row => list.scrollTop > 0 && underEdge(list, row) + row.clientHeight > 1),
+		Option.map(row => ({at: row, under: underEdge(list, row)}))
+	)
+}
+
+// On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, remembers each scroll, and keeps its top row where it stood while the list takes a new width.
 export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: HTMLElement, args) =>
 	watch<never>(() => {
 		const place = `deslop.place.${args.key}`
@@ -47,7 +62,34 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			open(OPENING_FRAMES)
 		})
 		shown.observe(node)
+		// `left` is where a new width left the list, which is nobody's scroll.
+		const seat = {
+			left: 0,
+			opened: node.querySelector(`${ROW}[aria-current]`),
+			row: topRow(node),
+			width: node.clientWidth
+		}
+		const resized = new ResizeObserver(() => {
+			// Hidden, it keeps the width it had.
+			if (node.clientWidth === 0 || node.clientWidth === seat.width) return
+			seat.width = node.clientWidth
+			pipe(
+				seat.row,
+				Option.filter(row => row.at.isConnected),
+				Option.map(row => node.scrollBy(0, underEdge(node, row.at) - row.under))
+			)
+			// Opening a box narrows its wall, which stands it further down.
+			const opened = node.querySelector(`${ROW}[aria-current]`)
+			if (opened !== seat.opened) opened?.scrollIntoView({block: 'nearest'})
+			seat.opened = opened
+			seat.left = node.scrollTop
+		})
+		resized.observe(node)
 		function scrolled() {
+			if (node.clientWidth === seat.width && Math.abs(node.scrollTop - seat.left) >= 1) {
+				seat.left = -1
+				seat.row = topRow(node)
+			}
 			// Someone who scrolls first stays where they went.
 			if (opening.touched && node.scrollTop !== opening.left) opening.on = false
 			// As far as a list still too short went is not where it was left.
@@ -60,6 +102,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		return () => {
 			for (const input of INPUTS) document.removeEventListener(input, touch, {capture: true})
 			shown.disconnect()
+			resized.disconnect()
 			cancelAnimationFrame(opening.frame)
 			node.removeEventListener('scroll', scrolled)
 		}

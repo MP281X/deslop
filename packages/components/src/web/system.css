@@ -64,7 +64,7 @@ html[data-design='house'] #root {
 	white-space: nowrap;
 }
 
-/* The page waits behind one spinner, shown only after 300 ms. */
+/* The page waits behind one spinner, shown only after 150 ms. */
 #root:empty + .ui-startup {
 	position: fixed;
 	inset: 0;

@@ -160,7 +160,8 @@
 /* A toast: what just happened, at the foot of the page, with its OK. */
 .ui-toast {
 	display: flex;
-	align-items: center;
+	/* However many lines it takes, its icon and buttons stand on the first. */
+	align-items: baseline;
 	gap: 8px;
 	position: fixed;
 	bottom: calc(var(--gutter) + env(safe-area-inset-bottom));
@@ -182,11 +183,17 @@
 	flex: 1;
 	min-width: 0;
 	margin: 0;
+	padding-block: 8px;
 	overflow-wrap: anywhere;
 }
 
 .ui-toast > .ui-icon {
+	/* From the baseline to the middle of its capitals. */
+	translate: 0 calc((var(--size) - 1cap) / 2);
 	color: var(--error);
+}
+.ui-toast > .ui-icon-button {
+	align-self: start;
 }
 .ui-toast[data-tone='healthy'] > .ui-icon {
 	color: var(--healthy);

@@ -163,6 +163,7 @@
 	inset: auto;
 	overflow-y: auto;
 	overscroll-behavior-y: contain;
+	outline: none;
 	background: var(--raised);
 	color: var(--fg);
 	font: 400 0.75rem/1rem var(--font);
