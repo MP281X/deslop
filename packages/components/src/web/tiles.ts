@@ -334,6 +334,67 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			align()
 			remember({moved: false})
 		}
+		function preserve(
+			visible: readonly {column: string; tile: HTMLElement; top: number}[],
+			options: {readonly live: boolean}
+		) {
+			if (Array.isReadonlyArrayEmpty(visible)) return
+			const moves = pipe(
+				visible,
+				Array.map(position => position.tile.offsetTop - position.top),
+				Array.sort(Order.Number)
+			)
+			const delta = pipe(moves, Array.get(Math.floor(moves.length / 2)), Option.getOrElse(Function.constant(0)))
+			const scroller = scrollerOf(node)
+			if (options.live) scroller.scrollTop = state.stood + delta
+			const moved = options.live ? scroller.scrollTop - state.stood : delta
+			if (MutableHashMap.has(shifts, state.columns) || Array.some(moves, move => Math.abs(move) >= 1)) {
+				const slides = pipe(
+					visible,
+					Array.filter(
+						position =>
+							position.column === position.tile.style.getPropertyValue('--column') && tileAt(position.tile) > 0
+					),
+					Array.dedupeWith((a, b) => a.column === b.column),
+					Array.map(position => ({
+						applied: 0,
+						column: position.column,
+						// Two fold widths can share the same column count.
+						distance: (moved + position.top - position.tile.offsetTop) / state.drawnAt,
+						end: 0,
+						spare: 0
+					}))
+				)
+				clearSlides()
+				MutableHashMap.set(
+					shifts,
+					state.columns,
+					Array.filter(slides, slide => Math.abs(slide.distance) * state.drawnAt >= 1)
+				)
+			}
+		}
+		// Remember only the visible pictures, not detached nodes, while another column count is drawn.
+		const folds = MutableHashMap.empty<number, ReturnType<typeof snapshot>>()
+		const revision = MutableRef.make(0)
+		function snapshot() {
+			const anchor = Option.getOrUndefined(state.top)?.selector
+			const when = MutableRef.get(revision)
+			const tiles = Array.map(inView(), position => ({
+				column: position.column,
+				selector: knownOf(position.tile).selector,
+				top: position.top / state.drawnAt
+			}))
+			return () => {
+				if (when === MutableRef.get(revision) || anchor !== Option.getOrUndefined(state.top)?.selector) return
+				preserve(
+					Array.flatMap(tiles, position => {
+						const tile = node.querySelector<HTMLElement>(position.selector)
+						return Predicate.isNull(tile) ? [] : [{column: position.column, tile, top: position.top * state.drawnAt}]
+					}),
+					{live: false}
+				)
+			}
+		}
 		function settle() {
 			remember({moved: false})
 			const links = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
@@ -370,12 +431,14 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			}
 			// Other columns: the tile held goes to its line before they are painted, also for whoever scrolls on from there.
 			if (Array.some(changes, (change: MutationRecord) => change.attributeName === 'data-columns')) {
+				Option.getOrUndefined(MutableHashMap.get(folds, state.columns))?.()
 				fitSlides()
 				Option.map(state.held, hold => hold.place())
 				state.stood = scrollerOf(node).scrollTop
 				settle()
 				return
 			}
+			MutableRef.update(revision, Number.increment)
 			// A wheel or page key can have moved the wall before its scroll event arrives.
 			const scroller = scrollerOf(node)
 			state.stood =
@@ -390,41 +453,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			} else if (node.dataset['foot'] !== '0' && !holding() && node.clientWidth === state.drawnAt) {
 				// One that came or went moves the others, each its own way: the page goes along with the middle one of those in view, so that together they move least.
 				// Compare the new unshifted columns with what was visible, so their shared movement goes into scroll rather than accumulating in each offset.
-				const visible = inView()
-				const moves = pipe(
-					visible,
-					Array.map(position => position.tile.offsetTop - position.top),
-					Array.sort(Order.Number)
-				)
-				scroller.scrollTop = pipe(
-					moves,
-					Array.get(Math.floor(moves.length / 2)),
-					Option.match({onNone: Function.constant(state.stood), onSome: Number.sum(state.stood)})
-				)
-				if (MutableHashMap.has(shifts, state.columns) || Array.some(moves, move => Math.abs(move) >= 1)) {
-					const slides = pipe(
-						visible,
-						Array.filter(
-							position =>
-								position.column === position.tile.style.getPropertyValue('--column') && tileAt(position.tile) > 0
-						),
-						Array.dedupeWith((a, b) => a.column === b.column),
-						Array.map(position => ({
-							applied: 0,
-							column: position.column,
-							// Two fold widths can share the same column count.
-							distance: (scroller.scrollTop - state.stood + position.top - position.tile.offsetTop) / state.drawnAt,
-							end: 0,
-							spare: 0
-						}))
-					)
-					clearSlides()
-					MutableHashMap.set(
-						shifts,
-						state.columns,
-						Array.filter(slides, slide => Math.abs(slide.distance) * state.drawnAt >= 1)
-					)
-				}
+				preserve(inView(), {live: true})
 				// A live update can move scroll without moving the picture kept for the fold back.
 				Option.map(state.held, hold => hold.compensate(scroller.scrollTop - state.stood))
 				state.stood = scroller.scrollTop
@@ -472,6 +501,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			const grid = node.querySelector('[data-tiles]') ?? node
 			const fits = String.split(getComputedStyle(grid).gridTemplateColumns, ' ').length
 			if (state.drawnAt === node.clientWidth) return
+			if (state.columns !== fits && state.columns > 0) MutableHashMap.set(folds, state.columns, snapshot())
 			state.drawnAt = node.clientWidth
 			if (state.columns === fits) {
 				fitSlides()
