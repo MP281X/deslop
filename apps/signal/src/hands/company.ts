@@ -3,7 +3,7 @@
 import {Array, Option, Predicate, Result, String} from 'effect'
 
 import {feel} from './feel.ts'
-import type {Lens, Spot} from './lens.ts'
+import type {Lens} from './lens.ts'
 import type {Dot, Strokes} from './strokes.ts'
 import {shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
@@ -12,6 +12,7 @@ import {dyesOf} from '#figure/dyes.ts'
 import {Ink} from '#menu/ink.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, lerp} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
 // How much a blow draws on the margin: from far shares of it, at its landing all.

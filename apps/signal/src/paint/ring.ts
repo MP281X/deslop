@@ -154,10 +154,8 @@ export class Health implements FightEffect {
 
 	private turn(one: Standing, frame: Picture) {
 		this.blow.put(0, 0, 0)
-		if (!frame.calm) {
-			for (const event of frame.events) {
-				if (event.n === 'hit' && event.target === one.body.slot) this.blow.put(event.dx, 0, event.dz).unit()
-			}
+		for (const event of frame.calm ? [] : frame.events) {
+			if (event.n === 'hit' && event.target === one.body.slot) this.blow.put(event.dx, 0, event.dz).unit()
 		}
 		return pipe(
 			this.tide,

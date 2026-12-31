@@ -167,11 +167,9 @@ export const makeGround = Effect.fnUntraced(function* (engine: Engine, marks: Gr
 	return (pass: GPURenderPassEncoder) => {
 		if (marks.size === 0) return
 		if (marks.changed) {
-			for (const slot of marks.slots) {
-				if (slot.dirty && slot.count > 0) {
-					queue.writeBuffer(layer.vertices, slot.start * 20, marks.press.vertices, slot.start * 5, slot.count * 5)
-					slot.dirty = false
-				}
+			for (const slot of Array.filter(marks.slots, one => one.dirty && one.count > 0)) {
+				queue.writeBuffer(layer.vertices, slot.start * 20, marks.press.vertices, slot.start * 5, slot.count * 5)
+				slot.dirty = false
 			}
 			queue.writeBuffer(layer.indices, 0, marks.indices, 0, marks.size + (marks.size % 2))
 			marks.uploaded()

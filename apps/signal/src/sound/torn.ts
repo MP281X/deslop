@@ -15,7 +15,7 @@ function hit(weight: number) {
 	return wave(0.2 + weight * 0.1, 0.68 + weight * 0.07, 6271 + weight * 20, (r, v) => {
 		const tear = makeSvf((1500 - weight * 170) * jit(r, 0.06), 1)
 		const low = makeSvf(640 - weight * 70, 1.1)
-		const spit = fragments(r, 8 + weight * 7, 0.02, 0.1 + weight * 0.07, [1600, 4400], 0.0035)
+		const spit = fragments(r, 8 + weight * 7, [0.02, 0.1 + weight * 0.07, 0.0035], [1600, 4400])
 		const roar = makeSvf(900, 1)
 		const deep = thump(58, 80, 0.02)
 		return t => {
@@ -83,7 +83,7 @@ export const TORN_SOUNDS = {
 	torn_die: wave(1, 0.64, 6361, r => {
 		const roar = makeSvf(700, 1)
 		const sheet = makeSvf(1600, 1)
-		const crack = fragments(r, 26, 0.02, 0.6, [1500, 4300], 0.004)
+		const crack = fragments(r, 26, [0.02, 0.6, 0.004], [1500, 4300])
 		return (t, u) =>
 			roar.bpDyn(r(), 1500 * Math.exp(-t * 3.4) + 420, 1) * Math.exp(-t / 0.16) * 2.1 +
 			sheet.bpDyn(r(), 2300 - 1500 * u, 1) *
@@ -95,7 +95,7 @@ export const TORN_SOUNDS = {
 	torn_fire: round(1.9, 6421, r => {
 		const low = makeSvf(560, 0.9)
 		const middle = makeSvf(1150, 1.1)
-		const crack = fragments(r, 34, 0, 1.9, [1300, 4300], 0.003)
+		const crack = fragments(r, 34, [0, 1.9, 0.003], [1300, 4300])
 		const gust = wander(r, 0.0011, 70)
 		return t => {
 			const blows = gust()
@@ -117,7 +117,7 @@ export const TORN_SOUNDS = {
 	torn_open: wave(0.46, 0.74, 6031, r => {
 		const fibre = makeSvf(1900, 1.1)
 		const roar = makeSvf(700, 1)
-		const crack = fragments(r, 22, 0, 0.3, [1400, 4400], 0.004)
+		const crack = fragments(r, 22, [0, 0.3, 0.004], [1400, 4400])
 		return (t, u) =>
 			fibre.bp(r()) * (0.5 + 0.5 * Math.abs(Math.sin(t * 640))) * Math.exp(-t / 0.03) * 2 +
 			roar.bpDyn(r(), 1500 - 950 * u, 1) * hum(t, 0.014, 0.13) * 2 +

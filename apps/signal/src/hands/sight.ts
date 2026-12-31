@@ -86,11 +86,10 @@ export class Sight {
 		const cursor = {n: 0}
 		for (const walls of [this.room.close, other]) {
 			for (const wall of walls) {
-				if (this.last.get(wall) !== this.picture) {
-					this.last.set(wall, this.picture)
-					this.both[cursor.n] = wall
-					cursor.n += 1
-				}
+				const isNew = this.last.get(wall) !== this.picture
+				this.last.set(wall, this.picture)
+				this.both[cursor.n] = wall
+				if (isNew) cursor.n += 1
 			}
 		}
 		this.both.length = cursor.n

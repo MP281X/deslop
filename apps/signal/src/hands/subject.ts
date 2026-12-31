@@ -2,9 +2,8 @@
 // Track exactly the pose sent to the renderer, without moving the simulation: only the joints the camera looks at.
 import {Array, Option, Predicate, Tuple} from 'effect'
 
-import type {Spot} from './lens.ts'
-
 import type {Fighter} from '#rules/fighter.ts'
+import type {Spot} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 export type Standing = {

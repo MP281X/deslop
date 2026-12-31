@@ -30,8 +30,8 @@ export type Reads = (window: {readonly ends: boolean}) => Attributes
 export class Watch {
 	private readonly spans: Spans
 	private readonly phases = new Phases()
-	private readonly load = new ChipLoad()
-	private readonly yardstick = new Yardstick()
+	readonly load = new ChipLoad()
+	readonly yardstick = new Yardstick()
 	private readonly window = new Window(this.load, this.yardstick)
 	private readonly picture = new Picture()
 	// Under way until the play begins; an opening that failed or was left has been told and may still end well.
@@ -87,26 +87,6 @@ export class Watch {
 
 	private get isPlaying() {
 		return this.stage.name === 'play'
-	}
-
-	get shown() {
-		return this.load.shown
-	}
-
-	get graphics() {
-		return this.load.graphics
-	}
-
-	get chipCost() {
-		return this.load.chipCost
-	}
-
-	get yardstickDrift() {
-		return this.yardstick.drift
-	}
-
-	get full() {
-		return this.load.full
 	}
 
 	// The steps of the picture being made, so far.
