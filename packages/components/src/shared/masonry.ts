@@ -48,9 +48,9 @@ export function masonry(
 	shapes: readonly Option.Option<number>[],
 	wall: {
 		readonly columns: number
-		readonly fromTop?: boolean
+		readonly first?: number
 		readonly gap: number
-		readonly prior?: readonly Option.Option<MasonryBox>[]
+		readonly prior?: readonly Option.Option<MasonryBox & {readonly index: number}>[]
 	}
 ): readonly MasonryBox[] {
 	return Array.match(shapes, {
@@ -63,15 +63,15 @@ export function masonry(
 				shape => 1 / Option.match(shape, {onNone: () => PLAIN.tile, onSome: Number.clamp(SHAPES)})
 			)
 			const empty: readonly Column[] = Array.makeBy(wall.columns, at => ({at, top: 0}))
-			const [heads, near] = Array.mapAccum(
-				heights,
-				Array.map(empty, column => (column.at < 2 ? {...column, top: large + wall.gap} : column)),
-				(columns: readonly Column[], height) =>
-					put(columns, {
-						gap: wall.gap,
-						height,
-						on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
-					})
+			function underLead(height: number) {
+				return Array.map(empty, column => (column.at < 2 ? {...column, top: height + wall.gap} : column))
+			}
+			const [heads, near] = Array.mapAccum(heights, underLead(large), (columns: readonly Column[], height) =>
+				put(columns, {
+					gap: wall.gap,
+					height,
+					on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
+				})
 			)
 			const beside = Array.getSomes(near)
 			const [feet, up] = Array.mapAccum(
@@ -89,22 +89,65 @@ export function masonry(
 				}
 			)
 			const dealt = Array.reverse(Array.getSomes(up))
-			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
-			// After a deletion each column may end at a different height. Share only the change since then, not that old gap.
-			const previous = Array.groupBy(Array.getSomes(wall.prior ?? []), box => `${box.column}`)
-			const ends = Array.map(heads, head =>
-				pipe(
-					Record.get(previous, `${head.at}`),
-					Option.flatMap(Array.last),
-					Option.match({onNone: Function.constant(0), onSome: box => box.top + box.height})
+			if (Predicate.isNotUndefined(wall.prior) && Array.some(wall.prior, Option.isSome)) {
+				const first = wall.first ?? 0
+				const priorLead = Option.getOrUndefined(wall.prior[0])
+				const initial = priorLead?.span === 2 ? priorLead.height : large
+				const tiles = Array.map([...beside, ...dealt], (box, index) => {
+					const old = Option.getOrUndefined(wall.prior?.[Number.increment(index)] ?? Option.none())
+					const kept = old?.column === box.column && old.span === 1
+					return {
+						anchor: kept && old.index >= first ? Option.some(old.top) : Option.none<number>(),
+						column: box.column,
+						height: kept ? old.height : box.height,
+						index
+					}
+				})
+				// Stop at the reading line in each column. Only the pictures above it share a change.
+				const groups = Array.groupBy(tiles, tile => `${tile.column}`)
+				const bands = Array.map(empty, column => {
+					const group = groups[`${column.at}`] ?? []
+					const prefix = Array.takeWhile(group, tile => Option.isNone(tile.anchor))
+					const height = Number.sumAll(Array.map(prefix, Struct.get('height')))
+					const under = column.at < 2 ? initial + wall.gap : 0
+					const end = Option.getOrUndefined(group[prefix.length]?.anchor ?? Option.none<number>())
+					return {
+						count: prefix.length,
+						height,
+						last: Array.last(prefix),
+						shift: Predicate.isUndefined(end) ? 0 : under + height + prefix.length * wall.gap - end
+					}
+				})
+				// When nothing else fits above the reader under the two-wide picture, its height alone sets the shift.
+				const shift = Number.sumAll(Array.map(bands, Struct.get('shift'))) / wall.columns
+				const lead = pipe(
+					bands,
+					Array.take(2),
+					Array.findFirst(band => first > 0 && band.count === 0),
+					Option.match({
+						onNone: () => initial,
+						onSome: band => Number.clamp(initial + shift - band.shift, {maximum: 3.2, minimum: 1})
+					})
 				)
-			)
-			// A different collection (such as a filtered wall) has no common foot.
-			const aligned =
-				Array.isReadonlyArrayNonEmpty(ends) &&
-				Array.max(ends, Order.Number) - Array.min(ends, Order.Number) <= 3 / SHAPES.minimum
+				const scales = Array.map(bands, (band, column) => {
+					const extra = column < 2 ? initial - lead : 0
+					return first === 0 || band.height === 0 ? 1 : 1 + (shift - band.shift + extra) / band.height
+				})
+				const [, packed] = Array.mapAccum(tiles, underLead(lead), (filled: readonly Column[], tile) =>
+					put(filled, {
+						gap: wall.gap,
+						// Bound the result, not each adjustment: a run of arrivals must not shrink a picture to a line.
+						height: Option.exists(bands[tile.column]?.last ?? Option.none(), last => tile.index <= last.index)
+							? Number.clamp(tile.height * (scales[tile.column] ?? 1), {maximum: 2.4, minimum: 0.35})
+							: tile.height,
+						on: Array.get(filled, tile.column)
+					})
+				)
+				return [{column: 0, height: lead, span: 2, top: 0}, ...Array.getSomes(packed)]
+			}
+			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
 			const columns = Array.zipWith(heads, feet, (head, foot) => ({
-				end: head.top + foot.top - (aligned ? (ends[head.at] ?? 0) : 0),
+				end: head.top + foot.top,
 				newest: pipe(
 					byColumn,
 					Record.get(`${head.at}`),
@@ -115,35 +158,18 @@ export function masonry(
 			const end = Number.sumAll(Array.map(columns, Struct.get('end'))) / wall.columns
 			// A short wall ends as it does.
 			const isShort = Array.some(columns, column => column.newest.length < SHARED_BY)
-			const shares = Array.map(columns, column => {
-				const change = isShort ? 0 : (end - column.end) / Number.sumAll(Array.map(column.newest, Struct.get('height')))
-				return {
-					// Dealt from the foot up, the newest stand highest.
-					above: pipe(
-						column.newest,
-						Array.last,
-						Option.match({onNone: Function.constant(0), onSome: Struct.get('top')})
-					),
-					// A wholesale replacement must not flatten a column to clear a gap.
-					scale: 1 + (Predicate.isUndefined(wall.prior) ? change : Number.clamp(change, {maximum: 0.5, minimum: -0.5}))
-				}
-			})
-			// Removing a tile closes its gap below it, not all the way up to the head.
-			const [, rest] = Array.mapAccum(dealt, heads, (filled, box, index) =>
+			const shares = Array.map(columns, column => ({
+				// Dealt from the foot up, the newest stand highest.
+				above: pipe(column.newest, Array.last, Option.match({onNone: Function.constant(0), onSome: Struct.get('top')})),
+				scale: isShort ? 1 : 1 + (end - column.end) / Number.sumAll(Array.map(column.newest, Struct.get('height')))
+			}))
+			const [, rest] = Array.mapAccum(dealt, heads, (filled, box) =>
 				put(filled, {
 					gap: wall.gap,
 					height: pipe(
-						wall.prior?.[Number.increment(index + beside.length)] ?? Option.none<MasonryBox>(),
-						Option.filter(old => wall.fromTop === true && old.column === box.column && old.span === 1),
-						Option.match({
-							onNone: () =>
-								pipe(
-									Array.get(shares, box.column),
-									Option.filter(share => box.top >= share.above),
-									Option.match({onNone: () => box.height, onSome: share => box.height * share.scale})
-								),
-							onSome: Struct.get('height')
-						})
+						Array.get(shares, box.column),
+						Option.filter(share => box.top >= share.above),
+						Option.match({onNone: () => box.height, onSome: share => box.height * share.scale})
 					),
 					on: Array.get(filled, box.column)
 				})

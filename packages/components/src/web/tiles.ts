@@ -476,18 +476,14 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 			: MutableHashMap.get(wall.places, drawn.columns)
 		const keys = Array.zipWith(rows, shapes, (row, shape) => `${row.id}:${Option.getOrUndefined(shape)}`)
 		const prior = Array.map(keys, key => Option.flatMap(before, HashMap.get(key)))
-		// A removal at or below the first visible tile closes downwards. Above it the wall still stands from the foot.
-		const above = Number.max(1, wall?.first() ?? 0)
-		const boxes = masonry(shapes, {
-			columns: drawn.columns,
-			fromTop: pipe(
-				prior,
-				Array.take(above),
-				Array.every((place, index) => Option.exists(place, old => old.index === index))
-			),
-			gap: MASONRY_GAP.square,
-			prior
-		})
+		// Only a change above the reading line can move it. Otherwise close a gap below it.
+		const first = wall?.first() ?? 0
+		const above = pipe(
+			prior,
+			Array.take(first),
+			Array.some((place, index) => !Option.exists(place, old => old.index === index))
+		)
+		const boxes = masonry(shapes, {columns: drawn.columns, first: above ? first : 0, gap: MASONRY_GAP.square, prior})
 		return {
 			boxes,
 			foot: masonryFoot(boxes),
