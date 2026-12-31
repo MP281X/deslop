@@ -38,8 +38,7 @@ import {
 	rested,
 	settleTurn,
 	settled,
-	visibleSave,
-	windowPages
+	visibleSave
 } from '#reader/screen.ts'
 
 type Step = Component.Step<Model, Message, never, RepairChapter | Save>
@@ -68,11 +67,7 @@ function tell(step: Step) {
 
 function recordPage($: Now & Step, model: Model) {
 	const shown = visibleSave(model)
-	const pages = windowPages(shown.model)
-	const next = $.set({
-		...shown.model,
-		nativeFiles: Record.filter(shown.model.nativeFiles, (_, src) => Array.some(pages, page => page.src === src))
-	})
+	const next = $.set(shown.model)
 	return Option.match(shown.turn, {
 		onNone: () => next,
 		onSome: turn => next.run(Command.asNoop(Save.make({generation: $.props.session.generation, turn})))

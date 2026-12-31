@@ -21,6 +21,7 @@ import {UiSchema} from 'effect/ui'
 
 import {STATUS, agoOf, countOf, withUnit} from '@deslop/components/format'
 import type {TileBadgeOptions} from '@deslop/components/model'
+import {READY} from '@deslop/components/panes'
 import {TileId} from '@deslop/components/wall'
 import {Failure, NO_ACTIONS, actionFields, actionMessages, isShownDone} from '@deslop/runtime/client/actions'
 import {paneRead} from '@deslop/runtime/client/pane'
@@ -244,7 +245,11 @@ export function nearOf(saves: readonly Save[], model: Model, now: DateTime.Utc) 
 			icon,
 			origin: originOf({...save, icon}, now),
 			page: Option.getOrElse(AsyncResult.value(read), Function.constant(NOTHING)),
-			read: paneRead([read], {app: 'Stash', noun: 'the save'}),
+			// One that is stuck or waits says why, which is all there is to read of it.
+			read:
+				Option.isSome(save.reason) && Option.isNone(AsyncResult.value(read))
+					? READY
+					: paneRead([read], {app: 'Stash', noun: 'the save'}),
 			site: Option.isSome(icon) ? save.mark.label : undefined
 		}
 	})

@@ -53,6 +53,8 @@ export const Model = Schema.Struct({
 export type Message = typeof Message.Type
 export const Message = UiSchema.TaggedEnum({
 	...actionMessages(RideId),
+	// With whether the ride stood open when it was deleted.
+	Answered: {...actionMessages(RideId).Answered, open: Schema.Boolean},
 	ArrivedSeen: {},
 	Back: {},
 	Board: {result: BoardRead},
@@ -235,9 +237,10 @@ function remove($: Step, now: DateTime.Utc, id: RideId) {
 					onFailure: error =>
 						Message.Answered({
 							action: id,
-							failure: Failure.of(error, {app: 'Trips', title: `Couldn’t delete ${nameOf(ride)}`})
+							failure: Failure.of(error, {app: 'Trips', title: `Couldn’t delete ${nameOf(ride)}`}),
+							open: isOpen
 						}),
-					onSuccess: () => Message.Answered({action: id, failure: Option.none()})
+					onSuccess: () => Message.Answered({action: id, failure: Option.none(), open: isOpen})
 				})
 			)
 		}
@@ -246,8 +249,13 @@ function remove($: Step, now: DateTime.Utc, id: RideId) {
 
 export const update = {
 	Act: ($, message) => remove($, $.props.now, message.action),
-	// One that failed stands again, as any ride that comes.
-	Answered: ($, message) => changed($, $.props.now, answered($.model, message), {anew: Option.isSome(message.failure)}),
+	// One that failed stands again, as any ride that comes, and open as it was unless another was opened meanwhile.
+	Answered: ($, message) => {
+		const next = changed($, $.props.now, answered($.model, message), {anew: Option.isSome(message.failure)})
+		return Option.isSome(message.failure) && message.open && Option.isNone(targetOf($.model.route))
+			? next.run(navigateTo($.model.route, dayRoute(message.action)))
+			: next
+	},
 	ArrivedSeen: $ => $.evolve({arrived: []}),
 	Ask: ($, message) => $.evolve({asking: Option.some(message.action), failure: Option.none()}),
 	Back: $ => backTo($, listOf($.model, $.props.now)),

@@ -1,4 +1,4 @@
-import {Option, Predicate, Schema, Struct} from 'effect'
+import {MutableRef, Option, Predicate, Schema, Struct} from 'effect'
 
 import type {AtomRegistry} from 'effect/reactivity'
 
@@ -20,6 +20,9 @@ import {ReaderSize} from '#chapters/screen.ts'
 import {chapterGrid, seriesItems} from '#library/iphone.ts'
 import {Reader} from '#reader/iphone.ts'
 
+// The chapter drawn last: its page stays as it was while the stack slides it away.
+const drawn = MutableRef.make(Option.none<{readonly id: string; readonly view: ReturnType<typeof Reader>}>())
+
 // One grid in every pose, under the sidebar that chooses the series. The reader pushes over both, so the system's edge swipe returns to them.
 export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 	return NativeTheme<never, AtomRegistry.AtomRegistry | OpmReads>(h, theme => {
@@ -30,6 +33,9 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 			const view = screen.readerLayout(h.view, 'layout', payload =>
 				Option.map(Schema.decodeUnknownOption(Schema.Struct({layout: ReaderSize}))(payload), Struct.get('layout'))
 			)
+			const chapter = Predicate.isUndefined(page)
+				? MutableRef.get(drawn)
+				: MutableRef.setAndGet(drawn, Option.some({id: page.id, view: Reader(screen, page)}))
 			const sized = Predicate.isUndefined(page) ? view : screen.selection.back(view, 'accessibilityEscape')
 			// A page read out of reach is kept and sent later, so only the account ever asks for an answer here.
 			const presentation = accountAlert<never>(system, screen.accountSignOut)
@@ -61,13 +67,16 @@ export function OpmDirectory(h: PhoneHost, screen: OpmScreen) {
 									.key('shelf')
 									.prop('modifiers', [Modifier.cases.ignoreSafeArea.make({})])
 									.children(shelf),
-								Predicate.isNotUndefined(page) &&
-									system
-										.Slot<never>()
-										.key('chapter')
-										.prop('name', 'destination')
-										.prop('extraProps', {value: page.id})
-										.children(Reader(screen, page))
+								Option.getOrUndefined(
+									Option.map(chapter, shown =>
+										system
+											.Slot<never>()
+											.key('chapter')
+											.prop('name', 'destination')
+											.prop('extraProps', {value: shown.id})
+											.children(shown.view)
+									)
+								)
 							),
 						'pathChange',
 						// The swipe that leaves no page on the stack.

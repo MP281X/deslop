@@ -64,7 +64,7 @@ export const Model = Schema.Struct({
 	manifests: Schema.HashMap(ChapterKey, ManifestRead),
 	// Whether this device keeps each page as a file.
 	native: Schema.Boolean,
-	// Where the pages in reach were downloaded to, by their address.
+	// Where the pages read so far were downloaded to, by their address, so a chapter opened again stands at once.
 	nativeFiles: Schema.Record(Schema.String, Schema.String),
 	progress: ProgressRead,
 	// What the search looks for among both series' chapters, by number, name or series.
@@ -193,7 +193,7 @@ export function followed(model: Model, route: OpmRoute) {
 
 // A pager built afresh, for other pages.
 export function newRenderer(model: Model): Model {
-	return {...model, loaded: HashSet.empty(), nativeFiles: {}, renderer: Number.increment(model.renderer)}
+	return {...model, loaded: HashSet.empty(), renderer: Number.increment(model.renderer)}
 }
 
 export function catalogued(model: Model, catalogue: Model['catalogue']): Model {

@@ -152,7 +152,8 @@ export function Reader(screen: OpmScreen, reader: NonNullable<OpmScreen['reader'
 		system
 			.Group<never>()
 			.prop('modifiers', [
-				Modifier.cases.readerChrome.make({hidden: true}),
+				// A chapter that did not come keeps the system's own way back in sight.
+				Modifier.cases.readerChrome.make({hidden: Predicate.isUndefined(screen.readerProblem)}),
 				// oxlint-disable-next-line repository/native-first -- manga reader stays on pure #000 canvas in both appearances
 				Modifier.cases.background.make({style: iphonePalettes.dark.canvas}),
 				// oxlint-disable-next-line repository/native-first -- manga reader controls stay legible on pure #000 canvas
