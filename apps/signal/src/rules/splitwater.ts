@@ -33,6 +33,12 @@ export function streamAt(continent: number, grade: number) {
 	return (step.below + smooth(step.metres, -0.5, 0.5)) * HEAD + 0.6 * clamp(step.metres / 60, -1, 1) + 0.4
 }
 
+// How much of the river comes down here, from 0 to 1: all of it at the step, over the whole breadth of its bed.
+export function spills(spot: {readonly axis: number; readonly continent: number}, grade: number) {
+	const step = stepAt(spot.continent, 0, grade)
+	return (1 - smooth(Math.abs(step.metres), 1.2, 2.8)) * (1 - smooth(Math.abs(spot.axis), 6, 8))
+}
+
 function cliff(metres: number, high: number) {
 	const scree = 0.2 * ease((metres + 11) / 10)
 	const wall = 0.72 * ease((metres + 1.1) / 2.3)

@@ -8,7 +8,7 @@ import {climateAt} from './climate.ts'
 import {exactHypot} from './exact.ts'
 import {larger, lerp, smaller, smooth} from './math.ts'
 import {floorAt} from './rootvault.ts'
-import {shelfAt, streamAt} from './splitwater.ts'
+import {shelfAt, spills, streamAt} from './splitwater.ts'
 import {noise, PITCH, REACH, survey} from './survey.ts'
 
 // The point of a valley's stream beside a place, and the way the stream runs there; none where a fall could not stand.
@@ -109,7 +109,8 @@ export function sample(i: number, j: number, seed: number, round: Round) {
 	const reach = Predicate.isNotUndefined(site) ? 1 - smooth(exactHypot(along, side), 9, 23) : 0
 	const joint = reach > 0 ? noise(x, z, 2.4, seed + 21) : 0
 	const lip = along + 0.36 * joint + 0.21 * bankVar
-	const fall = reach * (1 - smooth(Math.abs(lip), 1.2, 3.8)) * (1 - smooth(Math.abs(side), 3, 5))
+	const gorge = reach * (1 - smooth(Math.abs(lip), 1.2, 3.8)) * (1 - smooth(Math.abs(side), 3, 5))
+	const fall = climate.split > 0 ? larger(gorge, climate.split * spills(p, slope)) : gorge
 	const plunge = reach * (1 - smooth(Math.abs(along + 4), 1, 5))
 	const pools = (1 - smooth(Math.abs(along), 17, 23)) * (1 - smooth(Math.abs(side), 6, 16))
 	const stream = Predicate.isNotUndefined(site)

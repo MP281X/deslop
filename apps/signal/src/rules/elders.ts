@@ -2,7 +2,7 @@
 import {Array, Option, pipe} from 'effect'
 
 import {climateAt} from './climate.ts'
-import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {exactAtan2, exactCos, exactSin} from './exact.ts'
 import type {Stamp} from './mason.ts'
 import {larger, smaller} from './math.ts'
 import type {Solid} from './solid.ts'
@@ -11,6 +11,8 @@ import {FIELD, scatter} from './survey.ts'
 import {distanceToRoad} from './watershed.ts'
 import type {Leg, Watershed} from './watershed.ts'
 
+// How many fields of the wood have their tree over the road, where one runs through.
+const ASTRIDE = 0.55
 const ROOTS: readonly Bole[] = [
 	[-3.33, -3.76, 0.77, 0.61, -0.15, -3, 2.7],
 	[3.79, -3.48, 0.97, 0.76, 0, -3, 2.7],
@@ -45,62 +47,88 @@ export type Elder = {
 	readonly z: number
 }
 
-export function elderOf(
-	land: Watershed,
-	cell: {readonly i: number; readonly j: number; readonly roads: readonly Leg[]},
-	place: Option.Option<{readonly x: number; readonly z: number}>
-): Option.Option<Elder> {
-	return Array.findFirst(Array.range(0, 7), k => {
-		const x = cell.i * FIELD + 10 + 20 * scatter(cell.i, cell.j, land.seed + 520 + k)
-		const z = cell.j * FIELD + 10 + 20 * scatter(cell.i, cell.j, land.seed + 540 + k)
-		if (climateAt(x, z, land.seed).root < 0.5 + 0.3 * scatter(cell.i, cell.j, land.seed + 560)) return Option.none()
-		if (
-			distanceToRoad(cell.roads, x, z) < 8 ||
-			land.reserved(x, z, 11) ||
-			Option.exists(place, one => exactHypot(one.x - x, one.z - z) < 15)
-		) {
+type Cell = {readonly i: number; readonly j: number; readonly roads: readonly Leg[]}
+
+export function elderOf(land: Watershed, cell: Cell, isFree: (x: number, z: number) => boolean): Option.Option<Elder> {
+	// Astride a road that runs straight there, its widest arch turned to those who come along it.
+	const astride = pipe(
+		scatter(cell.i, cell.j, land.seed + 500) < ASTRIDE ? cell.roads : [],
+		Array.flatMap(leg =>
+			Array.map([0.5, 0.2, 0.8], t => ({
+				angle: exactAtan2(-leg.dx, leg.dz),
+				x: leg.x + leg.dx * t,
+				z: leg.z + leg.dz * t
+			}))
+		),
+		Array.filter(
+			at =>
+				Math.floor(at.x / FIELD) === cell.i &&
+				Math.floor(at.z / FIELD) === cell.j &&
+				Array.every(
+					[-6, -3, 3, 6],
+					v => distanceToRoad(cell.roads, at.x - v * exactSin(at.angle), at.z + v * exactCos(at.angle)) < 0.7
+				)
+		)
+	)
+	// Or anywhere in the field, well off its roads.
+	const aside = pipe(
+		Array.range(0, 7),
+		Array.map(k => ({
+			angle: scatter(cell.i, cell.j, land.seed + 580) * Math.PI * 2,
+			x: cell.i * FIELD + 10 + 20 * scatter(cell.i, cell.j, land.seed + 520 + k),
+			z: cell.j * FIELD + 10 + 20 * scatter(cell.i, cell.j, land.seed + 540 + k)
+		})),
+		Array.filter(at => distanceToRoad(cell.roads, at.x, at.z) >= 8)
+	)
+	const bridges = Array.filter(cell.roads, leg => Option.isSome(leg.spans))
+	return Array.findFirst([...astride, ...aside], at => {
+		if (climateAt(at.x, at.z, land.seed).root < 0.5 + 0.3 * scatter(cell.i, cell.j, land.seed + 560)) {
 			return Option.none()
 		}
+		if (land.reserved(at.x, at.z, 11) || distanceToRoad(bridges, at.x, at.z) < 10 || !isFree(at.x, at.z)) {
+			return Option.none()
+		}
+		const c = exactCos(at.angle)
+		const s = exactSin(at.angle)
 		const beds = pipe(
 			ROOTS,
 			Array.take(5),
-			Array.map(root => land.read(x + root[0], z + root[1], 'bed'))
+			Array.map(root => land.read(at.x + root[0] * c - root[1] * s, at.z + root[0] * s + root[1] * c, 'bed'))
 		)
 		const low = Array.reduce(beds, Infinity, smaller)
-		if (Array.reduce(beds, -Infinity, larger) - low > 1.7 || low < land.read(x, z, 'water') + 0.5) return Option.none()
+		if (Array.reduce(beds, -Infinity, larger) - low > 1.7 || low < land.read(at.x, at.z, 'water') + 0.5) {
+			return Option.none()
+		}
 		// Its lowest boughs hang over open air, never into a bank beside it.
 		if (
 			Array.some(
 				Array.range(0, 7),
-				n => land.read(x + 13 * exactCos(n * 0.7854), z + 13 * exactSin(n * 0.7854), 'bed') > low + 5
+				n => land.read(at.x + 13 * exactCos(n * 0.7854), at.z + 13 * exactSin(n * 0.7854), 'bed') > low + 5
 			)
 		) {
 			return Option.none()
 		}
 		const seed = scatter(cell.i, cell.j, land.seed + 580)
 		const part = scatter(cell.i, cell.j, land.seed + 581) < 0.6 ? 'giant' : 'giant_b'
-		const angle = seed * Math.PI * 2
 		const size = 0.92 + 0.22 * scatter(cell.i, cell.j, land.seed + 582)
 		const y = low - 0.15
-		const c = exactCos(angle)
-		const s = exactSin(angle)
 		return Option.some({
 			solids: Array.map([...ROOTS, ...TRUNKS[part]], bole =>
 				makeBox({
-					a: angle + bole[4],
+					a: at.angle + bole[4],
 					hx: bole[2] * size,
 					hz: bole[3] * size,
 					name: 'elder',
 					stand: bole[6] > 5,
-					x: x + (bole[0] * c - bole[1] * s) * size,
+					x: at.x + (bole[0] * c - bole[1] * s) * size,
 					y0: y + bole[5] * size,
 					y1: y + bole[6] * size,
-					z: z + (bole[0] * s + bole[1] * c) * size
+					z: at.z + (bole[0] * s + bole[1] * c) * size
 				})
 			),
-			stamps: [{at: [x, y, z], part, seed, size: [16 * size, 34 * size, 16 * size], turn: [c, s]}],
-			x,
-			z
+			stamps: [{at: [at.x, y, at.z], part, seed, size: [16 * size, 34 * size, 16 * size], turn: [c, s]}],
+			x: at.x,
+			z: at.z
 		})
 	})
 }

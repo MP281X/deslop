@@ -161,7 +161,14 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 		Option.orElse(() => roadside(land, plot))
 	)
 	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
-	const elder = elderOf(land, plot, place)
+	const elder = elderOf(
+		land,
+		plot,
+		(x, z) =>
+			isFree(placed, x, z, 5.5) &&
+			!Option.exists(place, one => exactHypot(one.x - x, one.z - z) < 15) &&
+			!Option.exists(fight, one => exactHypot(one.at.x - x, one.at.z - z) < 7)
+	)
 	// Rock and wood keep clear of towns, of bowls and of whatever is built or grown there.
 	function isOpen(x: number, z: number, r: number, margin: number) {
 		return !(

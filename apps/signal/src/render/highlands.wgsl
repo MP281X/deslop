@@ -145,7 +145,7 @@ fn coursed(w:vec3f,n:vec3f,d:f32)->Course{
  let lean=hash22(vec2f(floor(u)+17.*floor(v),bed))-.5;
  let across=min(min(fract(u),1.-fract(u))/(.28*length(a-n*dot(a,n))+.02),min(fract(v),1.-fract(v))/(.3*length(b-n*dot(b,n))+.02));
  let along=min(h,1.-h)*tall;
- let steep=1.-smoothstep(.55,.82,n.y);
+ let steep=1.-smoothstep(.72,.92,n.y);
  let width=.02+.0011*d;
  let cut=max(1.-smoothstep(width*.4,width,along),(1.-smoothstep(width*.3,width*.8,across))*step(.31,shift.x+.4*lean.x));
  let under=1.-smoothstep(.0,.34,(1.-h)*tall);
@@ -153,6 +153,22 @@ fn coursed(w:vec3f,n:vec3f,d:f32)->Course{
  let tone=.34*lean.y+.3*under-.2*lip+.16*(shift.y-.5);
  let turned=normalize(n+steep*.42*vec3f(lean.x,.5*lean.y+.1,-lean.y));
  return Course(turned,steep*tone,steep*cut*(1.-smoothstep(45.,130.,d)));
+}
+// What the wind leaves on open snow: broken ridges across its way, a sharp crest to each and one blue side behind it. The
+// first is that side, the second the pen along the crest.
+fn drifts(p:vec2f,d:f32)->vec2f{
+ let bend=vec2f(6.,9.)*(noise4(p*.043).rg-.5)+vec2f(2.2,0.)*(noise4(p*.17).b-.5);
+ let way=vec2f(dot(p,vec2f(.93,.37)),dot(p,vec2f(-.37,.93)))+bend;
+ let row=way.x*.34;
+ let nth=floor(row);
+ let f=fract(row);
+ let run=noise4(vec2f(nth*.37,way.y*.075+nth*.61));
+ // Each ridge swells out of the flat and sinks into it again.
+ let there=smoothstep(.41,.62,run.g);
+ let width=.005+.0006*d;
+ let side=smoothstep(.0,.01+width,f)*(1.-smoothstep(.04,.62*there+.05,f));
+ let pen=(1.-smoothstep(width*.5,width,min(f,1.-f)))*smoothstep(.2,.5,there)*smoothstep(.3,.4,noise4(p*.31).a);
+ return vec2f(side*smoothstep(.0,.3,there),pen*(1.-smoothstep(40.,95.,d)));
 }
 const SPLIT=mat3x3f(.36,.48,-.8,-.8,.6,0.,.48,.64,.6);
 // Local metres for quarried faces, world metres for uncut banks. Let a
@@ -191,7 +207,8 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   ink=(1.-smoothstep(9.,40.,d))*select(1.,(1.-smoothstep(.62,.84,n.y))*(1.-climate),ground)*max(run*(1.-smoothstep(.002,width,a)),spur*(1.-smoothstep(.001,width,b)));
  }
  let snow=climate*smoothstep(.49,.74,n.y)*smoothstep(.58,.93,n.y+.49*(mass.a-.5));
- let detail=ink*(1.-.84*snow);
+ let blown=select(vec2f(0.),drifts(w.xz,d)*snow*smoothstep(.8,.93,face.y),snow>.05&&d<240.);
+ let detail=max(ink*(1.-.84*snow),.5*blown.y);
  let dark=smoothstep(.28,.81,shade);
  var dye=mix(vec3f(.83,.757,.625),vec3f(.35,.44,.555),dark);
  if(slate){
@@ -202,8 +219,8 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   dye=mix(dye*.84,vec3f(.325,.415,.179),moss);
  }
  dye*=(.19+.81*ao)+.11*(mass.r-.5);
- var sheet=sketch(w,n,max(.43*shade,.98-ao)*(1.-.49*snow),DYED,detail,1.);
- sheet.dye=pack4x8unorm(vec4f(mix(dye,vec3f(.96,.969,.916),snow),1.));
+ var sheet=sketch(w,n,max(.43*shade,.98-ao)*(1.-.49*snow)+.12*blown.x,DYED,detail,1.);
+ sheet.dye=pack4x8unorm(vec4f(mix(dye,mix(vec3f(.96,.969,.916),vec3f(.67,.775,.86),blown.x),snow),1.));
  return sheet;
 }
 @fragment fn hillside(i:CountryVertex)->Sheet{
@@ -269,6 +286,28 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  let threads=.85*lines+.23*smoothstep(.64,.89,a)+.23*smoothstep(.77,.96,paperNoise(vec2f(lane*29.,w.y*1.42+time*3.)));
  return sketch(w,vec3f(0.,0.,.09),froth,FALLS,threads*(1.-froth),.08);
 }
+// A river going over an edge: ropes of white water that part, join again and burst on the ledges, the rock dark between
+// them. What stands still across the sheet comes from the plan of the ground, so it hangs straight down any face.
+fn cataract(w:vec3f,depth:f32,froth:f32,time:f32)->Sheet{
+ let sway=.21*sin(w.y*.83+smoothN(w.xz*.7)*9.)+.09*sin(w.y*2.3-time*1.9);
+ let p=w.xz+sway*vec2f(.71,-.7);
+ let ropes=smoothN(p*1.37);
+ let strands=paperNoise(p*3.9);
+ // Water gathers in clots that fall faster than the eye can hold, and stretches as it goes.
+ let clots=smoothN(vec2f(ropes*7.+strands*1.3,w.y*.55+time*3.4));
+ let fine=paperNoise(vec2f(strands*6.+p.x*2.1+p.y*1.7,w.y*.9+time*4.6));
+ // Ledges of the bed throw it out white, each at its own height along the sheet.
+ let ledge=fract(w.y*.29+.9*smoothN(w.xz*.31));
+ let burst=smoothstep(.58,.8,ledge)*(1.-smoothstep(.9,1.,ledge));
+ let thin=smoothstep(.62,.2,ropes+.34*strands)*smoothstep(.34,.12,ledge);
+ if(depth<.07+.5*(1.-ropes)*strands || thin*(1.-froth)>.42+.3*fine){discard;}
+ let mass=.62*ropes+.36*clots+.3*fine+.3*burst+.75*froth;
+ let white=smoothstep(.76,.84,mass);
+ let hollow=smoothstep(.62,.48,mass);
+ let edge=(1.-smoothstep(.0,.045,abs(mass-.76)))*smoothstep(.3,.5,fine);
+ let strokes=smoothstep(.72,.6,mass)*(1.-smoothstep(.05,.16,abs(fract(dot(p,vec2f(2.9,2.3))+.8*strands)-.5)))*smoothstep(.3,.6,clots);
+ return sketch(w,vec3f(0.,0.,.09),1.1*white-.42*hollow,FALLS,max(edge,.9*strokes)*(1.-froth),.08);
+}
 @fragment fn rapids(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye;
  let t=frame.time*run.moves;
@@ -277,7 +316,7 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  let ripple=noise4(flow*vec2f(1.35,2.45)+t*.3)-.5;
  let falls=smoothstep(.18,.84,i.climate.w)*smoothstep(.03,.14,i.climate.z);
  var froth=smoothstep(.56,.94,i.climate.x*.88+ripple.b*.39);
- if(falls>.24){return falling(w,w.x*.8+w.z*.6,froth,t);}
+ if(falls>.24){return cataract(w,i.climate.z,froth,t);}
  // The water and bed use the same morphed triangles. Keep their colours
  // and normals together at the contact, then glaze over the submerged sand.
  let depth=max(0.,i.climate.z);

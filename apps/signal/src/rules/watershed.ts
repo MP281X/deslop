@@ -688,7 +688,9 @@ export class Watershed {
 		}
 		const away = Predicate.isUndefined(place) ? 100 : outside(place, x, z)
 		const open = smooth(away, 0.4, 15)
-		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0 && open > 0) {
+		// A road stays out of a gorge; on limestone it is graded over the step of the river.
+		const isGorge = fresh.fall > 0 && Predicate.isNotUndefined(this.gorgeAt(x, z))
+		if (larger(Math.abs(x), Math.abs(z)) > 32 && !isGorge && open > 0) {
 			if (open === 1) fresh.bed = this.gradeStation(x, z, fresh)
 			this.pave(x, z, away, fresh)
 		}
@@ -727,7 +729,10 @@ export class Watershed {
 		const run = smaller(smaller(10, border), larger(0, Math.abs(knot.bed - site.y) - 3) * 2.5)
 		// A river beside the court keeps its bed.
 		const dry = radius > 14 ? smooth(Math.abs(survey(x, z, this.seed).axis), 4, 8) : 1
-		knot.bed = lerp(site.y, knot.bed, larger(1 - dry, smooth(radius, 14, 20 + run)))
+		// Nor is its bank ever thrown up over a road that comes by.
+		const legs = this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD))
+		const road = radius > 14 ? 1 - smooth(distanceToTrail(legs, x, z), 1.85, 5) : 0
+		knot.bed = lerp(site.y, knot.bed, larger(larger(1 - dry, road), smooth(radius, 14, 20 + run)))
 	}
 	// Dry, and level enough for a circle of that radius.
 	clear(x: number, z: number, r: number) {
