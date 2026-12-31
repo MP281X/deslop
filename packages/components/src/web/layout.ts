@@ -1,15 +1,20 @@
 import type {Cause, Queue} from 'effect'
-import {Array, Effect, Number, Option, Order, Predicate, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Number, Option, Order, Predicate, Scheduler, Stream, Struct, pipe} from 'effect'
 
 // What takes a held item over from the page.
-const TAKES = ['wheel', 'touchstart', 'pointerdown', 'keydown']
+export const TAKES = ['wheel', 'touchstart', 'pointerdown', 'keydown']
 
+// The page runs its work in tasks, after a paint. What an observer sends is drawn before it, such as new columns in the same frame as the new width.
 export function watch<A>(install: (out: Queue.Queue<A, Cause.Done>) => () => void) {
-	return Stream.callback<A>(out =>
-		Effect.acquireRelease(
-			Effect.sync(() => install(out)),
-			Effect.sync
-		)
+	return Stream.provideService(
+		Stream.callback<A>(out =>
+			Effect.acquireRelease(
+				Effect.sync(() => install(out)),
+				Effect.sync
+			)
+		),
+		Scheduler.Scheduler,
+		new Scheduler.MixedScheduler('sync')
 	)
 }
 
@@ -94,6 +99,8 @@ export function keepReading(
 	// The root's content can keep its height when the viewport gets taller and clamps scroll.
 	if (viewport === document) addEventListener('resize', restore)
 	resize.observe(node)
+	// Someone who scrolls before the observer runs scrolls on from the line kept.
+	for (const type of TAKES) addEventListener(type, restore, {capture: true, passive: true})
 	viewport.addEventListener('scroll', scrolled, {passive: true})
 	return {
 		remember,
@@ -101,6 +108,7 @@ export function keepReading(
 		stop: () => {
 			resize.disconnect()
 			removeEventListener('resize', restore)
+			for (const type of TAKES) removeEventListener(type, restore, {capture: true})
 			viewport.removeEventListener('scroll', scrolled)
 		}
 	}
@@ -117,7 +125,7 @@ export function standingOf(item: HTMLElement, options: {readonly edge: number; r
 	}
 }
 
-// Holds an item where it stood while the page takes a new shape: rows not drawn yet, heights not measured yet and the list's own corrections all move it. `selector` finds it in `within` once drawn, and until then its `standing` says about where it is. It gives way to `shown`, such as the focused item, only when less than its `part` would show, and only as far as it needs. Whoever scrolls, presses or types takes over; `left` says where the hold left the page.
+// Holds an item where it stood while the page takes a new shape: rows not drawn yet, heights not measured yet and the list's own corrections all move it. `selector` finds it in `within` once drawn, and until then its `standing` says about where it is. It gives way to `shown`, such as the focused item, only when less than its `part` would show, and only as far as it needs. Whoever scrolls, presses or types takes over; `left` says where the hold left the page, and `place` brings it there at once, for rows just drawn anew.
 export function holdPlace(options: {
 	// Its place among the others.
 	readonly at: number
@@ -150,7 +158,7 @@ export function holdPlace(options: {
 			under: (box?.top ?? list.top + guess * list.height) - options.edge()
 		}
 	}
-	function hold() {
+	function place() {
 		const scroller = scrollerOf(options.within)
 		const item = find(options.selector, options.standing.guess)
 		// One shorter now than what was cut from it still shows.
@@ -174,14 +182,17 @@ export function holdPlace(options: {
 		if (Math.abs(off) >= 1) scroller.scrollTop += off
 		state.gave = Option.isSome(giving)
 		state.left = scroller.scrollTop
-		state.rests = state.left === before ? Number.increment(state.rests) : 0
+		return state.left === before
+	}
+	function hold() {
+		state.rests = place() ? Number.increment(state.rests) : 0
 		state.frames = Number.increment(state.frames)
 		if (state.rests >= options.frames.rest || state.frames >= options.frames.most) stop()
 		else state.frame = requestAnimationFrame(hold)
 	}
 	for (const type of TAKES) addEventListener(type, stop, {capture: true, passive: true})
 	hold()
-	return {holding: () => state.holding, left: () => state.left, stop}
+	return {holding: () => state.holding, left: () => state.left, place, stop}
 }
 
 export type Edges = {readonly bottom: number; readonly left: number; readonly right: number; readonly top: number}

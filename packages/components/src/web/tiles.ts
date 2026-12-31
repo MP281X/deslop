@@ -24,7 +24,7 @@ import {Html} from 'effect/ui/html'
 
 import {Skeleton} from './controls.ts'
 import {Icon} from './icon.ts'
-import {holdPlace, observeByFrame, scrollerOf, standingOf, tileToward, watch} from './layout.ts'
+import {TAKES, holdPlace, observeByFrame, scrollerOf, standingOf, tileToward, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
@@ -190,6 +190,10 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	function unfocused() {
 		remember({moved: false})
 	}
+	// Where a key has just scrolled to: a new width can come before the browser tells of that scroll.
+	function pressed() {
+		remember({moved: false})
+	}
 	function onKeyDown(event: KeyboardEvent) {
 		if (event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return
 		const tiles = Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]'))
@@ -250,6 +254,13 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				settle()
 				return
 			}
+			// Other columns: the tile held goes to its line before they are painted, also for whoever scrolls on from there.
+			if (Array.some(changes, change => change.attributeName === 'data-columns')) {
+				Option.map(state.held, hold => hold.place())
+				state.stood = scrollerOf(node).scrollTop
+				settle()
+				return
+			}
 			// At the top, show the newest arrival instead of following the former first tile.
 			if (state.stood <= 0) {
 				scrollerOf(node).scrollTop = 0
@@ -277,7 +288,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			}
 			settle()
 		})
-		changed.observe(node, {attributeFilter: ['data-count', 'data-foot'], attributeOldValue: true})
+		changed.observe(node, {attributeFilter: ['data-columns', 'data-count', 'data-foot'], attributeOldValue: true})
 		function focusIn(event: FocusEvent) {
 			// Focus that left stays where it went, also once that is gone.
 			if (!(event.target instanceof HTMLElement && node.contains(event.target))) {
@@ -323,10 +334,18 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				})
 			)
 		}
+		// Someone who scrolls just as the pane changes, before it is measured, scrolls on from the tile held.
+		function taken() {
+			if (node.clientWidth === state.drawnAt) return
+			measure()
+			Option.map(state.held, hold => hold.stop())
+		}
 		// At once, so the first tiles wait for no other frame.
 		measure()
 		const resized = new ResizeObserver(measure)
 		resized.observe(node)
+		for (const type of TAKES) addEventListener(type, taken, {capture: true, passive: true})
+		addEventListener('keydown', pressed)
 		node.addEventListener('keydown', onKeyDown)
 		document.addEventListener('focusin', focusIn)
 		node.addEventListener('focusout', unfocused)
@@ -336,6 +355,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			drawn.disconnect()
 			changed.disconnect()
 			resized.disconnect()
+			for (const type of TAKES) removeEventListener(type, taken, {capture: true})
+			removeEventListener('keydown', pressed)
 			node.removeEventListener('keydown', onKeyDown)
 			document.removeEventListener('focusin', focusIn)
 			node.removeEventListener('focusout', unfocused)
@@ -565,6 +586,7 @@ export function panelLayout(count: number): TileLayout {
 function pageOf<M>(h: Html.H<M>, drawn: Drawn, layout: TileLayout, rows: TileRows) {
 	const page = layout(drawn, rows)
 	return {
+		columns: `${drawn.columns}`,
 		count: `${page.count}`,
 		foot: drawn.tiles === 0 ? '' : `${page.foot}`,
 		grid: h.div.class(page.name).attr('data-tiles', '').style(page.page),
@@ -592,7 +614,13 @@ export function Tiles<M, A extends {readonly id: string}>(
 			return tiles
 				.root(h.div)
 				.class('ui-tiles')
-				.attrs({'aria-label': options.label, 'data-count': page.count, 'data-foot': page.foot, role: 'list'})
+				.attrs({
+					'aria-label': options.label,
+					'data-columns': page.columns,
+					'data-count': page.count,
+					'data-foot': page.foot,
+					role: 'list'
+				})
 				.children(
 					page.grid.children(
 						Array.zipWith(options.rows, page.tiles, (row, tile) =>
