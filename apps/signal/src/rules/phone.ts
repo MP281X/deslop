@@ -509,7 +509,8 @@ export class Phone {
 		if (!mark.on || Predicate.isUndefined(view)) return false
 		return (
 			mark.down !== view.down ||
-			exactHypot(mark.x - view.x, mark.y - view.y, mark.z - view.z) > 0.02 ||
+			// A mark travels as single floats: far out they lie centimetres apart.
+			exactHypot(mark.x - Math.fround(view.x), mark.y - Math.fround(view.y), mark.z - Math.fround(view.z)) > 0.02 ||
 			Math.abs(mark.life - Number.max(0, view.hp / view.full)) > 0.005
 		)
 	}

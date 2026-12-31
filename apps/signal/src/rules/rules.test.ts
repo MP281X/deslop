@@ -1043,6 +1043,19 @@ describe('a journal without changes', () => {
 		assert.isFalse(hero.sees)
 	})
 
+	it('finds no fault with the same fight far out, where a mark is told in coarse steps', () => {
+		const game = new Game(createTestLand())
+		game.join(0, Option.some({x: 524_288.03, y: 0, yaw: 0, z: 0}))
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const phone = new Phone(() => new Game(createTestLand()), 0, page)
+		const sight = new Sight()
+		sight.look(game, 0)
+		sight.take()
+		phone.receive(writeFrame(game, [], Option.some(sight)))
+		assert.strictEqual(phone.faults, 0)
+	})
+
 	it('interpolates the slope under each pose but never crosses a respawn', () => {
 		const game = twoFriends()
 		const page = new Float64Array(game.size)
