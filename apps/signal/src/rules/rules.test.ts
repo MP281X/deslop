@@ -16,12 +16,12 @@ import {
 	exactSin,
 	exactTan
 } from './exact.ts'
-import {PAUSE} from './fighter.ts'
 import type {Fighter} from './fighter.ts'
 import {Mark, writeFrame} from './frame.ts'
 import {AID, Game} from './game.ts'
+import type {Handling} from './handling.ts'
 import {Journal} from './journal.ts'
-import {ENEMY_KINDS} from './kinds.ts'
+import {ENEMY_KINDS, HERO_KIND} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
@@ -32,6 +32,9 @@ import {Tape} from './tape.ts'
 import {ACTORS, ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
+
+// Steps from the start of a dash to the next one's.
+const PAUSE = HERO_KIND.handling.dash.pause * HZ
 
 // Steps of a stair, up ahead.
 function stair(_: number, z: number) {
@@ -345,6 +348,24 @@ describe('a held stick and an upward flick', () => {
 		game.save(seed)
 		seed[Number.decrement(seed.length)] = 0
 		assert.isFalse(game.load(seed))
+	})
+})
+
+describe('how a body feels in the hand', () => {
+	it('counts from the next step on, for its own kind alone', () => {
+		const game = new Game(createTestLand())
+		game.start(1, 1)
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
+		const fall: Handling['fall'] = HERO_KIND.handling.fall
+		const usual: number = fall.gravity
+		hero.alt = 3
+		foe.alt = 3
+		fall.gravity = usual / 2
+		game.step(makeInputs())
+		fall.gravity = usual
+		assert.closeTo(hero.vy, -usual / 2 / HZ, 1e-9)
+		assert.closeTo(foe.vy, -usual / HZ, 1e-9)
 	})
 })
 

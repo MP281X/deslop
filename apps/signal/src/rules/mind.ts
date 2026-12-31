@@ -290,6 +290,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 	// He hears a falling blow or a body flying in on a rope before he can see it.
 	private under() {
 		const hero: Fighter = this.me.foe
+		const gravity: number = hero.feel.fall.gravity
 		const d = this.me.range
 		const y = hero.place.y + hero.alt - this.me.place.y
 		const near = hero.velocity.x * (this.me.place.x - hero.place.x) + hero.velocity.z * (this.me.place.z - hero.place.z)
@@ -299,7 +300,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 			return false
 		}
 		if (this.heard < 0) return false
-		const t = flies ? (d * d) / near : (hero.vy + Math.sqrt(hero.vy * hero.vy + 40 * larger(0, y))) / 20
+		const t = flies ? (d * d) / near : (hero.vy + Math.sqrt(hero.vy * hero.vy + 2 * gravity * larger(0, y))) / gravity
 		const x = hero.place.x + hero.velocity.x * t - this.me.place.x
 		const z = hero.place.z + hero.velocity.z * t - this.me.place.z
 		if (

@@ -3,18 +3,13 @@ import {Array, Number, Option, String} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
-import {PAUSE} from './fighter.ts'
 import type {Fighter} from './fighter.ts'
+import type {Handling} from './handling.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import {ROPE} from './passage.ts'
 import type {Tape} from './tape.ts'
-import {ActorInput, HZ, SPRINT_SPEED, Word} from './wire.ts'
+import {ActorInput, HZ, Word} from './wire.ts'
 
-// Milliseconds a press too early is kept.
-const KEEP = 150
-// Explicit sprint ramp-in (320 ms) and ramp-out (180 ms).
-const HURRY_UP = 1 / (0.32 * HZ)
-const HURRY_DOWN = 1 / (0.18 * HZ)
 // Before anything he ever did.
 const LONG_AGO = -1e9
 const MS = 1000 / HZ
@@ -114,7 +109,8 @@ export class Pilot {
 	private pressDefend(word: number, press: Press) {
 		this.defend = word
 		const landing = word === Word.Jump && this.me.alt > 0 && this.me.coyote <= 0
-		this.defendUntil = press.at + (landing ? 100 : KEEP + MS + 60)
+		this.defendUntil =
+			press.at + (landing ? this.me.feel.press.landing : this.me.feel.press.keeps + MS + this.me.feel.press.defends)
 		this.way = press.way
 		this.attack = Word.None
 		this.me.holdingJump = word === Word.Jump
@@ -129,7 +125,7 @@ export class Pilot {
 
 	private press(word: number, press: Press) {
 		// Too early it is nothing at all: whatever he does goes on.
-		if (word === Word.Dodge && this.me.pause * MS > KEEP) {
+		if (word === Word.Dodge && this.me.pause * MS > this.me.feel.press.keeps) {
 			this.me.denied = this.me.time
 			return
 		}
@@ -165,10 +161,10 @@ export class Pilot {
 
 	// What met nothing is paid for: a cut, a loaded blow, and a dash before an enemy who was not striking.
 	private late(act: Act) {
-		if (act.name === 'dodge') return this.me.wasted ? 0.15 : 0
+		if (act.name === 'dodge') return this.me.wasted ? this.me.feel.press.lateDash : 0
 		if (act.struck) return 0
-		if (act.cuts) return 0.1
-		return act.name === 'heavy' ? 0.3 : 0
+		if (act.cuts) return this.me.feel.press.lateCut
+		return act.name === 'heavy' ? this.me.feel.press.lateHeavy : 0
 	}
 
 	private canDefendAir(word: number) {
@@ -182,7 +178,7 @@ export class Pilot {
 	private canDefendGround(word: number) {
 		const act: Act = this.me.act
 		if (act.name === 'thud' && word === Word.Dodge && this.me.rollBuffered) return true
-		if (act.name === 'parry' && word === Word.Parry) return act.t + act.held >= 0.145
+		if (act.name === 'parry' && word === Word.Parry) return act.t + act.held >= this.me.feel.press.parries
 		if (act.struck) return this.me.slow <= 0.03
 		const [from, to] = act.def.lock
 		// Jumping out of a completed dash lunge never drops past the buffer near a non-attacking locked enemy.
@@ -216,8 +212,11 @@ export class Pilot {
 		// Asked for on the rope, a cut comes when he stands.
 		if (this.me.act.flies || this.hauling) return
 		if (this.attack !== Word.None) {
-			if (now - this.attackAt > (this.me.act.cuts ? 180 : KEEP + MS)) this.attack = Word.None
-			else if (this.strike(now)) return
+			if (now - this.attackAt > (this.me.act.cuts ? this.me.feel.press.cut : this.me.feel.press.keeps + MS)) {
+				this.attack = Word.None
+			} else if (this.strike(now)) {
+				return
+			}
 		}
 		if (this.charging && this.me.act.name !== 'heavy' && this.canAttack()) this.load()
 	}
@@ -249,10 +248,10 @@ export class Pilot {
 	private dodge(now: number) {
 		this.drop()
 		this.me.airdash = this.me.alt > 0
-		this.me.pause = PAUSE
+		this.me.pause = this.me.feel.dash.pause * HZ
 		this.me.stood.put(this.me.place.x, this.me.place.y + this.me.alt, this.me.place.z)
 		this.me.wasted = this.me.locked && this.me.range < 6 && !this.due
-		const slips = this.me.alt <= 0 && now < this.cutAt + 150
+		const slips = this.me.alt <= 0 && now < this.cutAt + this.me.feel.press.slips
 		this.me.start('dodge', {as: slips ? 'slip' : 'dodge', dir: wrap(this.way - this.me.yaw)})
 		this.me.faceTo(this.me.locked ? this.me.toward : this.me.yaw)
 	}
@@ -282,7 +281,7 @@ export class Pilot {
 			this.me.chain = 0
 			return
 		}
-		this.me.chain = now - this.me.chainAt < 520 ? Number.increment(this.me.chain % 3) : 1
+		this.me.chain = now - this.me.chainAt < this.me.feel.press.chain ? Number.increment(this.me.chain % 3) : 1
 		this.me.strike(`cut${this.me.chain}`, this.me.chain === 1 ? smaller(0.036, held) : 0)
 	}
 
@@ -298,38 +297,43 @@ export class Pilot {
 	// Half the way of the thumb walks, all of it runs, and a while of that with nobody near is a sprint. Locked on somebody
 	// he keeps his front to it, whichever way he walks: a little slower sideways and back.
 	private pace(asked: number) {
+		const run: Handling['run'] = this.me.feel.run
 		const long = smaller(1, asked)
-		const alone = this.me.foe.dead || this.me.range > 4.5
+		const alone = this.me.foe.dead || this.me.range > run.alone
 		const airborneRun = (this.me.act.name === 'leap' || this.me.hook.fixed) && long > 0.93 && alone
 		if (long > 0.93 && !this.me.act.on && alone) {
 			this.me.sprint = smaller(1.5, this.me.sprint + 1 / HZ)
 		} else if (!airborneRun) {
 			this.me.sprint = larger(0, this.me.sprint - (1 / HZ) * 5)
 		}
-		const runs = 1.7 + (long - 0.5) * 6.2 + 1.8 * smooth(this.me.sprint, 0.3, 0.7)
-		const free = long < 0.5 ? 0.5 + 2.4 * long : runs
+		const runs = run.pace + (long - 0.5) * run.paceMore + run.long * smooth(this.me.sprint, 0.3, 0.7)
+		const free = long < 0.5 ? run.creep + run.creepMore * long : runs
 		if (long < 0.06) return 0
-		const most = this.me.act.winds ? 1.5 : Infinity
+		const most = this.me.act.winds ? run.winds : Infinity
 		const off = this.me.locked ? Math.abs(wrap(this.to - this.me.toward)) : 0
-		const back = off < 1.9 ? 3.9 : 3.2
-		return smaller(lerp(off < 0.8 ? free : smaller(free, back), SPRINT_SPEED, smooth(this.me.hurry, 0, 1)), most)
+		const back = off < 1.9 ? run.aside : run.back
+		return smaller(lerp(off < 0.8 ? free : smaller(free, back), run.sprint, smooth(this.me.hurry, 0, 1)), most)
 	}
 
-	// Explicit sprint reaches 8.9 m/s in 320 ms and exits in 180 ms, carried through jumps, dashes and ring grapples.
+	// He sprints soon and stops soon, and is carried through jumps, dashes and ring grapples.
 	private hurry(long: number) {
 		const act: Act = this.me.act
 		const runs = long > 1.1
 		const keeps = act.def.dash || act.name === 'leap' || this.me.hook.fixed
 		// A lifted thumb stops moving immediately, but doesn't have to earn sprint all over again.
-		this.regrip = runs ? 0.24 : larger(0, this.regrip - 1 / HZ)
+		this.regrip = runs ? this.me.feel.run.regrips : larger(0, this.regrip - 1 / HZ)
 		if (act.on && !keeps) {
 			this.me.hurry = 0
 			return
 		}
 		if (long < 0.06 && this.regrip > 0) return
-		if (!runs) this.me.hurry = larger(0, this.me.hurry - HURRY_DOWN)
-		else if (this.me.alt <= 0 && !act.def.dash) this.me.hurry = smaller(1, this.me.hurry + HURRY_UP)
-		else if (this.me.alt <= 0 && act.t > act.def.free - 0.03) this.me.hurry = 1
+		if (!runs) {
+			this.me.hurry = larger(0, this.me.hurry - 1 / (this.me.feel.run.slows * HZ))
+		} else if (this.me.alt <= 0 && !act.def.dash) {
+			this.me.hurry = smaller(1, this.me.hurry + 1 / (this.me.feel.run.speeds * HZ))
+		} else if (this.me.alt <= 0 && act.t > act.def.free - 0.03) {
+			this.me.hurry = 1
+		}
 	}
 
 	settle(now: number) {

@@ -5,6 +5,7 @@ import {Array, Function, Number, Option} from 'effect'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactExp, exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
+import type {Handling} from './handling.ts'
 import {f64, larger, smaller, wrap} from './math.ts'
 import type {Dice} from './mind.ts'
 import {Search} from './search.ts'
@@ -213,13 +214,15 @@ export class Approach {
 	private scale(up: number) {
 		this.me.leaps = 1
 		this.me.ledge = this.y
-		if (up > 1.27) {
+		const climb: Handling['climb'] = this.me.feel.climb
+		const fall: Handling['fall'] = this.me.feel.fall
+		if (up > climb.highest) {
 			this.me.start('clamber', {reach: up + 0.1})
 			return
 		}
-		const speed = Math.sqrt(40 * (up + 0.14))
+		const speed = Math.sqrt(2 * fall.gravity * (up + 0.14))
 		const d = this.near
-		const v = smaller(4.4, (d === 0 ? 1 : d) / (speed / 20 + 0.08))
+		const v = smaller(this.me.feel.jump.least, (d === 0 ? 1 : d) / (speed / fall.gravity + 0.08))
 		this.me.alt = 0.001
 		this.me.vy = speed
 		this.me.velocity.x = ((this.x - this.me.place.x) / (d === 0 ? 1 : d)) * v

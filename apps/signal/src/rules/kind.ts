@@ -2,6 +2,7 @@
 import {Schema} from 'effect'
 
 import type {Fighter} from './fighter.ts'
+import type {Handling} from './handling.ts'
 import type {Dice, Mind, Table} from './mind.ts'
 import type {Keys, Motion, Pose} from './motion.ts'
 import type {Build} from './skeleton.ts'
@@ -13,6 +14,8 @@ export type BodyTraits = {
 	readonly carry: Keys
 	// It takes no steps.
 	readonly glides: boolean
+	// How it feels to move it. Its values may change while it lives.
+	readonly handling: Handling
 	readonly motions: Readonly<Record<string, Motion>>
 	// It runs by nature: it slides rather than turns round, and trails its weapon early.
 	readonly runs: boolean

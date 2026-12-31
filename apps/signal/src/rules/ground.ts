@@ -4,22 +4,18 @@ import {Array, Predicate, Tuple} from 'effect'
 import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin, exactTan} from './exact.ts'
 import type {Foot} from './foot.ts'
+import type {Handling} from './handling.ts'
 import type {Land, Ride} from './land.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller, smooth} from './math.ts'
 import {Way} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
-import {SPRINT_SPEED} from './wire.ts'
 
 const DROP = 0.5
 const DEEP = 40
 // The deepest water he stands in, whether walking or letting go of a rope.
 const WADE = 0.85
 const SLIP = 0.67
-// The highest ledge taken at a run, and what he hops over.
-const LEDGE = 1.27
-// Natural walk-off coyote window in seconds.
-const COYOTE = 0.09
 // Metres a second squared the hips may gain in height, and fall.
 const SOFT = 40
 // What carries him, when he was only just put there.
@@ -312,7 +308,7 @@ export class Ground {
 		this.body.vy = smaller(0, this.rise)
 		this.rise = 0
 		if (this.body.act.def.dash || this.body.act.def.lying) return
-		if (!this.body.kind.foe && !this.body.act.on) this.body.coyote = COYOTE
+		if (!this.body.kind.foe && !this.body.act.on) this.body.coyote = this.body.feel.jump.coyote
 		this.body.start('leap', {t: 0.3})
 	}
 
@@ -381,7 +377,8 @@ export class Ground {
 		this.rise = 0
 		this.ride *= exactExp(-dt * 5)
 		// The next step of a stair, higher than he is yet: it carries him on up, never higher than his jump alone.
-		const left = this.body.alt <= 0 && this.body.vy > 0 ? this.body.vy ** 2 + 40 * this.body.alt : 0
+		const left =
+			this.body.alt <= 0 && this.body.vy > 0 ? this.body.vy ** 2 + 2 * this.body.feel.fall.gravity * this.body.alt : 0
 		if (left > 0) {
 			this.ride = larger(-0.45, this.ride + this.body.alt)
 			this.body.vy = Math.sqrt(left)
@@ -555,25 +552,30 @@ export class Ground {
 
 	private ahead(x: number, z: number) {
 		return (
-			this.height(this.body.place.x + x, this.body.place.z + z, this.body.place.y + LEDGE - MORE) - this.body.place.y
+			this.height(
+				this.body.place.x + x,
+				this.body.place.z + z,
+				this.body.place.y + this.body.feel.climb.highest - MORE
+			) - this.body.place.y
 		)
 	}
 
-	// A ledge he runs at, up to a man's chest: up he goes at once, keeping up to 92% of sprint speed.
+	// A ledge he runs at, up to a man's chest: up he goes at once, keeping most of his speed.
 	private climb(preSpeed: number) {
 		if (this.body.kind.foe || this.body.act.on || this.body.alt > 0) return
 		const speed = exactHypot(this.body.want.x, this.body.want.z)
-		if (speed < 2.5) return
+		if (speed < this.body.feel.climb.least) return
 		const x = this.body.want.x / speed
 		const z = this.body.want.z / speed
-		const up = this.ledge(x, z, smaller(preSpeed, SPRINT_SPEED))
+		const up = this.ledge(x, z, smaller(preSpeed, this.body.feel.run.sprint))
 		if (up === 0) return
-		const retain = lerp(0.92, 0.72, smooth(up, 0.65, LEDGE))
-		const vault = larger(3.4, smaller(preSpeed, SPRINT_SPEED) * retain)
+		const climb: Handling['climb'] = this.body.feel.climb
+		const retain = lerp(climb.keeps, climb.keepsLeast, smooth(up, 0.65, climb.highest))
+		const vault = larger(climb.vault, smaller(preSpeed, this.body.feel.run.sprint) * retain)
 		this.body.coyote = 0
 		this.body.toeCaught = false
 		this.body.alt = 0.001
-		this.body.vy = Math.sqrt(2 * 20 * (up + 0.06))
+		this.body.vy = Math.sqrt(2 * this.body.feel.fall.gravity * (up + 0.06))
 		this.body.gain.put(0, 0, 0)
 		this.body.velocity.x = x * vault
 		this.body.velocity.z = z * vault
@@ -599,23 +601,23 @@ export class Ground {
 		const feetY = this.body.place.y + this.body.alt
 		const top = this.lipAhead(x, z, feetY)
 		const gap = top - feetY
-		if (gap <= 0.04 || gap > 0.48) return
+		if (gap <= 0.04 || gap > this.body.feel.climb.catch) return
 		const probeX = this.body.place.x + x * 0.62
 		const probeZ = this.body.place.z + z * 0.62
 		if (!this.body.contact.roomy(probeX, probeZ, top - this.body.place.y)) return
 		this.body.coyote = 0
 		this.body.toeCaught = true
-		this.body.vy = smaller(5.35, Math.sqrt(2 * 20 * (gap + 0.14)))
+		this.body.vy = smaller(this.body.feel.climb.catchRise, Math.sqrt(2 * this.body.feel.fall.gravity * (gap + 0.14)))
 		const along = this.body.velocity.x * x + this.body.velocity.z * z
-		if (along < 3.2) {
-			this.body.velocity.x += x * (3.2 - along)
-			this.body.velocity.z += z * (3.2 - along)
+		if (along < this.body.feel.climb.catchSpeed) {
+			this.body.velocity.x += x * (this.body.feel.climb.catchSpeed - along)
+			this.body.velocity.z += z * (this.body.feel.climb.catchSpeed - along)
 		}
 		this.body.tell('step', this.body.place, 0.85)
 	}
 
 	private lipAhead(x: number, z: number, feetY: number) {
-		const solidLip = this.body.contact.lip(x, z, feetY, {highest: 0.48, lowest: 0.04})
+		const solidLip = this.body.contact.lip(x, z, feetY, {highest: this.body.feel.climb.catch, lowest: 0.04})
 		if (solidLip > 0) return feetY + solidLip
 		const probeX = this.body.place.x + x * 0.58
 		const probeZ = this.body.place.z + z * 0.58
@@ -624,13 +626,13 @@ export class Ground {
 		if (floor - this.height(this.body.place.x + x * 0.26, this.body.place.z + z * 0.26, feetY + 0.52) < 0.4) {
 			return -Infinity
 		}
-		if (!isFiniteNumber(floor) || floor <= feetY + 0.04 || floor > feetY + 0.48) return -Infinity
+		if (!isFiniteNumber(floor) || floor <= feetY + 0.04 || floor > feetY + this.body.feel.climb.catch) return -Infinity
 		return floor
 	}
 
 	// Onto it if one can stand there, over it if it is low and there is ground behind; earth too high to step on counts.
 	private ledge(x: number, z: number, speed: number) {
-		const lip = this.body.contact.ledge(x, z, {highest: LEDGE, lowest: STEP, speed})
+		const lip = this.body.contact.ledge(x, z, {highest: this.body.feel.climb.highest, lowest: STEP, speed})
 		if (lip.up > 0) {
 			const over = lip.distance + 0.36
 			if (Math.abs(this.ahead(x * over, z * over) - lip.up) <= 0.05) return lip.up
@@ -649,7 +651,7 @@ export class Ground {
 		}
 		const high = this.ahead(x * 0.6, z * 0.6)
 		return high > STEP &&
-			high <= LEDGE &&
+			high <= this.body.feel.climb.highest &&
 			this.body.contact.roomy(this.body.place.x + x * 0.6, this.body.place.z + z * 0.6, high)
 			? high
 			: 0

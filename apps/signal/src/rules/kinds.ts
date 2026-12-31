@@ -6,6 +6,7 @@ import {CagedMind} from './caged-mind.ts'
 import {FoeMind} from './foe-mind.ts'
 import {GateMind} from './gate-mind.ts'
 import {HalfMind} from './half-mind.ts'
+import {handlingOf} from './handling.ts'
 import type {BodyTraits, EnemyTraits, Role} from './kind.ts'
 import {MOOD} from './mind.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
@@ -35,6 +36,7 @@ export const ENEMY_KINDS = [
 		balance: 1,
 		build: FOE,
 		carry: FOE_CARRY,
+		handling: handlingOf(),
 		life: 1,
 		mind: (me, table, dice) =>
 			new FoeMind(me, table, dice, {
@@ -67,6 +69,7 @@ export const ENEMY_KINDS = [
 		balance: 1.3,
 		build: CAGED,
 		carry: CAGED_CARRY,
+		handling: handlingOf({move: {tired: 7}}),
 		life: 1.3,
 		mind: (me, table, dice) =>
 			new CagedMind(me, table, dice, {
@@ -98,6 +101,7 @@ export const ENEMY_KINDS = [
 		balance: 1.3,
 		build: HALF,
 		carry: HALF_CARRY,
+		handling: handlingOf(),
 		life: 1.4,
 		mind: (me, table, dice) =>
 			new HalfMind(me, table, dice, {
@@ -130,6 +134,7 @@ export const ENEMY_KINDS = [
 		build: TORN,
 		carry: TORN_CARRY,
 		glides: true,
+		handling: handlingOf({move: {against: 34, tired: 34}}),
 		life: 1.4,
 		mind: (me, table, dice) =>
 			new TornMind(me, table, dice, {
@@ -164,6 +169,7 @@ export const ENEMY_KINDS = [
 		balance: 1.625,
 		build: DOORMAN,
 		carry: DOORMAN_CARRY,
+		handling: handlingOf(),
 		life: 3.97,
 		mind: (me, table, dice) =>
 			new GateMind(me, table, dice, {
@@ -203,6 +209,7 @@ export const HERO_KIND = {
 	build: HERO,
 	carry: HERO_CARRY,
 	foe: false,
+	handling: handlingOf({stagger: {recovers: 14}}),
 	motions: HERO_MOTIONS,
 	name: 'hero',
 	role: 'hero',

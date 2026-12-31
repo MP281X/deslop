@@ -318,6 +318,7 @@ export class Contact {
 
 	// The highest thing right before him that is neither a step nor a wall.
 	ledge(x: number, z: number, height: {readonly highest: number; readonly lowest: number; readonly speed: number}) {
+		const gravity: number = this.body.feel.fall.gravity
 		return Array.reduce(this.beside, {distance: Infinity, up: 0}, (lip, solid) => {
 			const up = solid.y1 - this.body.place.y
 			if (!Number.between(up, {maximum: height.highest, minimum: height.lowest})) return lip
@@ -325,7 +326,7 @@ export class Contact {
 			const into = -(way.x * x + way.z * z)
 			if (into < 0.6) return lip
 			// Start far enough ahead to clear the vertical face before it can cancel momentum.
-			const lead = (Math.sqrt(40 * (up + 0.06)) - Math.sqrt(40 * (STEP + 0.06))) / 20
+			const lead = (Math.sqrt(2 * gravity * (up + 0.06)) - Math.sqrt(2 * gravity * (STEP + 0.06))) / gravity
 			const distance = way.d / into
 			if (distance >= lip.distance || way.d > 0.46 + height.speed * lead * into) return lip
 			if (!solid.beside(this.body.place.x + x * distance, this.body.place.z + z * distance, 0.1)) return lip
@@ -722,7 +723,7 @@ export class Contact {
 						this.goodAt.put(x, at.y + h, z)
 						this.pent = 0
 						this.body.alt = 0.001
-						this.body.vy = Math.sqrt(40 * (up + 0.05))
+						this.body.vy = Math.sqrt(2 * this.body.feel.fall.gravity * (up + 0.05))
 						this.body.velocity.put(0, 0, 0)
 						this.body.start('leap')
 						this.body.tell('jump', at, 1)

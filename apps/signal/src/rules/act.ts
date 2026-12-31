@@ -281,12 +281,6 @@ export class Act {
 		this.slipped = true
 	}
 
-	// How fast it lets him turn. Loading, one sees him turn.
-	get swiftest() {
-		if (this.heavy) return this.let ? 11 : 7.5
-		return this.def.turn > 20 ? 17 : 11
-	}
-
 	get leaves() {
 		return this.heavy && this.let && this.t > this.def.hold && this.t < this.def.hold + 0.03
 	}

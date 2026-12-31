@@ -6,7 +6,6 @@ import type {Lens} from './lens.ts'
 
 import {channels, dyesOf} from '#figure/dyes.ts'
 import type {Fighter} from '#rules/fighter.ts'
-import {OUT} from '#rules/hook.ts'
 import {clamp, ease, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {UP, Vec} from '#rules/vector.ts'
 
@@ -75,8 +74,8 @@ export class Cord {
 			const far = this.end.length()
 			const deep = Option.match(prey, {onNone: Function.constant(0), onSome: one => smaller(one.deep, far * 0.5)})
 			this.end.scale(deep / larger(far, 1e-6)).add(at)
-			this.end.between(this.hand, this.end, larger(ease(this.age / OUT), 0.2))
-			if (this.age < OUT) return
+			this.end.between(this.hand, this.end, larger(ease(this.age / body.feel.hook.out), 0.2))
+			if (this.age < body.feel.hook.out) return
 			if (this.held < 0) this.into.difference(this.end, this.hand).unit()
 			this.held = larger(0, this.held) + dt
 			this.bite.set(this.end)
