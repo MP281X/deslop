@@ -7,7 +7,7 @@ import type {Encounter} from './encounter.ts'
 import {SimEvent} from './events.ts'
 import type {EventName} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
-import {HERO_KIND, enemyAt, motionOf, numberOfEnemy} from './kinds.ts'
+import {CONTENT, HERO_KIND, enemyAt, motionOf, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
@@ -28,7 +28,7 @@ import {ACTORS, COLOURS, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
-// Store each half exactly, even in a Float64 tape.
+// Store each half exactly, even in a Float64 tape. Another enemy or move changes them by itself.
 const RULES = [0x61_3c_d8_47, 0x5a_e7_24_9d] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace).
@@ -63,7 +63,7 @@ export const AID = {hold: 180, immune: 240, max: 25, min: 15, radius: 1.5, wait:
 
 export function currentRules(page: Float64Array) {
 	const [layout, rules] = page.subarray(-2)
-	return layout === RULES[0] && rules === RULES[1]
+	return layout === RULES[0] && rules === RULES[1] + CONTENT
 }
 
 type Room = {readonly gap: number; readonly players: number; readonly walls: number}
@@ -829,7 +829,8 @@ export class Game {
 		const manner = Array.takeWhile(Manner.literals, one => one !== this.m.manner).length
 		this.m.manner = Manner.literals[tape.num(manner)] ?? 'fight'
 		for (const friend of this.friends) friend.keep(tape)
-		for (const half of RULES) tape.num(half)
+		tape.num(RULES[0])
+		tape.num(RULES[1] + CONTENT)
 	}
 
 	save(page: Float64Array, sleeping: readonly number[] = []) {

@@ -6,6 +6,7 @@ import type {Fighter} from './fighter.ts'
 import type {Handling} from './handling.ts'
 import type {Dice, Mind, Table, Ways} from './mind.ts'
 import type {Keys, Motion, Pose} from './motion.ts'
+import type {Learnt} from './motions.ts'
 
 export type BodyTraits<Move extends string = string> = {
 	// Its bones, how thick it is, and the weapon in its hands.
@@ -39,5 +40,7 @@ export type EnemyTraits<Move extends string = string> = BodyTraits<Move> & {
 	readonly leash: number
 	readonly life: number
 	readonly mind: (me: Fighter, table: Table, dice: Dice) => Mind<Ways, NoInfer<Move>>
+	// Beside its own moves, what every enemy can do.
+	readonly motions: Readonly<Record<Move, Motion>> & Readonly<Record<typeof Learnt.Type, Motion>>
 	readonly role: typeof Role.Type
 }

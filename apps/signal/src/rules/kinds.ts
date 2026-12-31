@@ -1,6 +1,6 @@
 // Every kind of body there is. One enemy, or one boss, is one entry here and one in the page's roster: what it is made of,
 // how it moves and strikes, what it can take and how it thinks. Nothing else asks for a kind by its name.
-import {Array, Record, Schema, Struct} from 'effect'
+import {Array, Hash, Record, Schema, Struct} from 'effect'
 
 import {CAGED, DOORMAN, FOE, HALF, HERO, TORN} from './builds.ts'
 import {CagedMind} from './caged-mind.ts'
@@ -248,6 +248,8 @@ export const NAMES = Array.dedupe([
 	'body',
 	'jump'
 ])
+// Who there is and what each can do, in the order of their numbers.
+export const CONTENT = Hash.string(Array.join([...EnemyName.literals, ...NAMES], ' '))
 const NUMBERS: Readonly<Record<string, number>> = Record.fromEntries(Array.map(NAMES, (name, number) => [name, number]))
 
 export function moveOf(name: string) {

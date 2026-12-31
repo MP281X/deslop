@@ -1,6 +1,6 @@
 // What each move wants of a body, as the approved prototype settled it: a few poses at a few moments. Angles in degrees,
 // metres from between the feet, the grip from between the shoulders. A key names only what changes from the key before.
-import {Array} from 'effect'
+import {Array, Schema, Struct} from 'effect'
 
 import {Keys, moves, pose} from './motion.ts'
 import type {MoveOptions} from './motion.ts'
@@ -1345,6 +1345,7 @@ export const COMMON = {
 	thud: THUD,
 	tow: HANGING
 } satisfies Record<string, MoveOptions>
+export const Learnt = Schema.Literals(Struct.keys(COMMON))
 export const FOE_MOTIONS = moves({
 	...COMMON,
 	reap: {

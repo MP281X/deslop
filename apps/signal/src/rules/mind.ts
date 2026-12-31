@@ -284,7 +284,7 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 			return
 		}
 		this.hopped = this.me.time
-		const far = this.me.kind.motions['hop']?.lunge.far ?? 0
+		const far = this.me.kind.motions.hop.lunge.far
 		for (const offset of [0, 0.8, -0.8, 1.6, -1.6, 2.4, -2.4, 3.2]) {
 			const angle = this.me.yaw + (dir + offset)
 			if (this.me.contact.room(this.me.place, exactSin(angle), exactCos(angle), far) > far - 0.3) {
