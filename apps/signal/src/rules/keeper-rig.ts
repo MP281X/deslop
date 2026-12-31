@@ -174,6 +174,12 @@ export class KeeperRig {
 				}
 			}
 		}
+		// A parry can stop a paw in full extension. Settle from the last local
+		// pose (already on tape), not from the bind pose or from the floor.
+		if (!f.first && act.on && act.def.power === 0 && act.t < 0.19) {
+			p.towards(f.bearing.now, clamp(1 - (4 * dt) / larger(0.001, 0.19 - act.t)))
+		}
+		f.bearing.now.towards(p, 1)
 		const beat = TURN * f.feet.phase
 		const settle = this.walk * exactCos(2 * beat)
 		p.place.y += 0.035 * exactSin(f.breath) - settle * (stone ? 0.095 : 0.12)
