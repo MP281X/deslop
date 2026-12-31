@@ -108,15 +108,26 @@ function stepRow(event: KeyboardEvent) {
 // A quick walk can start while Back still covers the list. Keep only navigation, never an action on the old page.
 const returning = MutableRef.make(Option.none<(event: KeyboardEvent, key: Option.Option<typeof stepRow>) => boolean>())
 
+function walkKey(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
+	return event.key === 'Enter' || Option.contains(key, stepRow)
+}
+
+function pageKey(event: KeyboardEvent) {
+	return Array.contains(['Home', 'End', 'PageUp', 'PageDown', ' '], event.key)
+}
+
 function settleBack() {
 	const left = new URL(document.URL)
 	const origin = document.activeElement
 	const covered = document.querySelector('[data-open] > nav')?.checkVisibility({visibilityProperty: true}) === false
 	const action = {steps: Array.empty<KeyboardEvent>()}
 	function hold(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
-		if (Option.contains(key, stepRow) || event.key === 'Enter') {
-			// When detail covers the list, no later key belongs to a row until Escape.
-			if (covered && Option.exists(Array.last(action.steps), step => step.key === 'Enter')) return true
+		if (event.key === 'Shift') return false
+		// Once Enter opens detail, a page key must not scroll the list underneath it.
+		const opening = Option.exists(Array.last(action.steps), step => step.key === 'Enter')
+		if (opening && pageKey(event)) return true
+		if (walkKey(event, key)) {
+			if (covered && opening) return true
 			action.steps = Array.append(action.steps, event)
 		} else if (event.key === 'Escape') {
 			action.steps = Array.filter(action.steps, step => step.key !== 'Enter')
@@ -428,7 +439,7 @@ export function layerKeyboard(root: HTMLElement) {
 					}
 					const key = Record.get(KEYS, event.key)
 					if (
-						(event.key === 'Enter' || Option.contains(key, stepRow)) &&
+						(walkKey(event, key) || pageKey(event)) &&
 						Option.exists(MutableRef.get(returning), hold => hold(event, key))
 					) {
 						event.preventDefault()
