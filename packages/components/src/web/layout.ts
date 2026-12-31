@@ -79,12 +79,15 @@ export function keepReading(
 	remember()
 	const resize = new ResizeObserver(() => {
 		if (node.clientWidth === 0 || node.clientWidth === place.width) return
-		// The browser repositions the document and list rows itself. Inside a reader a simultaneous scroll is ours.
-		if (node.matches('main') && node.scrollTop < node.scrollHeight - node.clientHeight) {
-			place.under -= node.scrollTop - place.left
-		}
 		place.width = node.clientWidth
-		if (place.at.isConnected) node.scrollBy(0, offset() - place.under)
+		// The browser repositions the document and rows itself. In a reader, let a wheel still moving finish.
+		const top: number = node.scrollTop
+		if (node.matches('main') && top !== place.left && top < node.scrollHeight - node.clientHeight) {
+			place.at = node
+			place.under = -top
+		} else if (place.at.isConnected) {
+			node.scrollBy(0, offset() - place.under)
+		}
 		place.left = node.scrollTop
 	})
 	resize.observe(node)
