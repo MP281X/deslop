@@ -121,6 +121,7 @@ export type Out = {
 }
 
 export type SourceOptions = {
+	readonly delay?: number
 	// Seconds into the sample.
 	readonly from?: number
 	readonly gain: number
@@ -158,7 +159,7 @@ export class Voice {
 			source.loop = start.loop === true
 			source.playbackRate.value = start.rate
 			source.connect(this.gain)
-			source.start(out.audio.currentTime, start.from ?? 0)
+			source.start(out.audio.currentTime + (start.delay ?? 0), start.from ?? 0)
 			return source
 		}
 		this.source = play(first)

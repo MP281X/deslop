@@ -16,6 +16,8 @@ import {Lens} from '#hands/lens.ts'
 import {AdminAction} from '#lobby/contract.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
 import type {Engine, RenderStateOptions} from '#render/engine.ts'
+import type {BossHalf} from '#rules/encounter.ts'
+import {enemyAt, numberOfEnemy} from '#rules/kinds.ts'
 import type {EnemyName} from '#rules/kinds.ts'
 import type {Land} from '#rules/land.ts'
 import type {Manner} from '#rules/mind.ts'
@@ -103,6 +105,11 @@ export class Door {
 	}
 	spawn(kind: typeof EnemyName.Type) {
 		this.admin?.link.sendAdmin(AdminAction.cases.Spawn.make({kind}))
+		if (enemyAt(numberOfEnemy(kind)).role === 'boss') this.on.world.sheet.close()
+	}
+	turnBoss(kind: typeof EnemyName.Type, half: typeof BossHalf.Type) {
+		this.admin?.link.sendAdmin(AdminAction.cases.Turn.make({half, kind}))
+		this.on.world.sheet.close()
 	}
 	spare() {
 		this.undying = !this.undying

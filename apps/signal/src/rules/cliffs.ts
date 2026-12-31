@@ -156,7 +156,8 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 			onNone: () => Infinity,
 			onSome: bowl => exactHypot(at.x - bowl.at.x, at.z - bowl.at.z)
 		})
-		if (far > 15 && far < 27) {
+		if (far < 34) {
+			if (far < 22) return
 			// Ribs hold the wall of the bowl.
 			if (third > 0.3) {
 				stand('comb', at, {x: 0.5 + 0.5 * roll, z: 1.6 + 1.8 * other}, 0.4 + 2.4 * third * roll)

@@ -6,7 +6,7 @@ import type {Bank} from './bank.ts'
 import {coming} from './ear.ts'
 import {Voice} from './lifecycle.ts'
 import type {Out} from './lifecycle.ts'
-import type {Voice as BodyVoice, Lead, Rips, SayOptions} from './voices.ts'
+import type {Voice as BodyVoice, Rips, SayOptions} from './voices.ts'
 
 import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
@@ -26,18 +26,20 @@ class Blow {
 	readonly till: number
 	readonly voice: Voice
 
-	constructor(one: Standing, out: Out, sample: AudioBuffer, most: number) {
+	constructor(one: Standing, out: Out, sample: AudioBuffer, lead: {readonly most: number; readonly warns: boolean}) {
 		const act: Act = one.body.act
-		const left = act.def.touch > 0 ? (act.def.touch - act.t) / larger(0.1, act.rate) : most
-		const long = larger(0.25, smaller(most, left))
+		const touch = lead.warns ? act.contact : act.def.touch
+		const left = touch > 0 ? (touch - act.t) / larger(0.1, act.rate) : lead.most
+		const long = larger(0.25, smaller(lead.most, left))
 		const place = coming(out.ear, one.at)
 		this.at = out.audio.currentTime
 		this.move = act.name
-		this.till = this.at + long + 0.1
+		const delay = lead.warns ? larger(0, left - long) : 0
+		this.till = this.at + delay + long + 0.1
 		this.voice = new Voice(
 			out,
 			[sample],
-			{gain: place.gain, pan: Option.some(place.pan), rate: clamp(sample.duration / long, 0.7, 1.4)},
+			{delay, gain: place.gain, pan: Option.some(place.pan), rate: clamp(sample.duration / long, 0.7, 1.4)},
 			() => {
 				this.over = true
 			}
@@ -127,18 +129,18 @@ class Sounding {
 		this.tear = Option.none()
 	}
 
-	acts(one: Standing, leads: Readonly<Record<string, Lead>>, out: Out, bank: Bank) {
+	acts(one: Standing, voice: BodyVoice, out: Out, bank: Bank) {
 		const act: Act = one.body.act
 		const now: number = out.audio.currentTime
-		const lead = Option.fromUndefinedOr(act.on ? leads[act.name] : undefined)
+		const lead = Option.fromUndefinedOr(act.on ? voice.leads[act.name] : undefined)
 		this.quiet(now, blow => blow.move === act.name && now <= blow.till)
 		if (act.t < 0.3 && (act.name !== this.before || act.t < this.after - 0.3)) {
 			Option.map(lead, item => {
 				const sample = Option.getOrUndefined(bank.next(item.kind))
-				if (Predicate.isUndefined(sample) || !out.tracker.room(1)) return
+				if (Predicate.isUndefined(sample) || !out.tracker.room(1, {contact: voice.warns})) return
 				// The same blow begun anew.
 				this.quiet(now)
-				this.blow = Option.some(new Blow(one, out, sample, item.most))
+				this.blow = Option.some(new Blow(one, out, sample, {most: item.most, warns: voice.warns}))
 			})
 		}
 		Option.map(this.blow, blow => {
@@ -174,7 +176,7 @@ export class Bodies {
 		)
 		const met = Array.flatMap(foes, one => {
 			const voice: BodyVoice = ROSTER[one.body.kind.name].voice
-			if (!this.of(one.body).acts(one, voice.leads, out, bank)) return Array.empty<Heard>()
+			if (!this.of(one.body).acts(one, voice, out, bank)) return Array.empty<Heard>()
 			return Array.map(Option.toArray(voice.out), kind => ({at: one.at, say: {kind, over: true, power: 1.1}}))
 		})
 		return [...opened, ...met]

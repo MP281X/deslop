@@ -4,11 +4,13 @@ import {Array, Equal, Function, Number, Option, Predicate, String} from 'effect'
 import type {Hit} from './act.ts'
 import {Body} from './body.ts'
 import type {Start} from './body.ts'
+import {SENTINEL} from './builds.ts'
 import {Drawn} from './drawn.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Handling} from './handling.ts'
 import {Hook} from './hook.ts'
+import {KeeperRig} from './keeper-rig.ts'
 import type {Kind} from './kinds.ts'
 import type {Land} from './land.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
@@ -70,6 +72,14 @@ export class Fighter extends Body {
 	weight: number
 	foe: Fighter = this
 	full = 100
+	// Dev can set up a second half before anybody crosses the leash.
+	rehearsing = false
+	// While the Stalker circles a fin, keep following it even on the blind side.
+	finStep = 0
+	get secondHalf() {
+		return this.hp < this.full * (this.kind.build === SENTINEL ? 0.55 : 0.5)
+	}
+
 	private life = 100
 	// Of his life, what no blow takes. Only Dev mode sets it.
 	least = -Infinity
@@ -132,6 +142,7 @@ export class Fighter extends Body {
 	readonly rootBefore = new Vec()
 	readonly tipBefore = new Vec()
 	readonly partsBefore: readonly Part[] = Array.makeBy(12, () => new Part(0))
+	private readonly keeper: Option.Option<KeeperRig>
 	readonly jab = new Jab()
 
 	private readonly chronicle: Chronicle
@@ -145,6 +156,7 @@ export class Fighter extends Body {
 		// cyclic fight and changes on every step, so an ended voice cannot remove its key.
 		Equal.byReferenceUnsafe(this)
 		this.chronicle = ring.chronicle
+		this.keeper = this.carved ? Option.some(new KeeperRig(this)) : Option.none()
 		this.slot = ring.slot
 		this.hook = new Hook(this, ring.land, ring.other)
 		this.weight = this.kind.weight
@@ -153,12 +165,26 @@ export class Fighter extends Body {
 		this.hp = this.full
 	}
 
+	override pose(dt: number) {
+		if (Option.isNone(this.keeper)) {
+			super.pose(dt)
+			return
+		}
+		this.rig.lies = this.act.def.lying
+		Option.map(this.keeper, keeper => keeper.write(dt))
+		this.first = false
+	}
 	get hp() {
 		return this.life
 	}
 	set hp(value: number) {
 		this.life = larger(this.least, value)
 	}
+	rehearse() {
+		this.rehearsing = true
+		this.hp = this.full * 0.49
+	}
+
 	// Less than nothing gives some back.
 	spend(life: number) {
 		this.hp -= life
@@ -244,6 +270,7 @@ export class Fighter extends Body {
 	// It is open to every blow.
 	get open() {
 		return (
+			(this.carved && this.act.def.power > 0 && this.act.t > this.act.def.bite[1]) ||
 			this.act.name === 'stagger' ||
 			this.act.name === 'broken' ||
 			this.act.name === 'limp' ||
@@ -342,7 +369,9 @@ export class Fighter extends Body {
 		const near = this.aim()
 		if (this.kind.foe) return
 		const cut: Handling['cut'] = this.feel.cut
-		if (this.act.cuts && name !== 'fallcut') {
+		if (name === 'fallcut') {
+			this.act.launch = this.alt
+		} else if (this.act.cuts) {
 			this.act.reach = near ? clamp(this.ahead - cut.meets, cut.least, cut.most) : cut.free
 		}
 		const far = name === 'heavy' ? 0 : Math.abs(wrap(this.face - this.yaw))
@@ -663,6 +692,7 @@ export class Fighter extends Body {
 
 	// Which motion throws him over, and where in it he already is.
 	private deathStart(name: string, blow: Struck, was: Fighter['lay']) {
+		if (this.carved && this.act.name === 'fall') return {as: 'die', t: smaller(0.94, 0.2 + this.act.t * 2.2)}
 		// Match the back-fall keys while still descending, not just once flat.
 		if (this.act.name === 'fall' && this.act.t < 0.33) {
 			return {as: 'dieback', t: smaller(0.72, 0.2 + this.act.t * 2.2)}
@@ -728,7 +758,7 @@ export class Fighter extends Body {
 		tape.keep(this, 'denied', 'pause', 'stood', 'chain', 'chainAt', 'sprint', 'hurry', 'fast', 'flinch', 'friends')
 		tape.keep(this, 'full', 'hp', 'immune', 'ink', 'last', 'quick', 'quiet', 'rest', 'scraped', 'slow', 'steel')
 		tape.keep(this, 'struckBy', 'taken', 'vanish', 'thin', 'wish', 'aimed', 'airdash', 'bore', 'enough', 'locked')
-		tape.keep(this, 'pierced', 'rests', 'spare', 'wasted')
+		tape.keep(this, 'pierced', 'rehearsing', 'rests', 'spare', 'wasted')
 		this.keepAlive(tape.flag({on: this.least > 0}) ? 1 : -Infinity)
 		tape.keep(this, 'jab', 'rootBefore', 'tipBefore')
 		for (const part of this.partsBefore) {

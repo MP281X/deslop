@@ -32,7 +32,14 @@ import {Step} from '#stage/steps.ts'
 
 const NO_BRUSH = new Float32Array(48)
 const NO_CAGE = new Float32Array(8)
-export type Zone = {readonly radius: number; readonly wash: number; readonly x: number; readonly z: number}
+export type Zone = {
+	readonly hole: number
+	readonly radius: number
+	readonly rim: number
+	readonly wash: number
+	readonly x: number
+	readonly z: number
+}
 export type Ebb = {readonly radius: number; readonly x: number; readonly y: number; readonly z: number}
 
 export type CameraTuple = readonly [x: number, y: number, z: number, yaw: number, pitch: number, fov: number]
@@ -238,7 +245,7 @@ export class Engine {
 	private tell(options: DrawOptions, paint: RenderStateOptions, look: Look, page: Page) {
 		const frame: Frame = this.frame
 		const ebb: Ebb = paint.ebb ?? {radius: 0, x: 0, y: 0, z: 0}
-		const zone: Zone = paint.zone ?? {radius: 0, wash: 0, x: 0, z: 0}
+		const zone: Zone = paint.zone ?? {hole: 0, radius: 0, rim: 0, wash: 0, x: 0, z: 0}
 		const [x, y, z, cloak] = options.state.hero
 		frame.eye.set(look.eye)
 		frame.time.set([options.time])
@@ -248,6 +255,7 @@ export class Engine {
 		frame.cloak.set([cloak])
 		frame.cage.set(paint.cage ?? NO_CAGE)
 		frame.brush.set(paint.brush ?? NO_BRUSH)
+		frame.rim.set([zone.rim, zone.hole])
 		frame.zone.set([zone.x, zone.z, zone.radius, zone.wash])
 		frame.ebb.set([ebb.x, ebb.y, ebb.z, ebb.radius])
 		this.tear.step(frame.viewProj, look, paint)

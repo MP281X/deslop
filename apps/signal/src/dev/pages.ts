@@ -1,4 +1,4 @@
-import {Array, Function, Number, Option, String, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, Schema, String, Tuple, pipe} from 'effect'
 
 import {PASS_WORDS, topPass} from './bench.ts'
 import type {Result} from './bench.ts'
@@ -15,8 +15,9 @@ import {cell} from '#menu/plans.ts'
 import type {Plan} from '#menu/plans.ts'
 import type {DevSheet} from '#menu/sheet.ts'
 import {GPU_PASSES} from '#render/chip-clock.ts'
+import {BossHalf} from '#rules/encounter.ts'
 import {ENEMY_KINDS} from '#rules/kinds.ts'
-import {forRange, smaller} from '#rules/math.ts'
+import {forRange, larger, smaller} from '#rules/math.ts'
 import {BUDGET} from '#stage/cadence.ts'
 import type {Door} from '#stage/door.ts'
 
@@ -26,7 +27,26 @@ const HEADS = ['PLACE', 'FPS', 'P99', 'CPU', 'GPU', 'TOP'] as const
 const PASS_LINES = ['PASS', 'P50', 'P99', 'MEAN'] as const
 // Pixels below the places for the passes of the graphics chip.
 const PASS_ROOM = 58
+const HALVES = {away: 'Spawn', first: 'Second half of', second: 'Start again'} as const
+// A cross to bring one, two arrows on to its second half, and a turn back to the first.
+const BADGES: Readonly<Record<typeof Half.Type, readonly (readonly number[])[]>> = {
+	away: [
+		[8.5, 2.5, 8.5, 14.5],
+		[2.5, 8.5, 14.5, 8]
+	],
+	first: [
+		[3.5, 3.5, 8, 8.5, 3.5, 13.5],
+		[9, 3.5, 13.5, 8.5, 9, 13.5]
+	],
+	second: [
+		[4, 5.5, 8.5, 3, 13, 5.5, 13.5, 10.5, 9.5, 14, 4.5, 12.5],
+		[3.5, 1.5, 4, 5.5, 8, 7]
+	]
+}
 const FACES = Array.map(ENEMY_KINDS, kind => ({name: kind.name, ...ROSTER[kind.name]}))
+
+// What the face of a boss does next: bring him to it, or once it is there turn its fight to the other half.
+const Half = Schema.Literals(['away', ...BossHalf.literals])
 
 function centred(pen: Pen, word: string, at: Point, look: {readonly colour: string; readonly unit: number}) {
 	pen.write(word, at.x, at.y, {...look, along: 0.5, width: WEIGHT.letter})
@@ -193,9 +213,31 @@ export class DevTab implements DevSheet {
 	}
 	stateKey() {
 		const door: Door = this.door
-		const foes = Array.map(door.foes, one => one.body.kind.name)
+		const foes = Array.map(
+			door.foes,
+			one => one.body.kind.name + (one.body.kind.role === 'boss' ? this.half(one.body.kind.name) : '')
+		)
 		const sky = Array.map([door.sky.hour, door.sky.rain, door.sky.fog], share => `${Number.round(share * 100, 0)}`)
 		return `${this.skyEdit}|${door.ink}|${door.bared}|${door.manner}|${door.undying}|${door.canSpawn}|${Array.join(foes, ',')}|${Array.join(sky, ',')}|${door.sky.wind}`
+	}
+
+	private half(name: string) {
+		const standing = this.door.admin?.standing() ?? []
+		const me = Array.findFirst(standing, one => one.nth === 0)
+		return pipe(
+			standing,
+			Array.findFirst(
+				one =>
+					one.body.kind.name === name &&
+					one.body.kind.role === 'boss' &&
+					!one.body.dead &&
+					Option.exists(me, other => Math.hypot(other.at.x - one.at.x, other.at.z - one.at.z) < 45)
+			),
+			Option.match({
+				onNone: Function.constant('away' as const),
+				onSome: one => (one.body.secondHalf ? ('second' as const) : ('first' as const))
+			})
+		)
 	}
 
 	private stances() {
@@ -285,7 +327,9 @@ export class DevTab implements DevSheet {
 			img.src = one.url
 			img.className = 'face'
 			const button = makeButton(`Spawn ${Array.join(one.words, ' ')}`, () => {
-				this.door.spawn(one.name)
+				const half = this.half(one.name)
+				if (half === 'away') this.door.spawn(one.name)
+				else this.door.turnBoss(one.name, half === 'first' ? 'second' : 'first')
 			})
 			append(img)
 			append(button)
@@ -333,10 +377,16 @@ export class DevTab implements DevSheet {
 				const [left, top] = spot(face.button, i)
 				const z = size / 94
 				position(face.img, [left - 7 * z, top - 7 * z, 108 * z, 102 * z])
-				face.button.toggleAttribute('disabled', !this.door.canSpawn)
-				titled(pen, face.one.words, {x: left + size / 2, y: top + high + 6}, {colour: INK, unit: plan.unit})
+				const widest = Array.reduce(face.one.words, 1, (most, word) => larger(most, textWidth(word, 1)))
+				const unit = smaller(plan.unit, (plan.faces[2] / plan.faceColumns - 4) / widest)
+				titled(pen, face.one.words, {x: left + size / 2, y: top + high + 6}, {colour: INK, unit})
+				const half = this.half(face.one.name)
+				const can = this.door.canSpawn || half !== 'away'
+				face.button.toggleAttribute('disabled', !can)
+				face.button.setAttribute('aria-label', `${HALVES[half]} ${Array.join(face.one.words, ' ')}`)
 				this.drawBadges(
 					pen,
+					half,
 					Array.countBy(foes, one => one.body.kind.name === face.one.name),
 					[left, top + high - 11, size, 17]
 				)
@@ -366,13 +416,18 @@ export class DevTab implements DevSheet {
 	}
 
 	// On the lower corners of a face: one more can come, and how many there are.
-	private drawBadges(pen: Pen, count: number, foot: Rect) {
+	private drawBadges(pen: Pen, half: typeof Half.Type, count: number, foot: Rect) {
 		const [left, y, wide, high] = foot
 		const right = left + wide
-		if (this.door.canSpawn) {
+		if (this.door.canSpawn || half !== 'away') {
 			torn(pen, [right - 12, y, high, high], WHITE)
-			pen.line([right - 3.5, y + 2.5, right - 3.5, y + 14.5], 2.6, RED)
-			pen.line([right - 9.5, y + 8.5, right + 2.5, y + 8], 2.6, RED)
+			for (const stroke of BADGES[half]) {
+				pen.line(
+					Array.map(stroke, (at, n) => at + (n % 2 === 0 ? right - 12 : y)),
+					2.6,
+					RED
+				)
+			}
 		}
 		if (count === 0) return
 		torn(pen, [left - 4, y, 9 + count * 5.5, high], RED)

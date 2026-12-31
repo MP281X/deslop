@@ -324,3 +324,31 @@ export function sweep(r: Random, top: number, pitches: readonly [number, number,
 	const to = pitches[2] * jit(r, spread)
 	return (u: number) => (u < top ? from + ((most - from) * u) / top : most + ((to - most) * (u - top)) / (1 - top))
 }
+
+// Something hard drawn over something rough, as hard as it is pressed: a pencil on paper, a claw on stone.
+export function scratch(r: Random, f: number) {
+	const low = makeSvf(f, 2)
+	const high = makeSvf(f * 2.1, 1.6)
+	const grain = MutableRef.make(0)
+	return (press: number, speed = 1) => {
+		grain.current += (r() - grain.current) * 0.16
+		const grit = r() * (0.35 + 2.2 * Math.abs(grain.current))
+		return (low.bpDyn(grit, f * speed, 2) + high.bpDyn(grit, f * 2.1 * speed, 1.6) * 0.6) * press
+	}
+}
+
+// What a blow that can be turned aside says as it begins: a glint, as the shared white warning.
+export function glint(t: number) {
+	return (Math.sin(TAU * 1620 * t) * 0.52 + Math.sin(TAU * 2590 * t) * 0.36) * hum(t, 0.003, 0.054)
+}
+
+// What a blow that cannot be says: two tones that quarrel and climb, as the shared red warning.
+export function flare(t: number) {
+	const phase = TAU * (460 + 586 * t) * t
+	return (Math.tanh(Math.sin(phase) * 2.2) * 0.44 + Math.sin(phase * Math.SQRT2) * 0.38) * hum(t, 0.008, 0.11)
+}
+
+// Rises from 0 to 1 between two moments and stays there.
+export function rise(t: number, from: number, to: number) {
+	return clamp((t - from) / (to - from))
+}

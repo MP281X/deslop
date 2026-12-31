@@ -2,6 +2,7 @@
 import {Array, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
 import {Approach} from './approach.ts'
+import type {Arena} from './encounter.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
@@ -141,6 +142,7 @@ export const Manner = Schema.Literals(['still', 'guard', 'fight'])
 export type Table = {
 	// The horn of a lookout has sounded.
 	readonly alert: (by: Fighter) => void
+	readonly arena: (slot: number) => Option.Option<Arena>
 	readonly chronicle: Chronicle
 	readonly hunting: (foe: number, friend: number) => boolean
 	// Whether somebody would come if this one blew his horn.
@@ -448,7 +450,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 
 	// With nobody to fight it walks back to its post, and is whole again before long.
 	private goHome(to: Errand) {
-		this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
+		if (!this.me.rehearsing) this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
 		const x = to.x - this.me.place.x
 		const z = to.z - this.me.place.z
 		const far = exactHypot(x, z)

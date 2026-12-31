@@ -9,10 +9,10 @@ import {Vec, roundPoint} from '#rules/vector.ts'
 
 const VERTICES = 18_432
 export const STRIDE = 12
-export const MARK = {blade: 1, brush: 3, enemy: 2, line: 5, piece: 0, shade: 4, slash: 7, splash: 6} as const
+export const MARK = {blade: 1, brush: 3, enemy: 2, front: 8, line: 5, piece: 0, shade: 4, slash: 7, splash: 6} as const
 
 export function ink(mark: number, light: number, dark = light) {
-	return mark + light * 8 + dark * 128
+	return mark + light * 16 + dark * 256
 }
 export function grain(seed: number, i: number) {
 	const v = Math.sin(seed * 127.1 + i * 311.7) * 43_758.5453
@@ -161,7 +161,7 @@ export class Pen {
 		this.side.cross(this.along, this.toward)
 		const width = Math.hypot(this.side.x, this.side.y, this.side.z)
 		this.side.scale(point.width / (width === 0 ? 1 : width))
-		const piece = this.paint % 8 === MARK.piece
+		const piece = this.paint % 16 === MARK.piece
 		this.edge.wear = point.wear
 		const k = this.corner(this.edge.difference(point, this.side), this.length, -1, piece ? -0.8 : i / last)
 		this.corner(this.edge.sum(point, this.side), this.length, 1, piece ? 1.2 : i / last)

@@ -84,12 +84,12 @@ it('clears a level floor between three fins, open on three sides', () => {
 	const country = new Country(Function.constant(1), seed)
 	const bowl = Option.getOrThrow(cirque(1, 0, seed))
 	const grid = terrain(country.land(createTestLand()), handlingOf({}).ground)
-	const floors = Array.cartesianWith(Array.range(-17, 17), Array.range(-17, 17), (a, b) => ({a, b}))
-	for (const one of Array.filter(floors, at => exactHypot(at.a, at.b) < 17)) {
+	const floors = Array.cartesianWith(Array.range(-23, 23), Array.range(-23, 23), (a, b) => ({a, b}))
+	for (const one of Array.filter(floors, at => exactHypot(at.a, at.b) < 23)) {
 		assert.closeTo(country.map.read(bowl.at.x + one.a, bowl.at.z + one.b, 'bed'), bowl.at.y, 0.5)
 	}
 	Array.forEach(bowl.fins, (fin, k) => {
-		assert.isTrue(Number.between(fin.y - bowl.at.y, {maximum: 6, minimum: 3}))
+		assert.isTrue(Number.between(fin.y - bowl.at.y, {maximum: 6.5, minimum: 4.5}))
 		const other = bowl.fins[Number.increment(k) % 3] ?? fin
 		const between = exactHypot(fin.x - other.x, fin.z - other.z)
 		assert.isAbove(between - exactHypot(fin.half.x, fin.half.z) - exactHypot(other.half.x, other.half.z), 6)

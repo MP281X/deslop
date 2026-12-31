@@ -477,7 +477,7 @@ export class Lobby {
 				})
 			},
 			Spawn: input => {
-				this.game.spawnAhead(slot, input.kind)
+				if (this.game.spawnAhead(slot, input.kind)) this.seats[slot]?.playedAt(this.clock)
 			},
 			Stance: input => {
 				this.game.m.manner = input.manner
@@ -489,10 +489,14 @@ export class Lobby {
 				const placed = this.game.place(spot, slot, {max: 8, min: 0})
 				if (Option.isNone(placed)) return
 				this.game.m.raise(slot, 100, placed, AID.immune)
+				this.seats[slot]?.playedAt(this.clock)
 				this.game.friends[slot]?.stand()
 				Option.map(this.game.m.fighter(slot), me => {
 					me.keepAlive(undying ? 1 : -Infinity)
 				})
+			},
+			Turn: input => {
+				this.game.turn(slot, input.kind, input.half)
 			},
 			Weather: input => {
 				this.game.sky[input.field] = input.value

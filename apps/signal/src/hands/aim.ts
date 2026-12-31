@@ -17,7 +17,7 @@ export type Sighting = {
 	readonly shows: (at: Vec, options: {readonly kept: boolean}) => boolean
 	readonly yaw: number
 }
-export type Aimed = {readonly at: Vec; readonly comes: boolean; readonly who: number}
+export type Aimed = {readonly at: Vec; readonly comes: boolean; readonly eye: boolean; readonly who: number}
 
 export class Aim {
 	private readonly other: (slot: number) => Option.Option<Fighter>
@@ -41,7 +41,16 @@ export class Aim {
 
 	// A press belongs to the sign he saw, even if the view has turned before the finger lifts.
 	takes(mark: Aimed) {
-		return this.me.hook.available && this.me.hook.reaches(mark.who)
+		return this.me.hook.available && this.local(mark) && this.me.hook.reaches(mark.who)
+	}
+
+	// Looking at a boss is not an invitation to fly past it to a distant tree.
+	// Keep arena holds; beyond them he has to look away to leave the fight.
+	private local(mark: {readonly at: Vec; readonly who: number}) {
+		if (mark.who < RINGS || !this.me.foe.carved || this.me.foe.dead) return true
+		if (this.me.foe.place.distance(mark.at) <= 24) return true
+		const toward = this.way.difference(this.me.foe.rig.chest.at, this.me.rig.chest.at)
+		return !this.me.locked && this.look.dot(toward) < 0.6 * toward.length()
 	}
 
 	private nearest(from: Sighting) {
@@ -50,28 +59,36 @@ export class Aim {
 		const some = Array.flatMap(SLOTS, slot =>
 			Option.match(this.other(slot), {
 				onNone: () => [],
-				onSome: one => (one === this.me || one.ink >= 0.3 ? [] : [this.score(from, slot, one.rig.chest.at)])
+				onSome: one =>
+					one === this.me || one.ink >= 0.3 ? [] : [this.score(from, slot, one.hook.target, {eye: one.hook.eye})]
 			})
 		)
 		const local = Option.getOrUndefined(this.land.country)?.ringsNear(this.me.place.x, this.me.place.z) ?? []
 		const rings = Array.map(this.land.rings, (ring, nth) => this.score(from, RINGS + nth, ring.at))
 		return pipe(
 			[...some, ...rings, ...Array.map(local, entry => this.score(from, RINGS + entry.nth, entry.ring.at))],
-			Array.filter(one => one.off < (one.who < RINGS ? feel.hook.wide.one : feel.hook.wide.ring)),
-			Array.sortWith(one => one.off, Number.Order),
+			Array.filter(one => one.off < (one.who < RINGS && !one.eye ? feel.hook.wide.one : feel.hook.wide.ring)),
+			// A distant hold seen through the shoulder must not steal its short opening.
+			Array.sortWith(one => (one.eye ? -1 : one.off), Number.Order),
 			Array.findFirst(
 				one =>
+					this.local(one) &&
 					from.shows(one.at, {kept: one.who === this.was}) &&
 					this.me.hook.reaches(one.who) &&
 					this.me.hook.passage.clear(from.eye, one.at)
 			),
-			Option.map(one => ({at: one.at, comes: this.me.hook.comes(one.who), who: one.who}) satisfies Aimed)
+			Option.map(one => ({at: one.at, comes: this.me.hook.comes(one.who), eye: one.eye, who: one.who}) satisfies Aimed)
 		)
 	}
 
-	private score(from: Sighting, who: number, at: Vec) {
+	private score(from: Sighting, who: number, at: Vec, options: {readonly eye?: boolean} = {}) {
 		const way = this.way.difference(at, from.eye)
 		const kept = who === this.was ? feel.hook.keep : 0
-		return {at, off: Math.acos(clamp(way.dot(this.look) / larger(way.length(), 1e-6), -1, 1)) - kept, who}
+		return {
+			at,
+			eye: options.eye ?? false,
+			off: Math.acos(clamp(way.dot(this.look) / larger(way.length(), 1e-6), -1, 1)) - kept,
+			who
+		}
 	}
 }

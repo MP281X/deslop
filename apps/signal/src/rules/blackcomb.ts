@@ -24,7 +24,7 @@ const MADE = {bed: 0, snow: 0}
 const NONE = {bed: 0, snow: 0}
 const HOLLOW = {bed: 0, snow: 0}
 // The bowl: its level floor, how far behind the crest its middle lies, and where the last trace of it ends.
-const FLOOR = 17.5
+const FLOOR = 24
 const BEHIND = 36
 const FAR = 62
 // tan(27°)
@@ -564,12 +564,14 @@ export function cirque(i: number, j: number, seed: number) {
 			down,
 			fins: Array.map([0, 1, 2], k => {
 				const roll = scatter(i * 3 + k, j, seed + 931)
-				const tall = 3.6 + 1.7 * scatter(i * 3 + k, j, seed + 932)
-				const angle = (scatter(i, j, seed + 933) + k + 0.22 * (roll - 0.5)) * 2.0943951023931953
-				const half = {x: 1.1 + 0.3 * roll, y: (tall + 1.6) / 2, z: 1.8 + 0.4 * roll}
+				const tall = 4.7 + 1.5 * scatter(i * 3 + k, j, seed + 932)
+				// Never in the way out downhill, a quarter turn on.
+				const angle =
+					Math.PI / 2 + (k + 0.5 + 0.28 * (scatter(i, j, seed + 933) - 0.5) + 0.12 * (roll - 0.5)) * 2.0943951023931953
+				const half = {x: 1.2 + 0.3 * roll, y: (tall + 1.6) / 2, z: 2.7 + 0.8 * roll}
 				// A fin never stands across the border of a field.
 				const room = exactHypot(half.x, half.z) + 0.05
-				const at = toward(12.8 * exactCos(angle), 12.8 * exactSin(angle))
+				const at = toward(16 * exactCos(angle), 16 * exactSin(angle))
 				return {half, lean: leanOf(seed), x: within(seat.x + at.x, room), y: y + tall, z: within(seat.z + at.z, room)}
 			}),
 			radius: FLOOR,
@@ -613,5 +615,5 @@ export function hollows(c: Cirque, x: number, z: number, margin: number) {
 	const dx = x - c.at.x
 	const dz = z - c.at.z
 	const r = exactHypot(dx, dz)
-	return r < FLOOR + 0.6 + margin || (r < 43 + margin && open(c, dx, dz, r) > 0.3)
+	return r < FLOOR + 0.6 + margin || (r < FLOOR + 25.5 + margin && open(c, dx, dz, r) > 0.3)
 }

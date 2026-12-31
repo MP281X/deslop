@@ -4,6 +4,7 @@ import {MutableRef, Number, Record} from 'effect'
 
 import {FIGHT_SOUNDS, SOUNDS} from './synth.ts'
 import {SR} from './tone.ts'
+import {SENTINEL_VOICE, STALKER_VOICE} from './voices.ts'
 
 import {f32, forRange, isFiniteNumber} from '#rules/math.ts'
 
@@ -24,6 +25,13 @@ describe('frozen fight sound synthesiser', () => {
 		assert.isAbove(peak.current, 0.2)
 		assert.isAtMost(peak.current, 0.9)
 	})
+
+	it.each([...Record.values(SENTINEL_VOICE.leads), ...Record.values(STALKER_VOICE.leads)])(
+		'ends $kind as its blow arrives',
+		lead => {
+			assert.approximately(SOUNDS[lead.kind](0).samples.length / SR, lead.most, 0.001)
+		}
+	)
 
 	it('keeps parry longer than choked block', () => {
 		const parry = FIGHT_SOUNDS.parry(0).samples

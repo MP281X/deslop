@@ -7,6 +7,7 @@ import {crossing} from './crossings.ts'
 import {elderOf} from './elders.ts'
 import type {Encounter} from './encounter.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
+import {mooringsOf} from './falls.ts'
 import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
 import type {Stamp} from './mason.ts'
@@ -250,15 +251,26 @@ export function planField(land: Watershed, i: number, j: number) {
 	// Those of the neighbours in the same town stand in the way as well.
 	const near = [...walls, ...Array.flatMap(Option.toArray(held), Struct.get('near'))]
 	const rings = ringsOf(all.features)
+	const moored = pipe(
+		town,
+		Option.flatMap(one => Option.fromUndefinedOr(one.falls)),
+		Option.toArray,
+		Array.flatMap(falls => mooringsOf(falls, walls, land))
+	)
+	const others = Array.filter(
+		walls,
+		wall => !Array.some(moored, one => wall.covers(one.at.x - one.out.x, one.at.z - one.out.z))
+	)
 	const isIron = Array.isReadonlyArrayNonEmpty(rings)
 	// Natural holds are not drawn as iron: the sign sits on the crown, parapet or break of slope that is there anyway.
 	const targets = isIron
 		? rings
 		: Array.take(
 				[
-					...perches(walls, near),
+					...moored,
+					...perches(others, near),
 					...Array.getSomes([
-						Array.findFirst(walls, wall => crown(land, near, wall)),
+						Array.findFirst(others, wall => crown(land, near, wall)),
 						cliffRing(land, all.cliffs, near),
 						Array.findFirst([10, 20, 30], dx => brink(land, i * FIELD + dx, j * FIELD + 20))
 					])

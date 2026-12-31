@@ -4,11 +4,13 @@ import {Array, Effect, Predicate} from 'effect'
 import {Blades} from './blades.ts'
 import {Brush} from './brush.ts'
 import {Cracks} from './cracks.ts'
+import {Drips} from './drips.ts'
 import {Edges} from './edges.ts'
 import type {FightEffect, Kit, Landscape, Picture} from './effect.ts'
 import {Embers} from './embers.ts'
 import {Floor} from './floor.ts'
 import {Footmarks} from './footmarks.ts'
+import {Fronts} from './fronts.ts'
 import {Ground} from './ground.ts'
 import {Impacts} from './impacts.ts'
 import {Keyhole} from './keyhole.ts'
@@ -21,6 +23,7 @@ import {Sheet} from './sheet.ts'
 import {Spray} from './spray.ts'
 import {Stains} from './stains.ts'
 import {makeStrokes} from './strokes.ts'
+import {Tracks} from './tracks.ts'
 import {Trails} from './trails.ts'
 import {Warnings} from './warnings.ts'
 import {World} from './world.ts'
@@ -35,14 +38,15 @@ export type Effects = {
 export const makeEffects = Effect.fnUntraced(function* (engine: Engine, bank: Landscape) {
 	const pen = new Pen()
 	const edges = new Edges()
+	const floor = new Floor(pen, bank)
 	const kit: Kit = {
 		bank,
 		edges,
 		embers: new Embers(pen),
-		floor: new Floor(pen, bank),
+		floor,
 		ground: new Ground(bank.terrain),
 		pen,
-		warnings: new Warnings(pen, edges),
+		warnings: new Warnings(pen, edges, floor),
 		world: new World(pen)
 	}
 	const prints = new Prints(kit)
@@ -59,6 +63,9 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, bank: La
 		new Blades(kit),
 		new Cracks(kit),
 		new Sheet(kit),
+		new Tracks(kit),
+		new Drips(kit),
+		new Fronts(kit),
 		new Keyhole(kit),
 		kit.embers,
 		new Spray(kit),
@@ -67,7 +74,7 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, bank: La
 		kit.warnings,
 		// Of the figures, and of the whole picture.
 		prints,
-		new Health(),
+		new Health(kit),
 		kit.world
 	]
 	const whole = Array.filter(effects, one => Predicate.isNotUndefined(one.state))

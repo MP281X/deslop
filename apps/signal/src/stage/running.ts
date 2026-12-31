@@ -43,7 +43,7 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 	return {
 		actors: new Actors(options.engine.cast),
 		atlas: new Atlas({
-			country: options.land.country,
+			land: options.land,
 			parcel: options.parcel,
 			resume: () => hands.lockMouse(),
 			roster: options.roster,

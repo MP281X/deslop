@@ -45,6 +45,8 @@ export const FRAME = shared('Frame', {
 	rain: 'f32',
 	// Right and up, as long as half the picture is wide and high at one metre.
 	reach: ['vec4f', 2],
+	// Tear pattern and the radius already restored to colour.
+	rim: 'vec2f',
 	screen: 'vec2f',
 	shade: 'vec3f',
 	// The nearest shrine: x z, how far its fire has come, and whether there is one.

@@ -1,10 +1,10 @@
 // The world a server and its phones share: the fight on its land, and how friends help each other up.
-import {Array, Function, Number, Option, Order, Predicate, Result, String, pipe} from 'effect'
+import {Array, Filter, Function, Number, Option, Order, Predicate, Result, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
 import {HEARD} from './alarm.ts'
 import {Absences, isBoss, leaderOf} from './encounter.ts'
-import type {Encounter} from './encounter.ts'
+import type {Arena, BossHalf, Encounter} from './encounter.ts'
 import {Errand} from './errand.ts'
 import {SimEvent} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
@@ -28,9 +28,9 @@ import {CLEAR} from './weather.ts'
 import {ACTORS, COLOURS, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
-// Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
+// Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x2e_53_b8_0f, 0x74_c6_19_d3] as const
+const RULES = [0x2e_53_b8_0f, 0x91_d7_4c_2b] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -48,8 +48,9 @@ const POSTS: readonly number[] = Array.range(FRIENDS, Number.decrement(ACTORS))
 const ROUND = Array.makeBy(12, nth => (nth % 2 === 0 ? 1 : -1) * Math.ceil(nth / 2) * (Math.PI / 6))
 
 // A friend this near for this many ticks lifts who lies there, with all his life; nothing touches him then for
-// a moment. Nobody comes: he gets up by himself, some way off. All down: all get up where it was last calm.
-export const AID = {hold: 180, immune: 240, max: 25, min: 15, radius: 1.5, wait: 600, wipe: 240} as const
+// a moment. Nobody comes: he gets up by himself, some way off. Nobody stands within `party` metres of him, or of whoever
+// lies that near: they all get up at once and meet their enemies anew.
+export const AID = {hold: 180, immune: 240, max: 25, min: 15, party: 55, radius: 1.5, wait: 600, wipe: 100} as const
 
 export function currentRules(page: Float64Array) {
 	const [layout, rules] = page.subarray(-2)
@@ -111,6 +112,16 @@ export class Friend {
 	}
 }
 
+// So near its ground that it may come for him.
+function isInReach(at: Flat, fight: Encounter, margin = 0) {
+	return exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + leaderOf(fight).leash + margin
+}
+
+// Ticks since the last of them fell, 0 while one stands.
+function downFor(party: readonly {readonly friend: Friend}[]) {
+	return Array.reduce(party, Infinity, (least, one) => smaller(least, one.friend.down))
+}
+
 // Neither on its ground nor, once it has left that, where it is now.
 function isAlone(foe: ActorView, fight: Encounter, players: readonly ActorView[]) {
 	return !isBoss(fight) && !Array.some(players, one => far(one, fight.at) < 55 || far(one, foe) < 55)
@@ -135,8 +146,6 @@ export class Game {
 	readonly size: number
 	readonly sky = {...CLEAR}
 	readonly v: readonly ActorView[] = Array.makeBy(ACTORS, () => new ActorView())
-	// Ticks for which nobody has been standing.
-	allDown = 0
 	readonly absences = new Absences()
 	private emit: Option.Option<(event: SimEvent) => void> = Option.none()
 	// Where the next newcomer begins.
@@ -183,11 +192,9 @@ export class Game {
 	get canSpawn() {
 		return Array.some(POSTS, slot => this.m.on[slot] !== 1 || this.replaceable(slot))
 	}
-	spawnAhead(sourceSlot: number, name: typeof EnemyName.Type) {
-		const kind = numberOfEnemy(name)
-		const size = enemyAt(kind).build.k
-		// A Dev foe has no patrol ground. Never evict another one or a landmark boss.
-		const slot = pipe(
+	// A Dev foe has no patrol ground. Never evict another one or a landmark boss.
+	private vacancy() {
+		return pipe(
 			POSTS,
 			Array.findFirst(n => this.m.on[n] !== 1),
 			Option.getOrElse(
@@ -200,11 +207,85 @@ export class Game {
 					}).slot
 			)
 		)
+	}
+
+	// True if it also took the caller to the fight.
+	spawnAhead(sourceSlot: number, name: typeof EnemyName.Type) {
+		return Option.match(this.lairOf(name, sourceSlot), {
+			onNone: () => {
+				this.bringAhead(sourceSlot, name)
+				return false
+			},
+			onSome: fight => this.visit(sourceSlot, fight)
+		})
+	}
+	private bringAhead(sourceSlot: number, name: typeof EnemyName.Type) {
+		const kind = numberOfEnemy(name)
+		const size = enemyAt(kind).build.k
+		const slot = this.vacancy()
 		if (slot < 0) return
 		const spot = this.placeAhead(slot, sourceSlot, size)
 		if (Option.isNone(spot)) return
 		if (this.m.on[slot] === 1) this.leave(slot)
 		this.join(slot, spot, {ground: DEV, kind, nth: 0})
+	}
+
+	private lairOf(name: typeof EnemyName.Type, sourceSlot: number) {
+		const from = this.v[sourceSlot]
+		if (Predicate.isUndefined(from) || (name !== 'sentinel' && name !== 'stalker')) return Option.none<Encounter>()
+		return pipe(
+			this.land.encounters,
+			Array.findFirst(fight => Option.isSome(fight.arena) && fight.population[0] === name),
+			Option.orElse(() =>
+				Option.flatMap(this.land.country, country => Option.fromUndefinedOr(country.arena(name, from.x, from.z)))
+			)
+		)
+	}
+
+	// Takes him to where a boss is met, face to face. Whoever fights it already goes on with the same one.
+	private visit(sourceSlot: number, fight: Encounter) {
+		const seated = Array.findFirst(POSTS, slot => this.v[slot]?.on === true && this.m.grounds[slot] === fight.key)
+		const lives = Option.exists(seated, slot => this.v[slot]?.dead === false)
+		const slot = Option.getOrElse(seated, () => this.vacancy())
+		if (slot < 0 || this.m.on[sourceSlot] !== 1) return false
+		return pipe(
+			fight.arena,
+			Option.flatMap(arena => this.place(arena.approach, sourceSlot, NEARBY)),
+			Option.exists(spot => {
+				if (!lives) {
+					if (this.m.on[slot] === 1) this.leave(slot)
+					this.settle(slot, fight)
+				}
+				const foe = this.v[slot] ?? new ActorView()
+				const at = {...spot, yaw: exactAtan2(foe.x - spot.x, foe.z - spot.z)}
+				if (this.v[sourceSlot]?.dead === true) this.raise(sourceSlot, Option.some(at))
+				else this.m.relocate(sourceSlot, at)
+				this.read()
+				return true
+			})
+		)
+	}
+
+	// Dev only: the living one of these nearest to him begins its second half, or its fight from the start.
+	turn(sourceSlot: number, name: typeof EnemyName.Type, half: typeof BossHalf.Type) {
+		const from = this.v[sourceSlot]
+		if (Predicate.isUndefined(from) || enemyAt(numberOfEnemy(name)).role !== 'boss') return
+		const nearest = Array.reduce(POSTS, {far: SEEN, slot: -1}, (best, slot) => {
+			const foe = this.v[slot]
+			if (foe?.on !== true || foe.dead || enemyAt(f64(this.m.kinds, slot)).name !== name) return best
+			const away = far(from, foe)
+			return away < best.far ? {far: away, slot} : best
+		})
+		if (nearest.slot < 0) return
+		if (half === 'first') {
+			const foe = this.v[nearest.slot]
+			if (Predicate.isNotUndefined(foe)) this.bringBack(nearest.slot, foe)
+			return
+		}
+		Option.map(this.m.fighter(nearest.slot), foe => {
+			foe.rehearse()
+		})
+		this.read()
 	}
 
 	read() {
@@ -298,24 +379,33 @@ export class Game {
 		if (!this.cleared(key)) this.sealed = [...this.sealed, key]
 	}
 
-	// A trial is over once somebody alive has reached the altar, some of them also when the guard has fallen.
-	private checkShrines() {
-		for (const slot of POSTS) {
-			const foe = this.v[slot]
-			const fight = foe?.on === true && foe.dead ? this.m.ground(slot) : undefined
-			if (
-				Predicate.isNotUndefined(fight) &&
+	// A guard does not come back to a cleared trial. A boss does in time: its key only marks the map.
+	private isOver(fight: Encounter) {
+		return !isBoss(fight) && this.cleared(fight.key)
+	}
+
+	// A trial is over once somebody alive has reached the altar, some of them also when the guard has fallen. A boss is
+	// beaten once it falls.
+	private checkDefeats() {
+		for (const slot of POSTS) this.sealDefeat(slot)
+		for (const one of this.here) {
+			if (!one.view.dead) this.touchAltar(one.view)
+		}
+	}
+
+	private sealDefeat(slot: number) {
+		const foe = this.v[slot]
+		const fight = foe?.on === true && foe.dead ? this.m.ground(slot) : undefined
+		if (
+			Predicate.isNotUndefined(fight) &&
+			(isBoss(fight) ||
 				pipe(
 					fight.site,
 					Option.flatMap(site => SETTLEMENTS[site.kind].trial),
 					Option.exists(trial => trial.byBlade)
-				)
-			) {
-				this.clearSeal(fight.key)
-			}
-		}
-		for (const one of this.here) {
-			if (!one.view.dead) this.touchAltar(one.view)
+				))
+		) {
+			this.clearSeal(fight.key)
 		}
 	}
 
@@ -519,16 +609,25 @@ export class Game {
 	private isPeaceful(at: Flat) {
 		const near = {fight: false}
 		this.fightsNear(at, fight => {
-			const reach = fight.radius + leaderOf(fight).leash + 2
-			if (!this.cleared(fight.key) && exactHypot(fight.at.x - at.x, fight.at.z - at.z) < reach) near.fight = true
+			if (!this.isOver(fight) && isInReach(at, fight, 2)) near.fight = true
 		})
 		return !near.fight && !this.hasEnemyNear(at)
 	}
 
-	// Some way off, else where he was last left in peace, else where all begin.
+	// Where the boss he fell to is met again.
+	private approach(view: ActorView) {
+		const near = {arena: Option.none<Arena>()}
+		this.fightsNear(view, fight => {
+			if (Option.isSome(fight.arena) && isInReach(view, fight)) near.arena = fight.arena
+		})
+		return Option.map(near.arena, arena => [arena.approach, {...NEARBY, peaceful: true}] satisfies Try)
+	}
+
+	// Before the arena he fell in, else some way off, else where he was last left in peace, else where all begin.
 	private refuge(slot: number, view: ActorView) {
 		const calm = this.friends[slot]?.calm ?? this.land.start.hero
 		return this.first(slot, [
+			...Option.toArray(this.approach(view)),
 			[view, {...AID, peaceful: true}],
 			[calm, {...NEARBY, peaceful: true}],
 			// Tiled patrols can cover both the old 25 m refuge ring and
@@ -573,7 +672,7 @@ export class Game {
 	// may contain just one corner of the world and must not invent a second copy.
 	encounter() {
 		this.expect()
-		this.checkShrines()
+		this.checkDefeats()
 		const players = Array.filterMap(this.here, one => (one.view.dead ? Result.failVoid : Result.succeed(one.view)))
 		for (const slot of POSTS) this.dismiss(slot, players)
 		for (const player of players) {
@@ -635,7 +734,7 @@ export class Game {
 	// Whether they are where they live and nobody is so near as to see them appear.
 	private isHome(fight: Encounter, players: readonly ActorView[]) {
 		return (
-			!this.cleared(fight.key) &&
+			!this.isOver(fight) &&
 			!this.absences.has(fight.key, this.m.tick) &&
 			!Array.some(POSTS, slot => this.v[slot]?.on === true && this.m.grounds[slot] === fight.key) &&
 			!Array.some(players, one => far(one, fight.at) < fight.clear)
@@ -662,6 +761,11 @@ export class Game {
 		return homesOf(this.land, fight, this.m.tick / HZ)[nth] ?? fight.at
 	}
 
+	private settle(slot: number, fight: Encounter) {
+		const at = this.isTaken(fight.at, slot) ? this.place(fight.at, slot, NEARBY) : Option.some(fight.at)
+		this.join(slot, at, {ground: fight.key, kind: numberOfEnemy(fight.population[0]), nth: 0})
+	}
+
 	private claimSlot(fill: (slot: number) => void) {
 		pipe(
 			Array.findFirst(POSTS, slot => this.v[slot]?.on !== true),
@@ -673,11 +777,13 @@ export class Game {
 		)
 	}
 
-	// One whom nobody can see any more gives up his place: more live in the country than can be about at once.
+	// One whom nobody can see any more gives up his place: more live in the country than can be about at once. A boss
+	// somebody has wounded keeps his.
 	private unwatched() {
 		return Array.findFirst(POSTS, slot => {
 			const foe = this.v[slot]
-			return Predicate.isNotUndefined(foe) && this.m.grounds[slot] !== DEV && !this.isSeen(foe)
+			if (Predicate.isUndefined(foe) || this.m.grounds[slot] === DEV || this.isSeen(foe)) return false
+			return foe.dead || foe.hp >= foe.full || enemyAt(f64(this.m.kinds, slot)).role !== 'boss'
 		})
 	}
 
@@ -749,33 +855,70 @@ export class Game {
 		})
 	}
 
+	// Those and everybody within reach of help, from one to the next: whoever is far off fights on his own.
+	private party(from: Game['here'], others: Game['here']): Game['here'] {
+		if (Array.isReadonlyArrayEmpty(from)) return from
+		const [near, apart] = Array.partition(
+			others,
+			Filter.fromPredicate(other => Array.some(from, one => far(one.view, other.view) < AID.party))
+		)
+		return [...from, ...this.party(near, apart)]
+	}
+
+	private partyOf(slot: number, here: Game['here']) {
+		const [own, others] = Array.partition(
+			here,
+			Filter.fromPredicate(one => one.slot === slot)
+		)
+		return this.party(own, others)
+	}
+
 	// The last moment a wipe or a lone player's timeout can still be averted.
 	untilRise(slot: number) {
 		const down = this.friends[slot]?.down ?? 0
 		if (down === 0) return Infinity
-		return smaller(AID.wait - down, this.allDown > 0 ? AID.wipe - this.allDown : Infinity) / HZ
+		const all = downFor(this.partyOf(slot, this.here))
+		return smaller(AID.wait - down, all > 0 ? AID.wipe - all : Infinity) / HZ
 	}
 
 	private assist() {
 		const here = this.here
 		for (const one of here) this.watch(one.friend, one.view)
-		const stands = Array.some(here, one => one.friend.down === 0)
-		this.allDown = stands || Array.isReadonlyArrayEmpty(here) ? 0 : Number.increment(this.allDown)
-		if (this.allDown >= AID.wipe) {
-			this.startOver(here)
-			return
+		for (const one of here) {
+			// Whoever was just raised with his party stands.
+			if (one.friend.down > 0) this.await(one, this.partyOf(one.slot, here))
 		}
-		for (const one of here) if (one.friend.down > 0) this.help(one, {stands})
 	}
 
-	private startOver(here: Game['here']) {
-		this.allDown = 0
-		const fallen = Array.map(here, one => ({x: one.view.x, y: one.view.y, z: one.view.z}))
-		for (const one of here) this.raise(one.slot, this.refuge(one.slot, one.view))
-		forRange(FRIENDS, ACTORS, slot => {
+	private await(one: Game['here'][number], party: Game['here']) {
+		const down = downFor(party)
+		if (down >= AID.wipe) this.startOver(party)
+		else this.help(one, {stands: down === 0})
+	}
+
+	private startOver(party: Game['here']) {
+		const fallen = Array.map(party, one => ({x: one.view.x, y: one.view.y, z: one.view.z}))
+		// Their enemies first: one that strayed would still stand where they are to get up.
+		for (const slot of POSTS) {
 			const foe = this.v[slot]
-			if (foe?.on === true && Array.some(fallen, spot => far(spot, foe) < 12)) this.bringBack(slot, foe)
-		})
+			if (foe?.on === true && this.fought(slot, foe, fallen)) this.restart(slot, foe)
+		}
+		for (const one of party) this.raise(one.slot, this.refuge(one.slot, one.view))
+	}
+
+	private restart(slot: number, foe: ActorView) {
+		const rehearsal = !foe.dead && Option.exists(this.m.fighter(slot), fighter => fighter.rehearsing)
+		this.bringBack(slot, foe)
+		if (rehearsal) Option.map(this.m.fighter(slot), fighter => fighter.rehearse())
+	}
+
+	// Close to where one of them lies, or a boss on whose ground he does.
+	private fought(slot: number, foe: ActorView, fallen: readonly Spot[]) {
+		const fight = this.m.ground(slot)
+		return Array.some(
+			fallen,
+			spot => far(spot, foe) < 12 || (Predicate.isNotUndefined(fight) && isBoss(fight) && isInReach(spot, fight))
+		)
 	}
 
 	// On its own ground: where it is raised is where it keeps to.
@@ -810,7 +953,7 @@ export class Game {
 	}
 
 	private keep(tape: Tape) {
-		tape.keep(this, 'allDown', 'absences')
+		tape.keep(this, 'absences')
 		tape.keep(this.sky, 'fog', 'hour', 'rain', 'wind')
 		const manner = Array.takeWhile(Manner.literals, one => one !== this.m.manner).length
 		this.m.manner = Manner.literals[tape.num(manner)] ?? 'fight'
