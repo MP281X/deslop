@@ -269,14 +269,9 @@ export class Feet {
 	}
 
 	keep(tape: Tape) {
-		this.duty = tape.num(this.duty)
-		this.floating = tape.flag({on: this.floating})
-		this.gone = tape.num(this.gone)
+		tape.keep(this, 'duty', 'floating', 'gone')
 		this.mode = MODES[tape.num(Array.takeWhile(MODES, mode => mode !== this.mode).length)] ?? 'stand'
-		this.pace = tape.num(this.pace)
-		this.phase = tape.num(this.phase)
-		this.stride = tape.num(this.stride)
-		tape.vec(this.flow)
+		tape.keep(this, 'pace', 'phase', 'stride', 'flow')
 		for (const foot of this.pair) foot.keep(tape)
 	}
 }

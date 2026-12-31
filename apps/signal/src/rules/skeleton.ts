@@ -39,8 +39,7 @@ export class Bone {
 	}
 
 	keep(tape: Tape) {
-		tape.vec(this.at)
-		tape.quat(this.turn)
+		tape.keep(this, 'at', 'turn')
 	}
 }
 
@@ -62,7 +61,7 @@ export class Part {
 
 // Two bones of fixed length between two places; the joint lies on the side of the wish.
 class Hinge {
-	private side = 0
+	side = 0
 	private readonly across = new Vec()
 	private readonly from: Vec
 	private readonly joint: Vec
@@ -135,7 +134,7 @@ class Hinge {
 	}
 
 	keep(tape: Tape) {
-		this.side = tape.num(this.side)
+		tape.keep(this, 'side')
 	}
 }
 
@@ -155,24 +154,24 @@ export class Arm {
 	private readonly axis = new Vec()
 	private readonly back = new Vec()
 	private readonly elbow: Hinge
-	private readonly fistSpeed = new Vec()
-	private holds = false
+	readonly fistSpeed = new Vec()
+	holds = false
 	private readonly inner = new Vec()
 	private readonly line = new Vec()
 	private readonly lower = new Vec()
 	private readonly near = new Nearest()
-	private readonly palm = new Quat()
+	readonly palm = new Quat()
 	private readonly probe: Hinge
 	private readonly probed = new Vec()
 	private readonly probedMiddle = new Vec()
 	// Where the elbow lies, seen from the chest, and where it lay a step before.
-	private readonly out = new Vec()
-	private readonly outBefore = new Vec()
-	private outMost = 0
-	private swing = 0
-	private twist = 0
-	private twistSpeed = 0
-	private twists = false
+	readonly out = new Vec()
+	readonly outBefore = new Vec()
+	outMost = 0
+	swing = 0
+	twist = 0
+	twistSpeed = 0
+	twists = false
 	private readonly was = new Vec()
 	private readonly wish = new Vec()
 	private readonly wishTried = new Vec()
@@ -438,19 +437,8 @@ export class Arm {
 
 	keep(tape: Tape) {
 		for (const bone of [this.upper, this.fore, this.hand]) bone.keep(tape)
-		tape.vec(this.shoulder)
-		tape.vec(this.origin)
-		tape.vec(this.grip)
-		tape.vec(this.fist)
-		tape.vec(this.fistSpeed)
-		tape.vec(this.out)
-		tape.vec(this.outBefore)
-		this.outMost = tape.num(this.outMost)
-		this.holds = tape.flag({on: this.holds})
-		this.swing = tape.num(this.swing)
-		this.twist = tape.num(this.twist)
-		this.twistSpeed = tape.num(this.twistSpeed)
-		this.twists = tape.flag({on: this.twists})
+		tape.keep(this, 'shoulder', 'origin', 'grip', 'fist', 'fistSpeed', 'out', 'outBefore', 'outMost', 'holds')
+		tape.keep(this, 'swing', 'twist', 'twistSpeed', 'twists')
 	}
 }
 
@@ -478,7 +466,7 @@ export class Leg {
 	private readonly bend = new Quat()
 	readonly build: Build
 	private readonly cross = new Vec()
-	private readonly knee: Hinge
+	readonly knee: Hinge
 	private readonly line = new Vec()
 	private readonly second = new Vec()
 	private readonly wish = new Vec()
@@ -565,7 +553,7 @@ export class Leg {
 
 	keep(tape: Tape) {
 		for (const bone of [this.thigh, this.shin, this.foot, this.toe]) bone.keep(tape)
-		this.knee.keep(tape)
+		tape.keep(this, 'knee')
 	}
 }
 
@@ -852,9 +840,7 @@ export class Rig {
 	keep(tape: Tape) {
 		for (const bone of [this.pelvis, this.belly, this.chest, this.neck, this.head, this.weapon]) bone.keep(tape)
 		for (const limb of [...this.arms, ...this.legs]) limb.keep(tape)
-		tape.vec(this.palm)
-		this.ground = tape.num(this.ground)
-		this.lies = tape.flag({on: this.lies})
+		tape.keep(this, 'palm', 'ground', 'lies')
 		this.slope.x = tape.num(this.slope.x)
 		this.slope.z = tape.num(this.slope.z)
 		this.slope.atX = tape.num(this.slope.atX)

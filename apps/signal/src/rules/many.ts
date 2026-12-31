@@ -61,7 +61,7 @@ class Seat {
 	}
 
 	keep(tape: Tape) {
-		this.fighter.keep(tape)
+		tape.keep(this, 'fighter')
 		Option.map(this.mind, mind => {
 			mind.keep(tape)
 		})
@@ -518,7 +518,7 @@ export class Many {
 	// Each in his own place on the page, so a phone that lacks somebody has the others where the server has them.
 	private keep(page: Float64Array, options: {readonly loads: boolean}, sleeping: readonly number[] = []) {
 		const tape = new Tape(page, options)
-		this.chronicle.keep(tape)
+		tape.keep(this, 'chronicle')
 		const changed = {on: false}
 		forRange(0, ACTORS, slot => {
 			const prev = this.on[slot] ?? 0

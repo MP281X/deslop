@@ -55,7 +55,7 @@ export class Blade {
 	readonly tip = new Vec()
 	readonly tipSpeed = new Vec()
 	readonly turn = new Quat()
-	protected readonly turnBefore = new Quat()
+	readonly turnBefore = new Quat()
 	// Taken over by another move from where it really is.
 	led = false
 
@@ -89,7 +89,7 @@ export class Blade {
 	private readonly wishSpeed = new Vec()
 	private readonly wishSpin = new Vec()
 	private readonly wishTurn = new Quat()
-	private readonly wishTurnBefore = new Quat()
+	readonly wishTurnBefore = new Quat()
 	private readonly wasA = new Vec()
 	private readonly wasB = new Vec()
 	private readonly wrist = new Vec()
@@ -846,8 +846,7 @@ export class Blade {
 	}
 
 	keep(tape: Tape) {
-		this.dropped = tape.flag({on: this.dropped})
-		this.led = tape.flag({on: this.led})
+		tape.keep(this, 'dropped', 'led')
 		for (const place of [
 			this.held,
 			this.heldBefore,
@@ -868,10 +867,8 @@ export class Blade {
 			this.yokeSpeedBefore,
 			...this.palms
 		]) {
-			tape.vec(place)
+			place.keep(tape)
 		}
-		tape.quat(this.turn)
-		tape.quat(this.turnBefore)
-		tape.quat(this.wishTurnBefore)
+		tape.keep(this, 'turn', 'turnBefore', 'wishTurnBefore')
 	}
 }

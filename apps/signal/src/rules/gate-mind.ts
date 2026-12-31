@@ -32,8 +32,8 @@ export type GateWays = Ways & {
 
 export class GateMind extends Mind<GateWays> {
 	// The blow of the phrase that comes next.
-	private beat = 0
-	private phrase = 0
+	beat = 0
+	phrase = 0
 
 	private get next() {
 		const phrase = this.ways.phrases[this.phrase] ?? this.ways.phrases[0]
@@ -123,7 +123,6 @@ export class GateMind extends Mind<GateWays> {
 
 	override keep(tape: Tape) {
 		super.keep(tape)
-		this.beat = tape.num(this.beat)
-		this.phrase = tape.num(this.phrase)
+		tape.keep(this, 'beat', 'phrase')
 	}
 }

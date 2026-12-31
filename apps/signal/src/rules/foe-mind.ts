@@ -67,7 +67,7 @@ function moodFor(range: number, chance: number) {
 
 export class FoeMind extends Mind<FoeWays> {
 	// Getting up, it has made up its mind.
-	private up = false
+	up = false
 
 	// Under a roof nothing comes from high up.
 	private below(move: string) {
@@ -399,6 +399,6 @@ export class FoeMind extends Mind<FoeWays> {
 
 	override keep(tape: Tape) {
 		super.keep(tape)
-		this.up = tape.flag({on: this.up})
+		tape.keep(this, 'up')
 	}
 }

@@ -3,7 +3,7 @@ import type {Tape} from './tape.ts'
 import {FRIENDS} from './wire.ts'
 
 export class Slots {
-	private bits = 0
+	bits = 0
 
 	get any() {
 		return this.bits > 0
@@ -26,6 +26,6 @@ export class Slots {
 	}
 
 	keep(tape: Tape) {
-		this.bits = tape.num(this.bits)
+		tape.keep(this, 'bits')
 	}
 }

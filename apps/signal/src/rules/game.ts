@@ -116,10 +116,7 @@ export class Friend {
 	}
 
 	keep(tape: Tape) {
-		this.colour = tape.num(this.colour)
-		this.helper = tape.num(this.helper)
-		this.held = tape.num(this.held)
-		this.down = tape.num(this.down)
+		tape.keep(this, 'colour', 'helper', 'held', 'down')
 		this.calm = {
 			x: tape.num(this.calm.x),
 			y: tape.num(this.calm.y),
@@ -155,11 +152,7 @@ export class EnemyPlan {
 	}
 
 	keep(tape: Tape) {
-		this.move = tape.num(this.move)
-		this.rate = tape.num(this.rate)
-		this.start = tape.num(this.start)
-		this.target = tape.num(this.target)
-		this.until = tape.num(this.until)
+		tape.keep(this, 'move', 'rate', 'start', 'target', 'until')
 	}
 }
 
@@ -178,8 +171,8 @@ export class Game {
 	readonly sky = {...CLEAR}
 	readonly v: readonly ActorView[] = Array.makeBy(ACTORS, () => new ActorView())
 	// Ticks for which nobody has been standing.
-	private allDown = 0
-	private readonly absences = new Absences()
+	allDown = 0
+	readonly absences = new Absences()
 	private emit: Option.Option<(event: SimEvent) => void> = Option.none()
 	private readonly sealList = Array.empty<number>()
 	private readonly sealSet = MutableHashSet.empty<number>()
@@ -921,8 +914,7 @@ export class Game {
 	}
 
 	private keep(tape: Tape) {
-		this.allDown = tape.num(this.allDown)
-		this.absences.keep(tape)
+		tape.keep(this, 'allDown', 'absences')
 		this.sky.fog = tape.num(this.sky.fog)
 		this.sky.hour = tape.num(this.sky.hour)
 		this.sky.rain = tape.num(this.sky.rain)

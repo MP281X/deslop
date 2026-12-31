@@ -1,5 +1,8 @@
+import {Predicate} from 'effect'
+
 import {f64} from './math.ts'
-import type {Quat, Vec} from './vector.ts'
+
+export type Kept = {readonly keep: (tape: Tape) => void}
 
 // A checkpoint as plain numbers. What keeps itself names each value once, for writing and for reading back alike.
 export class Tape {
@@ -39,11 +42,20 @@ export class Tape {
 		else if (this.cursor <= this.page.length) this.page.set(values, from)
 	}
 
-	vec(value: Vec) {
-		value.put(this.num(value.x), this.num(value.y), this.num(value.z))
-	}
-
-	quat(value: Quat) {
-		value.put(this.num(value.x), this.num(value.y), this.num(value.z), this.num(value.w))
+	// Numbers, flags and what keeps itself, each by its name. Private fields cannot be named from here.
+	keep<Name extends string>(one: Record<Name, boolean | number | Kept>, ...names: readonly Name[]) {
+		const into: Record<string, boolean | number | Kept> = one
+		for (const name of names) {
+			const value = one[name]
+			if (Predicate.isNumber(value)) {
+				const next = this.num(value)
+				if (this.loads) into[name] = next
+			} else if (Predicate.isBoolean(value)) {
+				const next = this.num(value ? 1 : 0) === 1
+				if (this.loads) into[name] = next
+			} else {
+				value.keep(this)
+			}
+		}
 	}
 }

@@ -21,7 +21,7 @@ export const DT = 1 / HZ
 
 // Everybody rolls its own dice: a phone that is not sent a distant enemy rolls the same for the ones it has.
 export class Dice {
-	private state: number
+	state: number
 
 	constructor(seed: number) {
 		this.state = seed % 2_147_483_648
@@ -33,17 +33,17 @@ export class Dice {
 	}
 
 	keep(tape: Tape) {
-		this.state = tape.num(this.state)
+		tape.keep(this, 'state')
 	}
 }
 
 // What stands in the way is gone round, by the side that is nearer, and that side is kept a while.
 class Detour {
-	private left = 0
-	private side = 0
-	private stuck = 0
-	private x = 0
-	private z = 0
+	left = 0
+	side = 0
+	stuck = 0
+	x = 0
+	z = 0
 
 	bend(me: Fighter, dt: number) {
 		const x: number = me.want.x
@@ -80,11 +80,7 @@ class Detour {
 	}
 
 	keep(tape: Tape) {
-		this.left = tape.num(this.left)
-		this.side = tape.num(this.side)
-		this.stuck = tape.num(this.stuck)
-		this.x = tape.num(this.x)
-		this.z = tape.num(this.z)
+		tape.keep(this, 'left', 'side', 'stuck', 'x', 'z')
 	}
 }
 
@@ -107,12 +103,9 @@ export class Order {
 	}
 
 	keep(tape: Tape, me: Fighter) {
-		this.active = tape.flag({on: this.active})
+		tape.keep(this, 'active')
 		this.move = me.word(tape, this.move)
-		this.rate = tape.num(this.rate)
-		this.reach = tape.num(this.reach)
-		this.start = tape.num(this.start)
-		this.target = tape.num(this.target)
+		tape.keep(this, 'rate', 'reach', 'start', 'target')
 	}
 }
 
@@ -153,34 +146,34 @@ export abstract class Mind<Own extends Ways = Ways> {
 	protected readonly table: Table
 	protected readonly ways: Own
 	readonly approach: Approach
-	protected heard = 0
-	protected openingIn = 0
-	protected hops = 0
-	protected hopped = -9
-	protected readonly detour = new Detour()
+	heard = 0
+	openingIn = 0
+	hops = 0
+	hopped = -9
+	readonly detour = new Detour()
 	protected readonly order = new Order()
 	// Where it stands while nobody is on its ground.
-	private readonly post = new Vec()
+	readonly post = new Vec()
 
-	protected mood: number
-	protected t = 0
-	protected wait: number
-	protected side = 1
-	protected heat = 0
+	mood: number
+	t = 0
+	wait: number
+	side = 1
+	heat = 0
 	// Another blow follows the one before.
-	protected again = false
+	again = false
 	// The others who are after the same one in this step, and how many there were when it last ranked them.
 	protected allies: readonly Mind[] = []
-	protected crowd = 0
+	crowd = 0
 	// How well it knows a habit, how long it has seen him load, and whether it has just got out of something.
-	protected habit = 0
-	protected load = 0
-	protected wary = false
+	habit = 0
+	load = 0
+	wary = false
 	// The last move it saw, and what of it it has still to take in.
-	protected seen = -1
+	seen = -1
 	protected was = ''
 	protected answer = ''
-	protected answerIn = 0
+	answerIn = 0
 	protected news = ''
 
 	constructor(me: Fighter, table: Table, dice: Dice, ways: Own) {
@@ -512,27 +505,11 @@ export abstract class Mind<Own extends Ways = Ways> {
 	}
 
 	keep(tape: Tape) {
-		this.detour.keep(tape)
-		this.approach.keep(tape)
-		this.heard = tape.num(this.heard)
-		this.openingIn = tape.num(this.openingIn)
-		this.hops = tape.num(this.hops)
-		this.hopped = tape.num(this.hopped)
+		tape.keep(this, 'detour', 'approach', 'heard', 'openingIn', 'hops', 'hopped')
 		this.order.keep(tape, this.me)
-		tape.vec(this.post)
-		this.mood = tape.num(this.mood)
+		tape.keep(this, 'post', 'mood')
 		this.was = this.me.word(tape, this.was)
 		this.answer = this.me.word(tape, this.answer)
-		this.answerIn = tape.num(this.answerIn)
-		this.crowd = tape.num(this.crowd)
-		this.habit = tape.num(this.habit)
-		this.heat = tape.num(this.heat)
-		this.load = tape.num(this.load)
-		this.seen = tape.num(this.seen)
-		this.side = tape.num(this.side)
-		this.t = tape.num(this.t)
-		this.wait = tape.num(this.wait)
-		this.again = tape.flag({on: this.again})
-		this.wary = tape.flag({on: this.wary})
+		tape.keep(this, 'answerIn', 'crowd', 'habit', 'heat', 'load', 'seen', 'side', 't', 'wait', 'again', 'wary')
 	}
 }
