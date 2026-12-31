@@ -150,6 +150,9 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	function holding() {
 		return Option.exists(state.held, hold => hold.holding())
 	}
+	function hasAnchor() {
+		return Option.exists(state.top, tile => Predicate.isNotNull(node.querySelector(tile.selector)))
+	}
 	// The first tile in view, unless the one held is on its line, so folding back and forth never creeps; and the focused one.
 	function remember(options: {readonly moved: boolean}) {
 		// What a new width itself scrolls says nothing, nor does the way back to the tile held. An arrow does, at any width.
@@ -159,9 +162,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		const tiles = state.positions
 		const before = Option.getOrUndefined(state.top)
 		// Where a new width left the page, the place it came from is kept for the way back, until someone scrolls.
-		const isKept =
-			Option.exists(state.held, hold => Math.abs(scroller.scrollTop - hold.left()) < 1) &&
-			Option.exists(state.top, tile => Predicate.isNotNull(node.querySelector(tile.selector)))
+		const isKept = Option.exists(state.held, hold => Math.abs(scroller.scrollTop - hold.left()) < 1) && hasAnchor()
 		if (!isKept) {
 			state.held = Option.none()
 			const above = from - node.getBoundingClientRect().top
@@ -480,7 +481,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				// Compare the new unshifted columns with what was visible, so their shared movement goes into scroll rather than accumulating in each offset.
 				preserve(inView(), {live: true})
 				// A live update can move scroll without moving the picture kept for the fold back.
-				Option.map(state.held, hold => hold.compensate(scroller.scrollTop - state.stood))
+				Option.map(state.held, hold => {
+					// A deleted anchor must not pull the surviving tiles back to its estimated position.
+					if (hasAnchor()) hold.compensate(scroller.scrollTop - state.stood)
+					else hold.stop()
+				})
 				state.stood = scroller.scrollTop
 			}
 			fitSlides()

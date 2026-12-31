@@ -131,7 +131,7 @@ function openedBy() {
 				Option.getOrElse(() => element)
 			)
 		),
-		Option.map(opener => ({opener, page: opener.closest('[data-pane]') ?? document.documentElement}))
+		Option.map(opener => ({opener, page: opener.closest('dialog, [data-pane]') ?? document.documentElement}))
 	)
 }
 
@@ -149,10 +149,12 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 				if (document.activeElement !== document.body && !node.contains(document.activeElement)) return
 				for (const from of Option.toArray(MutableRef.get(asked))) {
 					Option.map(
-						from.opener.isConnected && !from.opener.matches(DESTRUCTIVE)
+						from.opener.isConnected && !from.opener.matches(`:disabled, ${DESTRUCTIVE}`)
 							? Option.some(from.opener)
 							: Option.fromNullishOr(
-									from.page.querySelector<HTMLElement>(`[data-scroll] :is(a[href], button:enabled):not(${DESTRUCTIVE})`)
+									from.page.querySelector<HTMLElement>(
+										`dialog[open] [autofocus], [data-scroll] :is(a[href], button:enabled):not(${DESTRUCTIVE})`
+									)
 								),
 						focusStop
 					)
