@@ -118,7 +118,12 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		const origin = node.getBoundingClientRect().top
 		return Array.map(Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile]')), tile => {
 			const box = tile.getBoundingClientRect()
-			return {bottom: box.bottom - origin, column: tile.style.getPropertyValue('--column'), tile, top: box.top - origin}
+			return {
+				bottom: box.bottom - origin,
+				column: tile.style.getPropertyValue('--span') === '1' ? tile.style.getPropertyValue('--column') : '',
+				tile,
+				top: box.top - origin
+			}
 		})
 	}
 
@@ -215,10 +220,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		// A live change shifts each column by a different amount. Keep its pictures in shape and slide it back into line as the reader returns to the head or foot.
 		const shifts = MutableHashMap.empty<
 			number,
-			readonly {column: string; distance: number; end: number; start: number}[]
+			readonly {applied: number; column: string; distance: number; end: number}[]
 		>()
 		function clearSlides() {
 			for (const slide of pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
+				slide.applied = 0
 				node.style.removeProperty(`--column-${slide.column}`)
 			}
 		}
@@ -226,13 +232,22 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			const scroller = scrollerOf(node)
 			const room = scroller.scrollHeight - scroller.clientHeight
 			for (const slide of pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
-				const range = Math.abs(slide.distance) * 3
-				const share = pipe(
-					(scroller.scrollTop - slide.end) / Number.clamp(slide.start - slide.end, {maximum: range, minimum: 1}),
-					Number.min((room - scroller.scrollTop) / Number.clamp(room - slide.start, {maximum: range, minimum: 1})),
-					Number.clamp({maximum: 1, minimum: 0})
-				)
-				node.style.setProperty(`--column-${slide.column}`, `${share * slide.distance}px`)
+				// Even one pixel from the end no column can travel faster than the scroll.
+				const limit = pipe(scroller.scrollTop - slide.end, Number.min(room - scroller.scrollTop), Number.max(0))
+				const offset = Number.clamp(slide.distance, {maximum: limit, minimum: -limit})
+				if (offset !== slide.applied) {
+					node.style.setProperty(`--column-${slide.column}`, `${offset}px`)
+					state.positions = Array.map(state.positions, position =>
+						position.column === slide.column
+							? {
+									...position,
+									bottom: position.bottom + offset - slide.applied,
+									top: position.top + offset - slide.applied
+								}
+							: position
+					)
+					slide.applied = offset
+				}
 			}
 		}
 		function scrolled(event: Event) {
@@ -334,10 +349,10 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 						),
 						Array.dedupeWith((a, b) => a.column === b.column),
 						Array.map(position => ({
+							applied: 0,
 							column: position.column,
 							distance: scroller.scrollTop - state.stood + position.top - position.tile.offsetTop,
-							end: position.column === '0' || position.column === '1' ? lead : 0,
-							start: scroller.scrollTop
+							end: position.column === '0' || position.column === '1' ? lead : 0
 						}))
 					)
 					clearSlides()
@@ -374,7 +389,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			}))
 		}
 		const drawn = observeByFrame(settle)
-		drawn.observe(node, {attributeFilter: ['style'], childList: true, subtree: true})
+		drawn.observe(node, {childList: true, subtree: true})
 		function measure() {
 			// Hidden, such as under an open chapter, it fits nothing and keeps the tiles it had.
 			if (node.clientWidth === 0) return

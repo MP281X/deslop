@@ -58,52 +58,47 @@ export function masonry(
 				shape => 1 / Option.match(shape, {onNone: () => PLAIN.tile, onSome: Number.clamp(SHAPES)})
 			)
 			const empty: readonly Column[] = Array.makeBy(wall.columns, at => ({at, top: 0}))
-			const [heads, near] = pipe(
-				heights,
-				// Don't pull a surviving picture from under the lead into a vacancy beside it.
-				Array.takeWhile(
-					(_, index) =>
-						!Option.exists(
-							wall.prior?.[Number.increment(index)] ?? Option.none<MasonryBox>(),
-							box => box.span === 1 && box.column < 2
-						)
-				),
-				Array.mapAccum(
-					Array.map(empty, column => (column.at < 2 ? {...column, top: large + wall.gap} : column)),
-					(columns: readonly Column[], height) =>
-						put(columns, {
-							gap: wall.gap,
-							height,
-							on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
-						})
-				)
+			// A fresh wall fills the space beside the lead first. On a live wall those pictures keep their columns too.
+			const live = Predicate.isNotUndefined(wall.prior) && Array.some(wall.prior, Option.isSome)
+			const [heads, near] = Array.mapAccum(
+				live ? [] : heights,
+				Array.map(empty, column => (column.at < 2 ? {...column, top: large + wall.gap} : column)),
+				(columns: readonly Column[], height) =>
+					put(columns, {
+						gap: wall.gap,
+						height,
+						on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
+					})
 			)
 			const beside = Array.getSomes(near)
 			const [feet, up] = Array.mapAccum(
 				Array.reverse(Array.drop(heights, beside.length)),
-				empty,
+				live ? heads : empty,
 				(columns, height, index) => {
 					// Keep a surviving tile in its column unless repeated removals have left another over two tiles short.
 					const least = shortest(columns)
+					const old = Option.getOrUndefined(wall.prior?.[Number.decrement(all.length - index)] ?? Option.none())
 					const kept = pipe(
-						wall.prior?.[Number.decrement(all.length - index)] ?? Option.none<MasonryBox>(),
+						Option.fromNullishOr(old),
+						Option.filter(box => box.span === 1),
 						Option.flatMap(box => Array.get(columns, box.column)),
 						Option.filter(column => Option.exists(least, low => column.top - low.top <= 2 / SHAPES.minimum))
 					)
-					return put(columns, {gap: wall.gap, height, on: Option.orElse(kept, () => least)})
+					return put(columns, {
+						gap: wall.gap,
+						height: Predicate.isNotUndefined(old) && Option.isSome(kept) ? old.height : height,
+						on: Option.orElse(kept, () => least)
+					})
 				}
 			)
 			const dealt = Array.reverse(Array.getSomes(up))
-			if (Predicate.isNotUndefined(wall.prior) && Array.some(wall.prior, Option.isSome)) {
-				const [, packed] = Array.mapAccum(dealt, heads, (filled, box, index) => {
-					const old = Option.getOrUndefined(wall.prior?.[Number.increment(index + beside.length)] ?? Option.none())
-					return put(filled, {
-						gap: wall.gap,
-						height: old?.column === box.column && old.span === 1 ? old.height : box.height,
-						on: Array.get(filled, box.column)
-					})
-				})
-				return [{column: 0, height: large, span: 2, top: 0}, ...beside, ...Array.getSomes(packed)]
+			if (live) {
+				// On a short wall a removal can empty a whole column.
+				if (Array.some(feet, column => column.top === 0)) return masonry(all, {columns: wall.columns, gap: wall.gap})
+				const [, packed] = Array.mapAccum(dealt, heads, (filled, box) =>
+					put(filled, {gap: wall.gap, height: box.height, on: Array.get(filled, box.column)})
+				)
+				return [{column: 0, height: large, span: 2, top: 0}, ...Array.getSomes(packed)]
 			}
 			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
 			const columns = Array.zipWith(heads, feet, (head, foot) => ({
