@@ -1,6 +1,6 @@
-import {describe, it} from '@effect/vitest'
+import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option, Record, String, Struct, pipe} from 'effect'
+import {Array, Filter, Function, Number, Option, Record, String, Struct, pipe} from 'effect'
 
 import {RuleTester} from 'vite-plus/lint/plugins-dev'
 
@@ -19,7 +19,7 @@ RuleTester.describe = describe
 RuleTester.it = it
 
 for (const entry of Record.toEntries({...RULES, ...LOCAL})) {
-	const cases = pipe(
+	const [invalid, valid] = pipe(
 		`\n${casesByPath[`../cases/${entry[0]}.txt`] ?? ''}`,
 		String.split('\n// file: '),
 		Array.drop(1),
@@ -41,14 +41,12 @@ for (const entry of Record.toEntries({...RULES, ...LOCAL})) {
 				filename: lines[0],
 				name: `${Number.increment(index)} ${lines[0]}`
 			}
-		})
+		}),
+		Array.partition(Filter.fromPredicate(source => Array.isArrayNonEmpty(source.errors)))
 	)
+	assert.isNotEmpty(invalid, `cases/${entry[0]}.txt needs a // reported example`)
 	new RuleTester({languageOptions: {parserOptions: {lang: 'ts'}}}).run(entry[0], entry[1], {
-		invalid: Array.filter(cases, source => Array.isArrayNonEmpty(source.errors)),
-		valid: pipe(
-			cases,
-			Array.filter(source => Array.isArrayEmpty(source.errors)),
-			Array.map(Struct.omit(['errors']))
-		)
+		invalid,
+		valid: Array.map(valid, Struct.omit(['errors']))
 	})
 }

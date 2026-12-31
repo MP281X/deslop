@@ -45,6 +45,16 @@
 			--inset: 8px;
 
 			column-gap: 12px;
+
+			&:not([data-wide]) {
+				--head: 61px;
+
+				padding-top: 12px;
+				> .ui-mark {
+					align-self: start;
+					margin-top: -8px;
+				}
+			}
 		}
 		&[data-wide] {
 			grid-column: span 2;
@@ -105,7 +115,7 @@
 		}
 	}
 }
-.ui-split:not([data-open], [data-opening]):has(.ui-squares-week) {
+.ui-split:not([data-open]):has(.ui-squares-week) {
 	grid-template-columns: minmax(0, 1fr);
 
 	> .ui-split-list {

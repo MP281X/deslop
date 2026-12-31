@@ -33,7 +33,7 @@ const TICKET_FAILED = 'The ticket could not be kept on this iPhone.'
 // Wait for a dropped connection only for the sign-in that asked. Disk failures, missing tickets
 // and refusals need action. The live board starts another sync when a longer outage ends.
 export function resumeTicketRead(active: () => boolean) {
-	return <E>(read: Effect.Effect<BookingDocument, E>) =>
+	return <A, E>(read: Effect.Effect<A, E>) =>
 		Effect.retry(read, {
 			schedule: Schedule.min([Schedule.exponential('1 second'), Schedule.spaced('10 seconds')]),
 			times: 16,

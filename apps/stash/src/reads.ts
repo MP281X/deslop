@@ -1,14 +1,13 @@
 import {
 	Array,
-	Cause,
 	Context,
 	Effect,
 	Function,
 	HashSet,
 	Layer,
 	MutableRef,
+	Number,
 	Option,
-	Predicate,
 	Record,
 	Schema,
 	Stream,
@@ -17,22 +16,24 @@ import {
 	pipe
 } from 'effect'
 
-import {Atom, AtomRpc} from 'effect/reactivity'
-import {Command, Query, UiRpc} from 'effect/ui'
+import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import {Command, Query, Router, UiRpc} from 'effect/ui'
 
-import {revisions} from '@deslop/runtime/client/live-stream'
+import {isLive, revisions} from '@deslop/runtime/client/live-stream'
+import {WriteError} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {NoteId, NotePage, NoteTile, NotesRpcs, TagMark} from '#notes/contract.ts'
-import type {NotesError} from '#notes/contract.ts'
+import {NoteId, NotePage, NoteTile, NotesError, NotesRpcs, TagMark} from '#notes/contract.ts'
 
-// How many notes open offline, so that their copy stays inside what a device saves.
+// How many of the newest notes a device lists offline, beside those opened last.
 const OFFLINE_NOTES = 1000
-// How many characters of what they say, a third of what a device saves.
-const OFFLINE_PAGES = 500_000
+// How many of the notes opened last keep their words, and how many of the newest get them before they are opened.
+const OFFLINE_OPENED = 20
+const OFFLINE_NEWEST = 100
 
 // A save the share extension queued, named by the file it waits in.
 export type ShareId = typeof ShareId.Type
@@ -55,31 +56,107 @@ export class List extends Schema.Class<List, {readonly brand: unique symbol}>('s
 	tags: Schema.Array(TagMark)
 }) {}
 
-// What a device keeps: the list, and what the notes opened last say, the latest first.
+// What a note says, asked for after the list had the note as it is here: never older than it.
+export type Gathered = {readonly page: NotePage; readonly tile: NoteTile}
+
+export type Wanted = {readonly gathered: readonly Gathered[]; readonly opened: Option.Option<NoteId>}
+
+// All got since the sign-in in use.
+type Ahead = {readonly generation: number; readonly items: Record.ReadonlyRecord<string, Gathered>}
+
+function joined(before: Ahead, found: {readonly generation: number; readonly items: readonly Gathered[]}) {
+	const items = Record.fromIterableWith(found.items, item => Tuple.make(item.tile.id, item))
+	return {...found, items: before.generation === found.generation ? {...before.items, ...items} : items}
+}
+
+// Only a whole list has its revision, so the server sends all to a device that holds less.
+function listOf(list: List, notes: readonly NoteTile[]) {
+	return List.make({notes, revision: notes.length === list.notes.length ? list.revision : '', tags: list.tags})
+}
+
+// How many of them stay once the last ones have made the stored text that much shorter, and how much is still too much.
+function shed<A>(excess: number, items: readonly A[], schema: Schema.Codec<A, unknown>) {
+	// oxlint-disable-next-line effecttsgo/schema-sync -- Measure what is stored, escapes included, of values already decoded.
+	const textOf = Schema.encodeSync(Schema.fromJsonString(schema))
+	return Array.reduceRight(items, {excess, stay: items.length}, (left, item) =>
+		left.excess > 0 ? {excess: left.excess - textOf(item).length, stay: Number.decrement(left.stay)} : left
+	)
+}
+
+// What a device keeps: the newest notes, and what the open one, those opened last and the newest of all say.
 export class Copy extends Schema.Class<Copy, {readonly brand: unique symbol}>('stash/Copy')({
 	list: List,
+	// The notes opened last, latest first.
+	opened: Schema.Array(NoteId),
+	// The first to go stand last.
 	pages: Schema.Record(NoteId, NotePage)
 }) {
-	static next(previous: Option.Option<Copy>, list: List, opened: Record.ReadonlyRecord<string, NotePage>) {
-		const notes = Array.take(list.notes, OFFLINE_NOTES)
-		const listed = HashSet.fromIterable<string>(Array.map(notes, Struct.get('id')))
-		const kept = Option.match(previous, {onNone: Record.empty<string, NotePage>, onSome: Struct.get('pages')})
+	static next(previous: Option.Option<Copy>, list: List, read: Wanted) {
+		const listed = HashSet.fromIterable(Array.map(list.notes, Struct.get('id')))
+		const opened = pipe(
+			Option.match(previous, {onNone: Array.empty<NoteId>, onSome: Struct.get('opened')}),
+			Array.prependAll(Option.toArray(read.opened)),
+			Array.dedupe,
+			// A link to a note that is gone takes no other's place.
+			Array.filter(id => HashSet.has(listed, id)),
+			Array.take(OFFLINE_OPENED)
+		)
+		const reopens = HashSet.fromIterable(opened)
+		const notes = Array.filter(list.notes, (tile, at) => at < OFFLINE_NOTES || HashSet.has(reopens, tile.id))
+		// What a note said before it changed is asked again.
+		const same = HashSet.fromIterable(notes)
+		const changed = pipe(
+			Option.match(previous, {onNone: Array.empty<NoteTile>, onSome: copy => copy.list.notes}),
+			Array.filter(tile => !HashSet.has(same, tile)),
+			Array.map(Struct.get('id'))
+		)
+		const pages: Record.ReadonlyRecord<string, NotePage> = {
+			...Option.match(previous, {
+				onNone: Record.empty<string, NotePage>,
+				onSome: copy => Struct.omit(copy.pages, changed)
+			}),
+			...pipe(
+				read.gathered,
+				Array.filter(item => HashSet.has(same, item.tile)),
+				Array.map(item => Tuple.make(item.tile.id, item.page)),
+				Record.fromEntries
+			)
+		}
 		return Copy.make({
-			list: List.make({...Struct.pick(list, ['revision', 'tags']), notes}),
+			list: listOf(list, notes),
+			opened,
 			pages: pipe(
-				// The opened one stands first with what it says now.
-				{...opened, ...kept, ...opened},
-				Record.toEntries,
-				Array.filter(entry => HashSet.has(listed, entry[0])),
-				Array.mapAccum(0, (used, entry) => {
-					const size = used + entry[1].note.length + Record.size(entry[1].shapes) * 32
-					return size <= OFFLINE_PAGES ? [size, Option.some(entry)] : [used, Option.none<typeof entry>()]
-				}),
-				Tuple.get(1),
+				[...opened, ...pipe(notes, Array.take(OFFLINE_NEWEST), Array.map(Struct.get('id')))],
+				Array.dedupe,
+				Array.map(id => Option.all([Option.some(id), Record.get(pages, id)])),
 				Array.getSomes,
 				Record.fromEntries
 			)
 		})
+	}
+
+	// The oldest words go first, and the oldest notes only once none are left.
+	static smaller(this: void, copy: Copy, excess: number) {
+		const pages = shed(excess, Record.values(copy.pages), NotePage)
+		const notes = shed(pages.excess, copy.list.notes, NoteTile)
+		return Copy.make({
+			list: listOf(copy.list, Array.take(copy.list.notes, notes.stay)),
+			opened: copy.opened,
+			pages: pipe(copy.pages, Record.toEntries, Array.take(pages.stay), Record.fromEntries)
+		})
+	}
+
+	// The notes opened last and the newest ones whose words this copy lacks.
+	static missing(this: void, copy: Copy) {
+		const tiles = Record.fromIterableBy(copy.list.notes, Struct.get('id'))
+		return pipe(
+			copy.opened,
+			Array.map(id => Record.get(tiles, id)),
+			Array.getSomes,
+			Array.appendAll(Array.take(copy.list.notes, OFFLINE_NEWEST)),
+			Array.dedupe,
+			Array.filter(tile => tile.status === 'ready' && !Record.has(copy.pages, tile.id))
+		)
 	}
 }
 
@@ -94,13 +171,15 @@ export class Page extends Query.StreamService<Page>()(
 
 const makeReads = Effect.fnUntraced(function* () {
 	const shell = yield* Shell
+	const registry = yield* AtomRegistry.AtomRegistry
+	const router = yield* Router.Router
 
 	class Client extends AtomRpc.Service<Client>()('Stash/Rpc', {
 		group: NotesRpcs.middleware(RpcStream),
 		protocol: shell.protocol
 	}) {}
 
-	// What this launch reopened, while it is a whole list.
+	// What this launch reopened.
 	const reopened = MutableRef.make(Option.none<List>())
 	// The list outlives a dropped connection and the app: opened again, it says which one it holds. Another account starts over.
 	const listing = yield* shell.stream(Client, Notes, (call, _, generation) =>
@@ -121,26 +200,97 @@ const makeReads = Effect.fnUntraced(function* () {
 	const list = listing({})
 	const detail = yield* shell.stream(Client, Page, (call, args) => call('notes.page', args))
 	const pageAtoms = Atom.family((id: NoteId) => detail({id}))
-	// Kept once the save has opened, whose motion a write would hold up.
-	const settledAtoms = Atom.family((id: NoteId) => Atom.debounce(pageAtoms(id), '2 seconds'))
-	// What this device shows offline: the newest notes, their pictures kept apart from them, and what those opened last say.
-	const saved = yield* deviceView(shell, Copy, WallRoute, (read, route, previous) => {
-		const id = Option.getOrUndefined(Option.flatMap(route.search.tile, Schema.decodeUnknownOption(NoteId)))
-		const page = Predicate.isUndefined(id) ? Option.none() : read(settledAtoms(id))
-		const opened = Predicate.isUndefined(id) || Option.isNone(page) ? {} : {[id]: page.value}
-		return Option.map(read(list), whole => Copy.next(previous, whole, opened))
-	})
-	MutableRef.set(
-		reopened,
-		pipe(
-			saved.reopened,
-			Option.map(Struct.get('list')),
-			Option.filter(found => found.notes.length < OFFLINE_NOTES)
+	const openedAtom = Atom.make(
+		Stream.map(router.changes, location =>
+			pipe(
+				WallRoute.parse(location.url),
+				Option.flatMap(route => route.search.tile),
+				Option.flatMap(Schema.decodeUnknownOption(NoteId))
+			)
 		)
+	)
+	const gatheredAtom = Atom.keepAlive(Atom.make<Ahead>({generation: 0, items: {}}))
+	const aheadAtom = Atom.readable(get => {
+		const found = get(gatheredAtom)
+		return AsyncResult.success({
+			// Those of the account signed in now.
+			gathered: found.generation === get(shell.credentials) ? Record.values(found.items) : [],
+			opened: Option.flatten(AsyncResult.value(get(openedAtom)))
+		})
+	})
+	// What this device shows offline: the newest notes, their pictures kept apart from them, and what they say.
+	const saved = yield* deviceView(
+		shell,
+		{routes: WallRoute, schema: Copy, smaller: Copy.smaller},
+		(read, _, previous) => {
+			const whole = read(list)
+			const wanted = read(aheadAtom)
+			const opened = Option.flatMap(wanted, Struct.get('opened'))
+			const tile = pipe(
+				Option.toArray(whole),
+				Array.flatMap(Struct.get('notes')),
+				Array.findFirst(note => note.status === 'ready' && Option.contains(opened, note.id))
+			)
+			// What is being read is kept as it comes, whoever leaves the next moment.
+			const reading = Option.toArray(Option.all({page: Option.flatMap(tile, note => read(pageAtoms(note.id))), tile}))
+			return Option.zipWith(whole, wanted, (found, looked) =>
+				Copy.next(previous, found, {...looked, gathered: [...looked.gathered, ...reading]})
+			)
+		}
+	)
+	MutableRef.set(reopened, Option.map(saved.reopened, Struct.get('list')))
+	const ahead = Effect.fnUntraced(function* (tile: NoteTile, generation: number) {
+		// What was wanted for one account is never asked as the next.
+		if (generation !== registry.get(shell.credentials)) return Array.empty<Gathered>()
+		const page = yield* shell.ask(Client, call => Stream.runHead(call('notes.page', {id: tile.id})))
+		if (Option.isNone(page)) return Array.empty<Gathered>()
+		return [{page: page.value, tile}]
+	})
+	// Gets what the open note and the newest ones say, a few at a time, so that each opens at once on a slow connection or none.
+	const gather = Stream.unwrap(
+		Effect.sync(() => {
+			const generation = registry.get(shell.credentials)
+			return pipe(
+				Option.map(registry.get(saved.kept), Copy.missing),
+				Option.getOrElse(Array.empty<NoteTile>),
+				Stream.fromIterable,
+				// One that did not come is looked for again after the next answer of the list.
+				Stream.mapEffect(
+					tile =>
+						pipe(
+							ahead(tile, generation),
+							Effect.timeout('10 seconds'),
+							Effect.tapError(Effect.logDebug),
+							Effect.option,
+							Effect.map(Option.getOrElse(Array.empty<Gathered>))
+						),
+					{concurrency: 4, unordered: true}
+				),
+				Stream.flattenIterable,
+				// Each write of the copy is of all of it.
+				Stream.groupedWithin(25, '2 seconds'),
+				Stream.map(items => ({generation, items})),
+				// An account that changes ends what was asked for the one before, not the looking ahead itself.
+				Stream.catchCause(cause => Stream.fromEffectDrain(Effect.logDebug('Looking ahead ended', cause)))
+			)
+		})
+	)
+	const wantedAtom = Atom.readable(get => ({isLive: isLive(get(list)), list: get(list), opened: get(openedAtom)}))
+	yield* pipe(
+		Atom.toStream(wantedAtom),
+		// Whoever opens the app or a save comes first, and an account that leaves takes what it asked with it.
+		Stream.switchMap(wanted =>
+			wanted.isLive ? Stream.concat(Stream.fromEffectDrain(Effect.sleep('3 seconds')), gather) : Stream.empty
+		),
+		Stream.runForEach(found =>
+			Effect.sync(() => {
+				registry.set(gatheredAtom, joined(registry.get(gatheredAtom), found))
+			})
+		),
+		Effect.forkScoped
 	)
 
 	return {
-		account: shell.account,
 		capture: (id: NoteId, text: string) => shell.write(Client, call => call('notes.capture', {id, text})),
 		notes: saved.read(list, copy => Option.some(copy.list)),
 		page: Atom.family((id: NoteId) => saved.read(pageAtoms(id), copy => Record.get(copy.pages, id))),
@@ -174,49 +324,38 @@ export function dropped(options: {available: boolean}) {
 
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
-	Capture: {id: NoteId, link: Schema.String},
+	Capture: {at: Schema.DateTimeUtcFromMillis, id: NoteId, link: Schema.String},
 	Delete: {id: NoteId},
 	Discard: {id: ShareId},
 	Retry: {id: NoteId}
 })
 
-const services = Effect.all({device: Device, reads: StashReads}, {concurrency: 1})
-
-function problemText(cause: Cause.Cause<unknown>) {
-	const error = Cause.squash(cause)
-	if (Predicate.hasProperty(error, 'message') && Predicate.isString(error.message)) return error.message
-	return 'Stash could not complete this action.'
-}
-
-// Runs what the person asked, and answers with what went wrong, if anything.
+// Runs what the person asked; a capture answers with the save it found or made.
 export class Run extends Command.Service<Run>()('Stash/Run', {
 	args: {action: Action},
-	success: Schema.Struct({problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)})
+	error: Schema.Union([AuthError, NotesError, WriteError]),
+	success: Schema.Option(NoteId)
 }) {
 	static readonly layer = this.toLayer(
-		Effect.map(
-			services,
-			use => request =>
-				Effect.matchCause(
-					Action.match(request.action, {
-						Capture: input => use.reads.capture(input.id, input.link),
-						Delete: input => use.reads.remove(input.id),
-						// The phone may be sending it at this very moment, so Stash is told too, without waiting for its answer.
-						Discard: input =>
-							pipe(
-								use.reads.remove(NoteId.make(input.id)),
-								Effect.ignore({log: 'Warn', message: 'Stash was not told of a deleted share'}),
-								Effect.forkDetach,
-								Effect.andThen(use.device.discardShare(input.id))
-							),
-						Retry: input => use.reads.retry(input.id)
-					}),
-					{
-						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none()}),
-						onSuccess: answer => ({problem: Option.none(), saved: Option.liftPredicate(answer, Schema.is(NoteId))})
-					}
-				)
-		)
+		Effect.gen(function* () {
+			const device = yield* Device
+			const reads = yield* StashReads
+			return request =>
+				Action.match(request.action, {
+					Capture: input => Effect.asSome(reads.capture(input.id, input.link)),
+					Delete: input => Effect.as(reads.remove(input.id), Option.none()),
+					// The phone may be sending it at this very moment, so Stash is told too, without waiting for its answer.
+					Discard: input =>
+						pipe(
+							reads.remove(NoteId.make(input.id)),
+							Effect.ignore({log: 'Warn', message: 'Stash was not told of a deleted share'}),
+							Effect.forkDetach,
+							Effect.andThen(device.discardShare(input.id)),
+							Effect.as(Option.none())
+						),
+					Retry: input => Effect.as(reads.retry(input.id), Option.none())
+				})
+		})
 	)
 }
 

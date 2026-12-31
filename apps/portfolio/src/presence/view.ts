@@ -32,11 +32,16 @@ const Roster = Mount.make(
 			button?.setAttribute('aria-expanded', `${mode !== 'closed'}`)
 			list?.toggleAttribute('hidden', mode === 'closed')
 		}
-		root.addEventListener('pointerenter', event => {
+		// Folding can put the button under a still pointer. Only a moving mouse asks for a preview.
+		function peek(event: PointerEvent) {
 			if (event.pointerType === 'mouse' && !root.hasAttribute('data-pinned')) reveal('peek')
+		}
+		root.addEventListener('pointerenter', () => {
+			root.addEventListener('pointermove', peek, {once: true})
 		})
 		root.addEventListener('pointerleave', event => {
-			if (event.pointerType === 'mouse' && !root.matches('[data-pinned], :focus-within')) reveal('closed')
+			root.removeEventListener('pointermove', peek)
+			if (event.pointerType === 'mouse' && !root.matches('[data-pinned], :has(:focus-visible)')) reveal('closed')
 		})
 		button?.addEventListener('focus', () => {
 			if (!root.hasAttribute('data-pinned') && button.matches(':focus-visible')) reveal('peek')

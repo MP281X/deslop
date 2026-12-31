@@ -191,7 +191,8 @@ it.layer(layer)(test =>
 			const resource = {attributes: [{key: 'service.name', value: {stringValue: 'trips'}}]}
 			const line = {body: {stringValue: 'late'}, severityNumber: 9, timeUnixNano: '0', traceId: id}
 			yield* (yield* Ingestion).ingestLogs(
-				yield* Schema.decodeEffect(LogsWire)({resourceLogs: [{resource, scopeLogs: [{logRecords: [line]}]}]})
+				yield* Schema.decodeEffect(LogsWire)({resourceLogs: [{resource, scopeLogs: [{logRecords: [line]}]}]}),
+				'identified'
 			)
 			yield* TestClock.adjust('2 hours')
 			function found(args: typeof SearchLogsParams.Encoded) {

@@ -1,30 +1,42 @@
-import {Option} from 'effect'
+import {Array, Option} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
-import {isDeniedCause} from '@deslop/runtime/client/live-stream'
+import {isShownDone} from '@deslop/runtime/client/actions'
+import type {Actions} from '@deslop/runtime/client/actions'
+import type {Session} from '@deslop/runtime/client/app-shell'
 import {paneNotice} from '@deslop/runtime/client/pane'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
 
-import type {Board} from './contract.ts'
+import {Board} from './contract.ts'
+import type {RideId} from './contract.ts'
 
-// The board shown, live or saved: it stands through an outage, of the sign-in too, never through a refusal. Only a live one in reach is current and takes writes.
-export function shownBoard(model: {
-	account: AsyncResult.AsyncResult<unknown, unknown>
-	board: AsyncResult.AsyncResult<Board, unknown>
-	reachable: boolean
-}) {
+// The board and what was asked of it.
+export type BoardModel = Pick<Actions<RideId>, 'shown'> & {readonly board: AsyncResult.AsyncResult<Board, unknown>}
+
+// The board as every part of Trips draws it, live or saved: a ride deleted here is gone with its tickets before the server says so. The same one until something changes, as what is drawn from it is kept by it.
+export function boardOf(model: BoardModel) {
+	function stands(id: RideId) {
+		return !isShownDone(model, deleted => deleted === id)
+	}
+	return Option.map(AsyncResult.value(model.board), board =>
+		Array.isReadonlyArrayEmpty(model.shown)
+			? board
+			: Board.make({
+					documents: Array.filter(board.documents, doc => stands(doc.rideId)),
+					rides: Array.filter(board.rides, ride => stands(ride.id))
+				})
+	)
+}
+
+// How current the board shown is: it stands through an outage, of the sign-in too. Only a live one in reach is current and takes writes.
+export function boardState(model: Pick<BoardModel, 'board'>, session: Session) {
 	const local = isSavedRead(model.board)
-	const refused = AsyncResult.isFailure(model.account) && isDeniedCause(model.account.cause)
-	const snapshot = Option.filter(AsyncResult.value(model.board), () => !refused)
 	return {
-		local,
-		notice: paneNotice([model.board, model.account], 'Trips'),
-		snapshot,
 		// The live board kept through an outage: its legs stay, but it may not be current.
-		stale:
-			!local &&
-			Option.isSome(snapshot) &&
-			(!model.reachable || AsyncResult.isFailure(model.board) || AsyncResult.isFailure(model.account))
+		current:
+			!local && session.reachable && !AsyncResult.isFailure(model.board) && !AsyncResult.isFailure(session.account),
+		local,
+		notice: paneNotice([model.board, session.account], 'Trips')
 	}
 }

@@ -5,6 +5,10 @@ const LAYOUT =
 	/^(?:--layout-[\w-]+|display|position|inset(?:-[a-z-]+)?|top|right|bottom|left|z-index|box-sizing|(?:min-|max-)?(?:width|height|inline-size|block-size)|aspect-ratio|(?:align|justify|place)-(?:items|content|self)|(?:grid|flex|overflow|overscroll-behavior|scroll-snap|container|object|padding|margin|scroll-margin|scroll-padding)(?:-[a-z-]+)?|order|(?:row-|column-)?gap|scrollbar-width|pointer-events|touch-action|user-select|direction|reading-flow|(?:content-)?visibility|contain-intrinsic-block-size|white-space|text-align|text-overflow|scale|translate|transform|view-transition-name)$/u
 const SPACING = /^(?:(?:scroll-)?(?:padding|margin)(?:-[a-z-]+)?|(?:row-|column-)?gap)$/u
 
+// A discrete switch changes no intermediate frame. A missing property, as in "200ms ease", means all.
+const TRANSITION =
+	/(?:^|\s)(?:none|opacity|transform|translate|scale|rotate|display|visibility|pointer-events)(?=\s|$)/iu
+
 const CALC = /calc\((?:[^()]|\([^()]*\))*\)/gu
 const LENGTH = /(?<![\w.#-])-?(?<number>\d*\.?\d+)(?<unit>px|rem)\b/gu
 const SHORTHAND = /^(?:(?<weight>\d{3}|bold)\s+)?(?<size>\d*\.?\d+(?:px|rem))/u
@@ -89,6 +93,15 @@ export function literalColour(property: string, value: string) {
 // Why a declaration is off the scale, naming its one fix; nothing when it is on it. `property` is CSS or camelCase.
 export function offScale(property: string, value: string): Option.Option<string> {
 	const key = pipe(property, String.replaceAll('-', ''), String.toLowerCase)
+	if (Array.contains(['transition', 'transitionproperty'], key)) {
+		return pipe(
+			value,
+			String.replaceAll(COMMENT, ' '),
+			String.split(/,(?![^(]*\))/u),
+			Array.findFirst(part => !TRANSITION.test(part)),
+			Option.map(part => `Transition only transform or opacity. Replace ${String.trim(part)} with a named property.`)
+		)
+	}
 	const derived = pipe(
 		value,
 		String.matchAll(CALC),
@@ -195,43 +208,46 @@ function layoutFinding(property: string, value: string, before: string) {
 	return Option.none<string>()
 }
 
+function declarationFinding(property: string, value: string, before: string) {
+	const layout = layoutFinding(property, value, before)
+	if (Option.isSome(layout)) return layout
+	if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
+		return Option.some(
+			`content ${String.trim(value)} is read aloud as part of its element's name. Give the glyph empty alternative text: content: ${String.trim(value)} / ''.`
+		)
+	}
+	if (SCHEMED_NUMBER.test(value)) {
+		return Option.some(
+			`${property} passes light-dark() something other than a colour, which browsers reject. Choose between two colours instead, such as light-dark(color-mix(…, 35%), …).`
+		)
+	}
+	if (String.startsWith(property, '--') && colourLiteral(value)) {
+		return Option.some(
+			`${property} names a new colour. Colours are tokens: declare it once in packages/components/src/web/tokens.css.`
+		)
+	}
+	return literalColour(property, value)
+		? Option.some(`${property} uses a literal colour. Use a colour role from @deslop/components/tokens.`)
+		: offScale(property, value)
+}
+
 // Each declaration of a stylesheet that is off the scale, by line.
 export function stylesheetFindings(css: string) {
 	return pipe(
 		css,
 		String.matchAll(DECLARATION),
 		Array.fromIterable,
-		Array.flatMap(found =>
-			Option.toArray(
-				pipe(
-					Option.fromUndefinedOr(found.groups?.['property']),
-					Option.flatMap(property => {
-						const value = found.groups?.['value'] ?? ''
-						const layout = layoutFinding(property, value, String.slice(css, 0, found.index))
-						if (Option.isSome(layout)) return layout
-						if (property === 'content' && SPOKEN_GLYPH.test(String.trim(value))) {
-							return Option.some(
-								`content ${String.trim(value)} is read aloud as part of its element's name. Give the glyph empty alternative text: content: ${String.trim(value)} / ''.`
-							)
-						}
-						if (SCHEMED_NUMBER.test(value)) {
-							return Option.some(
-								`${property} passes light-dark() something other than a colour, which browsers reject. Choose between two colours instead, such as light-dark(color-mix(…, 35%), …).`
-							)
-						}
-						if (String.startsWith(property, '--') && colourLiteral(value)) {
-							return Option.some(
-								`${property} names a new colour. Colours are tokens: declare it once in packages/components/src/web/tokens.css.`
-							)
-						}
-						return literalColour(property, value)
-							? Option.some(`${property} uses a literal colour. Use a colour role from @deslop/components/tokens.`)
-							: offScale(property, value)
-					}),
-					Option.map(message => ({line: pipe(css, String.slice(0, found.index), String.split('\n')).length, message}))
-				)
+		Array.flatMap(found => {
+			const property = found.groups?.['property']
+			if (Predicate.isUndefined(property)) return []
+			const before = String.slice(css, 0, found.index)
+			return Option.toArray(
+				Option.map(declarationFinding(property, found.groups?.['value'] ?? '', before), message => ({
+					line: String.split(before, '\n').length,
+					message
+				}))
 			)
-		)
+		})
 	)
 }
 

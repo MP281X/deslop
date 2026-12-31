@@ -1,6 +1,6 @@
 import {networkInterfaces} from 'node:os'
 
-import {Array, Effect, FileSystem, Option, Path, Predicate, Record, Redacted, String, flow} from 'effect'
+import {Array, Context, Effect, FileSystem, Option, Path, Predicate, Record, Redacted, String, flow} from 'effect'
 
 import {HttpClient, HttpClientRequest} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -41,4 +41,8 @@ export const asMachine = Effect.gen(function* () {
 				Option.match({onNone: () => request, onSome: found => HttpClientRequest.bearerToken(request, found)})
 			)
 		)
+})
+
+export const machineClient = Effect.gen(function* () {
+	return (yield* asMachine)(Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient))
 })

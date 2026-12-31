@@ -1,27 +1,23 @@
 import type {DateTime} from 'effect'
-import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Array, Equal, Function, Option, Predicate, Record, Struct, pipe} from 'effect'
 
-import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 
-import {shellApp} from '@deslop/runtime/client/app-shell'
-import type {AppScreen} from '@deslop/runtime/client/app-shell'
+import {screenProps, shellApp} from '@deslop/runtime/client/app-shell'
+import type {AppScreen, Session} from '@deslop/runtime/client/app-shell'
+import {isLive} from '@deslop/runtime/client/live-stream'
 import {goBack, openItem} from '@deslop/runtime/client/workspace'
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
-import {RepairChapter, saveProgress} from '#reads.ts'
-import type {Save} from '#reads.ts'
+import {RepairChapter, Save} from '#reads.ts'
 
-import type {ChapterKey} from '#chapters/contract.ts'
 import {
 	Model,
 	ReaderSize,
 	catalogued,
 	chapterToFollow,
 	followed,
-	forgetChapters,
+	initialModel,
 	isChapter,
-	live,
 	manifested,
 	newRenderer,
 	opened,
@@ -30,16 +26,13 @@ import {
 	withReader
 } from '#chapters/screen.ts'
 import {bookOf} from '#chapters/shared.ts'
-import {DropPage, WaitToRetry, nativeFile} from '#downloads/screen.ts'
-import {OpmRoute, coverOf, libraryOf, sectionOf, targetOf} from '#library/screen.ts'
-import type {SectionId} from '#library/screen.ts'
-import {Message, chapterParts, chapterSubscriptions} from '#navigation/screen.ts'
-import {denied} from '#offline/screen.ts'
+import {DropPage, Lost, WaitToRetry, askAgain, pictureLost, retried} from '#downloads/screen.ts'
+import {OpmRoute, libraryOf, sectionOf, targetOf} from '#library/screen.ts'
+import {Message, chapterParts, chapterSubscriptions, shelfReads} from '#navigation/screen.ts'
 import {
 	chapterView,
 	chaptersScreen,
 	imageOf,
-	mountedPages,
 	replaced,
 	reshaped,
 	rested,
@@ -48,241 +41,159 @@ import {
 	visibleSave
 } from '#reader/screen.ts'
 
-const SCROLL = {scroll: false} as const
 type Step = Component.Step<Model, Message, never, RepairChapter | Save>
-
-const HOME = OpmRoute.Library({params: {}, search: {}})
+type Now = {readonly props: {readonly now: DateTime.Utc; readonly session: Session}}
 
 // Reading on into another chapter moves the address there in place, so a reload opens the chapter being read.
 function follow(step: Step) {
 	const chapter = chapterToFollow(step.model)
 	const reader = Option.getOrUndefined(step.model.reader)
 	if (Predicate.isUndefined(chapter) || Predicate.isUndefined(reader)) return step
+	const search = {chapter: Option.some(chapter.number), series: Option.some(chapter.series)}
 	return step
 		.set(withReader(step.model, Struct.assign(reader, {following: [...reader.following, chapter.number]})))
-		.run(
-			Command.asNoop(
-				Router.patchSearch(
-					OpmRoute,
-					libraryOf(step.model.route),
-					{chapter: Option.some(chapter.number), series: Option.some(chapter.series)},
-					SCROLL
-				)
-			)
-		)
+		.run(Command.asNoop(Router.patchSearch(OpmRoute, libraryOf(step.model.route), search, {scroll: false})))
 }
 
-function chooseSection($: Step, id: SectionId) {
-	const route = libraryOf($.model.route)
-	if (sectionOf(route) === id && Option.isNone(route.search.chapter)) return $.model
-	return $.run(
-		Command.asNoop(
-			Router.patchSearch(
-				OpmRoute,
-				route,
-				{chapter: Option.none(), section: id === 'chapters' ? Option.none() : Option.some(id), series: Option.none()},
-				// The browser's Back goes to the section before.
-				{history: $.model.native ? 'replace' : 'push', scroll: false}
-			)
-		)
+// Tells the server once of each picture that did not come, as soon as it listens.
+function tell(step: Step) {
+	const untold = Record.filter(step.model.lost, lost => !lost.told)
+	if (!isLive(step.model.catalogue) || Record.isEmptyReadonlyRecord(untold)) return step
+	const told = Record.map(step.model.lost, lost => Lost.make(Struct.assign(lost, {told: true})))
+	return Array.reduce(Record.toEntries(untold), step.evolve({lost: told}), (next, entry) =>
+		next.run(Command.asNoop(RepairChapter.make({chapter: entry[1].chapter, src: entry[0]})))
 	)
 }
 
-// A dead picture is told once, however often it is drawn again.
-function report($: Step, chapter: ChapterKey, src: string) {
-	if (HashSet.has($.model.reported, src)) return $
-	return $.evolve({reported: HashSet.add($.model.reported, src)}).run(
-		Command.asNoop(RepairChapter.make({chapter, src}))
-	)
-}
-
-function reportPage($: Step, image: {index: number; src: string}) {
-	if (!live($.model.catalogue) || $.model.offline) return $
-	const page = chapterView($.model)?.pages[image.index]
-	if (page?.src !== image.src) return $
-	return report($, page.chapter, image.src)
-}
-
-function recordPage($: Step, model: Model) {
+function recordPage($: Now & Step, model: Model) {
 	const shown = visibleSave(model)
-	const mounted = mountedPages(shown.model)
-	const next = $.set({
-		...shown.model,
-		nativeFiles: HashMap.filter(shown.model.nativeFiles, (file, index) => mounted(index, file.src))
+	const next = $.set(shown.model)
+	return Option.match(shown.turn, {
+		onNone: () => next,
+		onSome: turn => next.run(Command.asNoop(Save.make({generation: $.props.session.generation, turn})))
 	})
-	return Option.match(shown.turn, {onNone: () => next, onSome: turn => next.run(saveProgress(model, turn))})
 }
 
-function arrangement(model: Model, now: DateTime.Utc) {
-	const screen = chaptersScreen(model, now)
-	return {ids: Array.map(screen.shelf.rows, Struct.get('id')), waiting: screen.waiting}
+// A picture that just failed is told of, and asked for again after a while if it has tries left.
+function lose($: Now & Step, model: Model, src: string) {
+	const step = tell(recordPage($, model))
+	return pipe(
+		Record.get(model.lost, src),
+		Option.filter(lost => lost.state === 'waits' && model.lost !== $.model.lost),
+		Option.match({
+			onNone: () => step,
+			onSome: lost =>
+				step.run(
+					Command.map(WaitToRetry.make({times: lost.times}), () => Message.PictureRetry({src, times: lost.times}))
+				)
+		})
+	)
 }
 
 // A saved copy is drawn before the server answers. What the answer moves in it, such as a new chapter or one read on another device, fades to its place on the web, as the browser does a layout change.
-function rearranged($: Step, model: Model, now: DateTime.Utc) {
-	const step = $.set(model)
-	if (isChapter(model.route)) return step
-	const before = arrangement($.model, now)
-	return before.waiting || Equal.equals(before, arrangement(model, now)) ? step : step.viewTransition(['design-layout'])
+function rearranged($: Now & Step, step: Step) {
+	const [before, after] = Array.map([$.model, step.model], model =>
+		Array.map(chaptersScreen(model, $.props.now).shelf.rows, Struct.get('id'))
+	)
+	return isChapter(step.model.route) || Option.isNone(shelfReads($.model).shown) || Equal.equals(before, after)
+		? step
+		: step.viewTransition(['design-layout'])
 }
 
 const Screen = Component.define({
 	message: Message,
 	model: Model,
 	name: 'Opm',
-	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: OpmRoute}),
+	props: screenProps(OpmRoute),
 	restore: false
 }).make({
-	init: $ => Model.make({reader: readerFor($.props.route), route: $.props.route}),
-	parts: chapterParts,
-	subscriptions: state => chapterSubscriptions(state.model),
+	init: $ => initialModel($.props.route),
+	parts: (p, model) => chapterParts(p, model, p.props.now),
+	subscriptions: $ => chapterSubscriptions($.model),
 	update: {
-		Account: ($, next) => {
-			const model = {
-				...$.model,
-				account: next.result,
-				generation: next.generation,
-				native: next.native,
-				offline: next.offline
-			}
-			if (denied(next.result)) return $.set(forgetChapters(model))
-			return $.set(model)
-		},
 		// Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
-		Back: $ => $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()})),
-		Catalogue: ($, next) => {
-			const step = rearranged($, catalogued($.model, next.catalogue), $.props.now)
-			// It can say that the page shown is gone, which is all a turn to it waited for.
-			return recordPage(step, step.model)
+		Back: $ => {
+			const search = {...libraryOf($.model.route).search, chapter: Option.none(), series: Option.none()}
+			const list = OpmRoute.Library({params: {}, search})
+			return $.evolve({behind: []}).run(goBack($.model.behind, route => !isChapter(route), list))
 		},
-		Chosen: ($, next) => chooseSection($, next.id),
-		CoverFailed: ($, next) => {
-			// Only the cover the row shows now is repaired; a late error from a replaced source is not.
-			if (!Option.contains(coverOf($.model.library, next.id), next.src)) return $.model
-			if (next.gone) {
-				const told = report($.evolve({gone: HashSet.add($.model.gone, next.src)}), next.id, next.src)
-				return recordPage(told, told.model)
-			}
-			const failed = $.evolve({failed: HashSet.add($.model.failed, next.src)})
-			// Out of reach, every cover not kept fails, and none of them is broken.
-			if (!live($.model.catalogue)) return failed
-			const attempt = pipe(
-				HashMap.get($.model.coverRetries, next.src),
-				Option.getOrElse(Function.constant(0)),
-				Number.increment
-			)
-			return report(
-				failed.evolve({coverRetries: HashMap.set($.model.coverRetries, next.src, attempt)}),
-				next.id,
-				next.src
-			).run(Command.map(WaitToRetry.make({attempt}), () => Message.PictureRetry({src: next.src})))
+		// It can say that the page shown is gone, which is all a turn to it waited for.
+		Catalogue: ($, next) => tell(rearranged($, recordPage($, catalogued($.model, next.result)))),
+		// The browser's Back goes to the section before.
+		Choose: ($, next) => {
+			const route = libraryOf($.model.route)
+			if (sectionOf(route) === next.section && !isChapter(route)) return $
+			const section = next.section === 'chapters' ? Option.none() : Option.some(next.section)
+			const search = {chapter: Option.none(), section, series: Option.none()}
+			return $.run(Command.asNoop(Router.patchSearch(OpmRoute, route, search, {history: 'push', scroll: false})))
 		},
-		Image: ($, message) => {
-			const file = Option.flatMap(nativeFile($.model, message.index, message.src), Struct.get('uri'))
-			if (message.renderer !== $.model.renderer || !Equal.equals(message.uri, file)) {
-				return $.model
-			}
-			const loaded = imageOf($.model, message)
-			if (loaded === $.model) return $.model
-			const model =
-				bookOf(loaded.readerSize) && !Equal.equals(loaded.widePages, $.model.widePages)
-					? reshaped($.model, loaded)
-					: loaded
-			const step = message.aspect <= 0 ? reportPage($.set(model), message) : $.set(model)
-			return Option.match(message.aspect > 0 ? Option.none() : message.uri, {
-				onNone: () => recordPage(step, step.model),
-				// A file that did not decode is dropped and downloaded again, a little later each time.
-				onSome: uri =>
-					recordPage(step.run(DropPage.make({uri})), {
-						...step.model,
-						attempts: HashMap.modifyAt(model.attempts, message.index, count =>
-							pipe(count, Option.getOrElse(Function.constant(0)), Number.increment, Option.some)
-						),
-						nativeFiles: HashMap.remove(model.nativeFiles, message.index)
-					})
-			})
+		CoverLost: ($, cover) => lose($, pictureLost($.model, cover), cover.src),
+		Image: ($, image) => {
+			const file = Record.get($.model.nativeFiles, image.src)
+			if (image.renderer !== $.model.renderer || !Equal.equals(image.uri, file)) return $
+			const model = imageOf($.model, image)
+			if (image.aspect > 0) return recordPage($, reshaped($.model, model))
+			const step = lose($, {...model, nativeFiles: Record.remove(model.nativeFiles, image.src)}, image.src)
+			// A file that did not decode is dropped, to be downloaded again.
+			return Option.match(image.uri, {onNone: () => step, onSome: uri => step.run(DropPage.make({uri}))})
 		},
+		Looked: ($, next) => $.set({...askAgain($.model, Function.constTrue), native: next.native}),
 		Manifest: ($, next) => {
 			const model = manifested($.model, next.key, next.result)
 			const fresh = repaired(model, next.result)
 			if (fresh !== model) return $.set(fresh)
 			// A pager waiting at the edge turns into the chapter's first page once its pages come.
-			const before = Option.match($.model.reader, {onNone: Array.empty, onSome: reader => reader.strip})
-			if (Option.exists(model.reader, reader => reader.edge && reader.strip.length > before.length)) {
-				return follow(recordPage($, rested(model, Number.sumAll(Array.map(before, chapter => chapter.pages.length)))))
-			}
-			return $.set(model)
+			const end = chapterView($.model)?.pages.length ?? 0
+			return (chapterView(model)?.pages.length ?? 0) > end && Option.exists(model.reader, Struct.get('edge'))
+				? follow(recordPage($, rested(model, end)))
+				: $.set(model)
 		},
-		PageFile: ($, next) => {
-			if (next.renderer !== $.model.renderer || !mountedPages($.model)(next.index, next.src)) return $.model
-			// A page that did not download stays in the window: its stream asks again by itself, unless it is gone. A new file is decoded afresh.
-			const step = $.evolve({
-				failed: Option.isSome(next.uri) ? HashSet.remove($.model.failed, next.src) : $.model.failed,
-				gone: next.refused ? HashSet.add($.model.gone, next.src) : $.model.gone,
-				nativeFiles: HashMap.set($.model.nativeFiles, next.index, next)
+		Open: ($, next) => {
+			const search = {chapter: Option.some(next.chapter.number), series: Option.some(next.chapter.series)}
+			return $.run(openItem(libraryOf($.model.route), isChapter, search))
+		},
+		PageFile: ($, page) => {
+			// A pager built since asks for its own pages.
+			if (page.renderer !== $.model.renderer) return $
+			return Option.match(page.uri, {
+				onNone: () => lose($, imageOf($.model, {...page, aspect: 0}), page.src),
+				onSome: uri => $.evolve({nativeFiles: Record.set($.model.nativeFiles, page.src, uri)})
 			})
-			const told = next.refused ? reportPage(step, next) : step
-			return recordPage(told, told.model)
 		},
-		// A cover or web page that failed draws again from a fresh request.
-		PictureRetry: ($, next) => {
-			if (!HashSet.has($.model.failed, next.src)) return $.model
-			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
-		},
-		Progress: ($, next) => {
-			const model = {...$.model, progress: next.progress}
-			if (denied(next.progress)) return $.set(forgetChapters(model))
-			return rearranged($, opened(model), $.props.now)
-		},
-		ReaderLayout: ($, next) => {
-			if (next.size.width <= 0 || next.size.height <= 0 || Equal.equals($.model.readerSize, next.size)) return $.model
-			const resized = {...$.model, readerSize: next.size}
-			if (
-				bookOf($.model.readerSize) !== bookOf(next.size) ||
-				($.model.readerSize.width > 0 && Math.abs($.model.readerSize.width - next.size.width) > 1)
-			) {
-				return recordPage($, replaced(resized))
-			}
-			return $.set(resized)
-		},
-		Route: ($, next) => {
+		PictureRetry: ($, next) => $.set(retried($.model, next)),
+		Place: ($, place) => {
 			const previous = targetOf($.model.route)
-			const target = targetOf(next.route)
-			const moved = followed($.model, next.route)
-			if (Option.isSome(moved)) return $.evolve({reader: moved, route: next.route})
-			if (Equal.equals(previous, target)) {
-				return $.evolve({route: next.route})
-			}
-			return $.set({
-				...newRenderer($.model),
-				hasListBehind: Predicate.isNotUndefined(target) && (Predicate.isUndefined(previous) || $.model.hasListBehind),
-				manifest: AsyncResult.initial(),
-				nextManifest: AsyncResult.initial(),
-				reader: readerFor(next.route),
+			const target = targetOf(place.route)
+			const moved = followed($.model, place.route)
+			if (Option.isSome(moved)) return $.evolve({...place, reader: moved})
+			if (Equal.equals(previous, target)) return $.evolve(place)
+			const model = opened({
+				...newRenderer(askAgain($.model, lost => Equal.equals(lost.chapter, target))),
+				...place,
+				reader: readerFor(place.route),
 				// The web measures each reader as it opens; the iPhone knows its screen's size at any time.
-				readerSize: $.model.native ? $.model.readerSize : ReaderSize.make({}),
-				reported: HashSet.empty(),
-				route: next.route
-			}).viewTransition([Predicate.isUndefined(previous) ? 'design-detail-in' : 'design-page'])
-		},
-		Searched: ($, next) => ($.model.query === next.query ? $.model : $.evolve({query: next.query})),
-		Select: ($, next) => {
-			const route = libraryOf($.model.route)
-			return Option.match(next.chapter, {
-				onNone: () => $.model,
-				onSome: chapter =>
-					$.run(openItem(route, isChapter, {chapter: Option.some(chapter.number), series: Option.some(chapter.series)}))
+				readerSize: $.model.native ? $.model.readerSize : ReaderSize.make({})
 			})
+			return $.set(model).viewTransition([Predicate.isUndefined(previous) ? 'design-detail-in' : 'design-page'])
 		},
+		Progress: ($, next) => rearranged($, $.set(opened({...$.model, progress: next.result}))),
+		ReaderLayout: ($, next) => {
+			if (next.size.width <= 0 || next.size.height <= 0 || Equal.equals($.model.readerSize, next.size)) return $
+			const resized = {...$.model, readerSize: next.size}
+			return bookOf($.model.readerSize) !== bookOf(next.size) ||
+				($.model.readerSize.width > 0 && Math.abs($.model.readerSize.width - next.size.width) > 1)
+				? recordPage($, replaced(resized))
+				: $.set(resized)
+		},
+		Search: ($, next) => $.evolve({query: next.query}),
 		Settled: $ => recordPage($, settled($.model)),
 		Turned: ($, next) => {
 			const model = settleTurn($.model, next)
-			if (model === $.model) return $.model
-			return follow(recordPage($, model))
+			return model === $.model ? $ : follow(recordPage($, model))
 		}
 	}
 })
 
 export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
-export const OpmApp = shellApp({name: 'OPM', props: Schema.Struct({route: OpmRoute}), screen: Screen})
+export const OpmApp = shellApp({name: 'OPM', route: OpmRoute, screen: Screen})

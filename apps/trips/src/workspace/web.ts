@@ -22,16 +22,15 @@ export function TripsPage(h: WebHost, screen: TripsScreen) {
 				app: 'trips',
 				list: {
 					// Its place is kept while nobody knows yet, so the bar never moves.
-					aside:
-						(screen.past.any || screen.past.shown || Equal.equals(screen.listRead, LOADING)) && pastButton(h, screen),
+					aside: (screen.past.any || screen.past.shown || Equal.equals(screen.read, LOADING)) && pastButton(h, screen),
 					content: () => linesPage(h, screen),
-					read: screen.listRead,
+					read: screen.read,
 					title: screen.past.shown ? 'Past trips' : 'Trips',
 					waiting: () => LineBones(h)
 				},
 				name: 'Trips',
 				notice: Option.getOrUndefined(screen.notice),
-				retry: screen.reload
+				retry: screen.retry
 			}),
 			openedTicket(h, screen),
 			Question(h, screen.question),

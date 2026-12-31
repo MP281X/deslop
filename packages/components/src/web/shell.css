@@ -173,11 +173,6 @@
 	overscroll-behavior-x: contain;
 }
 
-/* With no search after it, it stands at the end, a warning before it. */
-.ui-bar:not(:has(.ui-search)) :not(.ui-bar-notice) + .ui-bar-filters {
-	margin-inline-start: auto;
-}
-
 /* While filters are left past the edge, a chevron stands over the one it cuts and says so; where nothing scrolls it never shows. */
 .ui-bar-filters::after {
 	content: '›' / '';
@@ -283,14 +278,12 @@
 		width: 1px;
 		opacity: 0;
 	}
-}
-@media (hover: hover) {
-	.ui-bar > .ui-bar-end > .ui-search:hover:not(:focus-within, :has(> input:not(:placeholder-shown))) {
-		background: var(--press);
+	@media (hover: hover) {
+		&:hover {
+			background: var(--press);
+		}
 	}
-}
-@media (hover: none) {
-	.ui-bar > .ui-bar-end > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
+	@media (hover: none) {
 		width: var(--touch);
 	}
 }
@@ -304,7 +297,7 @@
 	position-try-fallbacks: none;
 }
 
-.ui-menu-account > span {
+.ui-menu-account > span:not(.ui-mark) {
 	display: flex;
 	flex-direction: column;
 }
@@ -334,6 +327,12 @@
 		gap: 4px;
 		padding-inline-end: 4px;
 	}
+	/* On a phone there is no hover title. A long name can be read by sliding it sideways. */
+	.ui-crumb > span:not(.ui-mark) {
+		overflow-x: auto;
+		scrollbar-width: none;
+		text-overflow: clip;
+	}
 	.ui-home[href] > :last-child {
 		display: none;
 	}
@@ -349,7 +348,7 @@
 		grid-template-columns: minmax(136px, 1fr) minmax(0, max-content);
 	}
 	/* On the narrowest phones, or in large text, the page's name stands without its mark, and what narrows it scrolls. */
-	@media (width < 22.5rem) {
+	@media (width < 25rem) {
 		.ui-crumb:has(~ .ui-bar-filters) {
 			min-width: 4.5rem;
 			padding-inline-end: 0;

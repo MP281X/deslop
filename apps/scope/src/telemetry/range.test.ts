@@ -2,13 +2,11 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, DateTime, Duration, Option, String, Struct} from 'effect'
 
-import {AppName, TraceId} from './contract.ts'
+import {AppName, QuarterRuns, TraceId} from './contract.ts'
+import {usesOf, usualBefore} from './quarters.ts'
 import {foundOperations} from './range.ts'
-import {countedRuns, hourlyUses, talliesOf, usesOf} from './runs.ts'
+import {countedRuns, talliesOf} from './runs.ts'
 import type {RunColumns} from './runs.ts'
-
-// The whole range has settled.
-const SETTLED = {cutoff: 0, until: Infinity}
 
 function passed(id: number, start: number, ms: number) {
 	return {failed: 0, id, ms, start}
@@ -21,7 +19,6 @@ function broke(id: number, start: number, ms: number) {
 function columnsOf(app: string, name: string, runs: readonly ReturnType<typeof passed>[]) {
 	return {
 		app: AppName.make(app),
-		at: 0,
 		duration: Array.map(runs, Struct.get('ms')),
 		failed: Array.map(runs, Struct.get('failed')),
 		id: Array.map(runs, Struct.get('id')),
@@ -32,7 +29,7 @@ function columnsOf(app: string, name: string, runs: readonly ReturnType<typeof p
 }
 
 function countedOf(runs: readonly RunColumns[]) {
-	return Array.map(talliesOf(runs, SETTLED), found => countedRuns(found.key, found.tally))
+	return Array.map(talliesOf(runs), found => countedRuns(found.key, found.tally))
 }
 
 function detail(arrival: number, broken: Option.Option<string> = Option.none()) {
@@ -45,7 +42,7 @@ function detail(arrival: number, broken: Option.Option<string> = Option.none()) 
 	}
 }
 
-it('adds an operation up across slots as if it were read at once', () => {
+it('adds an operation up across stretches as if it were read at once', () => {
 	const early = [broke(1, 10, 40), passed(2, 20, 10)]
 	const late = [passed(3, 1000, 30), broke(4, 1010, 20)]
 	const [together] = countedOf([columnsOf('stash', 'read', [...early, ...late])])
@@ -75,32 +72,37 @@ it('answers a tool with each operation’s slowest run and its newest failure in
 	)
 })
 
-it('counts what ran since the moment asked, wherever that falls in a slot, by the middle run of all', () => {
-	const slots = [
-		columnsOf('stash', 'read', [passed(1, 10, 9000), passed(2, 20, 100), passed(3, 30, 100), passed(4, 40, 10_000)]),
-		columnsOf('stash', 'read', [passed(5, 50, 10_000), passed(6, 60, 10_000)])
-	]
+// One quarter of an hour of `read` in Stash.
+function quarter(at: number, fine: readonly number[], failed: readonly number[] = []) {
+	return QuarterRuns.make({
+		app: AppName.make('stash'),
+		failed,
+		name: 'read',
+		passed: fine,
+		passes: fine.length,
+		quarter: at,
+		runs: fine.length + failed.length,
+		runtime: 'server'
+	})
+}
+
+it('adds the quarters of an hour up, by the middle run of all, passed or failed', () => {
 	assert.deepStrictEqual(
-		Array.map(usesOf(slots, {...SETTLED, cutoff: 20}), use => [use.runs, Duration.toMillis(use.typicalMs)]),
-		[[5, 10_000]]
+		Array.map(usesOf([quarter(10, [100, 9000]), quarter(13, [100], [100, 10_000])]), use => [
+			use.runs,
+			Duration.toMillis(use.typicalMs)
+		]),
+		[[5, 100]]
 	)
-	assert.deepStrictEqual(Array.map(usesOf(slots, {...SETTLED, cutoff: 20, until: 50}), Struct.get('runs')), [3])
 })
 
-it('counts a run of the last day in one hour alone, wherever the day begins in a slot', () => {
-	const minute = 60_000
-	const slot = 20 * minute
-	const day = {cutoff: 5 * minute, until: Infinity}
-	const runs = Array.map([10, 65, 1390, 1500], (start, id) => ({
-		...columnsOf('stash', 'read', [passed(id, start * minute, 1)]),
-		at: Math.floor((start * minute) / slot)
-	}))
+it('takes what an operation usually takes from its newest hundred passing runs, and from no fewer than five', () => {
+	assert.deepStrictEqual(usualBefore([Array.range(1, 100), [5000]]), Option.some(Duration.millis(75)))
 	assert.deepStrictEqual(
-		Array.map(hourlyUses(runs, day, slot), use => [use.at, use.runs]),
-		[
-			[0, 1],
-			[1, 1],
-			[23, 2]
-		]
+		usualBefore([
+			[1, 2],
+			[3, 4]
+		]),
+		Option.none()
 	)
 })

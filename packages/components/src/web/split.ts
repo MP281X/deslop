@@ -1,11 +1,13 @@
 import './system.css'
 
-import {Effect, Option, Predicate} from 'effect'
+import {Effect, MutableRef, Option, Predicate} from 'effect'
 
-import {Component, Mount} from 'effect/ui'
+import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {focusStop} from './focus.ts'
+import {isCovered} from './layout.ts'
 import {LEAVE} from './menu.ts'
 import {ListPlace} from './place.ts'
 
@@ -18,43 +20,45 @@ export function rowOf(opened: HTMLElement) {
 
 // Over a phone's whole page the open item takes the focus, and gives it back to its row once it is gone, unless it went elsewhere. ⌘V pastes into it wherever the focus is, unless a menu or a sheet over it takes the key.
 const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
+	const folded = MutableRef.make(false)
 	// Folded while its row held the focus, it takes that over as the list goes under it.
 	function hold() {
-		if (getComputedStyle(node).position !== 'absolute' || node.contains(document.activeElement)) return
-		if (document.activeElement === document.body || node.parentElement?.contains(document.activeElement) === true) {
+		const over = getComputedStyle(node).position === 'absolute'
+		if (MutableRef.getAndSet(folded, over) === over) return
+		if (!over) {
+			if (node.matches(':focus')) {
+				node.parentElement?.querySelector<HTMLElement>(rowOf(node))?.focus({preventScroll: true})
+			}
+		} else if (
+			!node.contains(document.activeElement) &&
+			(document.activeElement === document.body || node.parentElement?.contains(document.activeElement) === true)
+		) {
 			node.focus({preventScroll: true})
 		}
 	}
-	function paste(event: ClipboardEvent) {
-		if (Predicate.isNotNull(document.querySelector('dialog:modal, :popover-open'))) return
-		if (event.target instanceof Node && node.contains(event.target)) return
-		node.dispatchEvent(new ClipboardEvent('paste', {clipboardData: event.clipboardData}))
-	}
-	return Effect.as(
-		Effect.acquireUseRelease(
-			Effect.sync(() => {
-				hold()
-				document.addEventListener('paste', paste)
-				addEventListener('resize', hold)
-			}),
-			() => Effect.never,
-			Effect.fnUntraced(function* () {
-				document.removeEventListener('paste', paste)
-				removeEventListener('resize', hold)
-				yield* Effect.yieldNow
-				if (document.activeElement?.matches('body, [data-opened], [data-home]') !== true) return
-				// Its own row in what holds it, else the row of what opened in its place, which Safari never focuses on a click, else its own in the list.
-				const opened = document.querySelector<HTMLElement>('[data-open] > [data-opened]') ?? node
-				const row =
-					opened.querySelector<HTMLElement>(rowOf(node)) ??
-					document.querySelector<HTMLElement>(rowOf(opened)) ??
-					document.querySelector<HTMLElement>(rowOf(node))
-				row?.focus({preventScroll: true})
-				row?.scrollIntoView({block: 'nearest'})
-			})
-		),
-		Component.noop
-	)
+	return Effect.callback<never>((_resume, signal) => {
+		hold()
+		document.addEventListener(
+			'paste',
+			event => {
+				if (isCovered() || (event.target instanceof Node && node.contains(event.target))) return
+				node.dispatchEvent(new ClipboardEvent('paste', {clipboardData: event.clipboardData}))
+			},
+			{signal}
+		)
+		addEventListener('resize', hold, {signal})
+		return Effect.gen(function* () {
+			yield* Effect.yieldNow
+			if (document.activeElement?.matches('body, [data-opened], [data-home]') !== true) return
+			// Its own row in what holds it, else the row of what opened in its place, which Safari never focuses on a click, else its own in the list.
+			const opened = document.querySelector<HTMLElement>('[data-open] > [data-opened]') ?? node
+			const row =
+				opened.querySelector<HTMLElement>(rowOf(node)) ??
+				document.querySelector<HTMLElement>(rowOf(opened)) ??
+				document.querySelector<HTMLElement>(rowOf(node))
+			if (Predicate.isNotNull(row)) focusStop(row)
+		})
+	})
 })
 
 // A page as a list of rows (`web/row`, each a `data-row-link`) beside the item open in it. On a phone the list fills the page and the open one lies over it, so Back returns to the same row and scroll.

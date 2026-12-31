@@ -15,6 +15,7 @@ it.effect(
 		const stalling = HttpClient.make((request, _url, signal) =>
 			Effect.gen(function* () {
 				yield* Ref.update(signals, Array.append(signal))
+				// oxlint-disable-next-line no-restricted-properties -- A stand-in for another program's server.
 				return HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.stream(Stream.never)))
 			})
 		)

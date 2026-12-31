@@ -8,6 +8,7 @@ import {
 	ConfigProvider,
 	Context,
 	Effect,
+	Fiber,
 	Function,
 	Layer,
 	Logger,
@@ -17,6 +18,7 @@ import {
 	Runtime,
 	Schedule,
 	Schema,
+	Scope,
 	Stdio,
 	Stream,
 	String,
@@ -24,7 +26,7 @@ import {
 } from 'effect'
 
 import {Command, Flag} from 'effect/cli'
-import {HttpRouter, HttpServer, HttpServerRequest} from 'effect/http'
+import {HttpRouter, HttpServer, HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {Reactivity} from 'effect/reactivity'
 import {SqlClient} from 'effect/sql'
 
@@ -174,8 +176,8 @@ function server<A, E, S, E2>(app: AppOptions<A, E, S, E2>) {
 		layerAppRouter
 	)
 	const callers: Layer.Layer<Callers, E2, Ground> = app.callers ?? Callers.layer
-	const base = Layer.mergeAll(layerServerProtocol, layerTelemetry({receiver: app.receiver === true})).pipe(
-		Layer.provideMerge(layerNodeHttpServer(frames)),
+	const base = layerNodeHttpServer(frames).pipe(
+		Layer.provideMerge(Layer.merge(layerServerProtocol, layerTelemetry({receiver: app.receiver === true}))),
 		Layer.provideMerge(Layer.succeed(OpenTo, app.access)),
 		Layer.provideMerge(layerPlatform)
 	)
@@ -199,38 +201,56 @@ function server<A, E, S, E2>(app: AppOptions<A, E, S, E2>) {
 			Effect.provideServiceEffect(Layer.CurrentMemoMap, Layer.makeMemoMap)
 		)
 	}
-	const serving = Layer.unwrap(
-		Effect.gen(function* () {
-			const directory = yield* dataDirectory
-			const everyone = app.access !== 'user' || app.everyone === true
-			// Its database alone: with this fiber's scope a closed socket would never end its calls.
-			const own = Context.pick(
-				SqliteClient.SqliteClient,
-				SqlClient.SqlClient,
-				Reactivity.Reactivity
-			)(yield* Effect.context<Layer.Success<ReturnType<typeof layerDataStore>>>())
-			const first = yield* copyOf({directory, everyone, person: Option.none()}, Layer.succeedContext(own))
-			// Without a domain nobody signs in, and every caller is the admin.
-			const answer = yield* everyone || Option.isNone((yield* Origins).domain)
-				? Effect.succeed(Function.constant(first))
-				: openCopies({directory, first, open: owner => copyOf(owner, layerDataStore(owner.directory))})
-			return pipe(
-				HttpServerRequest.HttpServerRequest,
-				Effect.flatMap(request => answer(request.headers)),
-				HttpServer.serve(serverMiddleware),
-				HttpServer.withLogAddress
-			)
-		})
+	const prepare = Effect.gen(function* () {
+		const directory = yield* dataDirectory
+		const everyone = app.access !== 'user' || app.everyone === true
+		// Its database alone: with this fiber's scope a closed socket would never end its calls.
+		const own = Context.pick(
+			SqliteClient.SqliteClient,
+			SqlClient.SqlClient,
+			Reactivity.Reactivity
+		)(yield* Effect.context<Layer.Success<ReturnType<typeof layerDataStore>>>())
+		const first = yield* copyOf({directory, everyone, person: Option.none()}, Layer.succeedContext(own))
+		// Without a domain nobody signs in, and every caller is the admin.
+		const answer = yield* everyone || Option.isNone((yield* Origins).domain)
+			? Effect.succeed(Function.constant(first))
+			: openCopies({directory, first, open: owner => copyOf(owner, layerDataStore(owner.directory))})
+		return {handle: Effect.flatMap(HttpServerRequest.HttpServerRequest, request => answer(request.headers))}
+	})
+	const services = (app.shared ?? Layer.empty).pipe(
+		Layer.provideMerge(Layer.merge(callers, Phones.layer)),
+		Layer.provideMerge(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore)))
 	)
-	return layerHeldOpen(serving).pipe(
-		Layer.provide(app.shared ?? Layer.empty),
-		Layer.provide(Layer.merge(callers, Phones.layer)),
-		Layer.provide(app.store === false ? layerMemoryStore : Layer.unwrap(Effect.map(dataDirectory, layerDataStore))),
-		Layer.build,
-		starting,
-		Layer.effectContext,
-		Layer.provide(base)
-	)
+	// Once the port is open, a first visit waits for the real page instead of getting a plain 503 during startup.
+	return Effect.gen(function* () {
+		// Stop taking requests before releasing the resources they use.
+		const scope = yield* Scope.fork(yield* Effect.scope)
+		const ready = yield* Layer.build(services).pipe(
+			Effect.flatMap(context =>
+				prepare.pipe(
+					Effect.provideContext(context),
+					Effect.map(page => Effect.provideContext(page.handle, context))
+				)
+			),
+			Scope.provide(scope),
+			Effect.forkScoped
+		)
+		// Only a startup that actually failed gets the retryable status. The server itself still fails below.
+		yield* ready.pipe(
+			Fiber.join,
+			Effect.interruptible,
+			Effect.matchCauseEffect({
+				onFailure: () =>
+					Effect.succeed(
+						HttpServerResponse.empty({headers: {'cache-control': 'no-store', 'retry-after': '1'}, status: 503})
+					),
+				onSuccess: Function.identity
+			}),
+			HttpServer.serveEffect(serverMiddleware)
+		)
+		yield* ready.pipe(Fiber.join, Effect.asVoid)
+		yield* HttpServer.logAddress
+	}).pipe(starting, Layer.effectDiscard, layerHeldOpen, Layer.provide(base))
 }
 
 function output(text: string) {

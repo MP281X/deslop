@@ -1,4 +1,4 @@
-import {Array, Boolean, Function, Number, Option, Order, Record, Schema, String, pipe} from 'effect'
+import {Array, Function, Iterable, Number, Option, Order, Predicate, Record, Schema, String, pipe} from 'effect'
 
 // One square is a quarter of an hour, four under each other to a column.
 export const QUARTER_MS = 15 * 60_000
@@ -54,6 +54,10 @@ export function weekFrom(last: number) {
 	return last - (last % HOUR_QUARTERS) + HOUR_QUARTERS - WEEK_QUARTERS
 }
 
+function lengthOf(rows: Squares['rows']) {
+	return pipe(Record.values(rows), Array.map(String.length), Array.reduce(0, Number.max))
+}
+
 // The last week of each thing a screen watches, a square to a quarter of an hour: one character each, by its id, the oldest first.
 export class Squares extends Schema.Class<Squares, {readonly brand: unique symbol}>('components/Squares')({
 	// The quarter the first square stands for, counted from 1970.
@@ -68,7 +72,7 @@ export class Squares extends Schema.Class<Squares, {readonly brand: unique symbo
 	static days(squares: Squares) {
 		return pipe(
 			Record.values(squares.rows),
-			Array.map(cells => Array.findFirstIndex(Array.fromIterable(cells), cell => cell !== UNMEASURED)),
+			Array.map(cells => Array.findFirstIndex(cells, cell => cell !== UNMEASURED)),
 			Array.getSomes,
 			Array.reduce(Number.decrement(WEEK_QUARTERS), Number.min),
 			oldest => WEEK_DAYS - Math.floor(oldest / DAY_QUARTERS)
@@ -77,42 +81,30 @@ export class Squares extends Schema.Class<Squares, {readonly brand: unique symbo
 
 	// The squares from the oldest one on that is not as it was sent; the whole week when nothing was. What a screen watches stays the same while its server runs.
 	static since(sent: Option.Option<Squares>, now: Squares) {
-		return Option.match(sent, {
-			onNone: Function.constant(now),
-			onSome: before => {
-				const moved = now.from - before.from
-				const rows = Record.toEntries(now.rows)
-				const length = pipe(
-					rows,
-					Array.map(row => row[1].length),
-					Array.reduce(0, Number.max)
-				)
-				const at = pipe(
-					Array.makeBy(length, index =>
-						Array.every(rows, row => row[1][index] === before.rows[row[0]]?.[index + moved])
-					),
-					Array.findFirstIndex(Boolean.not),
-					Option.getOrElse(Function.constant(length))
-				)
-				return Squares.make({from: now.from + at, rows: Record.map(now.rows, String.slice(at))})
-			}
-		})
+		const before = Option.getOrUndefined(sent)
+		if (Predicate.isUndefined(before)) return now
+		const moved = now.from - before.from
+		const rows = Record.toEntries(now.rows)
+		const length = lengthOf(now.rows)
+		const at = pipe(
+			Iterable.range(0, length),
+			Array.findFirst(index => Array.some(rows, row => row[1][index] !== before.rows[row[0]]?.[index + moved])),
+			Option.getOrElse(Function.constant(length))
+		)
+		return Squares.make({from: now.from + at, rows: Record.map(now.rows, String.slice(at))})
 	}
 
 	// The week after what came since is laid over what was known.
 	static joined(known: Option.Option<Squares>, next: Squares) {
-		return Option.match(known, {
-			onNone: Function.constant(next),
-			onSome: before => {
-				const rows = Record.map(
-					next.rows,
-					(cells, id) => `${String.slice(before.rows[id] ?? '', 0, next.from - before.from)}${cells}`
-				)
-				const length = pipe(Record.values(rows), Array.map(String.length), Array.reduce(0, Number.max))
-				const from = weekFrom(before.from + Number.decrement(length))
-				return Squares.make({from, rows: Record.map(rows, String.slice(from - before.from))})
-			}
-		})
+		const before = Option.getOrUndefined(known)
+		if (Predicate.isUndefined(before)) return next
+		const rows = Record.map(
+			next.rows,
+			(cells, id) => `${String.slice(before.rows[id] ?? '', 0, next.from - before.from)}${cells}`
+		)
+		const length = lengthOf(rows)
+		const from = weekFrom(before.from + Number.decrement(length))
+		return Squares.make({from, rows: Record.map(rows, String.slice(from - before.from))})
 	}
 }
 
