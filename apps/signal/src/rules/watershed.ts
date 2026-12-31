@@ -6,7 +6,7 @@ import {exactHypot} from './exact.ts'
 import {climateAt} from './climate.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, ease, forRange, larger, lerp, smaller, smooth} from './math.ts'
-import {REALM, covers, holdings, quarter, shape} from './quarter.ts'
+import {REALM, covers, quarter, shape} from './quarter.ts'
 import type {Quarter} from './quarter.ts'
 import {shelfAt, streamAt} from './splitwater.ts'
 import {Vec} from './vector.ts'
@@ -423,20 +423,19 @@ export class Watershed {
 		this.districts[key] = {i, j, site}
 		return site
 	}
-	private readonly realms = new Map<number, {readonly fields: ReturnType<typeof holdings>; readonly q: Quarter} | undefined>()
+	private readonly realms = new Map<number, Quarter | undefined>()
 	quarterAt(x: number, z: number) {
 		const i = Math.floor(x / REALM)
 		const j = Math.floor(z / REALM)
 		const key = fieldKey(i, j)
 		if (this.realms.has(key)) return this.realms.get(key)
-		const q = quarter(i, j, this.seed)
-		const fresh = q ? {fields: holdings(q), q} : undefined
+		const fresh = quarter(i, j, this.seed, (u, v) => this.raw(Math.floor(u / PITCH), Math.floor(v / PITCH)).bed)
 		this.realms.set(key, fresh)
 		return fresh
 	}
 	reserved(x: number, z: number, margin: number) {
 		const place = this.quarterAt(x, z)
-		return place ? covers(place.q, x, z, margin) : false
+		return place ? covers(place, x, z, margin) : false
 	}
 	raw(i: number, j: number) {
 		return sample(i, j, this.seed, this.shore, this.gorgeAt(i * PITCH, j * PITCH))
@@ -560,7 +559,7 @@ export class Watershed {
 			const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
 			if (radius < 20) fresh.bed = lerp(site.y, fresh.bed, smooth(radius, 14, 20))
 		}
-		if (place) shape(place.q, x, z, fresh, survey(x, z, this.seed).axis)
+		if (place) shape(place, x, z, fresh, survey(x, z, this.seed).axis)
 		this.samples[key] = fresh
 		return fresh
 	}

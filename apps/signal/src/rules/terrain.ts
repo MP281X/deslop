@@ -23,6 +23,8 @@ export const CELL = 0.5
 export const DROP = 4.5
 const PAIRS = Array.makeBy(16, i => i * 2)
 const STEPS = Array.range(0, 7)
+// A tower's storeys under its roof, a cellar's worth to spare. Most ground has one and the search ends there.
+const STACK = Array.range(0, 12)
 const SIDES = Array.makeBy(12, () => new Vec())
 const OUT = new Way()
 const CUT = new Cut()
@@ -161,8 +163,8 @@ export function floors(grid: Terrain, i: number, j: number) {
 	const walls = land.near(x, z, 0.46)
 	const top = MutableRef.make(1e5)
 	const sorted = Array.reverse(
-		Array.flatMap(STEPS, n => {
-			if (n === 7 || top.current === -Infinity) return []
+		Array.flatMap(STACK, () => {
+			if (top.current === -Infinity) return []
 			const y = land.floor(x, z, top.current)
 			if (Math.abs(y) >= 9e4 || y < land.water(x, z) - 0.85) {
 				top.current = -Infinity

@@ -49,7 +49,31 @@ export const PARTS = Schema.Literals([
 	'anvil',
 	'sacks',
 	'basin',
-	'statue'
+	'statue',
+	'partition_door',
+	'partition',
+	'lattice',
+	'post',
+	'cupboard',
+	'rack',
+	'counter',
+	'crates',
+	'desk',
+	'bench',
+	'cauldron',
+	'vats',
+	'bookcase',
+	'gear',
+	'altar_niche',
+	'candles',
+	'loaves',
+	'cloths',
+	'cradle',
+	'rug',
+	'lamp',
+	'herbs',
+	'tapestry',
+	'boards'
 ])
 export type PartName = typeof PARTS.Type
 

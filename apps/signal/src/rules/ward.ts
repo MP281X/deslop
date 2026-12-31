@@ -3,9 +3,10 @@
 import {Array, Number, Predicate} from 'effect'
 
 import {FLOOR, RISE, STOREY, raise} from './house.ts'
-import type {House, Top, Trade} from './house.ts'
+import type {House, Top} from './house.ts'
 import {Facing, Frame, Mason} from './mason.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
+import type {Trade} from './rooms.ts'
 
 export const STREET = 4.2
 const DEPTH = 10
@@ -20,9 +21,12 @@ const FLIGHT = {rise: 10 * RISE, run: 3.2}
 export type WardOptions = {
 	readonly at: {readonly x: number; readonly z: number}
 	readonly key: readonly [number, number, number]
+	readonly landmark: boolean
 	readonly length: number
-	// The end of the ward that the water runs past: 0 or 1.
-	readonly river: 0 | 1
+	// How many storeys each street lies above the one before it.
+	readonly rise: 0 | 1
+	// The end of the ward that the water runs past.
+	readonly river: 0 | 1 | 'none'
 	readonly rows: number
 	readonly uphill: {readonly x: number; readonly z: number}
 	readonly y: number
@@ -65,7 +69,13 @@ function lots(m: Mason, options: WardOptions, row: number, court: boolean): read
 }
 
 const TOPS: readonly [Top, ...Top[]] = ['gable', 'long', 'gable', 'hip', 'long']
-const TRADES: readonly [Trade, ...Trade[]] = ['home', 'store', 'forge', 'weaver', 'bakery', 'home']
+const TRADES: readonly [Trade, ...Trade[]] = ['home', 'store', 'forge', 'weaver', 'bakery', 'tavern', 'chapel', 'home']
+
+// A house lets out onto the street above, on level ground onto the one behind, a flat-roofed one by its roof.
+function exitOf(options: WardOptions, flat: boolean) {
+	if (options.rise === 0) return 0
+	return flat ? -1 : 1
+}
 
 type Taste = {readonly landmark: boolean; readonly mill: boolean; readonly through: boolean}
 function design(m: Mason, options: WardOptions, lot: Lot, row: number, taste: Taste): House {
@@ -79,7 +89,7 @@ function design(m: Mason, options: WardOptions, lot: Lot, row: number, taste: Ta
 		depth: DEPTH - setback,
 		// The street door never opens against the foot of the stairs.
 		door: Math.floor(m.roll(0, Number.decrement(bays))) + (side === 0 ? 1 : 0),
-		exit: flat ? 0 : 1,
+		exit: exitOf(options, flat),
 		side,
 		storeys: taste.landmark ? 5 : tall,
 		top: taste.landmark ? 'crown' : ordinary,
@@ -87,7 +97,7 @@ function design(m: Mason, options: WardOptions, lot: Lot, row: number, taste: Ta
 		u: lot.u,
 		v: rowAt(row) + STREET + setback,
 		width: lot.width,
-		y: options.y + row * STOREY
+		y: options.y + row * options.rise * STOREY
 	}
 }
 
@@ -97,10 +107,11 @@ export function signature(h: House) {
 	return `${bays}:${h.storeys}:${h.top}:${h.door}:${h.exit}:${h.depth > 9.99 ? 0 : 1}`
 }
 
-function alley(m: Mason, lot: Lot, row: number, y: number) {
+function alley(m: Mason, options: WardOptions, lot: Lot, row: number) {
+	const y = options.y + row * options.rise * STOREY
 	const back = rowAt(Number.increment(row))
 	const front = rowAt(row) + STREET
-	const flights = Number.round(STOREY / FLIGHT.rise, 0)
+	const flights = Number.round((options.rise * STOREY) / FLIGHT.rise, 0)
 	const foot = back - flights * FLIGHT.run
 	m.deck({u0: lot.u, u1: lot.u + lot.width, v0: front, v1: foot, y0: y - PAVING, y1: y})
 	forRange(0, flights * 10, k => {
@@ -128,11 +139,12 @@ function edge(m: Mason, u0: number, u1: number, v: number, y: number) {
 }
 
 // An open square between houses: water in the middle of one, a guardian or a market in another.
-function court(m: Mason, lot: Lot, row: number, y: number) {
+function court(m: Mason, options: WardOptions, lot: Lot, row: number) {
+	const y = options.y + row * options.rise * STOREY
 	const v0 = rowAt(row) + STREET
 	const v1 = rowAt(Number.increment(row))
 	m.deck({u0: lot.u, u1: lot.u + lot.width, v0, v1, y0: y - PAVING, y1: y})
-	edge(m, lot.u, lot.u + lot.width, v1, y + STOREY)
+	if (options.rise > 0) edge(m, lot.u, lot.u + lot.width, v1, y + STOREY)
 	const u = lot.u + lot.width / 2
 	const v = v1 - 2
 	m.put('statue', {u, v, y}, Facing.Down, [1.2, 3.1, 1.2])
@@ -145,11 +157,11 @@ function court(m: Mason, lot: Lot, row: number, y: number) {
 
 // Streets, the walls that hold them and the paving between.
 function terrace(m: Mason, options: WardOptions, row: number) {
-	const y = options.y + row * STOREY
+	const y = options.y + row * options.rise * STOREY
 	const v = rowAt(row)
-	const held = row > 0 ? HOLD : 0
+	const held = row > 0 && options.rise > 0 ? HOLD : 0
 	m.deck({u0: 0, u1: options.length, v0: v + held, v1: v + STREET, y0: y - PAVING, y1: y})
-	if (row === 0) return
+	if (held === 0) return
 	m.solid({u0: 0, u1: options.length, v0: v, v1: v + HOLD, y0: y - STOREY - 0.6, y1: y}, 'rampart')
 	const n = Number.round(options.length / 2.8, 0)
 	const width = options.length / n
@@ -221,6 +233,29 @@ function flank(m: Mason, options: WardOptions) {
 }
 
 export type Ward = ReturnType<typeof ward>
+// Where a ward stands and how the land lies under it. Its houses are only built when somebody comes near.
+export class Site {
+	readonly frame: Frame
+	readonly options: WardOptions
+	private built: Ward | undefined
+	constructor(options: WardOptions) {
+		this.frame = new Frame(options.at, options.uphill)
+		this.options = options
+	}
+	get ward() {
+		this.built ??= ward(this.options)
+		return this.built
+	}
+	get deep() {
+		return rowAt(this.options.rows) + STREET
+	}
+	// Metres outside its edges.
+	beyond(x: number, z: number) {
+		const u = this.frame.along(x, z)
+		const v = this.frame.up(x, z)
+		return larger(0, larger(larger(-u, u - this.options.length), larger(-v, v - this.deep)))
+	}
+}
 
 export function ward(options: WardOptions) {
 	const frame = new Frame(options.at, options.uphill)
@@ -228,24 +263,25 @@ export function ward(options: WardOptions) {
 	const houses = Array.empty<House>()
 	const alleys = Array.empty<{readonly row: number; readonly u: number}>()
 	const seen = new Set<string>()
-	const courtRow = Math.floor(m.roll(0, options.rows))
+	// A short ward has no room to spare for a square.
+	const courtRow = options.length < 34 ? -1 : Math.floor(m.roll(0, options.rows))
 	const rows = Array.makeBy(options.rows, row => lots(m, options, row, row === courtRow))
 	// The tower stands where two streets see it: at the end of the middle row away from the water.
 	const towerRow = Math.floor(options.rows / 2)
 	forRange(0, Number.increment(options.rows), row => terrace(m, options, row))
 	Array.forEach(rows, (list, row) => {
-		const y = options.y + row * STOREY
+		const y = options.y + row * options.rise * STOREY
 		const homes = Array.filter(list, lot => lot.kind === 'house')
-		const tower = row === towerRow ? homes[options.river === 0 ? homes.length - 1 : 0] : undefined
-		const mill = row === 0 ? homes[options.river === 0 ? 0 : homes.length - 1] : undefined
+		const tower = options.landmark && row === towerRow ? homes[options.river === 0 ? homes.length - 1 : 0] : undefined
+		const mill = options.river !== 'none' && row === 0 ? homes[options.river === 0 ? 0 : homes.length - 1] : undefined
 		const plans = Array.map(list, (lot, i) => {
 			if (lot.kind === 'alley') {
-				alley(m, lot, row, y)
+				alley(m, options, lot, row)
 				alleys[alleys.length] = {row, u: lot.u + lot.width / 2}
 				return undefined
 			}
 			if (lot.kind === 'court') {
-				court(m, lot, row, y)
+				court(m, options, lot, row)
 				return undefined
 			}
 			return unlike(m, options, lot, row, {landmark: lot === tower, mill: lot === mill, through: i % 3 === 0}, seen)
@@ -261,16 +297,16 @@ export function ward(options: WardOptions) {
 				(facing, storey) => {
 					if (facing === Facing.Back) return storey >= (before?.storeys ?? 0)
 					if (facing === Facing.On) return storey >= (after?.storeys ?? 0)
-					return facing === Facing.Down || storey > 0
+					return facing === Facing.Down || storey > 0 || options.rise === 0
 				},
-				facing => facing === Facing.Up
+				facing => facing === Facing.Up && options.rise > 0
 			)
 			if (plan.v > rowAt(row) + STREET) {
 				m.deck({u0: plan.u, u1: plan.u + plan.width, v0: rowAt(row) + STREET, v1: plan.v, y0: y - PAVING, y1: y})
 			}
 		})
 	})
-	flank(m, options)
+	if (options.river !== 'none') flank(m, options)
 	return {alleys, frame, houses, options, solids: m.solids, stamps: m.stamps}
 }
 
@@ -282,22 +318,34 @@ function unlike(m: Mason, options: WardOptions, lot: Lot, row: number, taste: Ta
 	return plan
 }
 
-// The ground under a ward: level under each row with every step hidden inside its wall, a steady ramp on the landward
-// side, the old hillside beyond. Towards the water the wall stands on whatever is there.
-export function graded(plan: Pick<Ward, 'frame' | 'options'>, x: number, z: number, ground: {bed: number; water: number}) {
-	const {length, river, rows, y} = plan.options
+// How far a place lies outside a ward, and the height the ward asks of it: level under each row with every step hidden
+// inside its wall, a steady ramp beside it. Towards the water the wall stands on whatever is there.
+export function groundOf(plan: Site, x: number, z: number) {
+	const {length, rise, river, rows, y} = plan.options
 	const u = plan.frame.along(x, z)
 	const v = plan.frame.up(x, z)
-	const landward = river === 0 ? u - length : -u
-	const waterward = river === 0 ? -u : u - length
-	const deep = rowAt(rows) + STREET
-	if (waterward > 0.1) return
-	const beside = larger(0, landward)
-	const away = larger(beside, larger(0, larger(-v, v - deep)))
-	if (away >= 18) return
+	if ((river === 0 && u < -0.1) || (river === 1 && u > length + 0.1)) return {away: Infinity, bed: 0}
+	const beside = larger(0, larger(-u, u - length))
+	const away = larger(beside, larger(0, larger(-v, v - rowAt(rows) - STREET)))
 	const row = smaller(rows, larger(0, Math.floor((v - HOLD + 0.1) / ROW)))
-	const level = y + row * STOREY - PAVING / 2
-	const ramp = y + smaller(rows, larger(0, (v - STREET / 2) / ROW)) * STOREY - PAVING / 2
-	ground.bed = lerp(lerp(level, ramp, smooth(beside, 0.4, 4)), ground.bed, smooth(away, 2, 18))
-	ground.water = lerp(smaller(ground.water, Number.decrement(ground.bed)), ground.water, smooth(away, 6, 18))
+	const level = y + row * rise * STOREY - PAVING / 2
+	const ramp = y + smaller(rows, larger(0, (v - STREET / 2) / ROW)) * rise * STOREY - PAVING / 2
+	return {away, bed: lerp(level, ramp, smooth(beside, 0.4, 4))}
+}
+
+const FADE = 18
+// The land gives way to its wards within a few steps of each. Between two of them the ground runs from one to the other.
+export function grade(wards: readonly Site[], x: number, z: number, ground: {bed: number; water: number}) {
+	const sum = {all: 0, bed: 0, near: Infinity}
+	for (const plan of wards) {
+		const here = groundOf(plan, x, z)
+		if (here.away >= FADE) continue
+		const weight = (1 - smooth(here.away, 2, FADE)) / (here.away + 0.05) ** 2
+		sum.all += weight
+		sum.bed += weight * here.bed
+		sum.near = smaller(sum.near, here.away)
+	}
+	if (sum.all === 0) return
+	ground.bed = lerp(sum.bed / sum.all, ground.bed, smooth(sum.near, 2, FADE))
+	ground.water = lerp(smaller(ground.water, Number.decrement(ground.bed)), ground.water, smooth(sum.near, 6, FADE))
 }

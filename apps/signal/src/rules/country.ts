@@ -7,6 +7,7 @@ import type {Encounter, IronRing, Land, SpawnPoint} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
 import {LOW_BEND, RING_SEARCH, shoulderOf} from './passage.ts'
 import type {Stamp} from './mason.ts'
+import {holding} from './quarter.ts'
 import {buildings, courses} from './sites.ts'
 import type {Solid} from './solid.ts'
 import {Cut, makeBox, makePost} from './solid.ts'
@@ -448,7 +449,8 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			placed[placed.length] = item
 		})
 	})
-	const held = land.quarterAt(x + 1, z + 1)?.fields.get(fieldKey(i, j))
+	const town = land.quarterAt(x + 1, z + 1)
+	const held = town ? holding(town, i, j) : undefined
 	const walls = [...(held?.solids ?? []), ...Array.flatMap(placed, courses), ...Array.map(cliffs, Struct.get('solid'))]
 	return {
 		stamps: held?.stamps ?? [],

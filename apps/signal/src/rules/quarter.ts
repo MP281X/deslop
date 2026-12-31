@@ -4,19 +4,21 @@ import {Array, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import {climateAt} from './climate.ts'
 import {exactHypot} from './exact.ts'
+import {grow, HINGE} from './growth.ts'
+import type {Country} from './growth.ts'
 import {STOREY} from './house.ts'
 import {Facing, Frame, Mason} from './mason.ts'
 import type {Stamp} from './mason.ts'
 import type {Solid} from './solid.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
 import {EATEN, HEAD, TREAD, streamAt} from './splitwater.ts'
-import {graded, rowAt, STREET, ward} from './ward.ts'
-import {FIELD, fieldKey, survey} from './watershed.ts'
+import {grade, rowAt, Site, STREET} from './ward.ts'
+import {FIELD, survey} from './watershed.ts'
 
-export const REALM = 480
+export const REALM = 640
 const MARGIN = 36
 const ROWS = 3
-const FIRST = 0.9
+const FIRST = 0.55
 // In the frame of the fall: v upstream from its foot, u towards the ward.
 const WARD = {length: 46, u: 25, v: -41}
 export const FLOOR_AT = {r: 16, u: 7, v: -25}
@@ -105,8 +107,9 @@ function banks(at: {readonly x: number; readonly z: number}, realm: {readonly i:
 			const dry = Array.every([WARD.u - 1, WARD.u + 22, WARD.u + WARD.length + 4], u =>
 				Array.every([WARD.v - 3, WARD.v + 22, 10], v => Math.abs(survey(east(turned, u, v), south(turned, u, v), seed).axis) > 7)
 			)
+			const central = larger(Math.abs(at.x / REALM - realm.i - 0.5), Math.abs(at.z / REALM - realm.j - 0.5)) * 2
 			return dry
-				? Option.some<Fall>({bank, down, grade, leaves: leaves.value, merit: grade * straight, ...at})
+				? Option.some<Fall>({bank, down, grade, leaves: leaves.value, merit: grade * straight * (1.4 - central), ...at})
 				: Option.none()
 		})
 	)
@@ -149,7 +152,26 @@ export type Arena = {
 	readonly radius: number
 }
 
-export function quarter(i: number, j: number, seed: number) {
+function countryOf(turned: Turned, realm: {readonly i: number; readonly j: number}, seed: number, bed: Country['bed']): Country {
+	return {
+		bed,
+		dry: (x, z) => {
+			const u = turned.frame.along(x, z) * turned.bank
+			const v = turned.frame.up(x, z)
+			// The bowl, its fall and the ground before the bridge stay open.
+			const open = u > -22 && u < WARD.u && v > -60 && v < 24
+			return !open && Math.abs(survey(x, z, seed).axis) > 8 && climateAt(x, z, seed).split > 0.5
+		},
+		rises: (x, z) => {
+			const g = slopeOf(x, z, seed)
+			const grade = larger(1e-6, exactHypot(g.cx, g.cz))
+			return {x: g.cx / grade, z: g.cz / grade}
+		},
+		within: (x, z) => Math.floor(x / REALM) === realm.i && Math.floor(z / REALM) === realm.j
+	}
+}
+
+export function quarter(i: number, j: number, seed: number, bed: Country['bed']) {
 	const fall = surveyFalls(i, j, seed)[0]
 	if (Predicate.isUndefined(fall)) return undefined
 	const turned = frameOf(fall, seed)
@@ -158,10 +180,12 @@ export function quarter(i: number, j: number, seed: number) {
 	const base = low + FIRST
 	// The ward's own frame starts at its lower corner in the world's hand.
 	const corner = fall.bank === 1 ? WARD.u : WARD.u + WARD.length
-	const homes = ward({
+	const homes = new Site({
 		at: {x: east(turned, corner, WARD.v), z: south(turned, corner, WARD.v)},
 		key: [i, j, seed + 5000],
+		landmark: true,
 		length: WARD.length,
+		rise: 1,
 		river: fall.bank === 1 ? 0 : 1,
 		rows: ROWS,
 		uphill: {x: -fall.down.x, z: -fall.down.z},
@@ -184,10 +208,10 @@ export function quarter(i: number, j: number, seed: number) {
 			radius: 12
 		} satisfies Arena,
 		fall,
-		homes,
 		low,
 		top,
 		turned,
+		wards: grow(homes, countryOf(turned, {i, j}, seed, bed), seed + 5000, 7),
 		works
 	}
 }
@@ -221,33 +245,21 @@ function pillar(m: Mason, bank: Bank, at: {readonly u: number; readonly v: numbe
 	return {u, v: at.v}
 }
 
-// What each field holds of it: every solid that reaches in, each drawn part once.
-export type Holding = {readonly solids: Solid[]; readonly stamps: Stamp[]}
-export function holdings(q: Quarter) {
-	const fields = new Map<number, Holding>()
-	function at(i: number, j: number) {
-		const key = fieldKey(i, j)
-		const known = fields.get(key)
-		if (known) return known
-		const fresh = {solids: Array.empty<Solid>(), stamps: Array.empty<Stamp>()}
-		fields.set(key, fresh)
-		return fresh
+// What one field holds of a town: every solid that reaches in, each drawn part once.
+type Built = {readonly solids: readonly Solid[]; readonly stamps: readonly Stamp[]}
+export function holding(q: Quarter, i: number, j: number) {
+	const x = i * FIELD
+	const z = j * FIELD
+	const near = Array.filter(q.wards, site => site.beyond(x + FIELD / 2, z + FIELD / 2) < FIELD * 0.75 + 5)
+	const built: readonly Built[] = [q.works, ...Array.map(near, site => site.ward)]
+	return {
+		solids: Array.flatMap(built, one =>
+			Array.filter(one.solids, s => s.x1 >= x && s.x0 < x + FIELD && s.z1 >= z && s.z0 < z + FIELD)
+		),
+		stamps: Array.flatMap(built, one =>
+			Array.filter(one.stamps, s => Math.floor(s.at[0] / FIELD) === i && Math.floor(s.at[2] / FIELD) === j)
+		)
 	}
-	for (const m of [q.homes, q.works]) {
-		for (const solid of m.solids) {
-			forRange(Math.floor(solid.x0 / FIELD), Math.floor(solid.x1 / FIELD) + 1, i =>
-				forRange(Math.floor(solid.z0 / FIELD), Math.floor(solid.z1 / FIELD) + 1, j => {
-					const held = at(i, j).solids
-					held[held.length] = solid
-				})
-			)
-		}
-		for (const stamp of m.stamps) {
-			const held = at(Math.floor(stamp.at[0] / FIELD), Math.floor(stamp.at[2] / FIELD)).stamps
-			held[held.length] = stamp
-		}
-	}
-	return fields
 }
 
 type Ground = {bed: number; fall: number; grove: number; water: number}
@@ -255,10 +267,9 @@ type Ground = {bed: number; fall: number; grove: number; water: number}
 export function shape(q: Quarter, x: number, z: number, node: Ground, axis: number) {
 	const u = q.turned.frame.along(x, z) * q.fall.bank
 	const v = q.turned.frame.up(x, z)
-	if (Math.abs(u) > 95 || v < -80 || v > 45) return
 	brow(q, u, v, node)
 	bowl(q, u, v, node, axis)
-	graded(q.homes, x, z, node)
+	grade(q.wards, x, z, node)
 	path(q, u, v, node)
 }
 
@@ -301,11 +312,17 @@ function path(q: Quarter, u: number, v: number, node: Ground) {
 	node.bed = lerp(node.bed, lie, share)
 }
 
+// Ground the town keeps for itself, the slopes between two wards included.
 export function covers(q: Quarter, x: number, z: number, margin: number) {
 	const u = q.turned.frame.along(x, z) * q.fall.bank
 	const v = q.turned.frame.up(x, z)
+	const [near = Infinity, next = Infinity] = Array.sort(
+		Array.map(q.wards, site => site.beyond(x, z)),
+		Order.Number
+	)
 	return (
-		(u > WARD.u - margin && u < WARD.u + WARD.length + margin && v > WARD.v - margin && v < WARD.v + rowAt(ROWS) + STREET + margin) ||
+		near < margin ||
+		near + next < HINGE * 2 + margin ||
 		exactHypot(u - FLOOR_AT.u, v - FLOOR_AT.v) < FLOOR_AT.r + margin ||
 		(Math.abs(v - BRIDGE.v) < 3 + margin && u > -16 && u < WARD.u) ||
 		(Math.abs(u) < 9 + margin && v > -16 && v < 12)

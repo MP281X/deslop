@@ -3,7 +3,9 @@ import {Array, Number} from 'effect'
 
 import type {Block, Mason, PartName} from './mason.ts'
 import {Facing} from './mason.ts'
-import {forRange, larger} from './math.ts'
+import {forRange, larger, smaller} from './math.ts'
+import {furnish, partition} from './rooms.ts'
+import type {Rect, Room, Side as RoomSide, Trade, Use} from './rooms.ts'
 
 export const STOREY = 3.4
 export const FLOOR = 0.34
@@ -17,12 +19,11 @@ export const DOOR = {high: 2.6, wide: 1.7}
 const ARCADE = {high: 2.9, wide: 2.2}
 
 export type Top = 'broken' | 'crown' | 'flat' | 'gable' | 'hip' | 'long'
-export type Trade = 'bakery' | 'forge' | 'home' | 'mill' | 'store' | 'weaver'
 export type House = {
 	// The bay of the street door, counted along the front.
 	readonly door: number
 	readonly depth: number
-	// Which storey, if any, opens onto the street above.
+	// Which storey opens onto the street above or behind, -1 for none.
 	readonly exit: number
 	readonly storeys: number
 	readonly top: Top
@@ -96,7 +97,7 @@ const LIGHT: readonly [PartName, ...PartName[]] = ['window_a', 'window_a', 'wind
 type Look = {readonly exposed: (facing: Facing, storey: number) => boolean; readonly loft: number}
 
 function bayOf(m: Mason, h: House, look: Look, side: Side, storey: number, k: number): PartName {
-	if (side.facing === Facing.Down && storey === 0 && k === h.door) return h.trade === 'store' ? 'arcade' : 'door'
+	if (side.facing === Facing.Down && storey === 0 && k === h.door) return h.trade === 'store' || h.trade === 'tavern' ? 'arcade' : 'door'
 	if (side.facing === Facing.Up && storey === h.exit && k === exitBay(h, side.bays)) return 'door'
 	if (!look.exposed(side.facing, storey)) return 'wall_a'
 	const lit = (k + storey) % 2 === 0 || m.roll() < 0.35
@@ -106,7 +107,7 @@ function bayOf(m: Mason, h: House, look: Look, side: Side, storey: number, k: nu
 
 // The stairs arrive on one hand; the door above lies on the other, so nobody steps off the last tread into a wall.
 function exitBay(h: House, bays: number) {
-	return handAt(h, h.exit - 1) === 0 ? Number.decrement(bays) : 0
+	return handAt(h, larger(0, h.exit - 1)) === 0 ? Number.decrement(bays) : 0
 }
 function handAt(h: House, storey: number) {
 	return (h.side + storey) % 2
@@ -238,59 +239,60 @@ function lantern(m: Mason, h: House, y: number, well: Well) {
 	return well
 }
 
-const ROOMS: Readonly<Record<Trade, readonly (readonly [PartName, readonly [number, number, number]])[]>> = {
-	bakery: [
-		['hearth', [1.8, 2.6, 0.8]],
-		['table', [2.2, 0.85, 1]],
-		['sacks', [1.3, 0.9, 1]]
-	],
-	forge: [
-		['hearth', [1.8, 2.6, 0.8]],
-		['anvil', [1.4, 1.1, 0.9]],
-		['barrels', [1.5, 1.2, 1.2]]
-	],
-	home: [
-		['bed', [2.1, 0.9, 1.1]],
-		['shelf', [2, 2.1, 0.45]],
-		['table', [2.2, 0.85, 1]]
-	],
-	mill: [
-		['millstone', [1.9, 1.3, 1.9]],
-		['sacks', [1.3, 0.9, 1]],
-		['sacks', [1.3, 0.9, 1]]
-	],
-	store: [
-		['barrels', [1.5, 1.2, 1.2]],
-		['shelf', [2, 2.1, 0.45]],
-		['sacks', [1.3, 0.9, 1]]
-	],
-	weaver: [
-		['loom', [1.8, 2, 1.2]],
-		['shelf', [2, 2.1, 0.45]],
-		['table', [2.2, 0.85, 1]]
+const LANE = 1.45
+const BEHIND: Readonly<Record<Trade, Use>> = {
+	bakery: 'cellar',
+	chapel: 'study',
+	forge: 'cellar',
+	home: 'bedroom',
+	mill: 'cellar',
+	store: 'cellar',
+	tavern: 'cellar',
+	weaver: 'home'
+}
+const ABOVE: readonly [Use, ...Use[]] = ['bedroom', 'study', 'bedroom', 'home', 'weaver']
+
+// Before every opening the floor stays clear.
+function thresholds(h: House, storey: number): readonly Rect[] {
+	const [front, back] = sides(h)
+	function before(side: Side, bay: number): Rect {
+		const middle = ((bay + 0.5) * side.length) / side.bays
+		const a = side.place(middle - 1.15, WALL)
+		const b = side.place(middle + 1.15, WALL + 1.7)
+		return {u0: smaller(a.u, b.u), u1: larger(a.u, b.u), v0: smaller(a.v, b.v), v1: larger(a.v, b.v)}
+	}
+	return [
+		...(storey === 0 ? [before(front, h.door)] : []),
+		...(storey === h.exit ? [before(back, exitBay(h, back.bays))] : [])
 	]
 }
 
-// What a room is for stands along the party wall across from the stairs, clear of both doors. A room with stairs on
-// both hands is a landing and stays empty.
-function furnish(m: Mason, h: House, storey: number, climbs: boolean) {
-	if (climbs && storey > 0) return
+// Stairs and a lane beside them take one hand; what is left across from them is lived in, in two rooms where it is wide.
+function rooms(m: Mason, h: House, storey: number, climbs: boolean, exposed: Look['exposed']) {
 	const hand = storey === 0 ? handAt(h, storey) : handAt(h, Number.decrement(storey))
+	const landing = climbs && storey > 0
+	const low = hand === 0 || landing ? STAIR + (landing ? 0 : LANE) : 0
+	const high = hand === 1 || landing ? STAIR + (landing ? 0 : LANE) : 0
+	const u0 = h.u + WALL + low
+	const u1 = h.u + h.width - WALL - high
 	const y = h.y + storey * STOREY
-	const wallU = hand === 0 ? h.u + h.width - WALL : h.u + WALL
-	const facing = hand === 0 ? Facing.Back : Facing.On
-	const cursor = {v: h.v + WALL + 1.7}
-	for (const [part, size] of ROOMS[storey === 0 ? h.trade : 'home']) {
-		if (cursor.v + size[0] > h.v + h.depth - WALL - 1.7 || size[2] + STAIR + 1.5 > h.width - 2 * WALL) continue
-		const u = hand === 0 ? wallU - size[2] / 2 : wallU + size[2] / 2
-		const v = cursor.v + size[0] / 2
-		m.put(part, {u, v, y}, facing, size)
-		m.solid(
-			{u0: u - size[2] / 2, u1: u + size[2] / 2, v0: v - size[0] / 2, v1: v + size[0] / 2, y0: y, y1: y + size[1]},
-			part
-		)
-		cursor.v += size[0] + m.roll(0.15, 0.5)
+	const walled = (facing: Facing): RoomSide => (exposed(facing, storey) ? 'windows' : 'bare')
+	const sidesOf = {
+		[Facing.Back]: hand === 0 && !landing ? walled(Facing.On) : 'open',
+		[Facing.Down]: walled(Facing.Up),
+		[Facing.On]: hand === 1 && !landing ? walled(Facing.Back) : 'open',
+		[Facing.Up]: walled(Facing.Down)
+	} satisfies Room['sides']
+	const whole = {keep: thresholds(h, storey), u0, u1, v0: h.v + WALL, v1: h.v + h.depth - WALL, y}
+	const use = storey === 0 ? h.trade : m.pick(ABOVE)
+	if (landing || u1 - u0 < 3 || h.trade === 'mill') {
+		furnish(m, {...whole, sides: sidesOf, use: landing ? 'landing' : use})
+		return
 	}
+	const middle = h.v + h.depth * m.roll(0.48, 0.56)
+	partition(m, {u0, u1, v: middle, y})
+	furnish(m, {...whole, sides: {...sidesOf, [Facing.Down]: 'bare'}, use, v1: middle - 0.1})
+	furnish(m, {...whole, sides: {...sidesOf, [Facing.Up]: 'bare'}, use: storey === 0 ? BEHIND[h.trade] : m.pick(ABOVE), v0: middle + 0.1})
 }
 
 function covered(h: House) {
@@ -308,7 +310,7 @@ export function raise(m: Mason, h: House, exposed: Look['exposed'], openTop: (fa
 		const last = Number.increment(storey) === h.storeys
 		const climbs = !last || h.top === 'flat' || h.top === 'crown'
 		if (climbs) wells[storey] = stairs(m, h, storey)
-		if (h.top !== 'crown') furnish(m, h, storey, climbs)
+		if (h.top !== 'crown') rooms(m, h, storey, climbs, exposed)
 	})
 	for (const u of [h.u + 0.25, h.u + h.width - 0.25]) {
 		for (const v of [h.v + 0.25, h.v + h.depth - 0.25]) {
@@ -324,6 +326,6 @@ export function raise(m: Mason, h: House, exposed: Look['exposed'], openTop: (fa
 	else if (h.top === 'hip') pyramid(m, h, top)
 	else pitched(m, h, top, h.top === 'long')
 	if (h.top === 'gable' || h.top === 'long') {
-		m.put('chimney', {u: h.u + (h.side === 0 ? 0.8 : h.width - 0.8), v: h.v + h.depth * 0.6, y: top + 0.9}, Facing.Down, [0.9, 2.6, 0.9])
+		m.put('chimney', {u: h.u + (h.side === 0 ? h.width - 0.8 : 0.8), v: h.v + h.depth * 0.6, y: top + 0.9}, Facing.Down, [0.9, 2.6, 0.9])
 	}
 }
