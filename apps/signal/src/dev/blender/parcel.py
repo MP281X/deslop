@@ -145,7 +145,7 @@ def check_banners(name, data, triangles):
     # Smallest site dimensions on each axis, including the shallow shrine
     # arcade. Check after quantization, before outward-only wind displacement.
     extent = {'tower': (5.6, 20, 5.6), 'abbey': (5, 5.8, 5),
-              'chalet': (5, 5.8, 5.5), 'arcade': (8, 4, 1.36)}.get(name)
+              'arcade': (8, 4, 1.36)}.get(name)
     if extent is None:
         return
     vertices = list(struct.iter_unpack('<hhhhbbbbHHBBBB', data))
@@ -222,7 +222,7 @@ def pack_part(part, obj, ao_values):
     distant = []
     # A parcel may reuse a local name (bed, pier, arcade) with a different scale.
     step = part.step or {'oak_leaf': .18, 'pine_leaf': .16, 'vigil': .139, 'stele': .184,
-            'tower': .265, 'abbey': .225, 'arcade': .215, 'chalet': .25, 'pier': .235}.get(part.name)
+            'tower': .265, 'abbey': .225, 'arcade': .215, 'pier': .235}.get(part.name)
     if step:
         cells = {}
         remap = []

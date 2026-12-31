@@ -135,7 +135,8 @@ export function growth(land: Watershed, plot: Plot, isFree: Free) {
 				z
 			}),
 			item => {
-				found[found.length] = item
+				// A body fits between two stones.
+				if (isClearOf(found, x, z, item.solid.far + 1.4)) found[found.length] = item
 			}
 		)
 	})

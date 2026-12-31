@@ -6,13 +6,15 @@ import type {Biome} from './biome.ts'
 import type {Encounter} from './encounter.ts'
 import {exactCos, exactSin} from './exact.ts'
 import {gripOn} from './land.ts'
-import {Frame} from './mason.ts'
+import {Facing, Frame} from './mason.ts'
+import type {Style} from './mason.ts'
 import {larger} from './math.ts'
 import {makeBox} from './solid.ts'
 import {STRUCTURES} from './structures.ts'
 import type {Feature, StructureName} from './structures.ts'
 import {ascent, BALCONY, BASE, CROWN, sanctuary} from './trials.ts'
 import {Vec} from './vector.ts'
+import {HAMLET, hamlet} from './ward.ts'
 import type {Site} from './watershed.ts'
 import {Yard} from './yard.ts'
 
@@ -53,21 +55,6 @@ function put(
 function lights(x: number, z: number) {
 	return Array.map([-1, 1], sign => put('lantern', [sign * x, z], [0.9, 2.4, 0.9]))
 }
-function village(house: typeof StructureName.Type) {
-	return {
-		lean: 0.16,
-		plan: seed => [
-			put('tower', [-8, -7], [5.6, 20 + seed * 9, 5.6]),
-			put(house, [7, -7], [6, 8 + seed * 2, 5.8], {turn: -0.15}),
-			put(house, [8, 5], [6.6, 6.5, 6], {turn: 0.13}),
-			put(house, [-9, 6], [5, 5.8, 5.5], {turn: -0.24}),
-			...lights(3.2, 2.4)
-		],
-		trial: Option.none(),
-		works: Function.constVoid
-	} satisfies Settlement
-}
-
 // A clear way through the middle of each, with buildings stepping round the sides.
 export const SETTLEMENTS = {
 	aqueduct: {
@@ -94,7 +81,6 @@ export const SETTLEMENTS = {
 		trial: Option.some({altar: CROWN, byBlade: false}),
 		works: ascent
 	},
-	hamlet: village('chalet'),
 	sanctuary: {
 		lean: 0,
 		plan: () => [put('altar', [0, 0], [3, 0.9, 3]), ...lights(3.4, 10.4), ...lights(2.6, -2.6)],
@@ -107,16 +93,16 @@ export const SETTLEMENTS = {
 			put('altar', [0, 0], [3, 0.9, 3]),
 			put('vigil', [0, -5.8], [2.8, 4, 2.8]),
 			...Array.flatMap([-1, 1], sign => [
-				put('stele', [sign * 3.55, -4], [2.4, 14, 2.4]),
+				put('stele', [sign * 3.9, -4], [2.4, 14, 2.4]),
 				put('stele', [sign * (7 + seed * 2), 6], [1.55, 5 + seed * 4, 1.55])
 			]),
-			put('arcade', [0, -4], [8, 16.65, 1.36], {bottom: 12.65}),
+			put('arcade', [0, -4], [8.7, 16.65, 1.36], {bottom: 12.65}),
 			...lights(4, 2.45),
 			...lights(5.5, 10),
 			// Both hoops face the approach and land beside the altar. A clean
 			// throw can complete the trial without defeating the guard.
 			...Array.map([-1, 1], sign =>
-				put('anchor', [sign * 3.85, -1.15], [0.62, 2, 0.62], {bottom: -1.6, lands: Option.some([sign * 1.95, -1.15])})
+				put('anchor', [sign * 3.85, -1], [0.62, 2, 0.62], {bottom: -1.6, lands: Option.some([sign * 1.95, -1])})
 			)
 		],
 		trial: Option.some({altar: 0, byBlade: true}),
@@ -135,13 +121,38 @@ export const SETTLEMENTS = {
 		trial: Option.none(),
 		works: Function.constVoid
 	},
-	town: village('abbey')
+	// Three houses round a green, each with a door on either side and no two of one shape. In most the tallest is a tower,
+	// climbed inside.
+	village: {
+		lean: 0.07,
+		plan: () => [...lights(3.6, -11), ...lights(3.6, 11)],
+		trial: Option.none(),
+		works: (m, y) => {
+			const hand = m.roll() < 0.5 ? -1 : 1
+			const end = m.roll() < 0.5 ? -1 : 1
+			const plots = [
+				{landmark: m.roll() < 0.6, u: -8.7, v: 3.2, width: 7.4},
+				{landmark: false, u: 8.7, v: -7.7, width: 7.4},
+				{landmark: false, u: 8.5, v: 6.9, width: 7.8}
+			]
+			hamlet(
+				m,
+				y + 0.12,
+				Array.map(plots, plot => ({...plot, u: plot.u * hand - plot.width / 2, v: plot.v * end - HAMLET / 2}))
+			)
+			m.thing('basin', {u: -8 * hand, v: -7 * end, y}, Facing.Down, [2.4, 1.1, 2.4])
+		}
+	}
 } as const satisfies Record<string, Settlement>
 export const SettlementName = Schema.Literals(Struct.keys(SETTLEMENTS))
 
+function leanOf(site: Site) {
+	return (site.seed - 0.5) * 2 * SETTLEMENTS[site.kind].lean
+}
+
 export function buildings(site: Site) {
 	const settlement: Settlement = SETTLEMENTS[site.kind]
-	const yaw = (site.seed - 0.5) * 2 * settlement.lean
+	const yaw = leanOf(site)
 	const cos = exactCos(yaw)
 	const sin = exactSin(yaw)
 	function spot(at: Placement['at']) {
@@ -170,9 +181,15 @@ export function buildings(site: Site) {
 	})
 }
 
-export function worksOf(site: Site, seed: number) {
-	const m = new Yard(new Frame(site, {x: 0, z: 1}), [Math.floor(site.x), Math.floor(site.z), seed + 800])
-	SETTLEMENTS[site.kind].works(m, site.y)
+export function worksOf(site: Site, seed: number, style: Style) {
+	const settlement: Settlement = SETTLEMENTS[site.kind]
+	const yaw = leanOf(site)
+	const m = new Yard(
+		new Frame(site, {x: -exactSin(yaw), z: exactCos(yaw)}),
+		[Math.floor(site.x), Math.floor(site.z), seed + 800],
+		style
+	)
+	settlement.works(m, site.y)
 	return {solids: m.solids, stamps: m.stamps}
 }
 

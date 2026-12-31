@@ -476,7 +476,7 @@ const SHINGLE=20.;const PLASTER=21.;const WINDOW=22.;const BRAZIER=23.;const RUN
 @fragment fn propPaint(i:PropVertex)->Sheet{
  var sheet=propSurface(i);
  let tag=round(i.extra.y);
- if((i.kind==CHALET||(i.kind>=ARCADE&&i.kind<=VIGIL))&&(tag<=MOSSY||tag==RUNE)){
+ if(i.kind>=ARCADE&&i.kind<=VIGIL&&(tag<=MOSSY||tag==RUNE)){
   sheet.detail.g+=KEPT/64.;
  }
  return sheet;
@@ -634,8 +634,12 @@ fn propSurface(i:PropVertex)->Sheet{
  return sheet;
 }
 fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
- // Chip the silhouette with clusters of leaves cut into the volume.
- let q=vec2f(w.x+.51*w.z,w.y-.36*w.x-.63*w.z);
+ // Chip the silhouette with clusters of leaves cut into the volume, each facet in its own plane: seen through one for
+ // all, those edge-on to it smear.
+ let face=flatFace(w);
+ let lean=abs(face);
+ let flat=select(select(w.xy,w.zy,lean.x>lean.z),w.xz,lean.y>max(lean.x,lean.z)*1.3);
+ let q=vec2f(flat.x+.21*flat.y,flat.y-.36*flat.x);
  let leaf=noise4(q*5.7);
  let sprays=noise4(q*16.1+leaf.xy*.74);
  let brushUV=fract(q*vec2f(1.05,1.56)+.18*leaf.rg);
@@ -644,7 +648,7 @@ fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
  let edge=abs(dot(n,normalize(frame.eye-w)));
  let range=distance(w,frame.eye);
  if(range<.64||pressure+.92*edge<1.465){discard;}
- let plane=normalize(mix(n,flatFace(w),.24));
+ let plane=normalize(mix(n,face,.24));
  let marks=floor(5.*(leaf.r+.69*sprays.g-.38*dab.a))/5.-.54;
  let shade=saturate(.21+.71*(1.-daylightAt(w,plane))+.74*marks-.14*plane.y);
  return sketch(w,plane,shade,select(species,WHITE,snow>.55&&plane.y>.45),.36*smoothstep(1.75,2.,pressure),.64);

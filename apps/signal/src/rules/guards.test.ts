@@ -145,7 +145,7 @@ describe('major district garrisons and wire capacity', () => {
 		seed => {
 			const country = new Country(Function.constant(1), seed)
 			const land = country.land(createTestLand())
-			for (const site of findSitesByKind(country, ['town', 'hamlet', 'aqueduct', 'tower'])) {
+			for (const site of findSitesByKind(country, ['village', 'aqueduct', 'tower'])) {
 				const fight = country.fight(site.key)
 				assert.isDefined(fight)
 				assert.strictEqual(fight.radius, 24)
@@ -265,7 +265,7 @@ describe('major district garrisons and wire capacity', () => {
 	it('preserves checkpoint replay, unwatched/Dev replacement, and respawn behaviour with 8-10 district guards', () => {
 		const country = new Country(Function.constant(1))
 		const land = country.land(createTestLand())
-		const [town] = findSitesByKind(country, ['town'])
+		const [town] = findSitesByKind(country, ['village'])
 		assert.isDefined(town)
 
 		// 1) Reclaims unwatched distant enemies so a district gets its full garrison, while never evicting a DEV foe.

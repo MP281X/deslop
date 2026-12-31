@@ -40,8 +40,7 @@ export const HIGHLANDS: Biome = {
 	settlements: [
 		{above: -Infinity, name: 'tower', upTo: 0.28},
 		{above: -Infinity, name: 'aqueduct', upTo: 0.54},
-		{above: 29, name: 'hamlet', upTo: 1},
-		{above: -Infinity, name: 'town', upTo: 1}
+		{above: -Infinity, name: 'village', upTo: 1}
 	],
 	snow: [53, 67],
 	sounds: {birds: {below: 36, grove: 0.08}, crest: 28, wind: 47},

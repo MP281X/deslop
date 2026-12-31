@@ -138,6 +138,7 @@ export function sanctuary(m: Yard, y: number) {
 	// Out of the way of whoever climbs in.
 	const breach = SIDES[fallen] ?? SIDES[0]
 	const near = {u: breach.u === 0 ? hand : breach.u, v: breach.v === 0 ? hand : breach.v}
-	m.thing('basin', {u: near.u * -4.4, v: near.v * 3.6, y}, Facing.Down, [2.4, 1.1, 2.4])
+	// Against the wall: nobody squeezes past it.
+	m.thing('basin', {u: near.u * -5.95, v: 3.6, y}, Facing.Down, [2.4, 1.1, 2.4])
 	m.thing('statue', {u: near.u * -4.6, v: near.v * -4.6, y}, Facing.Down, [1.2, 3.1, 1.2])
 }

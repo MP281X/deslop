@@ -33,7 +33,7 @@ const BLACK_COMB: Biome = {
 	places: {small: ['banner', 'sign', 'image', 'pillar'], wide: ['refuge', 'lookout', 'tank', 'camp', 'course']},
 	settlements: [
 		{above: -Infinity, name: 'tower', upTo: 0.42},
-		{above: -Infinity, name: 'hamlet', upTo: 1}
+		{above: -Infinity, name: 'village', upTo: 1}
 	],
 	sounds: {birds: {below: 0, grove: 0}, crest: 18, wind: 24},
 	stones: {...HIGHLANDS.stones, dry: {...HIGHLANDS.stones.dry, chance: [0.03, 0]}},
@@ -55,7 +55,7 @@ const ROOTVAULT: Biome = {
 	places: {small: ['arch', 'vault', 'image', 'sign'], wide: ['cloister', 'gateway', 'hall', 'camp', 'lookout']},
 	settlements: [
 		{above: -Infinity, name: 'aqueduct', upTo: 0.4},
-		{above: -Infinity, name: 'town', upTo: 1}
+		{above: -Infinity, name: 'village', upTo: 1}
 	],
 	sounds: {birds: {below: 44, grove: -0.3}, crest: 34, wind: 58},
 	style: 'root',

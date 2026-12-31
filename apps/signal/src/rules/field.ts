@@ -241,7 +241,7 @@ export function planField(land: Watershed, i: number, j: number) {
 		...Option.toArray(held),
 		...Option.toArray(all.elder),
 		...Option.toArray(all.place),
-		...Array.map(Option.toArray(site), one => worksOf(one, land.seed)),
+		...Array.map(Option.toArray(site), one => worksOf(one, land.seed, land.biomeAt(one.x, one.z).style)),
 		...viaducts(land, plot)
 	]
 	const walls = [

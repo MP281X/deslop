@@ -1,6 +1,6 @@
 // A ward climbs a slope: streets along the contour, one storey apart, and a row of houses standing between each two. A
 // house that opens onto both is a way up; so is every alley.
-import {Array, Function, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {Errand} from './errand.ts'
 import {RISE, STOREY, raise} from './house.ts'
@@ -26,6 +26,8 @@ const FLATS: Readonly<Record<Style, number>> = {comb: 0, root: 0.3, split: 0.5}
 const TRADES: readonly [Trade, ...Trade[]] = ['home', 'store', 'forge', 'weaver', 'bakery', 'tavern', 'chapel', 'home']
 const FADE = 18
 export const STREET = 4.2
+// How deep a house is that stands alone.
+export const HAMLET = 9.4
 const ROW = STREET + DEPTH
 const FLIGHT = {rise: 10 * RISE, run: 3.2}
 
@@ -47,7 +49,8 @@ export type WardOptions = {
 	readonly uphill: {readonly x: number; readonly z: number}
 	readonly y: number
 }
-type Lot = {readonly kind: typeof Use.Type; readonly u: number; readonly width: number}
+type Front = {readonly u: number; readonly width: number}
+type Lot = Front & {readonly kind: typeof Use.Type}
 
 export function rowAt(k: number) {
 	return k * ROW
@@ -94,13 +97,14 @@ function lotsOf(m: Mason, options: WardOptions, line: {readonly row: number; rea
 }
 
 // A house lets out onto the street above, on level ground onto the one behind, a flat-roofed one by its roof.
-function exitOf(options: WardOptions, roof: {readonly flat: boolean}) {
+function exitOf(options: {readonly rise: Rise}, roof: {readonly flat: boolean}) {
 	if (options.rise === 0) return 0
 	return roof.flat ? -1 : 1
 }
 
 type Taste = {readonly landmark: boolean; readonly mill: boolean; readonly row: number; readonly through: boolean}
-function design(m: Mason, options: WardOptions, lot: Lot, taste: Taste) {
+type Ground = {readonly rise: Rise; readonly style: Style; readonly y: number}
+function design(m: Mason, options: Ground, lot: Front, taste: Taste) {
 	const setback = m.roll() < 0.4 ? m.roll(0.25, 0.5) : 0
 	const flat = !taste.landmark && !taste.through && m.roll() < FLATS[options.style]
 	const side = m.roll() < 0.5 ? 0 : 1
@@ -446,6 +450,31 @@ export function* ward(options: WardOptions) {
 }
 
 // Where a ward stands and how the land lies under it. Its houses are only built when somebody comes near.
+type Plot = Front & {readonly landmark: boolean; readonly v: number}
+// Houses that stand alone on level ground, all seen at once: no two under the same roof or, where the country knows too
+// few roofs, of the same height.
+export function hamlet(m: Mason, y: number, plots: readonly Plot[]) {
+	const ground = {rise: 0, style: m.style, y} as const
+	const built = Array.empty<House>()
+	const houses = Array.map(plots, plot => {
+		const tries = Array.makeBy(24, () => ({
+			...design(m, ground, plot, {landmark: plot.landmark, mill: false, row: 0, through: true}),
+			depth: HAMLET,
+			v: plot.v
+		}))
+		const tops = HashSet.fromIterable(Array.map(built, Struct.get('top')))
+		const heights = HashSet.fromIterable(Array.map(built, Struct.get('storeys')))
+		const house = pipe(
+			Array.findFirst(tries, one => !HashSet.has(tops, one.top)),
+			Option.orElse(() => Array.findFirst(tries, one => !HashSet.has(heights, one.storeys))),
+			Option.getOrElse(() => tries[0])
+		)
+		built[built.length] = house
+		return house
+	})
+	for (const house of houses) raise(m, house, Function.constTrue, Function.constFalse)
+}
+
 export class Site {
 	readonly frame: Frame
 	readonly options: WardOptions

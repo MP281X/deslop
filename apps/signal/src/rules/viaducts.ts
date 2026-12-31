@@ -48,9 +48,14 @@ function build(land: Watershed, leg: Leg, cell: {readonly i: number; readonly j:
 		m.put('span', {u: (k + 0.5) * bay, v: 0, y: high - ARCH}, Facing.Down, [bay, ARCH, HALF * 2])
 		m.solid({u0: k * bay, u1: Number.increment(k) * bay, v0: -HALF, v1: HALF, y0: high - 0.7, y1: high}, 'span')
 	})
-	forRange(0, Number.increment(bays), k => {
+	// Where two bridges meet in a bend they share the pier under it: it is the first one's.
+	const joint = {
+		first: Option.exists(leg.spans, open => open.from < 0) ? 1 : 0,
+		last: Option.exists(leg.spans, open => open.to > length) ? length : length - 1.6
+	}
+	forRange(joint.first, Number.increment(bays), k => {
 		// The outer ones stand before the end of the bank.
-		const u = Number.clamp(k * bay, {maximum: length - 1.6, minimum: 1.6})
+		const u = Number.clamp(k * bay, {maximum: joint.last, minimum: 1.6})
 		const high = smaller(crown(larger(0, Number.decrement(k))), crown(smaller(Number.decrement(bays), k))) - 0.7
 		const low =
 			Array.reduce([-HALF, 0, HALF], Infinity, (least, v) =>

@@ -21,7 +21,6 @@ export const KIND = {
 	block: 2,
 	buttress: 17,
 	cantilever: 19,
-	chalet: 9,
 	comb: 22,
 	cove: 25,
 	fin: 21,
@@ -192,16 +191,6 @@ export const STRUCTURES = {
 		sort: 'crossing',
 		sound: 'ruin',
 		tread: 'deck'
-	},
-	chalet: {
-		...BUILDING,
-		courses: [
-			course([-0.78 / 6, 2.52 / 6], [1.38 / 6, 0.56 / 6], [0, 0.24 / 7]),
-			course([0, 0], [0.84, 0.81], [0, 0.64]),
-			course([0, 0], [0.57, 0.94], [0.64, 0.82]),
-			course([0, 0], [0.24, 0.94], [0.82, 1])
-		],
-		drawn: drawn('block', KIND.chalet, ['chalet'])
 	},
 	column: {...BUILDING, drawn: drawn('slab', KIND.block, ['column'], {arched: true}), sort: 'crossing', sound: 'ruin'},
 	// Slate splits to an edge that no foot holds on to.
