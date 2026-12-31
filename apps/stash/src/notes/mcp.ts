@@ -314,19 +314,7 @@ const answer = Effect.fnUntraced(function* (
 	])
 	yield* reply.output([
 		...pipe(
-			[
-				chunk,
-				Array.join(
-					[
-						// A note read whole needs no name.
-						...(Option.exists(reply.note, note => note.status === 'ready') && Array.isReadonlyArrayEmpty(more)
-							? []
-							: names),
-						...more
-					],
-					'\n'
-				)
-			],
+			[chunk, Array.join([...names, ...more], '\n')],
 			Array.filter(String.isNonEmpty),
 			Array.map(text => Prompt.makePart('text', {text}))
 		),
