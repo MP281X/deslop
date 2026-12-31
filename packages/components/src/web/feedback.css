@@ -142,6 +142,7 @@
 
 .ui-dialog > h2 {
 	margin: 0;
+	overflow-wrap: anywhere;
 	font: 600 0.8125rem/1.25rem var(--font);
 }
 

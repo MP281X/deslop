@@ -383,7 +383,9 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			)
 			const delta = pipe(moves, Array.get(Math.floor(moves.length / 2)), Option.getOrElse(Function.constant(0)))
 			const scroller = scrollerOf(node)
-			if (options.live) scroller.scrollTop = state.stood + delta
+			// Even writing back the same scroll position can interrupt a wheel step.
+			const target = state.stood + delta
+			if (options.live && Math.abs(scroller.scrollTop - target) >= 1) scroller.scrollTop = target
 			const moved = options.live ? scroller.scrollTop - state.stood : delta
 			if (MutableHashMap.has(layout.shifts, state.columns) || Array.some(moves, move => Math.abs(move) >= 1)) {
 				const slides = pipe(
