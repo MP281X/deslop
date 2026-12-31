@@ -107,7 +107,7 @@ export function stationsFrom(html: string) {
 	)
 }
 
-// The one station whose name holds the ticket's words in order with the fewest others; two as close say nothing.
+// The one station whose name holds the ticket's words in order with the fewest others, one that starts with them first: "Verona" is none of its stations, nor VILLAFRANCA DI VERONA. Two as close say nothing.
 function closest(stations: readonly Station[], words: readonly string[]) {
 	const held = pipe(
 		stations,
@@ -119,7 +119,9 @@ function closest(stations: readonly Station[], words: readonly string[]) {
 		),
 		Array.sortWith(station => station.words.length, Order.Number)
 	)
-	return Option.filter(Array.head(held), first => held[1]?.words.length !== first.words.length)
+	const starting = Array.filter(held, station => sameWord(words[0] ?? '', station.words[0] ?? ''))
+	const [first, second] = Array.isArrayNonEmpty(starting) ? starting : held
+	return Option.filter(Option.fromUndefinedOr(first), found => second?.words.length !== found.words.length)
 }
 
 // The board of a ticket's station, with its city first for one printed as "Rogoredo" or "Porta Nuova".
@@ -197,7 +199,7 @@ export function boardFrom(html: string): Option.Option<Board> {
 	})
 }
 
-// The booked train on its station's board: the company, number and minute all agree. A board looks a few hours ahead, never to the next day's train.
+// The booked train on its station's board: the company, number and minute all agree. A board looks a few hours ahead.
 export function trainOn(board: Board, train: Ride) {
 	const clock = clockIn(train.departs, ROME)
 	const found = Array.filter(
@@ -216,7 +218,12 @@ export function boardWanted(ride: Ride, now: DateTime.Utc) {
 		ride.mode === 'train' &&
 		!Option.exists(ride.live, live => live.state !== 'scheduled') &&
 		DateTime.between(now, {
-			maximum: DateTime.addDuration(departureOf(ride), Duration.minutes(30)),
+			// A board names no day, so past half a day it may show the next day's train.
+			maximum: pipe(
+				departureOf(ride),
+				DateTime.addDuration(Duration.minutes(30)),
+				DateTime.min(DateTime.addDuration(ride.departs, Duration.hours(12)))
+			),
 			minimum: DateTime.subtractDuration(ride.departs, Duration.minutes(90))
 		})
 	)
@@ -267,21 +274,19 @@ export function trainReport(
 		),
 		Option.map(report => {
 			const gates = platformFrom(train.live, {board: said.board, operator: report.departureGate})
+			const seen = [
+				platform(Option.flatMap(train.live, Struct.get('departureGate'))),
+				platform(Option.flatMap(train.live, Struct.get('previousGate')))
+			]
 			return RideTracking.make(
 				Struct.assign(report, {
 					...gates,
-					// An observed move comes before the timetable's platform, and is still told on later reports that agree.
-					previousGate: Option.flatMap(gates.departureGate, gate =>
-						pipe(
-							[
-								platform(Option.flatMap(train.live, Struct.get('departureGate'))),
-								platform(Option.flatMap(train.live, Struct.get('previousGate'))),
-								report.previousGate
-							],
-							Array.map(Option.filter(old => old !== gate)),
-							Option.firstSomeOf
-						)
-					)
+					// An observed move comes before the timetable's platform, and is still told on later reports that agree. While no platform is named, the last one waits here for the next.
+					previousGate: Option.match(gates.departureGate, {
+						onNone: () => Option.firstSomeOf(seen),
+						onSome: gate =>
+							pipe([...seen, report.previousGate], Array.map(Option.filter(old => old !== gate)), Option.firstSomeOf)
+					})
 				})
 			)
 		})

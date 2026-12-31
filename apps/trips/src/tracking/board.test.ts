@@ -66,7 +66,9 @@ it('finds a ticket’s station by its words, and none where two fit as well', ()
 					'BOLOGNA CENTRALE',
 					'BOLOGNA C.LE/AV',
 					'FORLI&#39;',
-					'L&#39;AQUILA'
+					'L&#39;AQUILA',
+					'VERONA PORTA VESCOVO',
+					'VILLAFRANCA DI VERONA'
 				],
 				Array.map((name, index) => `<option value="${index}">${name}</option>`),
 				Array.append('<option selected="selected" value="99">MILANO CENTRALE</option>'),
@@ -89,7 +91,10 @@ it('finds a ticket’s station by its words, and none where two fit as well', ()
 		[find('Firenze S. M. Novella', 'Florence'), find('Bologna C.le', 'Bologna'), find('Forlì', 'Forlì')],
 		['7', '8', '10']
 	)
-	assert.deepStrictEqual([find('Milano', 'Milano'), find('Lugano', 'Lugano')], ['none', 'none'])
+	assert.deepStrictEqual(
+		[find('Milano', 'Milano'), find('Verona', 'Verona'), find('Lugano', 'Lugano')],
+		['none', 'none', 'none']
+	)
 })
 
 function row(carrier: string, number: string, clock: string, label: string) {
@@ -131,12 +136,25 @@ it('asks the board only from 90 minutes before a train until it is gone', () => 
 		departureEstimated: Option.some(DateTime.addDuration(DEPARTS, Duration.hours(2))),
 		state: 'scheduled'
 	})
+	const dayLate = RideTracking.make({
+		checkedAt: NOW,
+		departureEstimated: Option.some(DateTime.addDuration(DEPARTS, Duration.hours(24))),
+		state: 'scheduled'
+	})
 	function wanted(minutes: number, live: Ride['live'] = Option.none()) {
 		return boardWanted(train('Italo', live), DateTime.addDuration(DEPARTS, Duration.minutes(minutes)))
 	}
 	assert.deepStrictEqual(
-		[wanted(-91), wanted(-90), wanted(30), wanted(31), wanted(100, Option.some(late)), wanted(-5, Option.some(left))],
-		[false, true, true, false, true, false]
+		[
+			wanted(-91),
+			wanted(-90),
+			wanted(30),
+			wanted(31),
+			wanted(100, Option.some(late)),
+			wanted(-5, Option.some(left)),
+			wanted(1440, Option.some(dayLate))
+		],
+		[false, true, true, false, true, false, false]
 	)
 })
 
@@ -236,4 +254,18 @@ it('lets the board alone say an Italo train is coming, and keeps what the operat
 		Option.some({departureEstimated: Option.none(), departureGate: Option.some('16'), state: 'scheduled' as const})
 	)
 	assert.isTrue(Option.isNone(trainReport(train('Italo', first), NOW, {...said, board: Option.none()})))
+})
+
+it('tells the platform a train had before the operator took it back', () => {
+	assert.deepStrictEqual(
+		Array.map(
+			told([
+				['', '4'],
+				['', ''],
+				['6', '6']
+			]),
+			Struct.get('alerts')
+		),
+		[['FR 9505 · Platform 4'], [], ['FR 9505 · Platform 4 → 6']]
+	)
 })
