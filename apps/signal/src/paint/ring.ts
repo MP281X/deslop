@@ -1,6 +1,6 @@
 // The ground of a boss is his health, seen: ink round him that draws in as he loses it. Colour soaks back in behind the
 // edge, and he is always in its middle. A blow throws the whole of it the way it went; dead, it closes over him.
-import {Array, Option, pipe} from 'effect'
+import {Array, Function, Option, Order, pipe} from 'effect'
 
 import type {FightEffect, Picture} from './effect.ts'
 import {VALUES} from './values.ts'
@@ -128,23 +128,29 @@ export class Health implements FightEffect {
 	private tide = Option.none<Tide>()
 
 	state(frame: Picture) {
-		pipe(
+		const self = Array.findFirst(frame.standing, one => one.nth === 0)
+		this.tide = pipe(
 			frame.standing,
-			Array.findFirst(one => VALUES.bodies[one.body.kind.name].boss),
-			Option.match({
-				onNone: () => {
-					this.tide = Option.none()
-				},
-				onSome: one => {
-					this.turn(one, frame)
-				}
-			})
+			Array.filter(one => VALUES.bodies[one.body.kind.name].boss),
+			Array.map(one => ({far: this.farOf(one, self), one})),
+			Option.liftPredicate(Array.isArrayNonEmpty),
+			Option.map(Array.min(Order.mapInput(Order.Number, boss => boss.far))),
+			Option.flatMap(boss => this.turn(boss.one, frame))
 		)
-		return pipe(
-			this.tide,
-			Option.map(tide => ({zone: tide.shape})),
-			Option.getOrElse(() => ({}))
-		)
+		return Option.match(this.tide, {onNone: () => ({}), onSome: tide => ({zone: tide.shape})})
+	}
+
+	// The boss who plays here fights comes first, then the nearest. A dead one keeps it until it has closed over him.
+	private farOf(one: Standing, self: Option.Option<Standing>) {
+		const isHis = Option.exists(this.tide, tide => tide.body === one.body)
+		if (one.body.dead) return isHis ? -Infinity : Infinity
+		return Option.match(self, {
+			onNone: Function.constant(0),
+			onSome: by => {
+				if (by.body.foe === one.body) return -100
+				return Math.hypot(one.at.x - by.at.x, one.at.z - by.at.z) - (isHis ? RING.kept : 0)
+			}
+		})
 	}
 
 	private turn(one: Standing, frame: Picture) {
@@ -154,7 +160,7 @@ export class Health implements FightEffect {
 				if (event.n === 'hit' && event.target === one.body.slot) this.blow.put(event.dx, 0, event.dz).unit()
 			}
 		}
-		this.tide = pipe(
+		return pipe(
 			this.tide,
 			Option.filter(tide => tide.body === one.body),
 			Option.orElse(() =>
