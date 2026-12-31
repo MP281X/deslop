@@ -3,7 +3,7 @@
 import {Array, Number, Option, Predicate, String, Tuple} from 'effect'
 
 import type {Act} from './act.ts'
-import {Barrier, FORE, LEAF} from './barrier.ts'
+import {Barrier, FORE, LEAF, within} from './barrier.ts'
 import {Blade} from './blade.ts'
 import type {Build} from './builds.ts'
 import {exactSin} from './exact.ts'
@@ -42,14 +42,6 @@ const WAYS = Array.map(
 	],
 	way => way.unit()
 )
-
-// The part of a line through the door's own axis on which a joint is inside it.
-function inside(at: number, along: number, wide: number) {
-	if (Math.abs(along) < 1e-8) return Math.abs(at) > wide ? Tuple.make(1, 0) : Tuple.make(-Infinity, Infinity)
-	const from = (at - wide) / along
-	const to = (at + wide) / along
-	return Tuple.make(smaller(from, to), larger(from, to))
-}
 
 export class Slab extends Blade {
 	// It met a wall in this step, which throws it back.
@@ -191,8 +183,7 @@ export class Slab extends Blade {
 		}
 		if (this.body.first) return
 		// Both the way of its middle and its turn are swept: it never jumps a narrow post when it would be clear beyond.
-		const far = this.held.distance(this.heldBefore) + this.turn.angle(this.turnBefore) * 1.8
-		const parts = clamp(Math.ceil(far / 0.14), 1, 40)
+		const parts = clamp(Math.ceil(this.gone / 0.14), 1, 40)
 		Array.some(Array.range(1, parts), nth => this.stops(nth, parts))
 	}
 
@@ -256,18 +247,20 @@ export class Slab extends Blade {
 	// Dead hands fall away to the ground.
 	private openUp() {
 		if (this.loose === 0) return
-		const clearance = 0.19 / this.body.rig.normal.y
 		for (const arm of this.body.rig.arms) {
 			this.at
 				.put(arm.side === 1 ? 0.53 : -0.55, -1.28, 1.02)
 				.turn(this.body.bearing.heading)
 				.add(arm.origin)
-			const targetFloor = larger(this.body.ground.beneath(this.at.x, this.at.z), this.body.rig.low(this.at))
-			this.at.y = larger(this.at.y, targetFloor + clearance)
-			arm.grip.between(arm.grip, this.at, this.loose)
-			const gripFloor = larger(this.body.ground.beneath(arm.grip.x, arm.grip.z), this.body.rig.low(arm.grip))
-			arm.grip.y = larger(arm.grip.y, gripFloor + clearance)
+			arm.grip.between(arm.grip, this.lifted(this.at), this.loose)
+			this.lifted(arm.grip)
 		}
+	}
+
+	// A hand's breadth over what is under it.
+	private lifted(at: Vec) {
+		const floor = larger(this.body.ground.beneath(at.x, at.z), this.body.rig.low(at))
+		return at.put(at.x, larger(at.y, floor + 0.19 / this.body.rig.normal.y), at.z)
 	}
 
 	private hang(dt: number) {
@@ -416,12 +409,8 @@ export class Slab extends Blade {
 		return (
 			Array.reduce(this.joints, 0, far =>
 				Array.reduce(this.joints, far, (most, joint) => {
-					const x = inside(joint.at.x, this.way.x, LEAF.x + joint.radius)
-					const y = inside(joint.at.y, this.way.y, LEAF.y + joint.radius)
-					const z = inside(joint.at.z, this.way.z, LEAF.z + joint.radius)
-					const from = larger(larger(x[0], y[0]), z[0])
-					const to = smaller(smaller(x[1], y[1]), z[1])
-					return from <= most + 0.003 && to > most && from <= to ? to : most
+					const met = within(joint.at, this.way, joint.radius)
+					return met.from <= most + 0.003 && met.to > most && met.from <= met.to ? met.to : most
 				})
 			) + 0.003
 		)

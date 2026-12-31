@@ -4,9 +4,10 @@ import {Array, Function, Number, Option} from 'effect'
 
 import {exactHypot} from './exact.ts'
 import {clamp, smaller, wrap} from './math.ts'
-import {DT, Mind} from './mind.ts'
+import {Mind} from './mind.ts'
 import type {Roll, Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
+import {DT} from './wire.ts'
 
 export type GateWays = Ways & {
 	// The long push that goes across to him: how soon after its time he uses it instead of a step he cannot take, and when

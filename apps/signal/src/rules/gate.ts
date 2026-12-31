@@ -1,8 +1,8 @@
 // What a swung door meets: the whole slab, everywhere it was between two steps, never the reach of a sword.
-import {Array, Option, String, Tuple, pipe} from 'effect'
+import {Array, Option, String, pipe} from 'effect'
 
 import type {Act} from './act.ts'
-import {FORE, LEAF} from './barrier.ts'
+import {FORE, LEAF, within} from './barrier.ts'
 import type {Blow} from './blow.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactSin} from './exact.ts'
@@ -18,14 +18,6 @@ import {UP, Vec} from './vector.ts'
 const THROWS = [1.32, -1.32, 1.57, -1.57, 0.96, -0.96, 0.55, -0.55, 0] as const
 // Metres a second at which he leaves from under it.
 const HURLS = 12.5
-
-function core(from: number, to: number, wide: number) {
-	const by = to - from
-	if (Math.abs(by) < 1e-8) return Math.abs(from) > wide ? Tuple.make(1, 0) : Tuple.make(0, 1)
-	const near = (-wide - from) / by
-	const far = (wide - from) / by
-	return Tuple.make(smaller(near, far), larger(near, far))
-}
 
 export class Gate {
 	private readonly blow: Blow
@@ -116,11 +108,7 @@ export class Gate {
 
 	// Where he stood before his dash it would have met him.
 	private dodges(other: Fighter, parts: number) {
-		this.shift.put(
-			other.stood.x - other.place.x,
-			other.stood.y - other.place.y - other.alt,
-			other.stood.z - other.place.z
-		)
+		other.dashed(this.shift)
 		if (Array.some(Array.range(1, parts), nth => this.finds(other, nth / parts))) this.me.missed(other)
 		this.shift.put(0, 0, 0)
 	}
@@ -147,10 +135,8 @@ export class Gate {
 	}
 
 	private finds(other: Fighter, share: number) {
-		const high = other.alt > 0 && other.act.on && other.act.t > 0.05
 		return Array.some(other.rig.hurts, (part, nth) => {
-			// In the air the legs are drawn up.
-			if (high && nth === clamp(nth, 4, 7)) return false
+			if (other.tucks(nth)) return false
 			const before = other.partsBefore[nth] ?? part
 			this.door.seen(this.from, this.a.between(before.a, part.a, share).add(this.shift), share)
 			this.door.seen(this.to, this.b.between(before.b, part.b, share).add(this.shift), share)
@@ -164,10 +150,9 @@ export class Gate {
 
 	// How far a limb's axis is from the slab: only the piece of it near by counts, and along that it has one nearest point.
 	private touches(radius: number) {
-		const x = core(this.from.x, this.to.x, LEAF.x + radius)
-		const y = core(this.from.y, this.to.y, LEAF.y + radius)
-		const z = core(this.from.z, this.to.z, LEAF.z + radius)
-		const span = {from: larger(larger(0, x[0]), larger(y[0], z[0])), to: smaller(smaller(1, x[1]), smaller(y[1], z[1]))}
+		this.b.difference(this.to, this.from)
+		const near = within(this.a.scaled(this.from, -1), this.b, radius)
+		const span = {from: larger(0, near.from), to: smaller(1, near.to)}
 		if (span.from > span.to) return false
 		for (const _ of SEVEN) {
 			const share = (span.from + span.to) * 0.5
@@ -179,7 +164,7 @@ export class Gate {
 			)
 			this.a.add(this.spot, -1)
 			if (this.a.dot(this.a) <= radius * radius) return true
-			if (this.a.dot(this.b.difference(this.to, this.from)) > 0) span.to = share
+			if (this.a.dot(this.b) > 0) span.to = share
 			else span.from = share
 		}
 		return false

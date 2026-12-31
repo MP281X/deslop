@@ -5,9 +5,10 @@ import type {Act} from './act.ts'
 import {exactAsin, exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, FOUR, larger, smaller, wrap} from './math.ts'
-import {DT, MOOD, Mind} from './mind.ts'
+import {MOOD, Mind} from './mind.ts'
 import type {Roll, Shies, Ways} from './mind.ts'
 import type {Vec} from './vector.ts'
+import {DT} from './wire.ts'
 
 const SIDES = [-1, 0, 1] as const
 
@@ -117,7 +118,6 @@ export class CagedMind extends Mind<CagedWays> {
 		this.lead(act)
 		// From behind his back its sign lasts longer.
 		if (Math.abs(wrap(this.to + Math.PI - this.me.foe.yaw)) > 1.2) act.rate = 0.72
-		this.heat = 0
 		this.commit()
 	}
 
@@ -125,7 +125,6 @@ export class CagedMind extends Mind<CagedWays> {
 		this.me.strike('circle')
 		this.me.faceTo(this.to)
 		this.me.act.rate = this.draw(this.ways.swings)
-		this.heat = 0
 		this.commit()
 	}
 

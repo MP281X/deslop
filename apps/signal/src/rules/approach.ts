@@ -12,10 +12,9 @@ import {Search} from './search.ts'
 import type {Tape} from './tape.ts'
 import {PAIRS, terrain} from './terrain.ts'
 import {Vec} from './vector.ts'
-import {HZ} from './wire.ts'
+import {DT} from './wire.ts'
 
 const HOME = 12
-const DT = 1 / HZ
 const EMPTY = Array.makeBy(32, Function.constant(1e6))
 
 export class Approach {

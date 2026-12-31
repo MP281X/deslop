@@ -17,7 +17,7 @@ import {Part} from './skeleton.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {HZ} from './wire.ts'
+import {DT, HZ} from './wire.ts'
 
 // Seconds a fallen enemy lies before it goes into the ink.
 const LIES = 2.5
@@ -214,6 +214,16 @@ export class Fighter extends Body {
 	// He has only just dashed: a blow that goes through where he stood would have met him.
 	get slipped() {
 		return this.pause > this.feel.dash.pause * HZ - this.feel.dash.meant * HZ
+	}
+
+	// How far he is from where his dash began.
+	dashed(out: Vec) {
+		return out.put(this.stood.x - this.place.x, this.stood.y - this.place.y - this.alt, this.stood.z - this.place.z)
+	}
+
+	// In the air the legs are drawn up: a blow finds none of their parts.
+	tucks(part: number) {
+		return this.alt > 0 && this.act.on && this.act.t > 0.05 && partOf(part) === 'leg'
 	}
 
 	// Nothing touches it, nor on the ground until it is up again.
@@ -569,7 +579,7 @@ export class Fighter extends Body {
 		if (this.pause > 0) this.pause = Number.decrement(this.pause)
 		if (!this.dead) return
 		if (this.kind.foe) {
-			this.vanish += 1 / HZ
+			this.vanish += DT
 			this.ink = clamp((this.vanish - LIES) / 0.9)
 		} else if (this.act.name === 'fall' && this.act.t > 0.7) {
 			this.act.t = smaller(this.act.t, 0.72)

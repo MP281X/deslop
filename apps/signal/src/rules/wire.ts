@@ -10,6 +10,8 @@ const BYTE = 256
 // bits and eight hold/target bits. A full-turn error stays below 0.006°.
 const TURN = 32_768
 export const HZ = 120
+// Seconds of one step.
+export const DT = 1 / HZ
 // Milliseconds of one step.
 export const MS = 1000 / HZ
 export const FRIENDS = 32

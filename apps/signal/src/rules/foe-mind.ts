@@ -5,9 +5,10 @@ import type {Act} from './act.ts'
 import {exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, isFiniteNumber, larger, smaller} from './math.ts'
-import {DT, MOOD, Mind} from './mind.ts'
+import {MOOD, Mind} from './mind.ts'
 import type {Roll, Shies, Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
+import {DT} from './wire.ts'
 
 // Metres a second to a side, by its mood.
 const ASIDE: Readonly<Record<number, number>> = {[MOOD.back]: 0.5, [MOOD.come]: 0, [MOOD.ring]: 1.15, [MOOD.still]: 0}
@@ -92,9 +93,9 @@ export class FoeMind extends Mind<FoeWays> {
 		this.me.strike(this.below(kind ? other : move))
 		this.me.act.reach = clamp((this.range - 1.5) / this.me.act.def.lunge.far, 0.3, 1)
 		this.me.act.rate = rate
-		// Now and then a second one follows at once.
-		this.heat = this.dice.roll() < this.ways.again && this.crowd === 0 ? 2 : 0
 		this.commit()
+		// Now and then a second one follows at once.
+		if (this.dice.roll() < this.ways.again && this.crowd === 0) this.heat = 2
 	}
 
 	private chase(rate = 0.95, range = this.range) {

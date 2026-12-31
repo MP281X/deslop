@@ -9,7 +9,7 @@ import {clamp, isFiniteNumber, larger, smaller, wrap} from './math.ts'
 import type {Flat} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {HZ} from './wire.ts'
+import {DT, HZ} from './wire.ts'
 
 // Seconds a second swordsman leaves after the first blade passes.
 const DELAY = 0.24
@@ -22,8 +22,6 @@ const FLIES = {later: 0.6, stays: 0.3}
 const STROLL = 1.9
 // What it does while it does not strike.
 export const MOOD = {back: 2, come: 0, ring: 1, still: 3} as const
-
-export const DT = 1 / HZ
 
 // Everybody rolls its own dice: a phone that is not sent a distant enemy rolls the same for the ones it has.
 export class Dice {
@@ -389,8 +387,9 @@ export abstract class Mind<Own extends Ways = Ways> {
 		return this.turn && this.me.alt <= 0 && this.range <= 5.5 && this.me.clear()
 	}
 
-	// What it has just begun is told at once.
+	// What it has just begun is told at once, and its impatience is spent.
 	protected commit() {
+		this.heat = 0
 		this.order.set(this.me.act.name, this.me.foe.slot, this.table.chronicle.tick, this.me.act.rate)
 		this.table.chronicle.say('plan', this.me).rate = this.me.act.rate
 		this.me.evaded.clear()

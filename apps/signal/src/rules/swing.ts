@@ -162,7 +162,7 @@ export class Swing {
 		for (const foe of others) {
 			if (foe.dashes && foe.awayFrom(act.def)) this.dodge(act, others, foe)
 			if (foe.slipped) {
-				this.shift.put(foe.stood.x - foe.place.x, foe.stood.y - foe.place.y - foe.alt, foe.stood.z - foe.place.z)
+				foe.dashed(this.shift)
 				this.dodge(act, others, foe)
 				this.shift.put(0, 0, 0)
 			}
@@ -264,10 +264,8 @@ export class Swing {
 	}
 
 	private meet(foe: Fighter, share: number) {
-		const high = !this.me.act.def.iron && foe.alt > 0 && foe.act.on && foe.act.t > 0.05
 		Array.forEach(foe.rig.hurts, (part, index) => {
-			// In the air the legs are drawn up.
-			if (!high || index !== clamp(index, 4, 7)) this.meetPart(foe, index, part, share)
+			if (this.me.act.def.iron || !foe.tucks(index)) this.meetPart(foe, index, part, share)
 		})
 	}
 
