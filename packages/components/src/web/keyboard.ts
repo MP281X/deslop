@@ -1,7 +1,7 @@
 import {Array, Effect, Layer, MutableRef, Number, Option, Order, Predicate, Record, String, pipe} from 'effect'
 
 import {focusStop} from './focus.ts'
-import {hasModifier, isCovered, isPlainClick, scrollerOf, tileToward} from './layout.ts'
+import {hasModifier, isCovered, isPlainClick, resumeRow, scrollerOf, tileToward} from './layout.ts'
 import {LEAVE, PRESSES, swallow} from './menu.ts'
 
 const ROW = '[data-row-link]'
@@ -73,11 +73,15 @@ function stepRow(event: KeyboardEvent) {
 		Option.match({
 			onNone: () => Option.flatMap(step, () => homeRow(rows)),
 			onSome: index =>
-				String.startsWith(event.key, 'Arrow') && rows[index]?.matches(BESIDE) === true
-					? Option.flatMap(tileToward(event.key, index, rows), at => Array.get(rows, at))
-					: Option.flatMap(step, by =>
-							Array.get(rows, Number.clamp(index + by, {maximum: Number.decrement(rows.length), minimum: 0}))
-						)
+				pipe(
+					resumeRow(rows, index),
+					Option.orElse(() =>
+						String.startsWith(event.key, 'Arrow') && rows[index]?.matches(BESIDE) === true
+							? tileToward(event.key, index, rows)
+							: Option.map(step, by => Number.clamp(index + by, {maximum: Number.decrement(rows.length), minimum: 0}))
+					),
+					Option.flatMap(at => Array.get(rows, at))
+				)
 		}),
 		Option.map(focusStop)
 	)

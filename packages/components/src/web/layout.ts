@@ -243,6 +243,22 @@ export function edgesToward(key: string, at: number, tiles: readonly Edges[]) {
 	)
 }
 
+// A page key or wheel can leave focus off screen. Resume at the visible edge it went past.
+export function resumeRow(rows: readonly HTMLElement[], at: number) {
+	const row = rows[at]
+	if (Predicate.isUndefined(row)) return Option.none<number>()
+	const pane = scrollerOf(row)
+	const top = pane === document.scrollingElement ? 0 : pane.getBoundingClientRect().top
+	const bottom = top + pane.clientHeight
+	const focus = row.getBoundingClientRect()
+	if (focus.bottom > top && focus.top < bottom) return Option.none<number>()
+	function visible(item: HTMLElement) {
+		const box = item.getBoundingClientRect()
+		return (box.top >= top && box.top < bottom) || (box.top < top && box.bottom > bottom)
+	}
+	return focus.bottom <= top ? Array.findFirstIndex(rows, visible) : Array.findLastIndex(rows, visible)
+}
+
 // The same among what is drawn, by the middle of each, which no slanted neighbour's box reaches into.
 export function tileToward(key: string, at: number, tiles: readonly HTMLElement[]) {
 	return edgesToward(

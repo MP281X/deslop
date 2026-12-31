@@ -92,15 +92,12 @@ export function masonry(
 				}
 			)
 			const dealt = Array.reverse(Array.getSomes(up))
-			if (live) {
-				// On a short wall a removal can empty a whole column.
-				if (Array.some(feet, column => column.top === 0)) return masonry(all, {columns: wall.columns, gap: wall.gap})
-				const [, packed] = Array.mapAccum(dealt, heads, (filled, box) =>
-					put(filled, {gap: wall.gap, height: box.height, on: Array.get(filled, box.column)})
-				)
-				return [{column: 0, height: large, span: 2, top: 0}, ...Array.getSomes(packed)]
+			// On a short wall a removal can empty a whole column.
+			if (live && Array.some(feet, column => column.top === 0)) {
+				return masonry(all, {columns: wall.columns, gap: wall.gap})
 			}
-			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
+			// Only the first layout shares spare height. Scaling existing pictures again would compound on every change.
+			const byColumn = Array.groupBy(live ? [] : dealt, box => `${box.column}`)
 			const columns = Array.zipWith(heads, feet, (head, foot) => ({
 				end: head.top + foot.top,
 				newest: pipe(

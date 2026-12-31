@@ -24,7 +24,7 @@ import {Html} from 'effect/ui/html'
 
 import {Skeleton} from './controls.ts'
 import {Icon} from './icon.ts'
-import {holdPlace, observeByFrame, onTake, scrollerOf, standingOf, tileToward, watch} from './layout.ts'
+import {holdPlace, observeByFrame, onTake, resumeRow, scrollerOf, standingOf, tileToward, watch} from './layout.ts'
 import type {Standing} from './layout.ts'
 import {RowLink} from './menu.ts'
 
@@ -199,7 +199,12 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		pipe(
 			Option.liftPredicate(event.target, target => target instanceof HTMLElement),
 			Option.flatMapNullishOr(target => target.closest<HTMLElement>('[data-tile]')),
-			Option.flatMap(tile => tileToward(event.key, tileAt(tile), tiles)),
+			Option.map(tileAt),
+			Option.flatMap(at =>
+				Option.orElse(String.startsWith(event.key, 'Arrow') ? resumeRow(tiles, at) : Option.none<number>(), () =>
+					tileToward(event.key, at, tiles)
+				)
+			),
 			Option.flatMapNullishOr(at => tiles[at]?.querySelector<HTMLElement>('[data-row-link]')),
 			Option.map(link => {
 				event.preventDefault()
