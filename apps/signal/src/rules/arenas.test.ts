@@ -186,8 +186,10 @@ describe('dev and a boss', () => {
 			dev.game.step([])
 			if (beast.act.name === 'crossing') {
 				assert.isTrue(beast.clear())
+				assert.strictEqual(beast.finStep, 0)
 				run.warned += 1
 			} else if (!beast.clear()) {
+				assert.isAbove(beast.finStep, 0)
 				run.hidden += 1
 			}
 		})
@@ -243,6 +245,18 @@ describe('dev and a boss', () => {
 })
 
 describe('a fight that is lost', () => {
+	it.each(KEEPERS)('restarts only an explicit %s rehearsal in its second half', boss => {
+		const dev = met(boss)
+		dev.game.turn(0, boss, 'second')
+		dev.game.m.relocate(0, {...dev.fight.at, z: dev.fight.at.z + 4})
+		dev.game.read()
+		fell(dev.game, 0)
+		wait(dev.game, AID.wipe)
+		assert.isTrue(body(dev.game, FRIENDS).secondHalf)
+		dev.game.turn(0, boss, 'first')
+		assert.isFalse(body(dev.game, FRIENDS).secondHalf)
+	})
+
 	it.each(KEEPERS)('is met again within a second, from the way in, with the %s whole and at home', boss => {
 		const dev = met(boss)
 		dev.game.m.relocate(0, {...dev.fight.at, z: dev.fight.at.z + 4})

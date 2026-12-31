@@ -75,6 +75,8 @@ export class Fighter extends Body {
 	full = 100
 	// Dev can set up a second half before anybody crosses the leash.
 	rehearsing = false
+	// While the Stalker circles a fin, keep following it even on the blind side.
+	finStep = 0
 	get secondHalf() {
 		return this.hp < this.full * (this.kind.build === SENTINEL ? 0.55 : 0.5)
 	}

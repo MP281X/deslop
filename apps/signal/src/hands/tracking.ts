@@ -174,11 +174,14 @@ export class Tracking {
 	}
 
 	private stays(player: Player, held: Fighter, dt: number) {
-		this.hid = this.sight.between(player.me, held) || this.sight.wall ? this.hid + dt : 0
+		// Crossing takes the long way round a fin. Keep an existing lock through
+		// that pass; acquiring through cover is still impossible.
+		const crossing = held.finStep > 0 && held.foe.slot >= 0
+		this.hid = !crossing && (this.sight.between(player.me, held) || this.sight.wall) ? this.hid + dt : 0
 		return (
 			Option.exists(player.foe(held.slot), foe => foe === held) &&
 			there(player.me, held) &&
-			range(player.me, held) <= feel.lock.range &&
+			range(player.me, held) <= (crossing ? 24 : feel.lock.range) &&
 			this.hid < feel.lock.hidden
 		)
 	}

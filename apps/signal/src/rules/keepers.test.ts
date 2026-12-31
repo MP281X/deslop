@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Function, Number, Option} from 'effect'
+import {Function, MutableHashSet, Number, Option} from 'effect'
 
 import {Game} from './game.ts'
 import {keeperStep} from './keeper-strikes.ts'
@@ -106,4 +106,18 @@ it.each(['breakwater', 'close', 'sluice'])('%s crosses a grounded hero once and 
 		})
 		assert.equal(bout.hero.full - bout.hero.hp, word === Word.Jump ? 0 : hit)
 	}
+})
+
+it.each(['sentinel', 'stalker'] as const)('commits against a tight orbit around the %s', boss => {
+	const bout = duel(boss, 5)
+	const attacks = MutableHashSet.empty<number>()
+	forRange(0, HZ * 9, () => {
+		if (bout.hero.dead) return
+		const bearing = Math.atan2(bout.keeper.place.x - bout.hero.place.x, bout.keeper.place.z - bout.hero.place.z) + 1.3
+		bout.input.x = Math.sin(bearing)
+		bout.input.z = Math.cos(bearing)
+		bout.game.step([bout.input])
+		if (bout.keeper.act.def.power > 0) MutableHashSet.add(attacks, bout.keeper.begun)
+	})
+	assert.isAtLeast(MutableHashSet.size(attacks), 3)
 })

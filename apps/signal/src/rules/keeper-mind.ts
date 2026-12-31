@@ -20,7 +20,6 @@ export type KeeperWays = Ways & {
 
 export class KeeperMind extends Mind<KeeperWays> {
 	private beat = 0
-	private stride = 0
 	private readonly rim = new Vec()
 	private readonly rock = new Vec()
 	private readonly ray = new Vec()
@@ -33,7 +32,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 
 	private attack(move: string) {
 		this.beat = Number.increment(this.beat)
-		this.stride = 0
+		this.me.finStep = 0
 		this.seenFor = 0
 		this.side *= -1
 		this.me.strike(move)
@@ -63,7 +62,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		this.t += DT
 		if (this.split !== this.me.secondHalf) {
 			this.split = this.me.secondHalf
-			this.stride = 0
+			this.me.finStep = 0
 			this.beat = 0
 			if (this.split) this.table.chronicle.say('turn', this.me)
 		}
@@ -71,20 +70,21 @@ export class KeeperMind extends Mind<KeeperWays> {
 		const next = pattern[this.beat % pattern.length] ?? pattern[0]
 		const far = this.ways.reach[next] ?? 3
 		if (next === 'crossing' && this.roundFin()) return
+		// It can commit mid-stride. Waiting for a standstill or a perfect bearing
+		// leaves a circling opponent safe at either edge of its reach.
 		const clear = this.visible()
 		this.seenFor = clear ? this.seenFor + DT : 0
 		if (
 			this.seenFor > (next === 'crossing' ? 0.32 : 0.15) &&
 			this.range <= far &&
 			this.t >= this.wait &&
-			exactHypot(this.me.velocity.x, this.me.velocity.z) < 1.9 &&
-			Math.abs(wrap(this.to - this.me.yaw)) < 0.15 &&
+			Math.abs(wrap(this.to - this.me.yaw)) < 0.52 &&
 			this.mayStrike(1.5)
 		) {
 			this.attack(next)
 			return
 		}
-		const pace = clear ? clamp((this.range - far + 0.38) * 3, 0, this.ways.pace) : this.ways.pace
+		const pace = clear ? clamp((this.range - far + 1.2) * 3, 0, this.ways.pace) : this.ways.pace
 		const aside = this.t < this.wait * 0.72 ? this.ways.hunt * this.side : 0
 		this.walks(pace, aside)
 	}
@@ -96,7 +96,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		const axis: number = this.me.toward
 		const chest: Vec = this.me.rig.chest.at
 		// A nose peeking out is not an exit. Leave room on both sides for the fan.
-		const width = this.stride > 0 ? 1.12 : 0.52
+		const width = this.me.finStep > 0 ? 1.12 : 0.52
 		for (const sign of [-1, 1]) {
 			this.ray.put(chest.x + sign * width * exactCos(axis), chest.y, chest.z - sign * width * exactSin(axis))
 			if (
@@ -113,18 +113,18 @@ export class KeeperMind extends Mind<KeeperWays> {
 	// Stalk to the near edge, cross behind the fin, and emerge on its other side.
 	// Once started, these waypoints belong to this hunt even if the quarry moves.
 	private roundFin() {
-		if (this.stride === 0) {
+		if (this.me.finStep === 0) {
 			const arena = Option.getOrUndefined(this.table.arena(this.me.slot))
 			if (Predicate.isUndefined(arena) || !Array.isReadonlyArrayNonEmpty(arena.fins)) return false
 			this.choose(arena.fins)
 		}
-		if (this.stride > 5 || this.t > 6.5) return false
-		const angle = this.side * (this.stride - 3) * Math.PI * 0.31
+		if (this.me.finStep > 5 || this.t > 6.5) return false
+		const angle = this.side * (this.me.finStep - 3) * Math.PI * 0.31
 		const sin = exactSin(angle)
 		const cos = exactCos(angle)
 		const dx = this.rock.x + cos * this.rim.x + sin * this.rim.z - this.me.place.x
 		const dz = this.rock.z + cos * this.rim.z - sin * this.rim.x - this.me.place.z
-		if (exactHypot(dx, dz) < 1.4) this.stride = Number.increment(this.stride)
+		if (exactHypot(dx, dz) < 1.4) this.me.finStep = Number.increment(this.me.finStep)
 		this.me.faceTo(exactAtan2(dx, dz))
 		this.me.want
 			.put(dx, 0, dz)
@@ -144,13 +144,13 @@ export class KeeperMind extends Mind<KeeperWays> {
 		this.rim.difference(this.rock, this.me.foe.place)
 		this.rim.y = 0
 		this.rim.unit().scale(5.1)
-		this.stride = 1
+		this.me.finStep = 1
 	}
 
 	override keep(tape: Tape) {
 		this.rock.keep(tape)
 		this.rim.keep(tape)
-		this.stride = tape.num(this.stride)
+		this.me.finStep = tape.num(this.me.finStep)
 		this.seenFor = tape.num(this.seenFor)
 		super.keep(tape)
 		this.beat = tape.num(this.beat)
