@@ -137,12 +137,17 @@ export class Ribbon extends Knots {
 		const piece = this.length / LAST
 		for (const hold of air.dt > 0.012 ? HOLDS : Array.take(HOLDS, 6)) {
 			this.pin(0, this.a)
-			for (const i of LINKS) {
-				this.pullLink(i * 3 - 3, i * 3, piece * piece, hold, i > 1 ? 0.5 : 0, this.tied && i === LAST ? 0 : 1)
-			}
+			for (const i of LINKS) this.draw(i, piece * piece, hold)
 		}
 		this.pin(0, this.a)
 		for (const i of LINKS) this.rest(i * 3, body, air.slack * 0.9)
+	}
+
+	// A knot and the one before go to each other; what is tied stays.
+	private draw(i: number, restSq: number, hold: number) {
+		const strain = this.strain(i * 3 - 3, i * 3, restSq) * hold
+		const first = i > 1 ? strain * 0.5 : 0
+		this.close(i * 3 - 3, i * 3, first, this.tied && i === LAST ? 0 : first - strain)
 	}
 
 	// On the ground he stands on, and on the hill where it comes up over that. A link the hill would tear hangs from the

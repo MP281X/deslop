@@ -59,12 +59,11 @@ export class Prints implements FightEffect {
 	draw(frame: Picture) {
 		this.list.length = 0
 		for (const one of frame.standing) {
-			if (one.body.kind.foe && one.ink < SINK.gone) {
-				if (one.ink > 0) this.sink(one)
-				if (one.ink < SINK.creeps) {
-					this.flash(one, frame)
-					this.rim(one)
-				}
+			const isSeen = one.body.kind.foe && one.ink < SINK.gone
+			if (isSeen && one.ink > 0) this.sink(one)
+			if (isSeen && one.ink < SINK.creeps) {
+				this.flash(one, frame)
+				this.rim(one)
 			}
 		}
 	}

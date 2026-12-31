@@ -6,6 +6,7 @@ import type {Biome, Falls, Knot, Shore} from './biome.ts'
 import {exactHypot} from './exact.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, ease, forRange, larger, lerp, smaller, smooth} from './math.ts'
+import type {Spot} from './math.ts'
 import type {SettlementName} from './settlements.ts'
 import {Vec} from './vector.ts'
 
@@ -131,8 +132,7 @@ function surveySite(i: number, j: number, map: Watershed) {
 	)
 }
 
-export type Waypoint = {readonly x: number; readonly y: number; readonly z: number}
-export type Leg = Waypoint & {readonly dx: number; readonly dy: number; readonly dz: number; readonly length2: number}
+export type Leg = Spot & {readonly dx: number; readonly dy: number; readonly dz: number; readonly length2: number}
 function roadProfile(legs: readonly Leg[], x: number, z: number) {
 	const best = {d: 100, y: 0}
 	for (const leg of legs) {
@@ -154,7 +154,7 @@ export function distanceToRoad(legs: readonly Leg[], x: number, z: number) {
 const OPEN_PASS = {east: true, high: Infinity, low: -Infinity}
 function linkPass(map: Watershed, site: Site, other: Site) {
 	const legs = Array.empty<Leg>()
-	function split(a: Waypoint, b: Waypoint, gates = OPEN_PASS) {
+	function split(a: Spot, b: Spot, gates = OPEN_PASS) {
 		const dx = b.x - a.x
 		const dz = b.z - a.z
 		const length = exactHypot(dx, dz)
@@ -284,7 +284,7 @@ export class Watershed {
 
 	// A staggered watch line: diagonally adjacent fields are 56.6 m
 	// apart. Pick a dry shelf before grading it; never dam a channel.
-	private readonly stations: {readonly at: Option.Option<Waypoint>; readonly i: number; readonly j: number}[] = []
+	private readonly stations: {readonly at: Option.Option<Spot>; readonly i: number; readonly j: number}[] = []
 	// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- Break the mutual inference cycle with station (TS7023).
 	private gap(i: number, j: number): boolean {
 		// Only the intervening fields consult neighbours, so the survey
@@ -318,7 +318,7 @@ export class Watershed {
 		const site = this.district(Math.floor(i / 4), Math.floor(j / 4))
 		const at =
 			site?.key === fieldKey(i, j) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)
-				? Option.none<Waypoint>()
+				? Option.none<Spot>()
 				: Array.findFirst(Array.range(0, 20), k => {
 						const radius = k < 5 ? 4 : 10
 						const u = x + radius * Number.decrement(2 * scatter(i, j, this.seed + 1200 + k))

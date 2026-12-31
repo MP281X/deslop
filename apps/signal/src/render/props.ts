@@ -7,8 +7,8 @@ import {boundStamps} from './bounds.ts'
 import type {Country} from '#rules/country.ts'
 import {larger, lerp, smaller, smooth} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
-import {STRUCTURES, structureOf} from '#rules/structures.ts'
-import type {Drawn, Feature, Structure} from '#rules/structures.ts'
+import {KIND, STRUCTURES, structureOf} from '#rules/structures.ts'
+import type {Drawn, Structure} from '#rules/structures.ts'
 
 // The meshes no structure is made of alone: what springs between two gate columns, the rock round the Lagoon and the hoop.
 const EXTRAS = ['arch', 'bed', 'ring'] as const
@@ -45,75 +45,49 @@ export const PARTS = pipe(
 )
 
 // Twelve words: where, the shader's kind, the size, the dice, which way it faces, the snow on it and one of its own.
+type Stamp = {
+	readonly at: readonly [number, number, number]
+	readonly face: {readonly x: number; readonly z: number}
+	readonly own: number
+	readonly size: readonly [number, number, number]
+}
 const STAMPS = {
-	block: (item, drawn, snow) => [
-		item.solid.centre.x,
-		item.solid.y0,
-		item.solid.centre.z,
-		drawn.kind,
-		2 * item.solid.half.x,
-		2 * item.solid.half.y,
-		2 * item.solid.half.z,
-		item.seed,
-		item.solid.axes[0].x,
-		item.solid.axes[0].z,
-		snow,
-		item.solid.polygon ? 0 : 1
-	],
-	boulder: (item, drawn, snow) => {
-		const foot = item.solid.y0 + 1.92
-		return [
-			item.solid.centre.x,
-			foot,
-			item.solid.centre.z,
-			drawn.kind,
-			item.solid.half.x * 1.12,
-			larger(0.55, item.solid.y1 - foot),
-			item.solid.half.z * 1.12,
-			item.seed,
-			item.solid.axes[0].x,
-			item.solid.axes[0].z,
-			snow,
-			1
-		]
+	block: solid => ({
+		at: [solid.centre.x, solid.y0, solid.centre.z],
+		face: solid.axes[0],
+		own: solid.polygon ? 0 : 1,
+		size: [2 * solid.half.x, 2 * solid.half.y, 2 * solid.half.z]
+	}),
+	boulder: solid => {
+		const foot = solid.y0 + 1.92
+		return {
+			at: [solid.centre.x, foot, solid.centre.z],
+			face: solid.axes[0],
+			own: 1,
+			size: [solid.half.x * 1.12, larger(0.55, solid.y1 - foot), solid.half.z * 1.12]
+		}
 	},
-	slab: (item, drawn, snow) => [
-		item.solid.centre.x,
-		item.solid.centre.y,
-		item.solid.centre.z,
-		drawn.kind,
-		item.solid.half.x,
-		item.solid.half.y,
-		item.solid.half.z,
-		item.seed,
-		item.solid.axes[0].x,
-		item.solid.axes[0].z,
-		snow,
-		0
-	],
-	tree: (item, drawn, snow) => {
-		const x: number = item.solid.centre.x
-		const z: number = item.solid.centre.z
-		const foot = Number.increment(item.solid.y0)
-		const height = larger(2.6, item.solid.y1 - foot)
-		const angle = item.seed * 6.283185 + x * 0.17 + z * 0.23
+	slab: solid => ({
+		at: [solid.centre.x, solid.centre.y, solid.centre.z],
+		face: solid.axes[0],
+		own: 0,
+		size: [solid.half.x, solid.half.y, solid.half.z]
+	}),
+	tree: (solid, drawn, seed) => {
+		const x: number = solid.centre.x
+		const z: number = solid.centre.z
+		const foot = Number.increment(solid.y0)
+		const height = larger(2.6, solid.y1 - foot)
+		const angle = seed * 6.283185 + x * 0.17 + z * 0.23
 		const spread = height * lerp(...drawn.spread, Math.abs(Math.sin(x * 1.13 + z * 0.79)))
-		return [
-			x,
-			foot,
-			z,
-			drawn.kind,
-			spread,
-			height,
-			spread * (0.86 + 0.28 * ((item.seed * 7.3) % 1)),
-			item.seed,
-			Math.cos(angle),
-			Math.sin(angle),
-			snow,
-			item.solid.half.x
-		]
+		return {
+			at: [x, foot, z],
+			face: {x: Math.cos(angle), z: Math.sin(angle)},
+			own: solid.half.x,
+			size: [spread, height, spread * (0.86 + 0.28 * ((seed * 7.3) % 1))]
+		}
 	}
-} satisfies Record<Drawn['shape'], (item: Feature, drawn: Drawn, snow: number) => readonly number[]>
+} satisfies Record<Drawn['shape'], (solid: Solid, drawn: Drawn, seed: number) => Stamp>
 
 export function stageField(country: Country, a: number, b: number, bounds: readonly Extent[]) {
 	const field = country.field(a, b)
@@ -128,15 +102,19 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 		const snow = solid.polygon
 			? smooth(solid.y1, ...country.map.biome.snow)
 			: country.map.read(solid.centre.x, solid.centre.z, 'snow')
+		const stamp: Stamp = STAMPS[one.drawn.shape](solid, one.drawn, one.item.seed)
 		const own = {
 			mesh: one.drawn.mesh[Math.floor(one.item.seed * one.drawn.mesh.length)] ?? one.drawn.mesh[0],
-			words: STAMPS[one.drawn.shape](one.item, one.drawn, snow)
+			words: [...stamp.at, one.drawn.kind, ...stamp.size, one.item.seed, stamp.face.x, stamp.face.z, snow, stamp.own]
 		}
 		if (Option.isNone(one.item.ring)) return [own]
 		// The hoop marks the pier from afar; the rope takes hold of the stone under it.
 		const at = [solid.centre.x, solid.centre.y, solid.centre.z]
 		const axis = solid.axes[0]
-		return [own, {mesh: 'ring', words: [...at, 7, 1, 1, 1, one.item.seed, axis.x, axis.z, snow, solid.half.y + 0.36]}]
+		return [
+			own,
+			{mesh: 'ring', words: [...at, KIND.ring, 1, 1, 1, one.item.seed, axis.x, axis.z, snow, solid.half.y + 0.36]}
+		]
 	})
 	// Gate columns come in pairs, one on either side of a walkable causeway. The arch springs from their capitals.
 	const arches = pipe(
@@ -148,7 +126,7 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 			const to: Solid = pair[1]?.item.solid ?? from
 			const at = [(from.centre.x + to.centre.x) / 2, smaller(from.y1, to.y1) - 0.02, (from.centre.z + to.centre.z) / 2]
 			const axis = from.axes[0]
-			return {mesh: 'arch', words: [...at, 1, 1, 1, 1, pair[0].item.seed, axis.x, axis.z, 0, 0]}
+			return {mesh: 'arch', words: [...at, KIND.arch, 1, 1, 1, pair[0].item.seed, axis.x, axis.z, 0, 0]}
 		})
 	)
 	const runs = Array.groupBy([...stamps, ...arches], Struct.get('mesh'))

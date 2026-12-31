@@ -22,31 +22,29 @@ function writeTimestampNs(words: Uint32Array, queryIndex: number, ns: number) {
 
 describe('hardware timestamp decoding', () => {
 	it('decodes per-pass buckets and skips unwritten passes across 64-bit timestamps', () => {
-		const queriesPerPicture = GPU_PASSES.length * 2
-		const words = new Uint32Array(2 * queriesPerPicture * 2)
-		const masks = new Uint32Array(2)
+		const words = new Uint32Array(2 * GPU_PASSES.length * 4)
+		const ran = new Uint8Array(2 * GPU_PASSES.length)
 		// Above 2^32 ns (~4.3 s) to exercise 64-bit split arithmetic.
 		const baseNs = 5_000_000_000
 		function write(picture: number, name: GpuPass, from: number, to: number) {
-			const pass = PASS_ORDER[name]
-			const at = picture * queriesPerPicture + pass * 2
-			writeTimestampNs(words, at, baseNs + from * 1e6)
-			writeTimestampNs(words, Number.increment(at), baseNs + to * 1e6)
-			return 2 ** pass
+			const at = picture * GPU_PASSES.length + PASS_ORDER[name]
+			writeTimestampNs(words, at * 2, baseNs + from * 1e6)
+			writeTimestampNs(words, Number.increment(at * 2), baseNs + to * 1e6)
+			ran[at] = 1
 		}
-		masks[0] = Number.sumAll([
-			write(0, 'staticShadow', 0, 1.5),
-			write(0, 'skin', 1.6, 2.1),
-			write(0, 'reflection', 2.1, 2.9),
-			write(0, 'scene', 3, 4.6),
-			write(0, 'bloom', 4.6, 4.8),
-			write(0, 'impression', 4.8, 6.2)
-		])
-		// Left over from an earlier picture: not in this one's mask.
+		write(0, 'staticShadow', 0, 1.5)
+		write(0, 'skin', 1.6, 2.1)
+		write(0, 'reflection', 2.1, 2.9)
+		write(0, 'scene', 3, 4.6)
+		write(0, 'bloom', 4.6, 4.8)
+		write(0, 'impression', 4.8, 6.2)
+		// Left over from an earlier picture: it did not run in this one.
 		write(0, 'movingShadow', 0, 99)
-		masks[1] = write(1, 'staticShadow', 20, 20.7) + write(1, 'movingShadow', 20.7, 21)
+		ran[PASS_ORDER.movingShadow] = 0
+		write(1, 'staticShadow', 20, 20.7)
+		write(1, 'movingShadow', 20.7, 21)
 
-		const batch = decodeChipBatch(words, masks, 2)
+		const batch = decodeChipBatch(words, ran, 2)
 		const first = {
 			bloom: 0.2,
 			cull: -1,

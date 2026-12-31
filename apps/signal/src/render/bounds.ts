@@ -2,6 +2,7 @@
 import {Number} from 'effect'
 
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
+import {KIND} from '#rules/structures.ts'
 
 export type Extent = {
 	readonly bottom: number
@@ -39,22 +40,22 @@ export function boundStamps(words: Float32Array, box: Extent) {
 		const base = i * STAMP
 		out.set(words.subarray(j, j + 12), base)
 		const kind = f32(words, j + 3)
-		const tree = Number.between(kind, {maximum: 6, minimum: 3})
+		const tree = Number.between(kind, {maximum: KIND.birch, minimum: KIND.oak})
 		const height = f32(words, j + 5)
-		const hoop = kind === 7 ? f32(words, j + 11) : 0
+		const hoop = kind === KIND.ring ? f32(words, j + 11) : 0
 		const bottom = box.bottom * height
 		const top = box.y * height + hoop
 		const c = Math.abs(f32(words, j + 8))
 		const s = Math.abs(f32(words, j + 9))
-		const root = kind === 3 ? 1.48 : 1
+		const root = kind === KIND.oak ? 1.48 : 1
 		const fit = tree ? 1.18 * root : 1
 		const x = box.x * f32(words, j + 4) * fit
 		const z = box.z * f32(words, j + 6) * fit
 		const gust = box.moving ? 0.56 : 0
-		const cloth = gust + (kind === 16 ? 0.2 : 0)
+		const cloth = gust + (kind === KIND.vigil ? 0.2 : 0)
 		const reach = tree ? height * (0.05 * box.y + 0.056) : cloth
 		const margin = 0.005 + 0.000002 * (Math.abs(f32(words, j)) + Math.abs(f32(words, j + 2)))
-		const spread = margin + (kind === 7 ? 2 : reach)
+		const spread = margin + (kind === KIND.ring ? 2 : reach)
 		out.set(
 			[
 				f32(words, j),
@@ -62,7 +63,7 @@ export function boundStamps(words: Float32Array, box: Extent) {
 				f32(words, j + 2),
 				0,
 				c * x + s * z + spread,
-				(top - bottom) / 2 + margin + gust + (kind === 16 ? 0.08 : 0),
+				(top - bottom) / 2 + margin + gust + (kind === KIND.vigil ? 0.08 : 0),
 				s * x + c * z + spread,
 				0
 			],

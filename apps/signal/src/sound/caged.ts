@@ -32,7 +32,7 @@ function rubbed() {
 function struck(weight: number) {
 	return wave(0.18 + weight * 0.11, 0.66 + weight * 0.09, 3101 + weight * 40, r => {
 		const f = (640 - weight * 85) * jit(r, 0.06)
-		const splinters = fragments(r, 7 + weight * 6, 0.006, 0.07 + weight * 0.05, [2700, 5600], 0.007)
+		const splinters = fragments(r, 7 + weight * 6, [0.006, 0.07 + weight * 0.05, 0.007], [2700, 5600])
 		const hit = makeSvf(1700 - weight * 260, 1.3)
 		const mid = makeSvf(980 - weight * 130, 1.3)
 		const bars = longer(BARS, 0.8 + weight * 0.55)
@@ -63,7 +63,7 @@ function dims(seconds: number) {
 
 export const CAGED_SOUNDS = {
 	caged_broken: wave(0.42, 0.72, 3351, r => {
-		const splinters = fragments(r, 22, 0, 0.2, [2300, 6000], 0.011)
+		const splinters = fragments(r, 22, [0, 0.2, 0.011], [2300, 6000])
 		const glass = rubbed()
 		const hit = makeSvf(1500, 1.3)
 		const f = 580 * jit(r, 0.05)
@@ -74,7 +74,7 @@ export const CAGED_SOUNDS = {
 			glass(900 - 420 * u) * hum(t - 0.03, 0.02, 0.12) * 0.6
 	}),
 	caged_dash: wave(0.2, 0.52, 3281, r => {
-		const bars = fragments(r, 11, 0, 0.13, [800, 2500], 0.013)
+		const bars = fragments(r, 11, [0, 0.13, 0.013], [800, 2500])
 		const air = makeSvf(1100, 1.3)
 		return (t, u) => bars(t) * 0.6 + air.bpDyn(r(), 1700 - 900 * u, 1.3) * hum(t, 0.01, 0.06) * 0.8
 	}),
@@ -88,7 +88,7 @@ export const CAGED_SOUNDS = {
 			{at: 0.085 + r() * 0.01, gain: 0.5},
 			{at: 0.15 + r() * 0.012, gain: 0.28}
 		] as const
-		const splinters = fragments(r, 26, 0.01, 0.36, [2400, 6200], 0.01)
+		const splinters = fragments(r, 26, [0.01, 0.36, 0.01], [2400, 6200])
 		const hit = makeSvf(1250, 1.2)
 		const bars = longer(BARS, 1.5)
 		const low = thump(46, 80, 0.03)
@@ -107,7 +107,7 @@ export const CAGED_SOUNDS = {
 	caged_pass: wave(1.04, 0.6, 3001, r => {
 		const glass = rubbed()
 		const drag = makeSvf(2600, 2.4)
-		const bars = fragments(r, 5, 0, 0.07, [900, 2300], 0.02)
+		const bars = fragments(r, 5, [0, 0.07, 0.02], [900, 2300])
 		const by = jit(r, 0.03)
 		const claws = Array.map(RUNS, at => at + r() * 0.008)
 		const stick = MutableRef.make(0)
@@ -175,7 +175,7 @@ export const CAGED_SOUNDS = {
 		const f = 1500 * jit(r, 0.1)
 		const knock = makeSvf(2700, 2)
 		const gap = 0.014 + r() * 0.004
-		const cage = fragments(r, 3, 0.01, 0.04, [1900, 3600], 0.008)
+		const cage = fragments(r, 3, [0.01, 0.04, 0.008], [1900, 3600])
 		return t =>
 			ringing(t, f, CLAW) +
 			ringing(t - gap, f * 1.13, SECOND_CLAW) +

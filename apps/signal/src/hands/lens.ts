@@ -6,9 +6,9 @@ import type {Dot} from './strokes.ts'
 
 import {CORNER} from '#menu/plans.ts'
 import {clamp, f32, larger} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
 
 const SIGNED = {absolute: false}
-export type Spot = {readonly x: number; readonly y: number; readonly z: number}
 
 // Where on the glass, and how far ahead.
 export type Seen = {readonly far: number; readonly x: number; readonly y: number}

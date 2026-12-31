@@ -32,7 +32,10 @@ import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import {HERO_KIND} from '#rules/kinds.ts'
 import {forRange, larger} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
+import type {Puppet} from '#rules/puppet.ts'
+import type {Vec} from '#rules/vector.ts'
 import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 
@@ -219,6 +222,15 @@ const ALONE = guest('a', 'home')
 type PeerAsk = {readonly who: number; readonly word: number; readonly x: number; readonly z: number}
 const STILL_ASK: PeerAsk = {who: -1, word: Word.None, x: 0, z: 0}
 
+// One second each: there and back, aside, dashing, jumping, and standing.
+const ROUTE: readonly ((t: number) => PeerAsk)[] = [
+	() => ({...STILL_ASK, z: RUN}),
+	() => ({...STILL_ASK, z: -RUN}),
+	() => ({...STILL_ASK, x: RUN}),
+	t => ({...STILL_ASK, word: t % 45 === 0 ? Word.Dodge : Word.None, z: 1}),
+	t => ({...STILL_ASK, word: t % 50 === 0 ? Word.Jump : Word.None, x: -1})
+]
+
 class JitterPeer {
 	phone: Option.Option<Phone> = Option.none()
 	readonly slot: number
@@ -304,14 +316,8 @@ class JitterPeer {
 
 	step(tick: number) {
 		this.stepWith(tick, t => {
-			if (!this.move) return STILL_ASK
-			const phase = Math.floor(t / HZ) % 6
-			if (phase === 0) return {...STILL_ASK, z: RUN}
-			if (phase === 1) return {...STILL_ASK, z: -RUN}
-			if (phase === 2) return {...STILL_ASK, x: RUN}
-			if (phase === 3) return {...STILL_ASK, word: t % 45 === 0 ? Word.Dodge : Word.None, z: 1}
-			if (phase === 4) return {...STILL_ASK, word: t % 50 === 0 ? Word.Jump : Word.None, x: -1}
-			return STILL_ASK
+			const leg = this.move ? ROUTE[Math.floor(t / HZ) % 6] : undefined
+			return Predicate.isUndefined(leg) ? STILL_ASK : leg(t)
 		})
 	}
 
@@ -334,27 +340,59 @@ class JitterPeer {
 				this.input.steer(this.input.stick)
 				return this.input
 			})
-			if (nextTick % BLOCK === 0) {
-				const pkt = phone.mine.packet(nextTick)
-				this.schedule(
-					() => {
-						this.lobby.hear(this.slot, pkt)
-					},
-					{down: false, gapEnd: this.move ? 2 * HZ + 30 : -1, gapStart: this.move ? 2 * HZ : -1}
-				)
-			}
+			if (nextTick % BLOCK === 0) this.tell(phone.mine.packet(nextTick))
 		}
 		if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
+	}
+
+	private tell(packet: Uint8Array) {
+		this.schedule(
+			() => {
+				this.lobby.hear(this.slot, packet)
+			},
+			{down: false, gapEnd: this.move ? 2 * HZ + 30 : -1, gapStart: this.move ? 2 * HZ : -1}
+		)
+	}
+}
+
+// How evenly somebody else's body goes on a screen, from picture to picture.
+class Smooth {
+	backward = 0
+	freezes = 0
+	maxOvershoot = 0
+	private last = {returned: -Infinity, speed: 0, x: 0, y: 0, z: 0}
+
+	see(viewer: JitterPeer, slot: number) {
+		const puppet = Option.getOrUndefined(Option.flatMap(viewer.phone, phone => phone.puppet(slot)))
+		if (Predicate.isUndefined(puppet) || !puppet.on) return
+		const now = {
+			returned: puppet.body.ground.returned,
+			speed: puppet.speed,
+			x: puppet.at.x,
+			y: puppet.at.y,
+			z: puppet.at.z
+		}
+		if (now.returned === this.last.returned) {
+			this.measure(puppet, now.x - this.last.x, now.y - this.last.y, now.z - this.last.z)
+		}
+		this.last = now
+	}
+
+	private measure(puppet: Puppet, dx: number, dy: number, dz: number) {
+		const dist = Math.hypot(dx, dy, dz)
+		const fastest = larger(larger(puppet.speed, this.last.speed), 0.5)
+		this.maxOvershoot = Number.max(this.maxOvershoot, dist - (fastest * 2) / HZ)
+		if (puppet.speed > 1.5 && dist < 0.001) this.freezes += 1
+		const way: Vec = puppet.body.velocity
+		const flat = Math.hypot(dx, dz)
+		const speed = Math.hypot(way.x, way.z)
+		if (speed > 1.5 && flat > 0.01 && dx * way.x + dz * way.z < -0.6 * flat * speed) this.backward += 1
 	}
 }
 
 type StepTracker = {has: boolean; max: number; prevSpeed: number; prevX: number; prevY: number; prevZ: number}
 
-function trackOvershoot(
-	tracker: StepTracker,
-	pos: {readonly x: number; readonly y: number; readonly z: number},
-	sp: number
-) {
+function trackOvershoot(tracker: StepTracker, pos: Spot, sp: number) {
 	const out = tracker
 	if (out.has) {
 		const d = Math.hypot(pos.x - out.prevX, pos.y - out.prevY, pos.z - out.prevZ)
@@ -365,6 +403,41 @@ function trackOvershoot(
 	out.prevZ = pos.z
 	out.prevSpeed = sp
 	out.has = true
+}
+
+// A page that stands still in the middle of a run, and is asked for a dash as it wakes.
+class Freeze {
+	answeredTick = -1
+	beforeZ = 0
+	minAfterZ = Infinity
+	private rightAfterZ = 0
+	private pressed = false
+	private readonly input = new ActorInput()
+	private readonly start: number
+	private readonly end: number
+	constructor(start: number, end: number) {
+		this.start = start
+		this.end = end
+	}
+
+	steer(tick: number) {
+		this.input.clear()
+		this.input.z = 1
+		if (tick >= this.end && !this.pressed) {
+			this.input.word = Word.Dodge
+			this.pressed = true
+		}
+		this.input.steer(this.input.stick)
+		return this.input
+	}
+
+	see(tick: number, z: number) {
+		if (tick === Number.decrement(this.start)) this.beforeZ = z
+		if (tick === this.end) this.rightAfterZ = z
+		if (tick < this.end || tick >= this.end + HZ) return
+		this.minAfterZ = Number.min(this.minAfterZ, z)
+		if (this.answeredTick < 0 && z > this.rightAfterZ + 0.08) this.answeredTick = tick - this.end
+	}
 }
 
 function measureFreeze(rttMs: number, seconds = 1.5) {
@@ -410,66 +483,49 @@ function measureFreeze(rttMs: number, seconds = 1.5) {
 			}
 		})
 	)
-	const input = new ActorInput()
 	const freezeStart = 2 * HZ
 	const freezeEnd = freezeStart + Number.round(seconds * HZ, 0)
-	const check = {answeredTick: -1, beforeZ: 0, minAfterZ: Infinity, rightAfterZ: 0}
+	const check = new Freeze(freezeStart, freezeEnd)
 	const here = new Dashes()
 	const there = new Dashes()
-	const pressed = {done: false}
-	for (const tick of Array.range(0, Number.decrement(5 * HZ))) {
+	forRange(0, 5 * HZ, tick => {
 		lobby.pulse()
 		there.see(lobby.game, slot)
-		if (tick >= freezeStart && tick < freezeEnd) {
-			// Browser main thread frozen.
-		} else {
-			// The first picture comes before the news that waited.
-			const ready = Array.filter(state.queue, item => item.at <= tick && tick !== freezeEnd)
-			state.queue = Array.filter(state.queue, item => item.at > tick || tick === freezeEnd)
-			for (const item of ready) item.run()
-			Option.map(state.phone, phone => {
-				if (tick === Number.decrement(freezeStart)) check.beforeZ = phone.shown[slot]?.path.at.z ?? 0
-				phone.play(
-					{
-						clock: state.lastClock,
-						estimate: tick + oneWay + BLOCK + LEAD,
-						heard: state.heard,
-						woke: tick >= freezeEnd && tick < freezeEnd + HZ / 2
-					},
-					() => {
-						input.clear()
-						input.z = 1
-						if (tick >= freezeEnd && !pressed.done) {
-							input.word = Word.Dodge
-							pressed.done = true
+		// Between the two the page's main thread is frozen.
+		if (tick >= freezeStart && tick < freezeEnd) return
+		// The first picture comes before the news that waited.
+		const ready = Array.filter(state.queue, item => item.at <= tick && tick !== freezeEnd)
+		state.queue = Array.filter(state.queue, item => item.at > tick || tick === freezeEnd)
+		for (const item of ready) item.run()
+		Option.map(state.phone, phone => {
+			phone.play(
+				{
+					clock: state.lastClock,
+					estimate: tick + oneWay + BLOCK + LEAD,
+					heard: state.heard,
+					woke: tick >= freezeEnd && tick < freezeEnd + HZ / 2
+				},
+				() => check.steer(tick),
+				(_step, bytes) => {
+					state.queue = Array.append(state.queue, {
+						at: lobby.clock + oneWay,
+						run: () => {
+							lobby.hear(slot, bytes)
 						}
-						input.steer(input.stick)
-						return input
-					},
-					(_step, bytes) => {
-						state.queue = Array.append(state.queue, {
-							at: lobby.clock + oneWay,
-							run: () => {
-								lobby.hear(slot, bytes)
-							}
-						})
-					}
-				)
-				here.see(phone.live, slot)
-				if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
-				const z = phone.shown[slot]?.path.at.z ?? 0
-				if (tick === freezeEnd) check.rightAfterZ = z
-				if (tick >= freezeEnd && tick < freezeEnd + HZ) {
-					check.minAfterZ = Number.min(check.minAfterZ, z)
-					if (check.answeredTick < 0 && z > check.rightAfterZ + 0.08) check.answeredTick = tick - freezeEnd
+					})
 				}
-			})
-		}
-	}
+			)
+			here.see(phone.live, slot)
+			if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
+			check.see(tick, phone.shown[slot]?.path.at.z ?? 0)
+		})
+	})
 	return {
-		...check,
+		answeredTick: check.answeredTick,
+		beforeZ: check.beforeZ,
 		disconnected: state.disconnected,
 		here: here.steps,
+		minAfterZ: check.minAfterZ,
 		refused: lobby.seats[slot]?.commands.refused ?? -1,
 		there: there.steps
 	}
@@ -1096,49 +1152,13 @@ describe('one lobby', () => {
 			const lobby = newLobby(1)
 			const viewer = new JitterPeer({key: `viewer-${rttMs}`, lobby, move: false, oneWay, seed: 1234 + rttMs})
 			const runner = new JitterPeer({key: `runner-${rttMs}`, lobby, move: true, oneWay, seed: 2345 + rttMs})
-			const stats = {
-				backward: 0,
-				freezes: 0,
-				hasPrev: false,
-				maxOvershoot: 0,
-				prevRet: -Infinity,
-				prevSpeed: 0,
-				prevX: 0,
-				prevY: 0,
-				prevZ: 0
-			}
+			const stats = new Smooth()
 			forRange(0, 5 * HZ, tick => {
 				lobby.pulse()
 				viewer.step(tick)
 				runner.step(tick)
 				if (tick < HZ || tick % 2 !== 0) return
-				const phone = Option.getOrUndefined(viewer.phone)
-				const puppet = Predicate.isNotUndefined(phone) ? Option.getOrUndefined(phone.puppet(runner.slot)) : undefined
-				if (Predicate.isUndefined(puppet) || !puppet.on) return
-				const dt = 2 / HZ
-				const speed: number = puppet.speed
-				if (stats.hasPrev && puppet.body.ground.returned === stats.prevRet) {
-					const dx = puppet.at.x - stats.prevX
-					const dy = puppet.at.y - stats.prevY
-					const dz = puppet.at.z - stats.prevZ
-					const dist = Math.hypot(dx, dy, dz)
-					stats.maxOvershoot = Number.max(stats.maxOvershoot, dist - larger(larger(speed, stats.prevSpeed), 0.5) * dt)
-					if (speed > 1.5 && dist < 0.001) stats.freezes += 1
-					const hv = Math.hypot(puppet.body.velocity.x, puppet.body.velocity.z)
-					if (
-						hv > 1.5 &&
-						Math.hypot(dx, dz) > 0.01 &&
-						(dx * puppet.body.velocity.x + dz * puppet.body.velocity.z) / (Math.hypot(dx, dz) * hv) < -0.6
-					) {
-						stats.backward += 1
-					}
-				}
-				stats.prevX = puppet.at.x
-				stats.prevY = puppet.at.y
-				stats.prevZ = puppet.at.z
-				stats.prevSpeed = speed
-				stats.prevRet = puppet.body.ground.returned
-				stats.hasPrev = true
+				stats.see(viewer, runner.slot)
 			})
 			assert.isBelow(stats.maxOvershoot, 0.03)
 			assert.strictEqual(stats.backward, 0)

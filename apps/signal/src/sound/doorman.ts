@@ -20,7 +20,7 @@ function wood(weight: number) {
 		const f = (232 - weight * 34) * jit(r, 0.06)
 		const bite = makeSvf(1350 - weight * 180, 1.1)
 		const low = thump(52, 90, 0.022)
-		const chips = fragments(r, 4 + weight * 7, 0.015, 0.1 + weight * 0.06, [900, 2900], 0.004)
+		const chips = fragments(r, 4 + weight * 7, [0.015, 0.1 + weight * 0.06, 0.004], [900, 2900])
 		return t =>
 			ringing(t, f, BOARDS) +
 			bite.bp(r()) * Math.exp(-t / (0.014 + weight * 0.008)) * 1.6 +
@@ -57,7 +57,7 @@ export const DOORMAN_SOUNDS = {
 		const deep = thump(31, 96, 0.045)
 		const split = makeSvf(980, 1.1)
 		const dust = makeSvf(420, 0.8)
-		const stones = fragments(r, 34, 0.05, 0.75, [380, 2300], 0.007)
+		const stones = fragments(r, 34, [0.05, 0.75, 0.007], [380, 2300])
 		return t =>
 			deep(t) * Math.exp(-t / 0.2) * 1.5 +
 			ringing(t, f, BOARDS) * 1.1 +

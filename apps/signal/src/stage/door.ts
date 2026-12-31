@@ -121,25 +121,16 @@ export class Door {
 						this.results = []
 					},
 					runBenchmark,
-					setFog: value => {
-						MutableHashMap.set(this.changes, 'fog', value)
-					},
-					setHour: value => {
-						MutableHashMap.set(this.changes, 'hour', value)
-					},
 					setNoDeath: on => {
 						this.lastUndying = on
 						this.admin?.adminAction(AdminAction.cases.NoDeath.make({on}))
 					},
-					setRain: value => {
-						MutableHashMap.set(this.changes, 'rain', value)
+					setSky: (kind, value) => {
+						MutableHashMap.set(this.changes, kind, value)
 					},
 					setStance: manner => {
 						this.lastManner = manner
 						this.admin?.adminAction(AdminAction.cases.Stance.make({manner}))
-					},
-					setWind: value => {
-						MutableHashMap.set(this.changes, 'wind', value)
 					},
 					spawnEnemy: (kind: typeof EnemyName.Type) => this.admin?.adminAction(AdminAction.cases.Spawn.make({kind})),
 					stopBenchmark: () => {

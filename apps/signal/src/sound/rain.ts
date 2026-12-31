@@ -18,7 +18,7 @@ function rings(drop: Drop, t: number) {
 	return t - drop.at <= drop.decay * 7
 }
 
-function drops(roll: Random, rate: number, low: number, high: number, duration: number) {
+function drops(roll: Random, rate: number, band: readonly [low: number, high: number], duration: number) {
 	const live = MutableRef.make(Array.empty<Drop>())
 	const next = MutableRef.make(0)
 	return (t: number) => {
@@ -26,7 +26,7 @@ function drops(roll: Random, rate: number, low: number, high: number, duration: 
 			const more = Array.unfold(next.current, at => {
 				if (at > t) return Option.none()
 				next.current = at + -Math.log(1 - roll() * 0.999) / rate
-				const pitch = 2 * Math.PI * (low + (high - low) * roll())
+				const pitch = 2 * Math.PI * (band[0] + (band[1] - band[0]) * roll())
 				return Option.some(
 					Tuple.make({at: t, decay: duration * (0.5 + roll()), gain: roll() ** 2.2, pitch}, next.current)
 				)
@@ -84,7 +84,7 @@ export const WEATHER_SOUNDS = {
 	}),
 	leaf: loop(9_782_245, 2.7, (roll, bp) => {
 		const a = bp(3000, 1)
-		const flicks = drops(roll, 95, 1500, 4400, 0.0026)
+		const flicks = drops(roll, 95, [1500, 4400], 0.0026)
 		const gust = MutableRef.make(0)
 		return (t, n) => {
 			gust.current += (n() - gust.current) * 0.004
@@ -94,7 +94,7 @@ export const WEATHER_SOUNDS = {
 	}),
 	rapids: loop(979_336_638, 3.3, (roll, bp) => {
 		const wash = bp(760, 0.65)
-		const bubble = drops(roll, 55, 480, 1800, 0.009)
+		const bubble = drops(roll, 55, [480, 1800], 0.009)
 		return (t, n) => wash(n()) * 0.8 + bubble(t) * 0.45
 	}),
 	ridge: loop(308_912_900, 4.1, (_, bp) => {
@@ -105,8 +105,8 @@ export const WEATHER_SOUNDS = {
 	stone: loop(310_174_910, 2.6, (roll, bp) => {
 		const a = bp(3300, 0.7)
 		const b = bp(1500, 0.9)
-		const fine = drops(roll, 150, 1700, 5200, 0.0016)
-		const heavy = drops(roll, 16, 700, 1500, 0.006)
+		const fine = drops(roll, 150, [1700, 5200], 0.0016)
+		const heavy = drops(roll, 16, [700, 1500], 0.006)
 		return (t, n) => a(n()) * 0.34 + b(n()) * 0.16 + fine(t) * 0.5 + heavy(t) * 0.34
 	})
 } satisfies Sounds
