@@ -7,6 +7,7 @@ import type {Flat, Two, Vec3} from './math.ts'
 import type {PlaceName} from './places.ts'
 import type {SettlementName} from './settlements.ts'
 import type {StructureName} from './structures.ts'
+import type {WaysideName} from './waysides.ts'
 
 export type Shore = (x: number, z: number) => number
 // Where a river drops: the lip, which way is upstream, how far it falls and the mean height of its water there.
@@ -86,8 +87,10 @@ export type Biome = {
 	readonly folk: readonly [typeof EnemyName.Type, ...(typeof EnemyName.Type)[]]
 	// The colours of its meadows, groves and heights on the map, and between which heights the last take over.
 	readonly map: {readonly grove: Vec3; readonly high: Vec3; readonly meadow: Vec3; readonly rise: Two}
-	// What stands on a shelf between two settlements: where there is room for one thing, and where for several.
+	// What stands on a shelf between two settlements: where there is room for one thing, and where for several. And what
+	// stands beside a road or over it.
 	readonly places: {
+		readonly road: readonly [typeof WaysideName.Type, ...(typeof WaysideName.Type)[]]
 		readonly small: readonly [typeof PlaceName.Type, ...(typeof PlaceName.Type)[]]
 		readonly wide: readonly [typeof PlaceName.Type, ...(typeof PlaceName.Type)[]]
 	}

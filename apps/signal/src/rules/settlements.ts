@@ -3,6 +3,7 @@
 import {Array, Function, Option, Schema, Struct} from 'effect'
 
 import type {Biome} from './biome.ts'
+import {cloister, market, weir} from './courts.ts'
 import type {Encounter} from './encounter.ts'
 import {exactCos, exactSin} from './exact.ts'
 import {gripOn} from './land.ts'
@@ -81,6 +82,8 @@ export const SETTLEMENTS = {
 		trial: Option.some({altar: CROWN, byBlade: false}),
 		works: ascent
 	},
+	cloister: {lean: 0.1, plan: () => lights(3.4, 12.4), trial: Option.none(), works: cloister},
+	market: {lean: 0.1, plan: () => [...lights(3.6, -11.8), ...lights(3.6, 11.8)], trial: Option.none(), works: market},
 	sanctuary: {
 		lean: 0,
 		plan: () => [put('altar', [0, 0], [3, 0.9, 3]), ...lights(3.4, 10.4), ...lights(2.6, -2.6)],
@@ -142,7 +145,8 @@ export const SETTLEMENTS = {
 			)
 			m.thing('basin', {u: -8 * hand, v: -7 * end, y}, Facing.Down, [2.4, 1.1, 2.4])
 		}
-	}
+	},
+	weir: {lean: 0.1, plan: () => lights(3.2, -11.6), trial: Option.none(), works: weir}
 } as const satisfies Record<string, Settlement>
 export const SettlementName = Schema.Literals(Struct.keys(SETTLEMENTS))
 
@@ -155,8 +159,11 @@ export function buildings(site: Site) {
 	const yaw = leanOf(site)
 	const cos = exactCos(yaw)
 	const sin = exactSin(yaw)
+	// Half of them the other way round. The hoops of a trial are where its walls are.
+	const hand = Option.isNone(settlement.trial) && (site.seed * 37) % 1 < 0.5 ? -1 : 1
 	function spot(at: Placement['at']) {
-		return {x: site.x + at[0] * cos - at[1] * sin, z: site.z + at[0] * sin + at[1] * cos}
+		const u = at[0] * hand
+		return {x: site.x + u * cos - at[1] * sin, z: site.z + u * sin + at[1] * cos}
 	}
 	return Array.map(settlement.plan(site.seed), one => {
 		const solid = makeBox({

@@ -11,7 +11,7 @@ import {Facing, Frame, Mason} from './mason.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
 import type {Solid} from './solid.ts'
 import {EATEN, TREAD, streamAt} from './splitwater.ts'
-import {REALM, survey} from './survey.ts'
+import {noise, REALM, survey} from './survey.ts'
 import {Vec} from './vector.ts'
 import {Site} from './ward.ts'
 import type {Watershed} from './watershed.ts'
@@ -318,7 +318,11 @@ export function carve(q: Falls, x: number, z: number, ground: Ground & {readonly
 	const shelf =
 		smooth(at.v, -34, -22) * (1 - smooth(at.v, 16, 30)) * smooth(at.u, -30, -16) * (1 - smooth(at.u, 40, 60))
 	const bed = lerp(ground.bed, smaller(ground.bed, q.top + 0.3), shelf)
-	return bowl(q, at.u, at.v, {axis: ground.axis, bed, water: ground.water})
+	const shaped = bowl(q, at.u, at.v, {axis: ground.axis, bed, water: ground.water})
+	// The river spreads out before it goes over: a broad sheet, torn at its edges.
+	const ragged = Math.abs(at.u) + 1.3 * noise(x, z, 3.1, q.turned.seed + 77)
+	const lip = (1 - smooth(ragged, 5.2, 6.8)) * smooth(at.v, -4, -2) * (1 - smooth(at.v, 6, 16))
+	return {bed: lerp(shaped.bed, smaller(shaped.bed, shaped.water - 0.5), lip), water: shaped.water}
 }
 
 // Dry shoulders for the bridge, level with the street that leads to it.

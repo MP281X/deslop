@@ -145,7 +145,7 @@ describe('major district garrisons and wire capacity', () => {
 		seed => {
 			const country = new Country(Function.constant(1), seed)
 			const land = country.land(createTestLand())
-			for (const site of findSitesByKind(country, ['village', 'aqueduct', 'tower'])) {
+			for (const site of findSitesByKind(country, ['village', 'aqueduct', 'tower', 'cloister', 'market', 'weir'])) {
 				const fight = country.fight(site.key)
 				assert.isDefined(fight)
 				assert.strictEqual(fight.radius, 24)
@@ -159,13 +159,14 @@ describe('major district garrisons and wire capacity', () => {
 				a.encounter()
 				b.encounter()
 
-				const slots = activeFoes(a)
+				assert.deepStrictEqual(activeFoes(b), activeFoes(a))
+				// Whoever keeps watch on the road nearby may have woken as well.
+				const slots = Array.filter(activeFoes(a), slot => a.m.grounds[slot] === site.key)
 				assert.isAtLeast(slots.length, 8)
 				assert.isAtMost(slots.length, 10)
-				assert.deepStrictEqual(activeFoes(b), slots)
 
 				// Lead sentry sits on the major home (site.x, site.z + 6).
-				const lead = a.v[FRIENDS]
+				const lead = a.v[slots[0] ?? FRIENDS]
 				assert.isDefined(lead)
 				assert.closeTo(lead.x, site.x, 1e-4)
 				assert.closeTo(lead.z, site.z + 6, 1e-4)
@@ -176,7 +177,6 @@ describe('major district garrisons and wire capacity', () => {
 					const twin = b.v[slot]
 					assert.isDefined(foe)
 					assert.isDefined(twin)
-					assert.strictEqual(a.m.grounds[slot], site.key)
 					assert.isBelow(a.m.kinds[slot] ?? 99, 4)
 					assert.strictEqual(foe.x, twin.x)
 					assert.strictEqual(foe.y, twin.y)

@@ -11,7 +11,11 @@ const SPLITWATER: Biome = {
 	...HIGHLANDS,
 	folk: ['first', 'half', 'first', 'caged'],
 	map: {grove: [141, 172, 134], high: [233, 226, 203], meadow: [238, 219, 166], rise: [30, 72]},
-	places: {small: ['pillar', 'sign', 'vault', 'image'], wide: ['course', 'market', 'cloister', 'lookout', 'camp']},
+	places: {
+		road: ['course', 'arcade', 'wall', 'load', 'ribs', 'statues', 'stump'],
+		small: ['pillar', 'sign', 'vault', 'image'],
+		wide: ['course', 'market', 'cloister', 'lookout', 'camp']
+	},
 	trees: {
 		...HIGHLANDS.trees,
 		chance: {anywhere: 0.18, grove: 0.74, snow: 0.48},
@@ -30,9 +34,15 @@ const BLACK_COMB: Biome = {
 	...HIGHLANDS,
 	folk: ['half', 'torn', 'half', 'first'],
 	map: {grove: [150, 160, 166], high: [240, 243, 246], meadow: [186, 188, 191], rise: [14, 42]},
-	places: {small: ['banner', 'sign', 'image', 'pillar'], wide: ['refuge', 'lookout', 'tank', 'camp', 'course']},
+	places: {
+		road: ['roof', 'poles', 'wall', 'course', 'load', 'statues', 'poles'],
+		small: ['banner', 'sign', 'image', 'pillar'],
+		wide: ['refuge', 'lookout', 'tank', 'camp', 'course']
+	},
 	settlements: [
-		{above: -Infinity, name: 'tower', upTo: 0.42},
+		{above: -Infinity, name: 'tower', upTo: 0.2},
+		{above: -Infinity, name: 'market', upTo: 0.42},
+		{above: -Infinity, name: 'weir', upTo: 0.66},
 		{above: -Infinity, name: 'village', upTo: 1}
 	],
 	sounds: {birds: {below: 0, grove: 0}, crest: 18, wind: 24},
@@ -52,9 +62,15 @@ const ROOTVAULT: Biome = {
 	...HIGHLANDS,
 	folk: ['torn', 'caged', 'first', 'caged'],
 	map: {grove: [96, 128, 92], high: [170, 178, 138], meadow: [190, 184, 116], rise: [26, 62]},
-	places: {small: ['arch', 'vault', 'image', 'sign'], wide: ['cloister', 'gateway', 'hall', 'camp', 'lookout']},
+	places: {
+		road: ['arch', 'wall', 'arcade', 'ribs', 'arch', 'statues', 'load'],
+		small: ['arch', 'vault', 'image', 'sign'],
+		wide: ['cloister', 'gateway', 'hall', 'camp', 'lookout']
+	},
 	settlements: [
-		{above: -Infinity, name: 'aqueduct', upTo: 0.4},
+		{above: -Infinity, name: 'aqueduct', upTo: 0.18},
+		{above: -Infinity, name: 'cloister', upTo: 0.44},
+		{above: -Infinity, name: 'market', upTo: 0.64},
 		{above: -Infinity, name: 'village', upTo: 1}
 	],
 	sounds: {birds: {below: 44, grove: -0.3}, crest: 34, wind: 58},

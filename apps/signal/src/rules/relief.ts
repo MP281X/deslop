@@ -9,7 +9,7 @@ import {exactHypot} from './exact.ts'
 import {larger, lerp, smaller, smooth} from './math.ts'
 import type {Flat} from './math.ts'
 import {floorAt} from './rootvault.ts'
-import {shelfAt, spills, streamAt} from './splitwater.ts'
+import {shelfAt, sills, spills, streamAt} from './splitwater.ts'
 import {jutAt, noise, PITCH, STRETCH, survey} from './survey.ts'
 
 // The point of a valley's stream beside a place, and the way the stream runs there; none where a fall could not stand.
@@ -121,7 +121,8 @@ export function sample(i: number, j: number, seed: number, round: Round) {
 		: shelf
 	const valley = lerp(Math.abs(p.axis), Math.abs(cut.side + 0.43 * bankVar), cut.reach)
 	const width = lerp(breadth, 2.65 + 0.37 * cut.joint + 1.54 * plunge - 0.69 * fall, cut.reach)
-	const depth = 0.36 + smooth(grove, -0.12, 0.66) * 0.97 + 0.41 * cut.reach + 0.72 * plunge
+	// Whoever walks can wade it, but for the pools under a fall.
+	const depth = 0.34 + smooth(grove, -0.12, 0.66) * 0.3 + 0.41 * cut.reach + 0.72 * plunge
 	const shoal = 0.24 * grit + 0.15 * noise(x, z, 5.5, seed + 17)
 	const shoreDepth = depth - smooth(valley, width * 0.24, width * 1.56) * (depth + 0.82) - shoal
 	const margin = 1 - smooth(Math.abs(shoreDepth), 0.02, 0.32)
@@ -159,7 +160,8 @@ export function sample(i: number, j: number, seed: number, round: Round) {
 	const shoreward = smooth(p.continent, -4, 8)
 	const low = lerp(relief, floor, shoreward)
 	const wall = smooth(valley, width + 1.55 + 2.42 * larger(rimRock, gorgeWall), width + 27 + knoll * 7 - 10 * cut.reach)
-	const flank = lerp(low, lerp(relief, larger(relief, stream + 1.6), cut.reach), wall)
+	const bared = lerp(low, lerp(relief, larger(relief, stream + 1.6), cut.reach), wall)
+	const flank = lerp(bared, larger(bared, stream + 0.45 + 0.3 * grit), climate.split * sills(p, slope))
 	// Apply the bedding *after* cutting the valley. Otherwise the river
 	// interpolation stretches every flat cap back into a single smooth ramp.
 	const bedrock = (flank + p.a * 0.044 - p.b * 0.032 + knoll * 2) / 7.6

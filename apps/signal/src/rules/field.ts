@@ -24,6 +24,7 @@ import {holding} from './town.ts'
 import {Vec} from './vector.ts'
 import {viaducts} from './viaducts.ts'
 import type {Leg, Site, Watershed} from './watershed.ts'
+import {waysideAt} from './waysides.ts'
 import {growth, isClearOf, patrol, sentry, watchpost} from './wilds.ts'
 import type {Plot} from './wilds.ts'
 
@@ -130,7 +131,8 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 			elder: Option.none(),
 			features: buildings(site),
 			fight: Option.some(garrison(site, land.biomeAt(site.x, site.z).folk)),
-			place: Option.none()
+			place: Option.none(),
+			wayside: Option.none()
 		}
 	}
 	const span = ways(land, plot)
@@ -145,6 +147,15 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	)
 	// A lone stone and its guard where nothing larger fits.
 	const post = Option.isSome(place) ? Option.none() : watchpost(land, plot, (x, z, r) => isFree(span, x, z, r))
+	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
+	const wayside = waysideAt(
+		land,
+		plot,
+		(x, z, r) =>
+			isFree(placed, x, z, r) &&
+			!land.reserved(x, z, r) &&
+			!Option.exists(place, one => exactHypot(one.x - x, one.z - z) < 20)
+	)
 	const fight = pipe(
 		place,
 		Option.map(one => sentry(land, plot, one.guard)),
@@ -159,13 +170,13 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 		),
 		Option.orElse(() => roadside(land, plot))
 	)
-	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
+	const kept = [...Option.toArray(place), ...Option.toArray(wayside)]
 	const elder = elderOf(
 		land,
 		plot,
 		(x, z) =>
 			isFree(placed, x, z, 5.5) &&
-			!Option.exists(place, one => exactHypot(one.x - x, one.z - z) < 15) &&
+			!Array.some(kept, one => exactHypot(one.x - x, one.z - z) < 15) &&
 			!Option.exists(fight, one => exactHypot(one.at.x - x, one.at.z - z) < 7)
 	)
 	// Rock and wood keep clear of towns, of bowls and of whatever is built or grown there.
@@ -173,7 +184,7 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 		return !(
 			land.reserved(x, z, r + margin) ||
 			Option.exists(elder, tree => exactHypot(tree.x - x, tree.z - z) < r + 6.5) ||
-			Option.exists(place, one => exactHypot(one.x - x, one.z - z) < r + ROOM) ||
+			Array.some(kept, one => exactHypot(one.x - x, one.z - z) < r + ROOM) ||
 			Option.exists(fight, one => exactHypot(one.at.x - x, one.at.z - z) < r + 3.2)
 		)
 	}
@@ -183,7 +194,7 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 		plot,
 		(x, z, r) => isFree(placed, x, z, r) && isFree(cliffs, x, z, 1.4) && isOpen(x, z, 2, 0.4)
 	)
-	return {cliffs, elder, features: [...placed, ...grown], fight, place}
+	return {cliffs, elder, features: [...placed, ...grown], fight, place, wayside}
 }
 
 // The crown of a building with nothing above it.
@@ -240,6 +251,7 @@ export function planField(land: Watershed, i: number, j: number) {
 		...Option.toArray(held),
 		...Option.toArray(all.elder),
 		...Option.toArray(all.place),
+		...Option.toArray(all.wayside),
 		...Array.map(Option.toArray(site), one => worksOf(one, land.seed, land.biomeAt(one.x, one.z).style)),
 		...viaducts(land, plot)
 	]

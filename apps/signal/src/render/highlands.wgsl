@@ -207,6 +207,12 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  shade=saturate(shade+course.shade);
  if(d<15.){shade=max(shade,bootContact(w));}
  var ink=course.ink;
+ // Where it lies level it has split into long plates, each a hand higher than the next.
+ var plate=vec2f(0.);
+ if((ground||family==0.)&&climate<.95&&d<110.){
+  plate=drifts(mat2x2f(1.5,1.2,-1.2,1.5)*w.xz,1.6*d)*smoothstep(.72,.86,face.y)*(1.-climate);
+  shade=saturate(shade+.42*plate.x*(1.-smoothstep(60.,110.,d)));
+ }
  if(family!=0.&&d<40.){
   let q=select(bed,vec2f(bed.y,bed.x-.21*bed.y),slate);
   let tooth=noise4(q*vec2f(6.,12.))-.5;
@@ -224,12 +230,16 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  let torn=.1*(mass.a-.5)+.05*(paperNoise(w.xz*1.3+w.y)-.5);
  let snow=climate*smoothstep(.705,.735,select(n.y,face.y,family==0.||ground)+torn);
  let blown=select(vec2f(0.),drifts(w.xz,d)*snow*smoothstep(.8,.93,face.y),snow>.05&&d<240.);
- let detail=max(ink*(1.-.84*snow),.5*blown.y);
+ let detail=max(max(ink,.8*plate.y)*(1.-.84*snow),.7*blown.y);
  let dark=smoothstep(.28,.81,shade);
  var dye=mix(vec3f(.83,.757,.625),vec3f(.35,.44,.555),dark);
  if(slate){
   dye=mix(vec3f(.18,.263,.335),vec3f(.054,.078,.115),dark);
-  dye+=vec3f(.19,.235,.261)*smoothstep(.18,.71,n.y)*select(1.,.3+.34*mass.g,ground);
+  dye+=vec3f(.19,.235,.261)*smoothstep(.18,.71,n.y)*select(1.,.1+.8*mass.g,ground)*(1.-.6*plate.x);
+ }else if(family==0.){
+  // High up the turf holds on in patches between the plates.
+  let turf=smoothstep(.45,.62,mass.g+.3*(paperNoise(w.xz*1.7)-.5))*smoothstep(.84,.93,face.y);
+  dye=mix(dye*(1.-.3*plate.x),mix(vec3f(.52,.5,.3),vec3f(.2,.3,.27),dark),.8*turf);
  }else if(family==6.){
   let moss=smoothstep(.29,.83,n.y)*smoothstep(.18,.59,mass.g);
   dye=mix(dye*.84,vec3f(.325,.415,.179),moss);
@@ -264,7 +274,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
  // Where nothing grows the ground is slate, and snow keeps a torn edge on it.
- if(i.climate.x+.5*(smoothN(p*.31)-.5)< -1.2){
+ if(i.climate.x+.6*(smoothN(p*.31)-.5)+.32*(smoothN(p*1.3)-.5)+.22*(paperNoise(p*4.3)-.5)< -1.2){
   let edge=.62*(smoothN(p*.23+w.y*.11)-.5)+.34*(smoothN(p*1.1)-.5)+.12*(paperNoise(p*5.)-.5);
   return outcrop(w,n,d,smoothstep(.4,.6,i.climate.y+edge),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),5.5,1.);
  }
@@ -319,7 +329,7 @@ fn cataract(w:vec3f,depth:f32,froth:f32,time:f32)->Sheet{
  let ledge=fract(w.y*.29+.9*smoothN(w.xz*.31));
  let burst=smoothstep(.58,.8,ledge)*(1.-smoothstep(.9,1.,ledge));
  let thin=smoothstep(.62,.2,ropes+.34*strands)*smoothstep(.34,.12,ledge);
- if(depth<.07+.5*(1.-ropes)*strands || thin*(1.-froth)>.42+.3*fine){discard;}
+ if(depth<.07+.5*(1.-ropes)*strands || thin*(1.-froth)>.68+.3*fine){discard;}
  let mass=.62*ropes+.36*clots+.3*fine+.3*burst+.75*froth;
  let white=smoothstep(.76,.84,mass);
  let hollow=smoothstep(.62,.48,mass);
@@ -597,6 +607,14 @@ fn propSurface(i:PropVertex)->Sheet{
   }
 
   // Bright vermilion cloth wraps, banners & fluttering ribbons.
+  // What people wove for a house comes out of other vats as well.
+  if(tag==VERMILION&&i.kind==BUILT){
+   let vat=fract(seed*7.31);
+   if(vat>.5){
+    let dye=select(select(vec3f(.2,.3,.44),vec3f(.29,.38,.22),vat>.68),vec3f(.68,.5,.2),vat>.86);
+    return dyed(sketch(w,n,baseShade*.85,DYED,0.,.92),vec4f(dye*(1.-.45*shade),1.));
+   }
+  }
   if(tag==VERMILION||tag==AMBER){return sketch(w,n,baseShade*.85,tag,0.,.92);}
 
   if(tag==FLAGS){

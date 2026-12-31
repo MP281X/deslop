@@ -11,23 +11,30 @@ export const TREAD = 27
 export const HEAD = 10.2
 export const EATEN = 9
 
-// Metres uphill from the nearest step, and how many steps lie below.
+// Metres uphill from the nearest step, how many steps lie below, and how near that step is: 0 halfway to the next.
 export function stepAt(continent: number, valley: number, grade: number) {
 	const k = (continent - EATEN * (1 - smooth(valley, 9, 34))) / TREAD
 	const n = Math.floor(k)
-	return {below: n, metres: ((k - n - 0.5) * TREAD) / larger(0.09, grade)}
+	return {below: n, metres: ((k - n - 0.5) * TREAD) / larger(0.09, grade), near: 4 * (k - n) * (1 - k + n)}
 }
 
 export function streamAt(continent: number, grade: number) {
 	const step = stepAt(continent, 0, grade)
-	// Between two falls the river only just runs.
-	return (step.below + smooth(step.metres, -0.5, 0.5)) * HEAD + 0.6 * clamp(step.metres / 60, -1, 1) + 0.4
+	// Between two falls the river only just runs, and the reaches of two steps meet at one height.
+	const run = 0.6 * step.near * clamp(step.metres / 60, -1, 1)
+	return (step.below + smooth(step.metres, -0.5, 0.5)) * HEAD + run + 0.4
 }
 
 // How much of the river comes down here, from 0 to 1: all of it at the step, over the whole breadth of its bed.
 export function spills(spot: {readonly axis: number; readonly continent: number}, grade: number) {
 	const step = stepAt(spot.continent, 0, grade)
 	return (1 - smooth(Math.abs(step.metres), 1.2, 2.8)) * (1 - smooth(Math.abs(spot.axis), 6, 8))
+}
+
+// How far a sill of rock holds the water back beside a fall, where the bed is wider than the fall itself.
+export function sills(spot: {readonly axis: number; readonly continent: number}, grade: number) {
+	const step = stepAt(spot.continent, 0, grade)
+	return (1 - smooth(Math.abs(step.metres), 3, 7)) * smooth(Math.abs(spot.axis), 6, 7.6)
 }
 
 function cliff(metres: number, high: number) {

@@ -36,10 +36,17 @@ export const PAINT: Look = {
 export const HIGHLANDS: Biome = {
 	folk: ['first', 'caged', 'half', 'torn'],
 	map: {grove: [143, 163, 112], high: [212, 200, 191], meadow: [234, 208, 150], rise: [24, 59]},
-	places: {small: ['pillar', 'image', 'vault', 'sign'], wide: ['camp', 'course', 'lookout', 'cloister', 'market']},
+	places: {
+		road: ['wall', 'load', 'course', 'roof', 'stump', 'poles', 'statues'],
+		small: ['pillar', 'image', 'vault', 'sign'],
+		wide: ['camp', 'course', 'lookout', 'cloister', 'market']
+	},
 	settlements: [
-		{above: -Infinity, name: 'tower', upTo: 0.28},
-		{above: -Infinity, name: 'aqueduct', upTo: 0.54},
+		{above: -Infinity, name: 'tower', upTo: 0.14},
+		{above: -Infinity, name: 'aqueduct', upTo: 0.28},
+		{above: -Infinity, name: 'market', upTo: 0.46},
+		{above: -Infinity, name: 'cloister', upTo: 0.62},
+		{above: -Infinity, name: 'weir', upTo: 0.8},
 		{above: -Infinity, name: 'village', upTo: 1}
 	],
 	snow: [53, 67],

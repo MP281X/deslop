@@ -5,6 +5,7 @@ import {Array, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 import type {Falls, Knot, Shore} from './biome.ts'
 import {biomeAt} from './biomes.ts'
 import {cirque, hollow, hollows} from './blackcomb.ts'
+import {climateAt} from './climate.ts'
 import {Errand, finish} from './errand.ts'
 import {exactHypot} from './exact.ts'
 import type {SpawnPoint} from './land.ts'
@@ -174,7 +175,7 @@ function legOf(a: Spot, b: Spot) {
 	} satisfies Leg
 }
 
-// Which stretches of a way stand high over a river: they are carried by bridges, from bank to bank.
+// Which stretches of a way stand high over a river or a hollow: they are carried by bridges, from bank to bank.
 function bridged(map: Watershed, legs: readonly Leg[]) {
 	// The first and the last lie in a court or at a gate.
 	const high = Array.map(
@@ -185,10 +186,9 @@ function bridged(map: Watershed, legs: readonly Leg[]) {
 			Array.some([0, 0.2, 0.4, 0.6, 0.8, 1], t => {
 				const x = leg.x + leg.dx * t
 				const z = leg.z + leg.dz * t
-				return (
-					Math.abs(survey(x, z, map.seed).axis) < 3.5 &&
-					leg.y + leg.dy * t > map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH)).water + 1.2
-				)
+				const y = leg.y + leg.dy * t
+				const under = map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
+				return y > under.bed + 4.5 || (Math.abs(survey(x, z, map.seed).axis) < 3.5 && y > under.water + 1.2)
 			})
 	)
 	// Beyond its end where the next one goes on over the water.
@@ -649,12 +649,16 @@ export class Watershed {
 		}
 		// A road passes a town at a distance, unless it leads into it.
 		const kept = road.gate ? smooth(away, 0.4, 2) : smooth(away, 2, 9)
-		// The way comes down to the river and wades it: never a dam. Away from it a shelf is climbed in a cutting.
-		const river = Math.abs(survey(x, z, this.seed).axis)
-		const height = lerp(larger(knot.water - FORD, road.y), road.y, smooth(river, 6, 15))
+		// The way comes down to the river and wades it: never a dam. Away from it a shelf is climbed in a cutting, and
+		// the still water of a lake is crossed on a causeway.
+		const river = smooth(Math.abs(survey(x, z, this.seed).axis), 6, 15)
+		const high = climateAt(x, z, this.seed).split * smooth(knot.water, 1, 3)
+		const dry = larger(smooth(knot.bed - knot.water, 0.2, 1.7), high)
+		const wades = larger(knot.water + lerp(-FORD, 0.4, river), road.y)
+		const height = lerp(wades, road.y, river * dry)
 		const bank = clamp(3.4 + 0.9 * Math.abs(height - knot.bed), 5, 10)
 		knot.bed = lerp(height, knot.bed, 1 - kept * (1 - smooth(Math.sqrt(road.d), 1.85, bank)))
-		if (river > 9) knot.water = smaller(knot.water, Number.decrement(knot.bed))
+		if (dry > 0.05 && river > 0.25) knot.water = smaller(knot.water, Number.decrement(knot.bed))
 	}
 	// Levels the ground a settlement stands on.
 	private court(x: number, z: number, out: Knot) {
@@ -668,9 +672,9 @@ export class Watershed {
 		const run = smaller(smaller(10, border), larger(0, Math.abs(knot.bed - site.y) - 3) * 2.5)
 		// A river beside the court keeps its bed.
 		const dry = radius > 14 ? smooth(Math.abs(survey(x, z, this.seed).axis), 4, 8) : 1
-		// Nor is its bank ever thrown up over a road that comes by.
+		// Nor is its bank ever thrown up over a road or a bridge that comes by.
 		const legs = this.roads.of(Math.floor(x / FIELD), Math.floor(z / FIELD))
-		const road = radius > 14 ? 1 - smooth(distanceToTrail(legs, x, z), 1.85, 5) : 0
+		const road = radius > 14 ? 1 - smooth(distanceToRoad(legs, x, z), 1.85, 5) : 0
 		knot.bed = lerp(site.y, knot.bed, larger(larger(1 - dry, road), smooth(radius, 14, 20 + run)))
 	}
 	// Dry, and level enough for a circle of that radius.

@@ -22,8 +22,7 @@ const BUILDERS = {
 		return {u: 0, v: -2}
 	},
 	banner(m: Yard, y: number) {
-		m.put('mast', {u: 0, v: 1.6, y: y - 0.2}, Facing.Down, [1.4, 11, 1.4])
-		m.box({u: 0, v: 1.6}, [0.5, 0.5], [y - 0.6, y + 2], 'column')
+		m.mast({u: 0, v: 1.6}, y)
 		return {u: 0, v: -1.4}
 	},
 	camp(m: Yard, y: number) {
@@ -39,9 +38,7 @@ const BUILDERS = {
 		m.arcade({u: 0, v: 4.4}, Facing.Down, y, [-1, 0, 1])
 		m.arcade({u: -4.4, v: 0}, Facing.Back, y, m.roll() < 0.5 ? [-1, 0, 1] : [0, 1])
 		m.arcade({u: 4.4, v: 0}, Facing.On, y, m.roll() < 0.5 ? [1] : [-1, 1])
-		const lying = {u: 1.6, v: -5}
-		m.put('fallen', {...lying, y: y - 0.2}, Facing.Down, [5, 1.6, 1.6])
-		m.box(lying, [2.4, 0.6], [y - 0.4, y + 1.2], 'fallen')
+		m.fallen({u: 1.6, v: -5}, y)
 		const middle = m.roll()
 		if (middle < 0.4) m.thing('altar_niche', {u: 0, v: 3.85, y}, Facing.Down, [1.6, 2.4, 0.6])
 		else if (middle < 0.7) m.thing('statue', {u: 0, v: 1.5, y}, Facing.Down, [1.2, 3.1, 1.2])
@@ -52,11 +49,7 @@ const BUILDERS = {
 	course(m: Yard, y: number) {
 		const falling = m.roll() < 0.5 ? 1 : -1
 		forRange(-1, 2, k => {
-			const at = {u: k * 5.6, v: 1}
-			const base = Number.decrement(y) - Number.increment(k * falling) * 2.3
-			m.put('stump', {...at, y: base}, Facing.Down, [2.6, 9.4, 3.2])
-			m.box(at, [1.15, 1.45], [base, base + 7.8], 'pier')
-			m.box(at, [1.3, 1.6], [base + 7.8, base + 9.1], 'stump')
+			m.stump({u: k * 5.6, v: 1}, Number.decrement(y) - Number.increment(k * falling) * 2.3)
 		})
 		m.thing('crates', {u: 2.8, v: -3.4, y}, Facing.Down, [1.7, 1.5, 1.2])
 		return {u: -2.6, v: -3}
@@ -73,21 +66,11 @@ const BUILDERS = {
 		m.box(lying, [0.6, 2.4], [y - 0.4, y + 1.2], 'fallen')
 		return {u: 0, v: 0.2}
 	},
-	// Two half ribs make a vault; where one has fallen the sky comes in.
 	hall(m: Yard, y: number) {
-		forRange(-1, 2, k => {
-			for (const hand of k === 1 ? [-1] : [-1, 1]) {
-				const at = {u: hand * -3, v: k * 5}
-				m.put('vault_rib', {...at, y: y - 0.1}, hand === 1 ? Facing.Up : Facing.Down, [6, 6.5, 0.8])
-				m.box({u: hand * -5.61, v: at.v}, [0.39, 0.4], [y - 0.6, y + 2.8])
-				m.box({u: hand * -4.9, v: at.v}, [0.5, 0.31], [y + 2.8, y + 4.6])
-				m.box({u: hand * -3.4, v: at.v}, [1.1, 0.31], [y + 4.4, y + 5.9])
-				m.box({u: hand * -1.2, v: at.v}, [1.2, 0.31], [y + 5.4, y + 6.4], 'perch')
-			}
-		})
-		const lying = {u: 4, v: 4.6}
-		m.put('fallen', {...lying, y: y - 0.2}, Facing.Down, [5, 1.6, 1.6])
-		m.box(lying, [2.4, 0.6], [y - 0.4, y + 1.2], 'fallen')
+		m.ribs(-5, y, [-1, 1])
+		m.ribs(0, y, [-1, 1])
+		m.ribs(5, y, [-1])
+		m.fallen({u: 4, v: 4.6}, y)
 		m.thing('altar_niche', {u: -0.4, v: 6.6, y}, Facing.Down, [1.6, 2.4, 0.6])
 		return {u: 0, v: 1}
 	},
@@ -116,26 +99,13 @@ const BUILDERS = {
 		return {u: -1.4, v: -3}
 	},
 	pillar(m: Yard, y: number) {
-		const base = y - m.roll(1, 4.5)
-		m.put('stump', {u: 0, v: 1.6, y: base}, Facing.Down, [2.6, 9.4, 3.2])
-		m.box({u: 0, v: 1.6}, [1.15, 1.45], [base, base + 7.8], 'pier')
-		m.box({u: 0, v: 1.6}, [1.3, 1.6], [base + 7.8, base + 9.1], 'stump')
+		m.stump({u: 0, v: 1.6}, y - m.roll(1, 4.5))
 		return {u: 0, v: -1.6}
 	},
-	// Stones that let the snow slide over: open to the lee.
 	refuge(m: Yard, y: number) {
-		m.put('shelter', {u: 0, v: 2, y: y - 0.05}, Facing.Down, [5.6, 3.6, 4.4])
-		forRange(0, 5, k => {
-			const v = 4.2 - (k + 0.5) * 0.88
-			const top = y + 0.34 + (3.26 * Number.increment(k)) / 5
-			m.solid({u0: -2.8, u1: 2.8, v0: v - 0.44, v1: v + 0.44, y0: k === 0 ? y - 0.6 : top - 0.95, y1: top}, 'roof', {
-				stand: false
-			})
-			for (const u of [-2.5, 2.5]) m.box({u, v}, [0.3, 0.44], [y - 0.6, top])
-		})
+		m.shelter({u: 0, v: 2}, y)
 		m.thing('barrels', {u: -5.2, v: 1.2, y}, Facing.Down, [1.5, 1.2, 1.2])
-		m.put('mast', {u: 5, v: 2, y: y - 0.2}, Facing.Down, [1.4, 11, 1.4])
-		m.box({u: 5, v: 2}, [0.5, 0.5], [y - 0.6, y + 2], 'column')
+		m.mast({u: 5, v: 2}, y)
 		return {u: 0, v: -2.4}
 	},
 	// Where a road or a bank leaves no more room than for one thing and whoever minds it.
@@ -202,8 +172,7 @@ export function placeAt(
 	const guard = BUILDERS[kinds[nth < 0 ? nth + kinds.length : nth] ?? kinds[0]](m, y)
 	if (wide && land.biomeAt(x, z).style === 'comb') {
 		// Snow hides what is low: a flag stands over the drifts to walk to.
-		m.put('mast', {u: -5.6, v: -5.2, y: y - 0.9}, Facing.Down, [1.4, 11, 1.4])
-		m.box({u: -5.6, v: -5.2}, [0.5, 0.5], [y - 1.4, y + 2], 'column')
+		m.mast({u: -5.6, v: -5.2}, y - 0.6)
 	}
 	return Option.some<Place>({
 		guard: {x: m.frame.east(guard.u, guard.v), y, yaw: turn + Math.PI, z: m.frame.south(guard.u, guard.v)},

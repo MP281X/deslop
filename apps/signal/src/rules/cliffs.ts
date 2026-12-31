@@ -18,6 +18,7 @@ import {FIELD, noise, PITCH, scatter} from './survey.ts'
 import {UP, Vec} from './vector.ts'
 import type {Watershed} from './watershed.ts'
 import {distanceToRoad} from './watershed.ts'
+import {isAcross, isWhole} from './wilds.ts'
 import type {Free, Plot} from './wilds.ts'
 
 // tan(32°)
@@ -62,13 +63,18 @@ function eachCell(plot: Plot, visit: (i: number, j: number) => void) {
 }
 type Seat = (name: Bed, centre: Vec, one: Block) => boolean
 type Stand = (name: Bed, at: Heading, half: Heading, over: number) => void
-// A crowd of blades, the tallest in the middle or at one end, each a step along the lean.
-function crowd(stand: Stand, at: Heading, cell: Heading & {readonly seed: number}, size: number) {
+// A crowd of blades, the tallest in the middle or at one end, each a step along the lean. Three where it stands alone.
+function crowd(
+	stand: Stand,
+	at: Heading,
+	cell: Heading & {readonly alone: boolean; readonly seed: number},
+	size: number
+) {
 	if (size < 0.06) return
 	const seed: number = cell.seed
 	const lean = leanOf(seed)
 	const tall = 1.3 + 4.6 * size * (0.4 + 0.6 * scatter(cell.x, cell.z, seed + 943))
-	forRange(0, size > 0.3 ? 5 : 3, n => {
+	forRange(0, size > 0.3 && !cell.alone ? 5 : 3, n => {
 		const part = scatter(cell.x * 5 + n, cell.z, seed + 946)
 		const along = (n - 1.6) * (0.45 + 0.6 * size) + 0.7 * part
 		const across = (scatter(cell.x * 5 + n, cell.z, seed + 947) - 0.6) * 1.1
@@ -100,7 +106,7 @@ function litter(stand: Stand, at: Heading, height: number, dice: Dice & {readonl
 }
 
 // Slate stands on edge and leans one way over a whole country: long fins on the windward lip in uneven crowds, ribs down
-// the wall, splinters at its foot. Saddles and the path behind the crest stay open.
+// the wall, splinters at its foot. The path behind the crest stays open.
 function slate(land: Watershed, plot: Plot, seat: Seat) {
 	if (climateAt((plot.i + 0.5) * FIELD, (plot.j + 0.5) * FIELD, land.seed).comb <= 0) return
 	const lie = new Lie()
@@ -125,7 +131,9 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 		// Two blades grow into one another or leave room to pass, never a cleft to be caught in.
 		const place = new Vec(at.x, foot + size.y, at.z)
 		const blade = stone(name, place, size, front)
+		// Whole in its own field: cut down at the border it would leave such a cleft beside it.
 		if (
+			!isWhole(plot, blade, 0) ||
 			Array.some(stood, other => {
 				if (exactHypot(other.centre.x - at.x, other.centre.z - at.z) > other.far + blade.far + CLEFT) return false
 				const near = Array.reduce(blade.outline, Infinity, (least, edge) =>
@@ -163,7 +171,12 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 			}
 			return
 		}
-		if (lie.gate > 0.3 || lie.behind > 7) return
+		if (lie.gate > 0.3 || lie.behind > 7) {
+			// Out of the snow behind a ridge and beside the ways through it a crowd breaks here and there.
+			const lone = noise(at.x, at.z, 37, seed + 948) + 0.9 * (third - 0.5)
+			crowd(stand, at, {alone: true, seed, x: i, z: j}, smooth(lone, 0.14, 0.56))
+			return
+		}
 		const thick = noise(lie.along, lie.nth * 53, 31, seed + 944)
 		if (lie.behind > -5.5) {
 			// Shifted onto the lip.
@@ -171,7 +184,7 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 			crowd(
 				stand,
 				{x: at.x + shift * wind.x, z: at.z + shift * wind.z},
-				{seed, x: i, z: j},
+				{alone: false, seed, x: i, z: j},
 				smooth(thick + 0.5 * (third - 0.5), -0.25, 0.75)
 			)
 			return
@@ -182,13 +195,9 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 
 // Dry all round, and off the roads.
 function fits(land: Watershed, plot: Plot, rock: Solid) {
-	const cut = new Cut()
-	const y: number = rock.centre.y
 	return (
 		Array.every(rock.outline, at => land.read(at.x, at.z, 'bed') > land.read(at.x, at.z, 'water') + 1.55) &&
-		!Array.some(plot.roads, leg =>
-			cut.through(rock, new Vec(leg.x, y, leg.z), new Vec(leg.x + leg.dx, y, leg.z + leg.dz), 1.55)
-		)
+		!isAcross(plot, rock, [1.55, 1.55])
 	)
 }
 

@@ -7,11 +7,13 @@ import type {Encounter} from './encounter.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {SpawnPoint} from './land.ts'
 import {forRange, larger, smaller} from './math.ts'
-import type {Flat, Spot} from './math.ts'
-import {makeBox, makePost} from './solid.ts'
+import type {Flat, Spot, Two} from './math.ts'
+import {Cut, makeBox, makePost} from './solid.ts'
+import type {Solid} from './solid.ts'
 import {feature} from './structures.ts'
 import type {Feature} from './structures.ts'
 import {AXES, FIELD, fieldKey, scatter} from './survey.ts'
+import {Vec} from './vector.ts'
 import type {Leg, Watershed} from './watershed.ts'
 import {distanceToRoad} from './watershed.ts'
 
@@ -19,6 +21,28 @@ import {distanceToRoad} from './watershed.ts'
 export type Plot = {readonly i: number; readonly j: number; readonly roads: readonly Leg[]; readonly seed: number}
 // Whether a circle is free to build on.
 export type Free = (x: number, z: number, r: number) => boolean
+
+// Whether all of it stands that far inside the field.
+export function isWhole(plot: Plot, solid: Solid, rim: number) {
+	return (
+		smaller(solid.x0 - plot.i * FIELD, solid.z0 - plot.j * FIELD) >= rim &&
+		larger(solid.x1 - plot.i * FIELD, solid.z1 - plot.j * FIELD) <= FIELD - rim
+	)
+}
+
+// Whether any of it stands nearer the middle of a road than that, or of a bridge.
+export function isAcross(plot: Plot, solid: Solid, near: Two) {
+	const cut = new Cut()
+	const y: number = solid.centre.y
+	return Array.some(plot.roads, leg =>
+		cut.through(
+			solid,
+			new Vec(leg.x, y, leg.z),
+			new Vec(leg.x + leg.dx, y, leg.z + leg.dz),
+			near[Option.isSome(leg.spans) ? 1 : 0]
+		)
+	)
+}
 
 export function isClearOf(list: readonly Feature[], x: number, z: number, r: number) {
 	return Array.every(list, item => {
