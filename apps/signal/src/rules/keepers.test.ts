@@ -95,6 +95,15 @@ it.each([
 	assert.isAbove(Math.abs(bout.keeper.place.x), 1)
 })
 
+it('commits in sight even when the player stays pressed to a long wall', () => {
+	const bout = duel('stalker', 4, [makeBox({hx: 9, hz: 0.3, stand: false, x: 0, y0: 0, y1: 5, z: 4.65})])
+	forRange(0, HZ * 11, () => {
+		if (!bout.keeper.act.on) bout.game.step([bout.input])
+	})
+	assert.equal(bout.keeper.act.name, 'bound')
+	assert.isTrue(bout.keeper.clear())
+})
+
 it('clips a claw at the wall without repeatedly stopping its swing', () => {
 	const bout = duel('stalker', 2.5, [makeBox({hx: 3, hz: 0.2, stand: false, x: 0, y0: 0, y1: 5, z: 1.5})])
 	bout.keeper.start('broadside', {reach: 0})

@@ -63,10 +63,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		const far = this.ways.reach[next] ?? 3
 		if (next === 'crossing' && this.roundFin()) return
 		const clear = this.visible()
-		if (clear && this.cornered()) {
-			this.circle()
-			return
-		}
+		if (this.reposition({clear})) return
 		this.seenFor = clear ? this.seenFor + DT : 0
 		if (this.ready(next, far)) {
 			this.attack(next)
@@ -100,6 +97,30 @@ export class KeeperMind extends Mind<KeeperWays> {
 		)
 	}
 
+	// Room behind him helps him see but cannot keep us circling forever.
+	// A clear view of both shoulders is always required.
+	private reposition(view: {readonly clear: boolean}) {
+		if (!view.clear) return this.t > 6.5 && this.flank()
+		if (this.t >= 8.5 || !this.cornered()) return false
+		this.circle()
+		return true
+	}
+
+	// If the quarry has moved to the very foot of a fin, stay on one
+	// bearing round it instead of doubling back at each new face of rock.
+	private flank() {
+		const arena = Option.getOrUndefined(this.table.arena(this.me.slot))
+		if (Predicate.isUndefined(arena) || !Array.isReadonlyArrayNonEmpty(arena.fins)) return false
+		const fin = this.nearest(arena.fins)
+		const dx = fin.x - this.me.place.x
+		const dz = fin.z - this.me.place.z
+		const radius = exactHypot(dx, dz)
+		if (radius > 7) return false
+		this.seenFor = 0
+		this.me.local(this.me.want, this.ways.pace * this.side, clamp((radius - 5.1) * 3, -4, 4), exactAtan2(dx, dz))
+		return true
+	}
+
 	// Close the circle when the wide route keeps meeting the same stone.
 	private circle() {
 		this.seenFor = 0
@@ -130,7 +151,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		const axis: number = this.me.toward
 		const chest: Vec = this.me.rig.chest.at
 		// A nose peeking out is not an exit. Leave room on both sides for the fan.
-		const width = this.me.finStep > 0 ? 1.12 : 0.52
+		const width = this.me.finStep > 0 && this.t < 7.5 ? 1.12 : 0.52
 		for (const sign of [-1, 1]) {
 			this.ray.put(chest.x + sign * width * exactCos(axis), chest.y, chest.z - sign * width * exactSin(axis))
 			if (
@@ -150,7 +171,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		if (this.me.finStep === 0) {
 			const arena = Option.getOrUndefined(this.table.arena(this.me.slot))
 			if (Predicate.isUndefined(arena) || !Array.isReadonlyArrayNonEmpty(arena.fins)) return false
-			this.choose(arena.fins)
+			this.choose(this.nearest(arena.fins))
 		}
 		if (this.me.finStep > 5 || this.t > 6.5) return false
 		const angle = this.side * (this.me.finStep - 3) * Math.PI * 0.31
@@ -168,12 +189,15 @@ export class KeeperMind extends Mind<KeeperWays> {
 		return true
 	}
 
-	private choose(fins: Array.NonEmptyReadonlyArray<SpawnPoint>) {
+	private nearest(fins: Array.NonEmptyReadonlyArray<SpawnPoint>) {
 		const from = this.me.place
 		function distance(point: SpawnPoint) {
 			return exactHypot(point.x - from.x, point.z - from.z)
 		}
-		const fin = Array.reduce(fins, fins[0], (a, b) => (distance(a) < distance(b) ? a : b))
+		return Array.reduce(fins, fins[0], (a, b) => (distance(a) < distance(b) ? a : b))
+	}
+
+	private choose(fin: SpawnPoint) {
 		this.rock.put(fin.x, fin.y, fin.z)
 		this.rim.difference(this.rock, this.me.foe.place)
 		this.rim.y = 0
