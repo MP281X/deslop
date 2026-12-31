@@ -95,9 +95,10 @@ export class Pen {
 		text: string,
 		x: number,
 		y: number,
-		style: {readonly colour: string; readonly right?: boolean; readonly unit: number; readonly width: number}
+		// `x` is its start, half way along its middle, all the way its end.
+		style: {readonly along?: number; readonly colour: string; readonly unit: number; readonly width: number}
 	) {
-		const at = style.right === true ? x - textWidth(text, style.unit) : x
+		const at = x - textWidth(text, style.unit) * (style.along ?? 0)
 		const letter = {by: 0, previous: -1}
 		letters(text, style.unit, (path, left, index) => {
 			if (letter.previous !== index) {

@@ -29,7 +29,7 @@ const PASS_ROOM = 58
 const FACES = Array.map(ENEMY_KINDS, kind => ({name: kind.name, ...ROSTER[kind.name]}))
 
 function centred(pen: Pen, word: string, at: Point, look: {readonly colour: string; readonly unit: number}) {
-	pen.write(word, at.x - textWidth(word, look.unit) / 2, at.y, {...look, width: WEIGHT.letter})
+	pen.write(word, at.x, at.y, {...look, along: 0.5, width: WEIGHT.letter})
 }
 
 function titled(pen: Pen, words: readonly string[], at: Point, look: {readonly colour: string; readonly unit: number}) {
@@ -68,7 +68,7 @@ function drawFigures(
 ) {
 	Array.forEach(words, (one, i) => {
 		const end = COLUMNS[i] ?? 0
-		pen.write(one.word, at[0] + end * at[2], at[1], {...look, colour: one.colour, right: end > 0})
+		pen.write(one.word, at[0] + end * at[2], at[1], {...look, along: end > 0 ? 1 : 0, colour: one.colour})
 	})
 }
 
@@ -410,8 +410,8 @@ export class DevTab implements DevSheet {
 						PASS: PASS_WORDS[name]
 					}
 					pen.write(words[line], x + (i + 2) * column, at, {
+						along: 1,
 						colour: line === 'P99' && pass.p99 > BUDGET ? RED : TEAL,
-						right: true,
 						unit: size,
 						width: 1.15
 					})

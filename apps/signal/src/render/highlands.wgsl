@@ -50,8 +50,7 @@ fn skyPaint(ray:vec3f)->vec4f{
  let edge=textureSampleLevel(stratus,coreRepeat,p+vec2f(.000023,.0021),0.).r;
  let line=smoothstep(.055,.105,pigment-edge)*step(.43,pigment)*smoothstep(.07,.22,h);
  let dusk=smoothstep(.51,1.,frame.night);
- let low=sin(frame.night*3.14159265);
- let heat=low*low;
+ let heat=sunsetAmount();
  let storm=frame.rain;
  let opening=exp(-4.8*length(ray-frame.sun));
  let f=min(1.,mix(pigment,max(pigment,billow),.25*smoothstep(.34,.72,h))+.47*opening);
@@ -278,12 +277,13 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  return dyed(sketch(w,n,froth,RIVER,ink,.06),vec4f(wet,smoothstep(.06,1.08,depth),pool.r,1.-daylightAt(w,n)));
 }
 
-fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
+// What stands at the horizon sinks away instead of vanishing.
+fn horizonFade(inst:PropInst)->f32{return 1.-smoothstep(240.,282.,distance(frame.eye.xz,inst.posKind.xz));}
+fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec3f{
  let local=vec3f(v.p.xyz)/1024.;
- let d=distance(frame.eye.xz,inst.posKind.xz);
  let kind=inst.posKind.w;
  let isArch=kind>RING;
- let horizonScale=select(1.-smoothstep(240.,282.,d),1.,isArch);
+ let horizonScale=select(horizonFade(inst),1.,isArch);
  var s=local*inst.scaleSeed.xyz*horizonScale;
  // The hoop and the pier recede about one common pivot.
  if(kind==RING){s.y+=inst.rotEnv.w*horizonScale;}
@@ -341,7 +341,7 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
   rot.z+=swayXZ.y;
   rot.y+=lift*.24;
  }
- return vec4f(inst.posKind.xyz+rot,horizonScale);
+ return inst.posKind.xyz+rot;
 }
 
 fn propNormal(v:Vertex,inst:PropInst)->vec3f{
@@ -352,31 +352,30 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
 }
 
 @vertex fn propDepth(v:Vertex,inst:PropInst)->@invariant @builtin(position) vec4f{
- return frame.viewProj*vec4f(propTransform(v,inst,false).xyz,1.);
+ return frame.viewProj*vec4f(propTransform(v,inst,false),1.);
+}
+
+fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
+ let w=propTransform(v,inst,isLeaf);
+ return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,kind,vec2f(inst.scaleSeed.w,f32(v.p.w)));
 }
 
 @vertex fn propSolid(v:Vertex,inst:PropInst)->PropVertex{
- let tr=propTransform(v,inst,false);
- let w=tr.xyz;
  let kind=inst.posKind.w;
  let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+1.+saturate(inst.rotEnv.z),kind>RING);
- return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,select(kind,0.,kind==BLOCK&&inst.rotEnv.w==1.),vec2f(inst.scaleSeed.w,f32(v.p.w)));
+ return propVertex(v,inst,false,env,select(kind,0.,kind==BLOCK&&inst.rotEnv.w==1.));
 }
 
 @vertex fn propLeaf(v:Vertex,inst:PropInst)->PropVertex{
- let tr=propTransform(v,inst,true);
- let w=tr.xyz;
- return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,inst.rotEnv.z,inst.posKind.w,vec2f(inst.scaleSeed.w,f32(v.p.w)));
+ return propVertex(v,inst,true,inst.rotEnv.z,inst.posKind.w);
 }
 
 @vertex fn propSolidShade(v:Vertex,inst:PropInst)->@builtin(position) vec4f{
- let tr=propTransform(v,inst,false);
- return frame.lightVP*vec4f(tr.xyz,1.);
+ return frame.lightVP*vec4f(propTransform(v,inst,false),1.);
 }
 
 @vertex fn propLeafShade(v:Vertex,inst:PropInst)->Shade{
- let tr=propTransform(v,inst,true);
- return Shade(frame.lightVP*vec4f(tr.xyz,1.),v.uv);
+ return Shade(frame.lightVP*vec4f(propTransform(v,inst,true),1.),v.uv);
 }
 
 // The extra bit belongs to stone, not a screen-space radius: no grass,
@@ -785,7 +784,7 @@ fn hash22(p:vec2f)->vec2f{
  let flap=gust0*t*(.118*sin(t*9.-time*3.8+1.1+inst.posKind.x)+.041*sin(t*13.-time*6.));
  let y=inst.rotEnv.w-.69-.11*t+.084*sin(7.*t)+.035*t*t+(a-.5)*mix(.174,.106,f)*(1.-.66*pow(t,4.))-f*t*.22+flap;
  let shift=span*across+side*(.143+.086*sin(3.14159*a)+.074*sin(8.*t+a)-f*.04+gust0*t*.16*sin(11.*t-time*4.));
- let w=inst.posKind.xyz+vec3f(shift.x,y,shift.y)*(1.-smoothstep(240.,282.,distance(frame.eye.xz,inst.posKind.xz)));
+ let w=inst.posKind.xyz+vec3f(shift.x,y,shift.y)*horizonFade(inst);
  return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.),vec4f(0.),0.,0.);
 }
 @fragment fn vermilion(i:CountryVertex)->Sheet{
