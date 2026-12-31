@@ -272,7 +272,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 				INSERT INTO ${passes} (step, trace, start, build)
 				SELECT steps.id, traces.id, traces.start, max(${build}) FROM json_each(${ids}) AS changed ${rooted}
 				JOIN ${steps} AS steps ON steps.service = resources.service AND steps.runtime = resources.runtime
-					AND steps.name = traces.name AND steps.id IN ${sql.in(watched)}
+					AND steps.name = traces.name AND steps.id IN (SELECT value FROM json_each(${yield* Schema.encodeEffect(RowIds)(watched)}))
 				JOIN spans AS span ON span.trace = traces.id AND span.name = steps.step AND span.identified AND span.duration IS NOT NULL
 				JOIN resources AS actor ON actor.id = span.resource AND actor.service = steps.sender AND actor.runtime = steps.side
 				GROUP BY steps.id, traces.id HAVING max(span.status = 0) AND NOT max(span.status = 1)

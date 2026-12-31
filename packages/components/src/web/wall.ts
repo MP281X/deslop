@@ -125,6 +125,12 @@ function endOf(tile: Tile) {
 	)
 }
 
+// What its box says beside its name: how many, what is wrong, or in two words that it may be over.
+function boxEnd(tile: Tile) {
+	if (tile.health === 'fine') return tile.figure
+	return tile.health === 'odd' ? endOf(tile) : standing(tile)
+}
+
 // Read across a pair of days before moving down a band, always ending with today on the right.
 function squareBox<M>(
 	h: Html.H<M>,
@@ -143,7 +149,7 @@ function squareBox<M>(
 					Option.map(cause => h.span.class('ui-squares-cause').children(cause))
 				)
 			),
-			h.span.attr('data-tone', TONES[tile.health]).children(tile.health === 'fine' ? tile.figure : standing(tile))
+			h.span.attr('data-tone', TONES[tile.health]).children(boxEnd(tile))
 		),
 		h.div.class('ui-squares-week').children(
 			...Array.makeBy(columns, column => {
