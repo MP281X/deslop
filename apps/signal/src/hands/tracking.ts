@@ -23,6 +23,11 @@ function there(hero: Fighter, enemy: Fighter) {
 	return !enemy.dead && enemy.ink < 0.6 && !hero.dead
 }
 
+// Near enough to lock on to: a boss is that from the edge of its ground, so that he walks in with it before him.
+export function isWithin(hero: Fighter, enemy: Fighter) {
+	return range(hero, enemy) <= (enemy.carved ? feel.lock.boss : feel.lock.range)
+}
+
 // Whom he is locked to may stay so; a boss until it is gone.
 function holds(hero: Fighter, enemy: Fighter) {
 	return there(hero, enemy) || (enemy.dead && enemy.carved && enemy.ink < 0.95 && !hero.dead)
@@ -215,7 +220,7 @@ export class Tracking {
 	private offers(player: Player, enemy: Fighter) {
 		return (
 			there(player.me, enemy) &&
-			range(player.me, enemy) <= feel.lock.range &&
+			isWithin(player.me, enemy) &&
 			(this.view.seen(enemy.rig.chest.at) || this.isFaced(player.me, enemy)) &&
 			!this.sight.between(player.me, enemy) &&
 			!this.sight.walled(enemy)
@@ -245,7 +250,7 @@ export class Tracking {
 		return (
 			Option.exists(player.foe(held.slot), foe => foe === held) &&
 			holds(player.me, held) &&
-			range(player.me, held) <= (hunt && held.carved ? feel.lock.holds : feel.lock.range) &&
+			isWithin(player.me, held) &&
 			this.hid < feel.lock.hidden
 		)
 	}

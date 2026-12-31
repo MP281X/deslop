@@ -435,8 +435,8 @@ export class Game {
 	meet(slot: number, target: number) {
 		const at = this.v[target]
 		if (at?.on !== true) return false
-		// In a fight he comes up behind his friend, and sees whom they are up against.
-		const yaw = this.isPeaceful(at) ? at.yaw : at.yaw + Math.PI
+		// With enemies in sight he comes up behind his friend, and sees whom they are up against.
+		const yaw = this.hasEnemyNear(at, SEEN) ? at.yaw + Math.PI : at.yaw
 		return this.arriveFacing(slot, {x: at.x, y: at.y, yaw, z: at.z}, {shrine: false})
 	}
 
@@ -607,10 +607,10 @@ export class Game {
 		])
 	}
 
-	private hasEnemyNear(at: Flat) {
+	private hasEnemyNear(at: Flat, reach = APART) {
 		return Array.some(
 			this.v,
-			(foe, slot) => slot >= FRIENDS && foe.on && !foe.dead && exactHypot(foe.x - at.x, foe.z - at.z) < APART
+			(foe, slot) => slot >= FRIENDS && foe.on && !foe.dead && exactHypot(foe.x - at.x, foe.z - at.z) < reach
 		)
 	}
 

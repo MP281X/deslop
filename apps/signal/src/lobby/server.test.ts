@@ -684,6 +684,23 @@ describe('one lobby', () => {
 		assert.isAtLeast(Math.hypot(at.x - occupied.x, at.z - occupied.z), 1.1)
 	})
 
+	it('comes up behind a friend who faces an enemy, and face to face with one who does not', () => {
+		const lobby = newLobby(0)
+		const caller = Option.getOrThrow(lobby.connect('caller', silent))
+		const target = Option.getOrThrow(lobby.connect('target', silent))
+		const visit = Option.getOrThrow(Array.get(lobby.seats, target)).visit
+		const friend = {x: 0, y: 0, yaw: 0, z: 0}
+		function ahead() {
+			lobby.game.m.relocate(target, friend)
+			lobby.game.read()
+			assert.strictEqual(lobby.meet(caller, visit), 'arrived')
+			return Option.getOrThrow(lobby.game.m.fighter(caller)).place.z
+		}
+		assert.isAbove(ahead(), 0)
+		lobby.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 24}))
+		assert.isBelow(ahead(), 0)
+	})
+
 	it('leaves the caller alone when the selected visit ends, even in a reused seat', () => {
 		const lobby = newLobby(0)
 		const caller = Option.getOrThrow(lobby.connect('caller', silent))
