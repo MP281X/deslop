@@ -185,7 +185,8 @@
 
 .ui-menu-account {
 	display: flex;
-	align-items: center;
+	align-items: start;
+	line-height: 1.25rem;
 	gap: 8px;
 	margin-block: 0 4px;
 	padding: 4px 8px 8px;

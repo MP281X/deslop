@@ -23,9 +23,9 @@
 	border-inline-end: 1px solid var(--frame);
 }
 
-/* The last row can scroll clear of a notice until it is dismissed. */
-.ui-shell:has(~ .ui-toast) .ui-split-list {
-	padding-bottom: calc(var(--row) + 2 * var(--gutter) + env(safe-area-inset-bottom));
+/* Only the list and detail that scroll independently, not a shared page with a sticky action. */
+.ui-shell:has(~ .ui-toast) .ui-split:has(> .ui-split-list > [data-row-link]) > :is(.ui-split-list, .ui-opened) {
+	padding-bottom: calc(var(--notice, var(--row)) + 2 * var(--gutter) + env(safe-area-inset-bottom));
 }
 
 /* On a wide page a wall's lines are long enough to compare one moment across its rows. */

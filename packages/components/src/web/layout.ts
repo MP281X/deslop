@@ -54,7 +54,9 @@ export function scrollerOf(node: Element): Element {
 }
 
 export function sizeOf(node: HTMLElement) {
-	return `${node.clientWidth} ${node.clientHeight}`
+	// Mobile Safari can resize its viewport a frame before it lays the document out.
+	const box = `${node.clientWidth} ${node.clientHeight}`
+	return node === document.documentElement ? `${box} ${innerWidth} ${innerHeight}` : box
 }
 
 // Keep the same line across folds. A narrower page can run out of scroll: only a new scroll changes the remembered line.
@@ -97,7 +99,7 @@ export function keepReading(
 	const resize = new ResizeObserver(restore)
 	// The root's content can keep its height when the viewport gets taller and clamps scroll.
 	if (viewport === document) addEventListener('resize', restore)
-	else resize.observe(node)
+	resize.observe(node)
 	viewport.addEventListener('scroll', scrolled, {passive: true})
 	return {
 		remember,

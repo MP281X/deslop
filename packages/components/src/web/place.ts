@@ -53,7 +53,10 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			}
 			return node
 		})
-		const seat = {follow: false, opened: top === 0 ? undefined : node.querySelector(OPENED)}
+		const seat = {
+			follow: !node.checkVisibility({visibilityProperty: true}),
+			opened: top === 0 ? undefined : node.querySelector(OPENED)
+		}
 		function showRow() {
 			// A direct address or newly opened box brings its row into sight.
 			const opened = node.querySelector(OPENED)

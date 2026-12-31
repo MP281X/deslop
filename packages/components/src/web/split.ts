@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Effect, Option, Predicate} from 'effect'
+import {Effect, MutableRef, Option, Predicate} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
@@ -20,9 +20,12 @@ export function rowOf(opened: HTMLElement) {
 
 // Over a phone's whole page the open item takes the focus, and gives it back to its row once it is gone, unless it went elsewhere. ⌘V pastes into it wherever the focus is, unless a menu or a sheet over it takes the key.
 const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
+	const folded = MutableRef.make(false)
 	// Folded while its row held the focus, it takes that over as the list goes under it.
 	function hold() {
-		if (getComputedStyle(node).position !== 'absolute') {
+		const over = getComputedStyle(node).position === 'absolute'
+		if (MutableRef.getAndSet(folded, over) === over) return
+		if (!over) {
 			if (node.matches(':focus')) {
 				node.parentElement?.querySelector<HTMLElement>(rowOf(node))?.focus({preventScroll: true})
 			}
