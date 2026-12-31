@@ -145,8 +145,9 @@ export const migrations = {
 	'0039_identities': Effect.gen(function* () {
 		const sql = yield* SqlClient.SqlClient
 		yield* sql`CREATE TABLE note_identities (
-			identity TEXT PRIMARY KEY,
-			noteId TEXT NOT NULL REFERENCES notes (id) ON DELETE CASCADE
+			identity TEXT NOT NULL,
+			noteId TEXT NOT NULL REFERENCES notes (id) ON DELETE CASCADE,
+			PRIMARY KEY (identity, noteId)
 		) STRICT, WITHOUT ROWID`
 		yield* sql`CREATE INDEX note_identities_by_note ON note_identities (noteId)`
 		const saved = SqlSchema.findAll({
@@ -158,9 +159,8 @@ export const migrations = {
 				text: Schema.String,
 				url: Schema.OptionFromNullOr(Schema.String)
 			}),
-			execute: () => sql`SELECT id, identity, text, url, document FROM notes ORDER BY createdAt, id`
+			execute: () => sql`SELECT id, identity, text, url, document FROM notes`
 		})
-		// Of two notes of one post, the one saved first is found.
 		for (const note of yield* saved()) {
 			const identities = Option.match(note.url, {
 				// Words and photos keep the key they have.
@@ -183,6 +183,9 @@ export const migrations = {
 				yield* sql`INSERT OR IGNORE INTO note_identities ${sql.insert({identity, noteId: note.id})}`
 			}
 		}
+		// A note saved before this never joins another, not even one still to be read.
+		yield* sql`ALTER TABLE notes ADD COLUMN standsAlone INTEGER NOT NULL DEFAULT 0`
+		yield* sql`UPDATE notes SET standsAlone = 1`
 		yield* sql`DROP INDEX notes_by_identity`
 		yield* sql`ALTER TABLE notes DROP COLUMN identity`
 	})

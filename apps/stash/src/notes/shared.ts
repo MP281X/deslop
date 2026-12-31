@@ -104,6 +104,14 @@ export function captureTarget(text: string) {
 	)
 }
 
+// A text that is one link, as it was written, or as a browser spells it where it holds a space or a quote.
+export function linkOf(text: string) {
+	const trimmed = String.trim(text)
+	return Option.flatMap(Option.liftThrowable((link: string) => new URL(link).href)(trimmed), href =>
+		Array.findFirst([trimmed, href], link => captureTarget(link) === link)
+	)
+}
+
 // youtu.be, Shorts, live and embed links and the mobile site all name one video by its id.
 function videoOf(url: URL) {
 	if (url.hostname === 'youtu.be') return pipe(url.pathname, String.split('/'), Array.findFirst(String.isNonEmpty))
@@ -154,37 +162,41 @@ function isSigned(url: URL) {
 	return Array.some(parametersOf(url), parameter => SIGNATURE.test(nameOf(parameter)))
 }
 
+// What of a link's query chooses the page it shows.
+function searchOf(url: URL) {
+	if (isSigned(url)) return url.search
+	// Here the query only says how it was shared; elsewhere it can choose what the page shows, such as a search.
+	if (Option.isSome(postOf(url)) || (isShortLink(url) && sourceOf(url.href) !== 'Website')) return ''
+	const host = bareHost(url.hostname)
+	const codes = pipe(
+		Record.toEntries(SHARE_CODES),
+		Array.filter(site => host === site[0] || String.endsWith(host, `.${site[0]}`)),
+		Array.flatMap(site => site[1])
+	)
+	// Keep what stays byte-for-byte, including spaces, repeated keys and their order.
+	return pipe(
+		parametersOf(url),
+		Array.filter(parameter => {
+			const name = nameOf(parameter)
+			return !TRACKING.test(name) && !Array.contains(codes, name)
+		}),
+		Array.join('&')
+	)
+}
+
 export function captureUrl(text: string) {
 	return pipe(
 		Option.fromUndefinedOr(captureTarget(text)),
 		Option.flatMap(
 			Option.liftThrowable(link => {
-				const url = new URL(String.replace(link, /\.$/u, ''))
+				// A dot after a path closed a sentence, while one in a query is part of it.
+				const url = new URL(String.replace(link, /^(?<path>[^?#]*)\.$/u, '$<path>'))
 				const video = Option.getOrUndefined(
 					Option.filter(videoOf(url), id => Option.isSome(String.match(id, /^[\w-]+$/u)))
 				)
 				if (Predicate.isNotUndefined(video)) return `https://www.youtube.com/watch?v=${video}`
 				if (Array.contains(X_HOSTS, url.hostname)) url.hostname = 'x.com'
-				// The query of a post, or of a link X or TikTok shortened, only says how it was shared; elsewhere a query can choose what the page shows, such as a search.
-				if (Option.isSome(postOf(url)) || (isShortLink(url) && sourceOf(url.href) !== 'Website')) {
-					url.search = ''
-				} else if (!isSigned(url)) {
-					const host = bareHost(url.hostname)
-					const codes = pipe(
-						Record.toEntries(SHARE_CODES),
-						Array.filter(site => host === site[0] || String.endsWith(host, `.${site[0]}`)),
-						Array.flatMap(site => site[1])
-					)
-					// Keep what stays byte-for-byte, including spaces, repeated keys and their order.
-					url.search = pipe(
-						parametersOf(url),
-						Array.filter(parameter => {
-							const name = nameOf(parameter)
-							return !TRACKING.test(name) && !Array.contains(codes, name)
-						}),
-						Array.join('&')
-					)
-				}
+				url.search = searchOf(url)
 				// An anchor is a place in the same page, while a route such as `#/inbox` or `#!/inbox` is another page.
 				if (Option.isNone(String.match(url.hash, /^#!?\//u))) url.hash = ''
 				return url.href

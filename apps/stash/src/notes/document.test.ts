@@ -17,6 +17,7 @@ const READ = {
 	document: Option.some(DOCUMENT),
 	retries: 0,
 	retryAt: Option.none(),
+	standsAlone: false,
 	status: 'ready' as const
 }
 

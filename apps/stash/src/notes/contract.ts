@@ -81,6 +81,8 @@ export class Note extends Model.Class<Note>('Note')({
 	// The site its link is from, whose icon the list shows.
 	site: Model.FieldOption(Schema.String),
 	source: Source,
+	// Saved before a post had one name, so it never joins another note.
+	standsAlone: Model.Field({select: Schema.BooleanFromBit}),
 	status: NoteStatus,
 	summary: Schema.String,
 	text: Schema.String,
@@ -92,7 +94,16 @@ export class Note extends Model.Class<Note>('Note')({
 
 // What the list shows per note: the note without its long texts, and its tags in the order the AI gave them.
 export class NoteItem extends Model.Class<NoteItem>('NoteItem')({
-	...Struct.omit(Model.fields(Note), ['document', 'note', 'retries', 'retryAt', 'site', 'source', 'text']),
+	...Struct.omit(Model.fields(Note), [
+		'document',
+		'note',
+		'retries',
+		'retryAt',
+		'site',
+		'source',
+		'standsAlone',
+		'text'
+	]),
 	// The address of its site's own icon, once Stash has it.
 	icon: Model.FieldOption(Schema.String),
 	// The first picture of the document, or the photo saved; a new read gives it a new address.
@@ -207,7 +218,7 @@ export class SiteIcon extends Model.Class<SiteIcon>('SiteIcon')({
 	static readonly table = 'site_icons'
 }
 
-// What makes a later capture a note, from `captureKey` or `imageKey`: its own link, text or photo, and the post its short link led to. An older duplicate kept apart may have none.
+// What makes a later capture a note, from `captureKey` or `imageKey`: its own link, text or photo, and the post its short link led to. Two notes saved before a post had one name share it.
 export class NoteIdentity extends Model.Class<NoteIdentity>('NoteIdentity')({identity: Schema.String, noteId: NoteId}) {
 	static readonly table = 'note_identities'
 }

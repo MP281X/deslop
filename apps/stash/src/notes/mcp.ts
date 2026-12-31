@@ -25,7 +25,7 @@ import {Capture, Lesson, NoteId, NoteStatus, NotesError, TagName} from './contra
 import type {Image, NoteItem} from './contract.ts'
 import {documentOf, writtenOf} from './document.ts'
 import {Notes} from './server.ts'
-import {captureTarget, openTarget} from './shared.ts'
+import {linkOf, openTarget} from './shared.ts'
 import {notesAnswer} from './web.ts'
 
 import {Listing} from '#listing/server.ts'
@@ -353,8 +353,6 @@ export const notesToolHandlers = notesTools.toLayer(
 		// Saves a link an agent reads as a share of it would. The answer never waits for more than that, nor fails with it.
 		const save = Effect.fnUntraced(
 			function* (link: string) {
-				// Words around a link, or without one, are not read, so they are not kept either.
-				if (captureTarget(link) !== String.trim(link)) return
 				const id = NoteId.make(yield* random.uuidV4())
 				yield* notes.capture(yield* Capture.makeEffect({id, text: link}))
 			},
@@ -434,9 +432,12 @@ export const notesToolHandlers = notesTools.toLayer(
 			}),
 			read_url: Effect.fnUntraced(function* (input, context) {
 				// Only the first piece saves the link, so no later one brings back a note deleted since.
-				if (input.offset === 0 && Option.isNone(input.picture)) yield* save(input.url)
-				const read = yield* reader.readUrl(input)
-				const saved = yield* notes.named(input.url).pipe(
+				// Words around a link, or without one, are not read, so they are not kept either.
+				const link = linkOf(input.url)
+				if (input.offset === 0 && Option.isNone(input.picture)) yield* Effect.transposeOption(Option.map(link, save))
+				const url = Option.getOrElse(link, () => input.url)
+				const read = yield* reader.readUrl({textOnly: input.textOnly, url})
+				const saved = yield* notes.named(url).pipe(
 					Effect.tapError(error => Effect.logWarning('A link was read without the id of its note', error)),
 					Effect.option,
 					Effect.map(Option.flatten),

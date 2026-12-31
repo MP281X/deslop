@@ -6,6 +6,7 @@ import {
 	Array,
 	Context,
 	Deferred,
+	Duration,
 	Effect,
 	Fiber,
 	FileSystem,
@@ -805,6 +806,43 @@ it.layer(notesLayer)(test =>
 	)
 )
 
+it.layer(notesLayer)(test =>
+	test.effect(
+		'opens two new notes of one post, joined by whichever was read first, at the address shared first',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://vm.tiktok.com/ZNaaa/'}))
+			yield* TestClock.adjust(Duration.millis(1))
+			yield* notes.capture(Capture.make({id: SECOND, text: 'https://vm.tiktok.com/ZNbbb/'}))
+			assert.isTrue(yield* notes.settle(SECOND, TIKTOK))
+			assert.isFalse(yield* notes.settle(FIRST, TIKTOK))
+			assert.deepStrictEqual(yield* found(''), [SECOND])
+			assert.deepStrictEqual((yield* notes.get(SECOND)).openUrl, Option.some('https://vm.tiktok.com/ZNaaa/'))
+		})
+	)
+)
+
+it.layer(notesLayer)(test =>
+	test.effect(
+		'keeps two notes of one post saved before it had one name, and finds the other once the first is deleted',
+		Effect.fnUntraced(function* () {
+			const notes = yield* Notes
+			const sql = yield* SqlClient.SqlClient
+			yield* notes.capture(Capture.make({id: FIRST, text: 'https://vm.tiktok.com/ZNaaa/'}))
+			yield* TestClock.adjust(Duration.millis(1))
+			yield* notes.capture(Capture.make({id: SECOND, text: TIKTOK}))
+			// As the migration leaves a note that was still failing.
+			yield* sql`UPDATE notes SET standsAlone = 1`
+			assert.isTrue(yield* notes.settle(FIRST, TIKTOK))
+			assert.strictEqual((yield* found('')).length, 2)
+			assert.deepStrictEqual(Option.map(yield* notes.named(TIKTOK), Struct.get('id')), Option.some(FIRST))
+			yield* notes.remove(FIRST)
+			const again = yield* notes.capture(Capture.make({id: THIRD, text: `${TIKTOK}?_r=1`}))
+			assert.deepStrictEqual(again, {changed: false, id: SECOND})
+		})
+	)
+)
+
 it.layer(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.layer))(test =>
 	test.effect(
 		'finds the notes saved before by any link to them, also by the post a short link led to',
@@ -820,12 +858,16 @@ it.layer(Layer.merge(SqliteClient.layer({filename: ':memory:'}), Reactivity.laye
 			yield* sql`INSERT INTO notes ${sql.insert({...old, id: SECOND, identity: 'link:old', text: `${TIKTOK}?_r=1`, url: TIKTOK})}`
 			yield* sql`INSERT INTO notes ${sql.insert({...old, ...words})}`
 			yield* migrations['0039_identities']
-			assert.deepStrictEqual(yield* sql`SELECT identity, noteId FROM note_identities ORDER BY identity`.values, [
-				['link:vm.tiktok.com/ZNaaa', FIRST],
-				['post:tiktok.com:7311', FIRST],
-				['text:Plain words', THIRD]
-			])
-			assert.lengthOf(yield* sql`SELECT id FROM notes`, 3)
+			assert.deepStrictEqual(
+				yield* sql`SELECT identity, noteId FROM note_identities ORDER BY identity, noteId`.values,
+				[
+					['link:vm.tiktok.com/ZNaaa', FIRST],
+					['post:tiktok.com:7311', FIRST],
+					['post:tiktok.com:7311', SECOND],
+					['text:Plain words', THIRD]
+				]
+			)
+			assert.lengthOf(yield* sql`SELECT id FROM notes WHERE standsAlone`, 3)
 		})
 	)
 )

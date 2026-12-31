@@ -228,7 +228,7 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 				if (!counted) yield* get(id)
 				yield* pipe(writes.retry(id, {counted}), sql.withTransaction, asNotesError)
 			}, withReactivity),
-			// Names a note by what its link led to, so every other link to that post finds it, and says whether the note still stands: a new one whose post is saved already joins that note, while one read before stays as it is.
+			// Names a note by what its link led to, so every other link to that post finds it, and says whether the note still stands: a new one whose post is saved already joins that note, while one read before, or saved before posts had one name, stays.
 			settle: Effect.fn('Notes.settle')(
 				function* (id: NoteId, target: string) {
 					const identity = Option.getOrUndefined(targetKey(target))
@@ -238,11 +238,11 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 							const note = Option.getOrUndefined(yield* writes.findNote(id))
 							if (Predicate.isUndefined(note)) return Option.none()
 							const holder = Option.getOrUndefined(yield* writes.findNamed(identity))
-							if (Predicate.isUndefined(holder)) {
+							if (Predicate.isUndefined(holder) || note.standsAlone || Option.isSome(note.document)) {
 								yield* writes.nameNote({identity, noteId: id})
 								return Option.none()
 							}
-							if (holder.id === id || Option.isSome(note.document)) return Option.none()
+							if (holder.id === id) return Option.none()
 							const first = yield* files.rows.picture({noteId: id, position: 0})
 							yield* writes.join(note, holder)
 							return Option.some(Option.map(first, Struct.get('folder')))

@@ -46,16 +46,16 @@ export const noteWrites = Effect.fnUntraced(function* (
 
 	const notes = yield* SqlModel.makeRepository(Note, {idColumn: 'id', spanPrefix: 'Notes', tableName: Note.table})
 
-	// The note a post, link, text or photo is, whichever capture brought it.
+	// The note a post, link, text or photo is, whichever capture brought it; of two saved before they had one name, the first.
 	const findNamed = SqlSchema.findOneOption({
 		Request: Schema.String,
 		Result: Note,
 		execute: identity => sql`SELECT notes.* FROM ${sql(NoteIdentity.table)} JOIN notes ON notes.id = noteId
-			WHERE identity = ${identity}`
+			WHERE identity = ${identity} ORDER BY createdAt, id LIMIT 1`
 	})
 	const nameNote = SqlSchema.void({
 		Request: NoteIdentity.insert,
-		execute: row => sql`INSERT INTO ${sql(NoteIdentity.table)} ${sql.insert(row)}`
+		execute: row => sql`INSERT OR IGNORE INTO ${sql(NoteIdentity.table)} ${sql.insert(row)}`
 	})
 	// The note a used capture id leads to: its own that was deleted, or one it repeated, which may be deleted since.
 	const retired = SqlSchema.findOneOption({
@@ -204,7 +204,11 @@ export const noteWrites = Effect.fnUntraced(function* (
 		// A note that turned out to be another one: whatever led to it leads there, a late resend of its capture too.
 		join: Effect.fnUntraced(function* (note: Note, into: Note) {
 			yield* share(into, note)
-			yield* sql`UPDATE ${sql(NoteIdentity.table)} SET noteId = ${into.id} WHERE noteId = ${note.id}`
+			// It opens at the address shared first.
+			yield* sql`UPDATE notes SET openUrl = earlier.openUrl FROM notes earlier
+				WHERE notes.id = ${into.id} AND earlier.id = ${note.id} AND earlier.createdAt < notes.createdAt`
+			// A name both have goes with the note.
+			yield* sql`UPDATE OR IGNORE ${sql(NoteIdentity.table)} SET noteId = ${into.id} WHERE noteId = ${note.id}`
 			yield* sql`UPDATE ${sql(RetiredNote.table)} SET mergedInto = ${into.id} WHERE mergedInto = ${note.id}`
 			yield* notes.delete(note.id)
 			yield* retire({id: note.id, mergedInto: Option.some(into.id)})

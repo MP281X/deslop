@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array, HashSet, Option, String} from 'effect'
 
-import {captureKey, captureTarget, captureUrl, imageKey, openTarget, targetKey} from './shared.ts'
+import {captureKey, captureTarget, captureUrl, imageKey, linkOf, openTarget, targetKey} from './shared.ts'
 
 it('opens the exact saved target independently of the link used to join notes', () => {
 	const first = 'https://youtu.be/USeyDcWyVCc?t=90'
@@ -90,6 +90,10 @@ it('names one post, link, text or photo the same however it was shared, and keep
 		'https://youtube.com/watch?v=abcd1234567',
 		'https://example.org/page?rev=1',
 		'https://example.org/page?rev=2',
+		'https://example.org/page?q=a',
+		'https://example.org/page?q=a.',
+		'https://example.org/page?sig=Ab',
+		'https://example.org/page?sig=Ab.',
 		'Revisit this idea!',
 		'revisit this idea'
 	]
@@ -102,6 +106,21 @@ it('leaves a signed link as it was signed, and strips any other of what says who
 	assert.strictEqual(captureUrl(signed), new URL(signed).href)
 	assert.notStrictEqual(captureKey(signed), captureKey(String.replace(signed, '/?', '?')))
 	assert.strictEqual(captureUrl('https://example.org/a/?utm_source=x&q=a%20b'), 'https://example.org/a/?q=a%20b')
+	const post = 'https://reddit.com/comments/1abc/a_title/?sig=xyz&utm_source=a'
+	assert.strictEqual(captureUrl(post), post)
+	assert.strictEqual(captureKey(post), captureKey('https://reddit.com/comments/1abc'))
+})
+
+it('takes a text for one link where a browser would open it, and words or another kind of address for none', () => {
+	const links = [
+		[' https://Example.org/a. ', 'https://Example.org/a.'],
+		['https://example.org/?q=two words', 'https://example.org/?q=two%20words'],
+		['https://example.org/"a"', 'https://example.org/%22a%22']
+	] as const
+	for (const link of links) assert.deepStrictEqual(linkOf(link[0]), Option.some(link[1]))
+	for (const text of ['Read https://example.org', 'two words', 'file:///etc/passwd', 'https://a:b@example.org/']) {
+		assert.deepStrictEqual(linkOf(text), Option.none(), text)
+	}
 })
 
 it('names what a short link led to, but not the page a site shows in place of a post that is gone', () => {
