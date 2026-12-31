@@ -192,13 +192,19 @@ export class Country {
 		})
 	}
 	// Who lives within `r` metres, as far as the land there has been surveyed: nobody waits for it.
-	inhabited(x: number, z: number, r: number, see: (fight: Encounter) => void) {
-		forRange(Math.floor((x - r) / FIELD), Number.increment(Math.floor((x + r) / FIELD)), i => {
-			forRange(Math.floor((z - r) / FIELD), Number.increment(Math.floor((z + r) / FIELD)), j => {
-				const known = this.fields[shelf(i, j)]
-				if (known?.i === i && known.j === j) Option.map(known.fight, see)
-			})
-		})
+	inhabited(x: number, z: number, r: number) {
+		return pipe(
+			Array.cartesianWith(
+				Array.range(Math.floor((x - r) / FIELD), Math.floor((x + r) / FIELD)),
+				Array.range(Math.floor((z - r) / FIELD), Math.floor((z + r) / FIELD)),
+				(i, j) => {
+					const known = this.fields[shelf(i, j)]
+					return known?.i === i && known.j === j ? known.fight : Option.none<Encounter>()
+				}
+			),
+			Array.getSomes,
+			Array.filter(fight => exactHypot(fight.at.x - x, fight.at.z - z) < r)
+		)
 	}
 	site(key: number) {
 		const at = fieldAt(key)

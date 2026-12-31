@@ -61,6 +61,8 @@ export type PicturesOptions = {
 type Moment = {
 	readonly dt: number
 	readonly focus: PlayFocus
+	// Those only seen from afar.
+	readonly folk: readonly Standing[]
 	readonly now: number
 	readonly player: Option.Option<Player>
 	readonly session: FriendsSession
@@ -200,7 +202,14 @@ export class Pictures {
 		this.on.watch.mark(Step.Simulation)
 		const moment = pipe(
 			Option.all({focus, session: this.on.door.line}),
-			Option.map(one => ({...one, dt, now, player: one.session.player(), standing: one.session.standing()})),
+			Option.map(one => ({
+				...one,
+				dt,
+				folk: one.session.folk(one.focus),
+				now,
+				player: one.session.player(),
+				standing: one.session.standing()
+			})),
 			Option.filter(one => this.on.phase() !== 'covered' || Option.isSome(seated(one.standing)))
 		)
 		if (Option.isNone(moment)) {
@@ -218,7 +227,7 @@ export class Pictures {
 	// Whether everybody in it has a body to be drawn with.
 	private dressed(moment: Moment) {
 		if (this.playing) this.on.world.atlas.picture(moment.standing, moment.dt)
-		for (const task of this.on.wardrobe.asks(moment.standing)) {
+		for (const task of this.on.wardrobe.asks([...moment.standing, ...moment.folk])) {
 			this.on.run(Effect.ignore(task, {log: 'Warn', message: 'Figure load failed'}))
 		}
 		const isReady = this.on.wardrobe.ready()
@@ -308,7 +317,7 @@ export class Pictures {
 		})
 		this.unseen = {away: false, events: [], seconds: 0}
 		const eye = new Vec(cam[0], cam[1], cam[2])
-		this.cloth = this.on.world.actors.show(standing, eye, seconds, {
+		this.cloth = this.on.world.actors.show([...standing, ...moment.folk], eye, seconds, {
 			calm: this.on.calm.matches,
 			environment,
 			events: told.events,

@@ -10,14 +10,18 @@ import type {Watch} from './watch.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import {LobbyClient, LobbyLink} from '#lobby/client.ts'
+import {Folk} from '#rules/folk.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
 import type {Land} from '#rules/land.ts'
+import {f64} from '#rules/math.ts'
 import {CLEAR} from '#rules/weather.ts'
 import {ACTORS, FRIENDS, HZ} from '#rules/wire.ts'
 import {FightSound} from '#sound/fight.ts'
 import {Hearing} from '#sound/hear.ts'
 import {onLeave, whileUnseen} from '#stretch/signs.ts'
+
+const FOES = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 	land: () => Land,
@@ -52,6 +56,7 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		runSound(effect)
 	})
 	const hearing = new Hearing(sound)
+	const folk = new Folk(land())
 	const signal = yield* Effect.abortSignal
 	yield* Effect.addFinalizer(() =>
 		Effect.sync(() => {
@@ -95,9 +100,36 @@ export const startFriends = Effect.fn('Lobby.startFriends')(function* (
 		foeCount: () =>
 			Option.match(link.phone, {
 				onNone: Function.constant(0),
-				onSome: phone =>
-					Array.countBy(Array.range(FRIENDS, Number.decrement(ACTORS)), slot => phone.live.m.on[slot] === 1)
+				onSome: phone => Array.countBy(FOES, slot => phone.live.m.on[slot] === 1)
 			}),
+		// Those nobody has woken yet, as far as they can be seen.
+		folk(focus) {
+			Option.map(link.phone, phone => {
+				const game: Game = phone.live
+				folk.step({
+					awake: pipe(
+						FOES,
+						Array.filter(slot => game.m.on[slot] === 1),
+						Array.map(slot => ({dead: !game.m.fighting(slot), key: f64(game.m.grounds, slot)}))
+					),
+					cleared: key => game.cleared(key),
+					tick: Number.round(focus.seconds * HZ, 0),
+					x: focus.x,
+					z: focus.z
+				})
+			})
+			return Array.map(folk.bodies, one => ({
+				at: {x: one.body.place.x, y: one.body.place.y + one.body.alt + one.body.ground.ride, z: one.body.place.z},
+				body: one.body,
+				colour: -1,
+				down: false,
+				ink: one.ink,
+				left: 1,
+				name: '',
+				// After all who have a slot.
+				nth: Number.increment(ACTORS + one.slot)
+			}))
+		},
 		full: () => link.full,
 		hear(told, here, listener, focus) {
 			sound.frame(listener, focus.seconds, focus.sky.rain, focus.sky.wind)

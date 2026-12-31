@@ -727,6 +727,7 @@ export class Game {
 			}
 			this.m.hear(slot, input)
 		})
+		this.m.scout()
 		this.m.step()
 		forRange(before, this.m.events.head, nth => {
 			this.hear(this.m.events.list[nth % this.m.events.list.length] ?? new SimEvent())

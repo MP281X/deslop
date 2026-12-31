@@ -56,6 +56,7 @@ export type FriendsSession = {
 	readonly dry: () => void
 	readonly events: () => readonly WireEvent[]
 	readonly foeCount: () => number
+	readonly folk: (focus: PlayFocus) => readonly Standing[]
 	readonly full: () => boolean
 	// Sounds what was told, and what these bodies are doing.
 	readonly hear: (
