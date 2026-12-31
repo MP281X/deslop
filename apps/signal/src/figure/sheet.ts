@@ -103,7 +103,7 @@ export class Sheet extends Knots {
 	private readonly shares: Float32Array
 	protected readonly to: Int32Array
 	protected readonly rest: Float32Array
-	private readonly rot = new Float32Array(9)
+	private readonly rot = new Float32Array(12)
 	// Precomputed per-point tables to keep division and modulo out of inner loops.
 	private readonly rowShare: Float32Array
 	private readonly tiltShare: Float32Array
@@ -244,7 +244,7 @@ export class Sheet extends Knots {
 		const bone = rig.bones[this.cut.bone]
 		if (Predicate.isUndefined(bone)) return
 		writeRotation(bone.turn, this.rot)
-		const [a = 0, b = 0, c = 0, d = 0, e = 0, f = 0, g = 0, h = 0, k = 0] = this.rot
+		const [a = 0, b = 0, c = 0, , d = 0, e = 0, f = 0, , g = 0, h = 0, k = 0] = this.rot
 		forRange(0, this.count, i => {
 			const j = i * 3
 			const u = f32(this.rest, j)
@@ -337,14 +337,12 @@ export class Sheet extends Knots {
 		for (const l of this.weft) {
 			const i = this.from[l] ?? 0
 			const j = this.to[l] ?? 0
-			const x = f32(this.points, i) - f32(this.points, j)
-			const y = f32(this.points, Number.increment(i)) - f32(this.points, Number.increment(j))
-			const z = f32(this.points, i + 2) - f32(this.points, j + 2)
-			const far = x * x + y * y + z * z
-			const most = f32(this.lengths, l) * 1.04 ** 2
-			const k = (1 - Math.sqrt(smaller(1, most / far))) / 2
-			this.nudge(i, x, y, z, -k)
-			this.nudge(j, x, y, z, k)
+			const k = (1 - Math.sqrt((f32(this.lengths, l) * 1.04 ** 2) / this.gapSq(i, j))) / 2
+			if (k > 0) {
+				this.toward(i, j, k)
+				// The gap is that much smaller by now.
+				this.toward(j, i, k / (1 - k))
+			}
 		}
 	}
 
@@ -353,18 +351,9 @@ export class Sheet extends Knots {
 	private shorten() {
 		for (const i of this.loose) {
 			const j = i * 3
-			const from = j - this.cut.cols * 3
-			const x = f32(this.points, j) - f32(this.points, from)
-			const y = f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(from))
-			const z = f32(this.points, j + 2) - f32(this.points, from + 2)
-			const far = x * x + y * y + z * z
-			const most = f32(this.maxFar, i)
-			if (far > most * most) {
-				const k = most / Math.sqrt(far)
-				this.points[j] = f32(this.points, from) + x * k
-				this.points[Number.increment(j)] = f32(this.points, Number.increment(from)) + y * k
-				this.points[j + 2] = f32(this.points, from + 2) + z * k
-			}
+			const above = j - this.cut.cols * 3
+			const k = 1 - f32(this.maxFar, i) / Math.sqrt(this.gapSq(j, above))
+			if (k > 0) this.toward(j, above, k)
 		}
 	}
 
