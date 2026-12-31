@@ -2,19 +2,13 @@
 import type {Option} from 'effect'
 
 import type {EnemyName} from './kinds.ts'
+import type {Flat, Two, Vec3} from './math.ts'
 import type {SettlementName} from './settlements.ts'
 import type {StructureName} from './structures.ts'
 
 export type Shore = (x: number, z: number) => number
 // Where a river drops: the lip, which way is upstream, how far it falls and the mean height of its water there.
-export type Falls = {
-	readonly drop: number
-	readonly dx: number
-	readonly dz: number
-	readonly level: number
-	readonly x: number
-	readonly z: number
-}
+export type Falls = Flat & {readonly drop: number; readonly dx: number; readonly dz: number; readonly level: number}
 // What a knot is drawn round: the shore made by hand, and falls nearby.
 export type Round = {readonly falls: Option.Option<Falls>; readonly shore: Shore}
 // One knot of the lattice.
@@ -28,26 +22,24 @@ export type Knot = {
 	readonly water: number
 }
 
-// A size and what a throw of the dice adds to it.
-export type Spread = readonly [number, number]
+// Of a pair the second is what a throw of the dice adds to the first.
 export type Stone = {
 	// How often one lies there, and how much more often in the snow.
-	readonly chance: Spread
-	readonly half: {readonly x: Spread; readonly z: Spread}
+	readonly chance: Two
+	readonly half: {readonly x: Two; readonly z: Two}
 	// Whether all those of one field are equally deep.
 	readonly matched: boolean
 	readonly name: typeof StructureName.Type
-	readonly rise: Spread
+	readonly rise: Two
 	// The steepest ground it rests on.
 	readonly slope: number
 	readonly snowRise: number
 }
 export type Wood = {
-	readonly height: Spread
+	readonly height: Two
 	// Each kind up to its share of the dice.
 	readonly trees: readonly {readonly name: typeof StructureName.Type; readonly upTo: number}[]
 }
-export type Colour = readonly [number, number, number]
 
 export type Biome = {
 	// The common enemies who live there.
@@ -61,20 +53,20 @@ export type Biome = {
 		// From the hollows to the ridges, 0 to 1.
 		readonly colours: {
 			// On rock the water reaches.
-			readonly algae: readonly [Colour]
-			readonly grass: readonly [Colour, Colour]
-			readonly leaf: readonly [Colour, Colour, Colour]
-			readonly moss: readonly [Colour]
+			readonly algae: readonly [Vec3]
+			readonly grass: readonly [Vec3, Vec3]
+			readonly leaf: readonly [Vec3, Vec3, Vec3]
+			readonly moss: readonly [Vec3]
 			// What needles take away from the leaves.
-			readonly needle: readonly [Colour]
+			readonly needle: readonly [Vec3]
 			// Shallow and deep water.
-			readonly pool: readonly [Colour, Colour]
-			readonly sand: readonly [Colour, Colour]
-			readonly slate: readonly [Colour, Colour]
-			readonly snow: readonly [Colour]
+			readonly pool: readonly [Vec3, Vec3]
+			readonly sand: readonly [Vec3, Vec3]
+			readonly slate: readonly [Vec3, Vec3]
+			readonly snow: readonly [Vec3]
 			// What the tips of the grass and the seams of the rock add.
-			readonly tip: readonly [Colour]
-			readonly vein: readonly [Colour]
+			readonly tip: readonly [Vec3]
+			readonly vein: readonly [Vec3]
 		}
 		// How dense meadow and ferns stand, and how high the dice must fall for bushes, flowers and reeds.
 		readonly growth: {
@@ -100,7 +92,7 @@ export type Biome = {
 		}
 	}
 	// The colours of its meadows, groves and heights on the map, and between which heights the last take over.
-	readonly map: {readonly grove: Colour; readonly high: Colour; readonly meadow: Colour; readonly rise: Spread}
+	readonly map: {readonly grove: Vec3; readonly high: Vec3; readonly meadow: Vec3; readonly rise: Two}
 	// The first whose share of the dice is not used up, on ground above its height.
 	readonly settlements: readonly {
 		readonly above: number
@@ -108,7 +100,7 @@ export type Biome = {
 		readonly upTo: number
 	}[]
 	// Between these heights the ground turns white.
-	readonly snow: Spread
+	readonly snow: Two
 	// Birds sing up to a height and in groves, the wind howls above one, and a cliff's edge is heard from another on.
 	readonly sounds: {
 		readonly birds: {readonly below: number; readonly grove: number}
@@ -121,9 +113,9 @@ export type Biome = {
 		readonly chance: {readonly anywhere: number; readonly grove: number; readonly snow: number}
 		readonly high: Wood
 		// The height above which the high wood stands, and how much a thick grove lifts it.
-		readonly line: Spread
+		readonly line: Two
 		readonly low: Wood
 	}
 	// Between these heights the wind gets a hold of whoever stands there.
-	readonly wind: Spread
+	readonly wind: Two
 }

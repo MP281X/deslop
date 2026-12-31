@@ -7,13 +7,11 @@ import {exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {Foot} from './foot.ts'
 import {bySpeed} from './gait.ts'
 import type {Handling} from './handling.ts'
-import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {clamp, G, larger, lerp, RAD, smaller, smooth, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
-const G = 9.81
 const MODES = ['stand', 'go', 'act']
-const RAD = Math.PI / 180
 
 export class Feet {
 	// The seconds a stride takes, and how much of it a foot stands.

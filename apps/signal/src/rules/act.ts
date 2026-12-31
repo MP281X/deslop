@@ -1,14 +1,11 @@
 // One move of one body while it lasts.
 import {Array, Predicate, String} from 'effect'
 
-import {larger, smaller} from './math.ts'
+import {FOUR, larger, smaller} from './math.ts'
 import {NOTHING} from './motion.ts'
 import type {Motion, StepOptions} from './motion.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
-
-// No move has more steps than these.
-const STEPS = [0, 1, 2, 3] as const
 
 // Which motion it is, where in it he begins, which way and how far it goes, and what it came out of.
 export type StartOptions = {
@@ -89,6 +86,8 @@ export class Hit {
 export class Act {
 	// Who got out of it in time, a bit for each: that leaves its owner open.
 	readonly answered = new Slots()
+	// Where in it he was before this step.
+	before: number
 	boom = false
 	// When it arrives, for the sign before it.
 	contact: number
@@ -133,6 +132,7 @@ export class Act {
 		this.from = options.from ?? ''
 		this.reach = options.reach ?? 1
 		this.t = options.t ?? 0
+		this.before = this.t
 	}
 
 	// A cut of the hero's chain, or the one out of a jump.
@@ -191,30 +191,9 @@ export class Act {
 		return this.def.kneel >= 0
 	}
 
-	hasMet(slot: number) {
-		return this.met.has(slot)
-	}
-
 	meets(slot: number) {
 		this.met.add(slot)
 		this.struck = true
-	}
-
-	// Nobody it has gone past is caught by its trailing edge.
-	passes(slot: number) {
-		this.met.add(slot)
-	}
-
-	misses(slot: number) {
-		this.answered.add(slot)
-	}
-
-	catches(slot: number) {
-		this.answered.drop(slot)
-	}
-
-	missed(slot: number) {
-		return this.answered.has(slot)
 	}
 
 	// A door swung past somebody lays its owner open once it has gone through.
@@ -222,30 +201,10 @@ export class Act {
 		return this.answered.any && this.t > this.def.bite[1]
 	}
 
-	hurl() {
-		this.hurled = true
-	}
-
-	arrivesAt(time: number) {
-		this.contact = time
-	}
-
 	// It waits for the other, going no further than a moment.
 	lingers(dt: number, till = Infinity) {
 		this.waited += dt
 		this.t = smaller(this.t, till)
-	}
-
-	goesAt(rate: number) {
-		this.rate = rate
-	}
-
-	reaches(far: number) {
-		this.reach = far
-	}
-
-	heads(dir: number) {
-		this.dir = dir
 	}
 
 	quakes() {
@@ -282,10 +241,6 @@ export class Act {
 		return this.t > this.def.soars.lands && this.t < this.def.soars.up
 	}
 
-	slips() {
-		this.slipped = true
-	}
-
 	get leaves() {
 		return this.heavy && this.let && this.t > this.def.hold && this.t < this.def.hold + 0.03
 	}
@@ -302,7 +257,13 @@ export class Act {
 		return this.rate * smaller(1, (22 * (this.def.lunge.to - this.def.lunge.from)) / far)
 	}
 
+	// Once for every moment, however fast or slowly it goes.
+	passed(moment: number) {
+		return this.t > moment && this.before <= moment
+	}
+
 	pass(by: number, dt: number, longest: number) {
+		this.before = this.t
 		this.t += by
 		if (!this.loads || this.t <= this.def.hold) return
 		this.wound()
@@ -326,9 +287,9 @@ export class Act {
 			'let',
 			'level'
 		)
-		tape.keep(this, 'met', 'rate', 'reach', 'ring', 'sign', 'slipped')
+		tape.keep(this, 'before', 'met', 'rate', 'reach', 'ring', 'sign', 'slipped')
 		// The same length for every move: whatever is kept after it has its place.
-		for (const nth of STEPS) (this.steps[nth] ?? NO_STEP).keep(tape)
+		for (const nth of FOUR) (this.steps[nth] ?? NO_STEP).keep(tape)
 		tape.keep(this, 'struck', 't', 'told', 'wait', 'waited')
 	}
 }

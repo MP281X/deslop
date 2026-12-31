@@ -99,7 +99,7 @@ it.each(['breakwater', 'close', 'sluice'])('%s crosses a grounded hero once and 
 	for (const word of [Word.None, Word.Jump]) {
 		const bout = duel(move === 'close' ? 'stalker' : 'sentinel', 3.5)
 		bout.keeper.start(move)
-		bout.keeper.act.reaches(keeperStep(bout.keeper.act.def, 3.5))
+		bout.keeper.act.reach = keeperStep(bout.keeper.act.def, 3.5)
 		const hit: number = bout.keeper.act.def.harm
 		const answer = Number.round((bout.keeper.act.def.touch + (move === 'sluice' ? -0.15 : 0.12)) * HZ, 0)
 		forRange(0, 2 * HZ, t => {

@@ -12,9 +12,10 @@ import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, Many} from './many.ts'
 import {clamp, f64, forRange, isFiniteNumber, larger, smaller} from './math.ts'
-import type {Spot} from './math.ts'
+import type {Flat, Spot} from './math.ts'
 import {Manner} from './mind.ts'
 import {SETTLEMENTS} from './settlements.ts'
+import {SEEN} from './sight.ts'
 import {Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Tape} from './tape.ts'
@@ -41,8 +42,6 @@ const ALTAR_HEIGHT = 1.8
 const APART = 15
 // How steep a place may be to be put there, on a slippery roof less.
 const STEEP = 0.84
-// Metres beyond which nobody is drawn.
-const UNSEEN = 130
 // Outside both the landmark array and the packed country keys.
 const DEV = -1
 // Ticks an announced blow is believed in.
@@ -76,11 +75,7 @@ function far(a: Spot, b: Spot) {
 	return exactHypot(a.x - b.x, a.y - b.y, a.z - b.z)
 }
 
-function isNear(
-	all: readonly {readonly x: number; readonly z: number}[],
-	at: {readonly x: number; readonly z: number},
-	by: number
-) {
+function isNear(all: readonly Flat[], at: Flat, by: number) {
 	return Array.some(all, one => exactHypot(at.x - one.x, at.z - one.z) < by)
 }
 
@@ -127,12 +122,9 @@ export class Friend {
 
 	keep(tape: Tape) {
 		tape.keep(this, 'colour', 'helper', 'held', 'down')
-		this.calm = {
-			x: tape.num(this.calm.x),
-			y: tape.num(this.calm.y),
-			yaw: tape.num(this.calm.yaw),
-			z: tape.num(this.calm.z)
-		}
+		const calm = {...this.calm}
+		tape.keep(calm, 'x', 'y', 'yaw', 'z')
+		this.calm = calm
 	}
 }
 
@@ -326,7 +318,7 @@ export class Game {
 	turn(sourceSlot: number, name: typeof EnemyName.Type, half: typeof BossHalf.Type) {
 		const from = this.v[sourceSlot]
 		if (Predicate.isUndefined(from) || enemyAt(numberOfEnemy(name)).role !== 'boss') return
-		const nearest = Array.reduce(POSTS, {far: UNSEEN, slot: -1}, (best, slot) => {
+		const nearest = Array.reduce(POSTS, {far: SEEN, slot: -1}, (best, slot) => {
 			const foe = this.v[slot]
 			if (foe?.on !== true || foe.dead || enemyAt(f64(this.m.kinds, slot)).name !== name) return best
 			const away = far(from, foe)
@@ -633,7 +625,7 @@ export class Game {
 		])
 	}
 
-	private hasEnemyNear(at: {readonly x: number; readonly z: number}) {
+	private hasEnemyNear(at: Flat) {
 		return Array.some(
 			this.v,
 			(foe, slot) => slot >= FRIENDS && foe.on && !foe.dead && exactHypot(foe.x - at.x, foe.z - at.z) < APART
@@ -641,7 +633,7 @@ export class Game {
 	}
 
 	// No enemy there, nor one that would come.
-	private isPeaceful(at: {readonly x: number; readonly z: number}) {
+	private isPeaceful(at: Flat) {
 		const near = {fight: false}
 		this.fightsNear(at, fight => {
 			if (!this.isOver(fight) && isInReach(at, fight, 2)) near.fight = true
@@ -716,7 +708,7 @@ export class Game {
 		}
 	}
 
-	private fightsNear(at: {readonly x: number; readonly z: number}, see: (fight: Encounter) => void) {
+	private fightsNear(at: Flat, see: (fight: Encounter) => void) {
 		Array.forEach(this.land.encounters, see)
 		Option.getOrUndefined(this.land.country)?.watch(at.x, at.z, see)
 	}
@@ -732,15 +724,17 @@ export class Game {
 		const fight = this.m.ground(slot)
 		const foe = this.v[slot]
 		if (foe?.on !== true || Predicate.isUndefined(fight) || !this.isDue(fight)) return
-		if (isAlone(fight, players) || (foe.dead ? this.isGone(slot, foe, fight, players) : this.isLost(foe, fight))) {
+		if (isAlone(fight, players) || this.isGone(slot, foe, fight, players)) {
 			this.leave(slot)
 		} else if (isBoss(fight) && foe.dead) {
 			this.absences.put(fight.key, this.m.tick + leaderOf(fight).away * HZ)
 		}
 	}
 
-	// Whether a fallen one has dissolved and may go.
+	// Whether a fallen one has dissolved and may go, or a living one cannot find its way back to its ground and nobody is
+	// near enough to see it go.
 	private isGone(slot: number, foe: ActorView, fight: Encounter, players: readonly ActorView[]) {
+		if (!foe.dead) return far(foe, fight.at) > fight.radius + 4 && !this.isSeen(foe)
 		if (!Option.exists(this.m.fighter(slot), body => body.ink >= 1)) return false
 		return (
 			isBoss(fight) ||
@@ -840,12 +834,7 @@ export class Game {
 		})
 	}
 
-	// It cannot find its way back to its ground, and nobody is near enough to see it go.
-	private isLost(foe: ActorView, fight: Encounter) {
-		return far(foe, fight.at) > fight.radius + 4 && !this.isSeen(foe)
-	}
-
-	private isSeen(foe: ActorView, from = UNSEEN) {
+	private isSeen(foe: ActorView, from = SEEN) {
 		return Array.some(this.v, (who, nth) => nth < FRIENDS && who.on && far(who, foe) < from)
 	}
 
@@ -891,13 +880,9 @@ export class Game {
 
 	private raise(slot: number, at: Option.Option<SpawnPoint>, by = -1) {
 		const view = this.v[slot] ?? new ActorView()
-		const friend = Array.get(this.friends, slot)
-		const lifted = Option.isSome(friend)
-		this.m.raise(slot, view.full, at, lifted ? AID.immune : 0)
+		this.m.raise(slot, view.full, at, slot < FRIENDS ? AID.immune : 0)
 		this.read()
-		Option.map(friend, one => {
-			one.stand()
-		})
+		this.friends[slot]?.stand()
 		const event = new SimEvent()
 		event.n = 'raise'
 		event.tick = this.m.tick
@@ -1031,14 +1016,8 @@ export class Game {
 	private keep(tape: Tape) {
 		tape.keep(this, 'absences')
 		tape.keep(this.sky, 'fog', 'hour', 'rain', 'wind')
-		const mannerIndex = tape.num(
-			pipe(
-				Manner.literals,
-				Array.findFirstIndex(one => one === this.m.manner),
-				Option.getOrElse(Function.constant(0))
-			)
-		)
-		this.m.manner = Manner.literals[mannerIndex] ?? 'fight'
+		const manner = Array.takeWhile(Manner.literals, one => one !== this.m.manner).length
+		this.m.manner = Manner.literals[tape.num(manner)] ?? 'fight'
 		for (const friend of this.friends) friend.keep(tape)
 		for (const plan of this.plan) plan.keep(tape)
 		for (const half of RULES) tape.num(half)

@@ -38,8 +38,8 @@ export class KeeperMind extends Mind<KeeperWays> {
 		this.side *= -1
 		this.me.strike(move)
 		this.me.faceTo(this.me.toward)
-		this.me.act.reaches(keeperStep(this.me.act.def, this.me.range))
-		this.me.act.arrivesAt(keeperContact(this.me.act.def, this.me.range))
+		this.me.act.reach = keeperStep(this.me.act.def, this.me.range)
+		this.me.act.contact = keeperContact(this.me.act.def, this.me.range)
 		this.t = 0
 		this.wait = this.ways.waits
 		this.commit(move, this.table.chronicle.tick, 1)
@@ -54,7 +54,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		}
 		if (act.def.power <= 0 || act.t >= act.def.track || act.name === 'breakwater' || act.name === 'close') return
 		this.me.faceTo(this.me.toward)
-		if (act.t < act.def.lunge.from) this.me.act.reaches(keeperStep(act.def, this.me.range))
+		if (act.t < act.def.lunge.from) this.me.act.reach = keeperStep(act.def, this.me.range)
 	}
 
 	protected engage() {

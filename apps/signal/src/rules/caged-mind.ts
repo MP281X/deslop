@@ -4,12 +4,11 @@ import {Array} from 'effect'
 import type {Act} from './act.ts'
 import {exactAsin, exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {clamp, larger, smaller, wrap} from './math.ts'
+import {clamp, FOUR, larger, smaller, wrap} from './math.ts'
 import {DT, MOOD, Mind} from './mind.ts'
 import type {Roll, Shies, Ways} from './mind.ts'
 import type {Vec} from './vector.ts'
 
-const QUARTERS = [0, 1, 2, 3] as const
 const SIDES = [-1, 0, 1] as const
 
 export type CagedWays = Ways & {
@@ -71,7 +70,7 @@ export class CagedMind extends Mind<CagedWays> {
 
 	// Even enough for a blade that goes round a hand over the ground: a slope is followed; a step, an edge or a wall is not.
 	private get level() {
-		return Array.every(QUARTERS, nth => {
+		return Array.every(FOUR, nth => {
 			const angle = (nth * Math.PI) / 4
 			const ahead = this.rise(angle, 3)
 			const behind = this.rise(angle + Math.PI, 3)
@@ -109,7 +108,7 @@ export class CagedMind extends Mind<CagedWays> {
 		const [from] = act.def.roams
 		const time = act.t < from + 0.1 ? act.def.touch - from - 0.08 : left
 		const goes = him.velocity.x * exactSin(this.me.course) + him.velocity.z * exactCos(this.me.course)
-		act.reaches(clamp(along / time + goes, 4.5, this.ways.run.fastest))
+		this.me.act.reach = clamp(along / time + goes, 4.5, this.ways.run.fastest)
 		this.me.faceTo(this.me.course)
 	}
 
@@ -188,10 +187,10 @@ export class CagedMind extends Mind<CagedWays> {
 	}
 
 	private runPast(act: Act) {
-		if (act.t >= act.def.roams[0]) act.goesAt(1)
+		if (act.t >= act.def.roams[0]) this.me.act.rate = 1
 		if (act.t < this.ways.run.chosen) this.lead(act)
 		else if (!act.struck && act.t < this.ways.run.trails && act.waited < 0.5) this.runAfter(act)
-		if (act.t > 2 && act.t <= 2 + DT) this.again = this.dice.roll() < this.ways.again
+		if (act.passed(2)) this.again = this.dice.roll() < this.ways.again
 		if (!act.roams) return
 		this.me.want.put(exactSin(this.me.course) * act.reach, 0, exactCos(this.me.course) * act.reach)
 	}
@@ -207,8 +206,8 @@ export class CagedMind extends Mind<CagedWays> {
 		const flees = off > larger(2, Math.abs(aside))
 		if (on <= act.reach * (act.def.touch - act.t) || (!flees && act.waited === 0)) return
 		act.lingers(DT)
-		act.goesAt(0.02)
-		act.reaches(smaller(this.ways.run.fastest, act.reach + DT * 12))
+		this.me.act.rate = 0.02
+		this.me.act.reach = smaller(this.ways.run.fastest, act.reach + DT * 12)
 		if (this.range <= 1.7 || !flees) return
 		const by = wrap(this.to + exactAsin(this.ways.run.beside / this.range) - this.me.course)
 		this.me.course += clamp(by, -DT * 5, DT * 5)
@@ -240,8 +239,7 @@ export class CagedMind extends Mind<CagedWays> {
 	// His blow has met nothing, and is spent in this step.
 	private get missed() {
 		const blow: Act = this.me.foe.act
-		const after = blow.t - blow.def.bite[1]
-		return blow.def.power !== 0 && !blow.struck && after > 0 && after <= DT && this.me.foe.slow <= 0
+		return blow.def.power !== 0 && !blow.struck && blow.passed(blow.def.bite[1]) && this.me.foe.slow <= 0
 	}
 
 	private answers() {

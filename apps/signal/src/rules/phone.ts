@@ -227,10 +227,6 @@ export class Shown extends ActorView {
 		else if (off < 0.05) this.towed = false
 		return (this.own && !this.towed) || known.striking
 	}
-
-	sampleDrawn(ms: number, dt: number, vy: number) {
-		this.steps.sample(this.path.read(ms), exactHypot(this.vx, vy, this.vz), this.returned, dt)
-	}
 }
 
 export class Phone {
@@ -345,8 +341,10 @@ export class Phone {
 		this.shown[this.slot]?.path.read(pictureMs)
 		forRange(FRIENDS, ACTORS, slot => {
 			const enemy = this.shown[slot]
+			if (enemy?.on !== true) return
 			const vy = Option.match(this.live.m.fighter(slot), {onNone: Function.constant(0), onSome: one => one.vy})
-			if (enemy?.on === true) enemy.sampleDrawn(pictureMs, picture.dt, vy)
+			const speed = exactHypot(enemy.vx, vy, enemy.vz)
+			enemy.steps.sample(enemy.path.read(pictureMs), speed, enemy.returned, picture.dt)
 		})
 	}
 

@@ -4,10 +4,9 @@ import {Array, Number, Predicate} from 'effect'
 import {exactCos, exactSin} from './exact.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
+import {MS} from './wire.ts'
 
 const KEPT = 512
-// Milliseconds of one step.
-const MS = 1000 / 120
 
 export class SimEvent {
 	readonly along = new Vec()
@@ -31,11 +30,6 @@ export class SimEvent {
 	readonly to = new Vec()
 	// Whose body tells it.
 	who = -1
-
-	between(pair: {readonly source: number; readonly target: number}) {
-		this.source = pair.source
-		this.target = pair.target
-	}
 }
 
 export type EventRing = {head: number; readonly list: SimEvent[]}
@@ -102,7 +96,9 @@ export class Chronicle {
 		event.at.set(options.at ?? teller.rig.chest.at)
 		if (Predicate.isNotUndefined(options.along)) event.along.set(options.along)
 		else event.along.put(exactSin(teller.yaw), 0, exactCos(teller.yaw))
-		event.between(this.pairOf(name, teller))
+		const pair = this.pairOf(name, teller)
+		event.source = pair.source
+		event.target = pair.target
 		this.ring.list[this.ring.head % KEPT] = event
 		this.ring.head = Number.increment(this.ring.head)
 		return event

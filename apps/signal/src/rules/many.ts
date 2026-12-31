@@ -21,7 +21,7 @@ import {Slab} from './slab.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
 import type {Vec} from './vector.ts'
-import {ACTORS, ENEMIES, FRIENDS, HZ} from './wire.ts'
+import {ACTORS, ENEMIES, FRIENDS, HZ, MS} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Metres within which a friend counts for how much life an enemy has.
@@ -32,7 +32,6 @@ const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 export const FIRST_POST: Post = {ground: 0, kind: 0}
 const TARGETS = 1 + ACTORS * 3 + ENEMIES
 const SEATS = TARGETS + ACTORS
-const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
 // What an enemy is, by its place among the kinds, and which of the land's grounds it keeps.
 export type Post = {readonly ground: number; readonly kind: number}
