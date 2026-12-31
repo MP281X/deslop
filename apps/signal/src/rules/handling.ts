@@ -290,6 +290,9 @@ const USUAL = {
 		// What a rise under his feet adds to his speed up, a metre, and at most.
 		crest: 0.16,
 		crestMost: 0.85,
+		// A jump right on landing, asked for once and not hammered, with nobody near: the speed it adds to what he lands
+		// with, up to which, and seconds after landing in which it still counts.
+		flows: {gains: 2.2, most: 11.4, within: 0.1},
 		// The share of gravity at the top while the thumb is held.
 		hangs: 0.58,
 		// The speed up or down where that begins, and where it is full.

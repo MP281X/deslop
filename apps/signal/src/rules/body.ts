@@ -307,14 +307,16 @@ export abstract class Body {
 		this.gust = share
 	}
 
-	// Off the ground, at once: a running jump turns only a little, and water holds it back.
-	jump(x: number, z: number) {
+	// Off the ground, at once: a running jump turns only a little, and water holds it back. One that flows out of the last
+	// goes a little faster.
+	jump(x: number, z: number, gains = 0) {
 		this.sampleEnv()
 		const jump: Handling['jump'] = this.feel.jump
 		const water: Handling['water'] = this.feel.water
 		const cur = exactHypot(this.velocity.x, this.velocity.z)
 		if (exactHypot(x, z) > this.feel.stick.goes) {
-			const speed = smaller(larger(cur, jump.least), jump.most)
+			const more = larger(cur, smaller(jump.flows.most, cur + gains))
+			const speed = smaller(larger(more, jump.least), jump.most)
 			const wish = exactAtan2(x, z)
 			const was = exactAtan2(this.velocity.x, this.velocity.z)
 			const yaw = cur > 0.5 ? was + clamp(wrap(wish - was), -jump.redirect, jump.redirect) : wish

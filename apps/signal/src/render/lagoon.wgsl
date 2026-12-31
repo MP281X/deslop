@@ -287,7 +287,8 @@ fn bows(w:vec3f,wobble:f32)->vec2f{
   if(head.w==0. || tail.w==0. || span<.0016 || max(head.y,tail.y)>w.y+.03 || head.y<w.y-.45){continue;}
   let boot=bootSegment(w.xz-tail.xz,delta,span);
   let lip=abs(boot.x-(.28-.17*boot.y)+wobble);
-  let pull=smoothstep(.0016,.037,span)*(.24+.76*boot.y);
+  // Two loose strokes from the heel, never closed behind it.
+  let pull=smoothstep(.0016,.037,span)*smoothstep(.12,.7,boot.y+wobble*3.)*smoothstep(.34,.56,noise4(w.xz*2.3).r+.1*boot.y);
   most=max(most,(1.-smoothstep(vec2f(.012,.014),vec2f(.061,.047),vec2f(lip)))*pull);
  }
  return most;

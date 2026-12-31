@@ -8,6 +8,7 @@ import {DYE, VALUES} from './values.ts'
 import type {Warnings} from './warnings.ts'
 import type {World} from './world.ts'
 
+import {heroOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import {bufferOf} from '#render/buffers.ts'
 import type {Engine} from '#render/engine.ts'
@@ -20,7 +21,7 @@ import {Vec} from '#rules/vector.ts'
 import {ENEMIES} from '#rules/wire.ts'
 
 // What strokes.wgsl can do to it, besides its rim.
-const PRINT = {creeps: 2, flash: 5, melts: 3} as const
+const PRINT = {bare: 7, creeps: 2, flash: 5, melts: 3} as const
 const NOWHERE = [0, 0, 0, 0] as const
 // A wound and a rim for each enemy. Each starts at a uniform offset of 256 bytes.
 const PRINTS = 2 * ENEMIES
@@ -60,6 +61,7 @@ export class Prints implements FightEffect {
 	}
 	draw(frame: Picture) {
 		this.list.length = 0
+		if (frame.standing.length > 1) Option.map(heroOf(frame.standing), hero => this.bare(hero))
 		for (const one of frame.standing) {
 			const isSeen = one.body.kind.foe && one.ink < SINK.gone
 			if (isSeen && one.ink > 0) this.sink(one)
@@ -86,6 +88,19 @@ export class Prints implements FightEffect {
 			rim: false,
 			seed: (hit.event.tick * 0.618) % 1,
 			width: FLASH.width
+		}
+	}
+	private bare(one: Standing) {
+		this.list[this.list.length] = {
+			amount: 0,
+			dark: DYE.paper,
+			kind: PRINT.bare,
+			light: DYE.paper,
+			nth: one.nth,
+			pull: NOWHERE,
+			rim: true,
+			seed: 0,
+			width: RIM.bare
 		}
 	}
 	private rim(one: Standing) {

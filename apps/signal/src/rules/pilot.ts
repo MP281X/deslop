@@ -30,6 +30,9 @@ export class Pilot {
 	// The thumb that parries is still down.
 	up = false
 	charging = false
+	// Seconds he stands, up to one, and how often he asked for a jump since he left the ground.
+	stood = 1
+	taps = 0
 	// Until when the next cut has to wait.
 	cutAt = LONG_AGO
 	// Only between input and movement in the same tick; the pending press itself is on tape.
@@ -108,6 +111,7 @@ export class Pilot {
 		this.attack = Word.None
 		this.me.holdingJump = word === Word.Jump
 		this.up = word === Word.Parry
+		if (landing) this.taps += 1
 		if (word === Word.Jump && this.me.hook.fixed) {
 			this.me.hook.queueLaunch()
 			this.defend = Word.None
@@ -226,6 +230,13 @@ export class Pilot {
 		return false
 	}
 
+	// The speed it gives him to go out of the last jump into the next in time, at a run.
+	private get flows() {
+		const flows: Handling['jump']['flows'] = this.me.feel.jump.flows
+		if (this.me.hurry === 0 || this.taps > 1 || this.stood >= flows.within) return 0
+		return this.me.foe.dead || this.me.range > this.me.feel.run.alone ? flows.gains : 0
+	}
+
 	private guard(word: number, now: number) {
 		this.defend = Word.None
 		this.me.rollBuffered = false
@@ -235,7 +246,8 @@ export class Pilot {
 			else this.me.faces = false
 			Option.match(this.me.kicks, {
 				onNone: () => {
-					this.me.jump(this.input.x, this.input.z)
+					this.me.jump(this.input.x, this.input.z, this.flows)
+					this.taps = 0
 				},
 				onSome: wall => {
 					this.me.kick(wall)
@@ -386,7 +398,14 @@ export class Pilot {
 		this.strike(now)
 	}
 
+	private counts() {
+		if (this.me.alt > 0) this.stood = 0
+		else if (this.stood < 1) this.stood += 1 / HZ
+		if (this.stood >= this.me.feel.jump.flows.within) this.taps = 0
+	}
+
 	step(now: number) {
+		this.counts()
 		this.hauling = this.me.hook.closing
 		if (this.me.dead) {
 			this.me.want.put(0, 0, 0)
@@ -458,6 +477,6 @@ export class Pilot {
 	keep(tape: Tape) {
 		tape.keep(this, 'attack', 'attackAt', 'attackFrom', 'charging', 'cutAt', 'defend', 'defendUntil', 'regrip')
 		this.me.holdingJump = tape.flag({on: this.me.holdingJump})
-		tape.keep(this, 'up', 'way', 'input')
+		tape.keep(this, 'stood', 'taps', 'up', 'way', 'input')
 	}
 }

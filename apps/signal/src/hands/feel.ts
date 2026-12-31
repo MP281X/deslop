@@ -6,8 +6,8 @@ export const feel = {
 		// Metres he is led by when he moves: a share of his speed, at most this far.
 		ahead: {most: 0.38, rate: 4.2, share: 0.045},
 		// Behind him with nothing in the way, and how near a wall may push the eye.
-		// Between walls that leave less, or under a roof, it may come this near.
-		arm: {length: 5.5, shortest: 2.45, tight: 1.25},
+		// Between walls that leave less, or under a roof, it may come this near, and goes that much higher.
+		arm: {length: 5.5, over: 0.42, shortest: 2.45, tight: 1.25},
 		// How much of the springs reduced motion leaves.
 		calm: 0.2,
 		// The eye comes in at once and goes out again only after a while in the clear.
@@ -23,6 +23,9 @@ export const feel = {
 		// Above his feet, and how fast that follows him up and down.
 		// A climb is looked up ahead of: seconds of it.
 		height: {above: 1.28, climbs: 0.22, most: 0.55, rate: 14},
+		// Metres the ground may lift the lens before that comes nearer instead, from how many over it it slows down, and how
+		// fast it sinks back.
+		lens: {high: 2.2, sinks: 3, soft: 0.8},
 		// The first picture stands nearer to him and beside his shoulder until he has walked away from the start.
 		// Its pitch is in radians.
 		opening: {aside: 0.235, closer: 1.56, from: 0.4, pitch: -0.027, to: 5.5},
@@ -90,14 +93,14 @@ export const feel = {
 		rate: 13,
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
 		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall.
-		shoulder: {lasts: 1.6, narrow: 1.35, rate: 5, turns: 7, wide: 1.8},
+		shoulder: {lasts: 1.6, narrow: 2.2, rate: 5, turns: 7, wide: 1.8},
 		// Degrees he may stand off the line to who he fights before the view follows, and from which it does so fully.
 		still: {from: 0.3, to: 3.5},
 		// Somebody tall: degrees his life stroke stays off the edge of the picture, metres the eye goes back for each he is
 		// taller, from which height on, and at most.
 		tall: {back: 0.55, edge: 4, from: 2.6, most: 1.5},
 		// Degrees it looks down on somebody close, and metres from there to where it no longer does.
-		tilt: {close: 9, far: 9, near: 1, rate: 6},
+		tilt: {close: 12, far: 9, near: 1, rate: 6},
 		// Points from an enemy's chest-to-head segment within which a tap locks on.
 		touch: 64,
 		turn: 4.4

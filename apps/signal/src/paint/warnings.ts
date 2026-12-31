@@ -1,5 +1,5 @@
 // White closes round the jaws, red opens into teeth. Both belong to the weapon, also while it turns.
-import {Option} from 'effect'
+import {HashSet, Option} from 'effect'
 
 import type {Edges, Sweep} from './edges.ts'
 import {PerBody, standingAt} from './effect.ts'
@@ -11,10 +11,12 @@ import {DYE, VALUES, tick, within} from './values.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {NAMES} from '#rules/kinds.ts'
-import {clamp, forRange, larger, lerp} from '#rules/math.ts'
+import {clamp, larger, lerp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 const WARNING = VALUES.warning
+const ANSWERED = HashSet.make<string[]>('block', 'hit', 'parry')
+type Jaw = {readonly from: number; readonly round: number; readonly wide: {readonly from: number; readonly to: number}}
 
 class Sign {
 	// Without one it does not warn.
@@ -56,10 +58,11 @@ export class Warnings implements FightEffect {
 		for (const one of frame.standing) this.of(one.body).step(one.body, frame.seconds)
 	}
 	hear(event: WireEvent, frame: Picture) {
-		if (event.n !== 'white' && event.n !== 'red' && event.n !== 'parry') return
+		if (event.n !== 'white' && event.n !== 'red' && !HashSet.has(ANSWERED, event.n)) return
 		Option.map(standingAt(frame, event.source), one => {
 			const sign = this.of(one.body)
-			if (event.n === 'parry') sign.dye = 0
+			// Once the blow has met somebody it is too late for it.
+			if (HashSet.has(ANSWERED, event.n)) sign.dye = 0
 			else sign.begin(event)
 		})
 	}
@@ -86,9 +89,7 @@ export class Warnings implements FightEffect {
 			this.pen.dart(this.side, this.way, WARNING.white.width * WARNING.back.wide, WARNING.white.tip)
 			this.pen.choose(ink(MARK.piece, sign.dye), 0.4 + shake, WARNING.lift, WARNING.outline)
 			this.pen.dart(this.from, this.way.scale(1 / WARNING.back.long), WARNING.white.width, WARNING.white.tip)
-			forRange(0, 2, i => {
-				this.jaw(sweep.tip, i, shake, run)
-			})
+			for (const jaw of WARNING.white.jaws) this.jaw(sweep.tip, jaw, shake, run)
 			return
 		}
 		this.side.cross(this.way, this.pen.forward).unit()
@@ -102,22 +103,22 @@ export class Warnings implements FightEffect {
 	private back(seed: number) {
 		this.pen.choose(ink(MARK.brush, DYE.ink), seed, WARNING.lift - 0.05)
 	}
-	private jaw(tip: Vec, i: number, shake: number, run: number) {
-		const seed = 0.7 + i * 0.2 + shake
+	private jaw(tip: Vec, jaw: Jaw, shake: number, run: number) {
+		const seed = 0.1 * jaw.from + shake
 		this.back(seed)
-		this.ring(tip, i, seed, {run, wide: WARNING.back.wide})
+		this.ring(tip, jaw, seed, {run, wide: WARNING.back.wide})
 		this.pen.choose(ink(MARK.piece, DYE.white), seed, WARNING.lift, WARNING.ringOutline)
-		this.ring(tip, i, seed, {run, wide: 1})
+		this.ring(tip, jaw, seed, {run, wide: 1})
 	}
-	private ring(tip: Vec, i: number, seed: number, how: {readonly run: number; readonly wide: number}) {
+	private ring(tip: Vec, jaw: Jaw, seed: number, how: {readonly run: number; readonly wide: number}) {
 		this.pen.strip(14, (point, t, index) => {
-			this.pen.direction(0.5 + i * Math.PI + t * 2.75, point)
-			point.scale(within(WARNING.white.ring, how.run) * (1 + 0.025 * Math.sin(t * 7 + seed * 50))).add(tip)
+			this.pen.direction(jaw.from + t * jaw.round, point)
+			point.scale(within(WARNING.white.ring, how.run) * within(jaw.wide, t)).add(tip)
 			point.setTip(
 				within(WARNING.white.ringWidth, how.run) *
 					how.wide *
-					Math.sin(Math.PI * lerp(0.06, 0.94, t)) ** 0.7 *
-					(0.92 + 0.16 * grain(seed, index))
+					Math.sin(Math.PI * lerp(0.03, 0.94, t ** 0.6)) *
+					(0.8 + 0.4 * grain(seed, index))
 			)
 		})
 	}

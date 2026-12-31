@@ -74,7 +74,12 @@ export class Sight {
 			hero.rig.legs[1].shin.at
 		]
 		const walls = this.obstacles(joints)
-		return Array.countBy(joints, point => Array.some(walls, wall => CUT.through(wall, point, eye))) > 3
+		return (
+			Array.countBy(
+				joints,
+				point => this.room.buries(point, eye) || Array.some(walls, wall => CUT.through(wall, point, eye))
+			) > 3
+		)
 	}
 
 	step(lock: Option.Option<Framed>, dt: number) {

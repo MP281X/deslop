@@ -1,8 +1,10 @@
 // Test only along the line chosen by the player.
 import {Array, HashSet, Number} from 'effect'
 
+import {feel} from './feel.ts'
+
 import type {Land} from '#rules/land.ts'
-import {clamp, larger, smaller} from '#rules/math.ts'
+import {clamp, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {Cut, Way} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
@@ -30,6 +32,13 @@ export function large(wall: Solid) {
 // A trunk is thicker in the picture than in the way, and nothing can be seen through one before the lens.
 function isTrunk(wall: Solid) {
 	return structureOf(wall).sort === 'tree' && wall.radius > 0.15
+}
+
+// The lens slows down before it lies on the ground.
+function cushion(gap: number) {
+	const soft: number = feel.camera.lens.soft
+	if (gap <= -soft) return 0
+	return gap >= soft ? gap : (gap + soft) ** 2 / (4 * soft)
 }
 
 function apart(wall: Solid, at: Vec) {
@@ -124,6 +133,9 @@ export class Room {
 	private readonly sample = new Vec()
 	stop = 1
 	private groundLimit = 1
+	// Metres the ground lifts the lens, and the seconds of this picture.
+	private lifted = 0
+	private passed = 0
 	shortest = 0
 
 	// The arm brushes past a corner before its centre line meets it. Probe
@@ -167,39 +179,56 @@ export class Room {
 		return ground.reach
 	}
 
-	// A low orbit can outrun the spring on a hill. Let the lens ride
-	// just above the slope without turning it. At a cliff, find the
-	// last safe point instead of lifting the player out of the picture.
-	settle(out: Vec, delta: Vec, desired: number, length: number) {
-		const arm = smaller(desired, length * this.groundLimit + 0.65)
+	// A low orbit can outrun the spring on a hill, and over a lip he falls out from under the arm: the lens rides on the
+	// ground without turning, and sinks back. Only where that takes it too high is the last safe point nearer to him.
+	settle(out: Vec, delta: Vec, arm: number, length: number) {
 		const eye = out.sum(this.at, delta, arm / length)
-		if (arm === length) return arm
-		const gap = this.land.ground(eye.x, eye.z) + CLEARANCE - eye.y
-		if (gap <= 0.47) {
+		const gap = larger(cushion(this.over(eye)), this.lifted - feel.camera.lens.sinks * this.passed)
+		if (gap <= feel.camera.lens.high) {
+			this.lifted = gap
 			eye.y += larger(0, gap)
 			return arm
 		}
 		const span = {hi: arm, lo: 0}
 		while (span.hi - span.lo > 0.01) {
 			const x = (span.lo + span.hi) * 0.5
-			eye.sum(this.at, delta, x / length)
-			if (this.land.ground(eye.x, eye.z) + CLEARANCE > eye.y + smaller(0.47, 0.27 * x)) span.hi = x
+			if (this.over(eye.sum(this.at, delta, x / length)) > smaller(feel.camera.lens.high, 0.27 * x)) span.hi = x
 			else span.lo = x
 		}
-		eye.sum(this.at, delta, span.lo / length)
-		eye.y = larger(eye.y, this.land.ground(eye.x, eye.z) + CLEARANCE)
+		this.lifted = larger(0, this.over(eye.sum(this.at, delta, span.lo / length)))
+		eye.y += this.lifted
 		return span.lo
 	}
+
+	// How far the ground, and a little room over it, comes up over the lens.
+	private over(eye: Vec) {
+		return this.land.ground(eye.x, eye.z) + CLEARANCE - eye.y
+	}
+
 	// How much of the arm fits, from 0 to 1, here and where he will be in a moment: over a lip the ground would cut it off
 	// from one picture to the next.
 	reach(delta: Vec, next: Vec, dt: number) {
+		this.passed = dt
 		this.close = this.around.take(this.at, 10, dt)
 		this.fits(this.before(next), delta)
 		const soon = this.stop
 		const later = this.groundLimit
 		const now = this.fits(this.at, delta)
-		this.shortest = larger(1.65, delta.length() * smaller(later, this.groundLimit))
+		// High on a lip it goes on to the edge and sinks behind him.
+		const least = lerp(1.65, 0.8, smooth(this.lifted, 0.2, 0.7))
+		this.shortest = larger(least, delta.length() * smaller(later, this.groundLimit))
 		return smaller(soon, now)
+	}
+
+	// Whether the earth itself comes between the eye and a point.
+	buries(point: Vec, eye: Vec) {
+		return (
+			this.groundLimit < 1 &&
+			Array.some(SAMPLES, i => {
+				const at = this.sample.between(point, eye, i / 14)
+				return this.land.ground(at.x, at.z) > at.y
+			})
+		)
 	}
 
 	// A crown over him is no roof.

@@ -311,7 +311,7 @@ export const VALUES = {
 	prints: {
 		flash: {lasts: 0.035, near: 3, veil: 0.5, width: 0.03},
 		// Of its rim, in pixels: once it struck in red and the world is torn open for it, and while it warns.
-		rim: {ink: 3.4, red: 5.4, white: 5.4},
+		rim: {bare: 9, ink: 3.4, red: 5.4, white: 5.4},
 		// It creeps over him first, then he melts.
 		sink: {creeps: 0.42, gone: 0.985, melts: 0.98, width: 0.02}
 	},
@@ -450,7 +450,17 @@ export const VALUES = {
 		shake: 0.03,
 		shortest: 0.08,
 		to: {from: 0.45, to: 1.04},
-		white: {ring: {from: 0.62, to: 0.2}, ringWidth: {from: 0.036, to: 0.062}, tip: 0.72, width: 0.096}
+		white: {
+			// Two strokes of a hand round the tip, no circle: where each begins, how far it goes, how it opens or closes in.
+			jaws: [
+				{from: 0.35, round: 2.7, wide: {from: 0.84, to: 1.2}},
+				{from: 3.75, round: 1.7, wide: {from: 1.12, to: 0.9}}
+			],
+			ring: {from: 0.62, to: 0.2},
+			ringWidth: {from: 0.036, to: 0.062},
+			tip: 0.72,
+			width: 0.096
+		}
 	},
 	// How heavy a blow lands, by its move. Of the rest an enemy's are strong and a hero's light.
 	weights: WEIGHTS,

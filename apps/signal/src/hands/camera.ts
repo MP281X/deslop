@@ -159,7 +159,7 @@ export class Camera {
 		const wading = this.wading(hero, level, dt, state)
 		this.room.at.put(
 			hero.place.x + this.swing.ahead.x,
-			this.height + feel.camera.height.above + this.swing.dip - wading * 0.29 + this.swing.lift,
+			this.height + feel.camera.height.above + this.swing.dip - wading * 0.29 + this.swing.lift + this.over(),
 			hero.place.z + this.swing.ahead.z
 		)
 		this.length = feel.camera.arm.length - close * feel.camera.opening.closer * (1 - wading)
@@ -184,6 +184,11 @@ export class Camera {
 			back * Math.cos(orbit) + beside * Math.sin(orbit)
 		)
 		return pitch
+	}
+
+	// Close behind him it looks over his shoulder, or his back is all there is to see.
+	private over() {
+		return feel.camera.arm.over * smooth(this.arm, feel.camera.arm.shortest, feel.camera.arm.tight)
 	}
 
 	// Exact solution of a critically damped spring, vertical only.
@@ -250,12 +255,14 @@ export class Camera {
 	// shortest arm would leave him hidden. A passing corner does not qualify.
 	private protect(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const close = this.arm <= feel.camera.arm.shortest
+		// In a fall behind a lip he is out of sight until he lands.
 		const hidden =
 			(close || this.whole * this.room.stop <= feel.camera.arm.shortest) &&
 			this.sight.covered(hero, this.view.eye) &&
 			(close ||
+				hero.alt > 0 ||
 				this.sight.covered(hero, this.nearest.sum(this.room.at, this.delta, feel.camera.arm.shortest / this.whole)))
 		if (state.reset) this.behind = hidden ? 1 : 0
-		else this.behind = clamp(this.behind + dt * (hidden ? 10 : -12))
+		else this.behind = clamp(this.behind + dt * (hidden ? 20 : -12))
 	}
 }

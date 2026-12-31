@@ -3,6 +3,7 @@ import {assert, describe, it} from '@effect/vitest'
 import {Array, Function, MutableRef, Number, Option, pipe} from 'effect'
 
 import {exactAtan2, exactCos, exactHypot, exactSin, exactTan} from './exact.ts'
+import type {Fighter} from './fighter.ts'
 import {Game} from './game.ts'
 import {ENEMY_KINDS, HERO_KIND} from './kinds.ts'
 import {STEP_HEIGHT, ironRing} from './land.ts'
@@ -395,6 +396,20 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 	})
 })
 
+// The most speed in four seconds of a sprint, jumping when asked to.
+function speedAfter(asks: (me: Fighter, tick: number) => boolean) {
+	const run = spawnHero(createTestLand(), {x: 0, y: 0, yaw: 0, z: -40})
+	const input = new ActorInput()
+	input.z = RUN
+	const top = {speed: 0}
+	forRange(0, 4 * HZ, tick => {
+		input.word = tick > HZ && asks(run.me, tick) ? Word.Jump : Word.None
+		run.game.step([input])
+		top.speed = Number.max(top.speed, run.me.velocity.length())
+	})
+	return top.speed
+}
+
 describe('platforming forgiveness and combat fairness', () => {
 	it('grants 90 ms natural walk-off coyote time without permitting double jumps', () => {
 		const land = createTestLand()
@@ -420,6 +435,14 @@ describe('platforming forgiveness and combat fairness', () => {
 		input.word = Word.Jump
 		stepAll(run.game, 1, input)
 		assert.isBelow(run.me.vy, vyBefore)
+	})
+
+	it('carries a sprint on faster from jump to jump in rhythm, and not for a hammered press', () => {
+		const sprint = speedAfter(Function.constFalse)
+		const rhythm = speedAfter(me => me.alt <= 0)
+		const hammered = speedAfter((_, tick) => tick % 10 === 0)
+		assert.isAbove(rhythm, sprint * 1.1)
+		assert.isBelow(hammered, sprint * 1.02)
 	})
 
 	it('honours a 100 ms pre-landing jump buffer and distinguishes short-hop from held apex hang', () => {
