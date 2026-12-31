@@ -14,21 +14,19 @@ import {ActorInput, RINGS, RUN, Word} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
 
-it('finds distinct supported, clear starts across watersheds', () => {
-	for (const seed of [1655, 42_046, 777]) {
-		const land = new Country(Function.constant(1), seed).land(createTestLand())
-		const game = new Game(land)
-		forRange(0, 5, slot => {
-			assert.isTrue(game.arrive(slot, slot + 12))
-			const who = game.v[slot]
-			assert.isDefined(who)
+it.each([1655, 42_046, 777])('finds distinct supported, clear starts across watersheds: %i', seed => {
+	const land = new Country(Function.constant(1), seed).land(createTestLand())
+	const game = new Game(land)
+	forRange(0, 5, slot => {
+		assert.isTrue(game.arrive(slot, slot + 12))
+		const who = game.v[slot]
+		assert.isDefined(who)
 
-			assert.isAbove(who.y, land.water(who.x, who.z))
-			assert.closeTo(who.y, land.floor(who.x, who.z, Infinity), 0.001)
-			assert.isEmpty(land.near(who.x, who.z, 1.8))
-			assert.isFalse(Array.some(game.v, (other, n) => n < slot && other.x === who.x && other.z === who.z))
-		})
-	}
+		assert.isAbove(who.y, land.water(who.x, who.z))
+		assert.closeTo(who.y, land.floor(who.x, who.z, Infinity), 0.001)
+		assert.isEmpty(land.near(who.x, who.z, 1.8))
+		assert.isFalse(Array.some(game.v, (other, n) => n < slot && other.x === who.x && other.z === who.z))
+	})
 })
 
 it('surveys a square of the country anew only when so many others were asked for since', () => {

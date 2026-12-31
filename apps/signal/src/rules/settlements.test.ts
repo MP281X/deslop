@@ -16,60 +16,58 @@ import {ActorInput, FRIENDS, RINGS, Word} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
 
-it('seats each course on a dry court, with a matching drawing and an open arch', () => {
-	for (const seed of [1655, 42_046, 777]) {
-		const country = new Country(Function.constant(1), seed)
-		const land = country.land(createTestLand())
-		const found = {count: 0, passes: 0}
-		country.nearby(0, 0, 850, site => {
-			const field = country.field(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
-			assert.strictEqual(country.site(site.key), site)
-			assert.deepEqual(country.fight(site.key)?.at, site.at)
-			assert.isEmpty(land.near(site.at.x, site.at.z, 1))
-			found.count += 1
-			if (Array.isReadonlyArrayNonEmpty(field.roads)) {
-				assert.strictEqual(distanceToRoad(field.roads, site.x, site.z), 0)
-				found.passes += 1
-			}
-			// What is built of many parts is drawn part by part.
-			if (SETTLEMENTS[site.kind].works !== Function.constVoid) return
-			// A bridge may begin right behind the court.
-			for (const wall of Array.filter(
-				field.walls,
-				one => larger(Math.abs(one.centre.x - site.x), Math.abs(one.centre.z - site.z)) < 12
-			)) {
-				assert.isTrue(
-					Array.some(
-						[...field.features, ...field.cliffs],
-						item => item.solid.name === wall.name && item.solid.covers(wall.centre.x, wall.centre.z)
-					)
+it.each([1655, 42_046, 777])('seats each course on a dry court, with a matching drawing and an open arch: %i', seed => {
+	const country = new Country(Function.constant(1), seed)
+	const land = country.land(createTestLand())
+	const found = {count: 0, passes: 0}
+	country.nearby(0, 0, 850, site => {
+		const field = country.field(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
+		assert.strictEqual(country.site(site.key), site)
+		assert.deepEqual(country.fight(site.key)?.at, site.at)
+		assert.isEmpty(land.near(site.at.x, site.at.z, 1))
+		found.count += 1
+		if (Array.isReadonlyArrayNonEmpty(field.roads)) {
+			assert.strictEqual(distanceToRoad(field.roads, site.x, site.z), 0)
+			found.passes += 1
+		}
+		// What is built of many parts is drawn part by part.
+		if (SETTLEMENTS[site.kind].works !== Function.constVoid) return
+		// A bridge may begin right behind the court.
+		for (const wall of Array.filter(
+			field.walls,
+			one => larger(Math.abs(one.centre.x - site.x), Math.abs(one.centre.z - site.z)) < 12
+		)) {
+			assert.isTrue(
+				Array.some(
+					[...field.features, ...field.cliffs],
+					item => item.solid.name === wall.name && item.solid.covers(wall.centre.x, wall.centre.z)
 				)
-			}
-			const [arcades, others] = pipe(
-				field.features,
-				Array.map(Struct.get('solid')),
-				Array.partition(Filter.fromPredicate(solid => solid.name === 'arcade'))
 			)
-			for (const s of arcades) {
-				assert.isTrue(Option.isSome(structureOf(s).drawn))
-				const mid = land.near(s.centre.x, s.centre.z, 0.05)
-				assert.isTrue(Array.every(mid, wall => wall.y0 >= s.y0 + 2.9))
-				assert.closeTo(land.floor(s.centre.x, s.centre.z, s.y1), s.y1, 0.001)
+		}
+		const [arcades, others] = pipe(
+			field.features,
+			Array.map(Struct.get('solid')),
+			Array.partition(Filter.fromPredicate(solid => solid.name === 'arcade'))
+		)
+		for (const s of arcades) {
+			assert.isTrue(Option.isSome(structureOf(s).drawn))
+			const mid = land.near(s.centre.x, s.centre.z, 0.05)
+			assert.isTrue(Array.every(mid, wall => wall.y0 >= s.y0 + 2.9))
+			assert.closeTo(land.floor(s.centre.x, s.centre.z, s.y1), s.y1, 0.001)
+		}
+		for (const s of others) {
+			assert.isTrue(Option.isSome(structureOf(s).drawn))
+			for (const corner of [...s.outline, s.centre]) {
+				const bed = land.ground(corner.x, corner.z)
+				assert.isAbove(bed, land.water(corner.x, corner.z) + 0.1)
+				assert.closeTo(bed, site.y, 0.01)
+				assert.isAtMost(s.y0, bed + 0.001)
+				assert.isAbove(s.y1, bed)
 			}
-			for (const s of others) {
-				assert.isTrue(Option.isSome(structureOf(s).drawn))
-				for (const corner of [...s.outline, s.centre]) {
-					const bed = land.ground(corner.x, corner.z)
-					assert.isAbove(bed, land.water(corner.x, corner.z) + 0.1)
-					assert.closeTo(bed, site.y, 0.01)
-					assert.isAtMost(s.y0, bed + 0.001)
-					assert.isAbove(s.y1, bed)
-				}
-			}
-		})
-		assert.isAbove(found.count, 50)
-		assert.isAbove(found.passes, found.count * 0.9)
-	}
+		}
+	})
+	assert.isAbove(found.count, 50)
+	assert.isAbove(found.passes, found.count * 0.9)
 })
 
 it('wakes a sentry before aggro range and walks a beat while watching the approach', () => {
@@ -242,8 +240,9 @@ it('throws from the entrance to either hoop, lands beside the altar and seals th
 	}
 })
 
-it('keeps passes below the sliding grade and fords shallow through the watershed', () => {
-	for (const seed of [1655, 42_046, 777]) {
+it.each([1655, 42_046, 777])(
+	'keeps passes below the sliding grade and fords shallow through the watershed: %i',
+	seed => {
 		const country = new Country(Function.constant(1), seed)
 		const land = country.land(createTestLand())
 		const count = {deep: 0, steep: 0, walked: 0}
@@ -281,4 +280,4 @@ it('keeps passes below the sliding grade and fords shallow through the watershed
 		assert.isAtMost(count.steep, count.walked * 0.004)
 		assert.isAtMost(count.deep, count.walked * 0.002)
 	}
-})
+)
