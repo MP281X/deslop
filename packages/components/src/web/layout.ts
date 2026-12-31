@@ -69,6 +69,12 @@ export function sizeOf(node: HTMLElement) {
 	return node === document.documentElement ? `${box} ${innerWidth} ${innerHeight}` : box
 }
 
+export function fullyShown(node: HTMLElement, item: Element) {
+	const row = item.getBoundingClientRect()
+	const box = node.getBoundingClientRect()
+	return row.top >= Number.decrement(box.top) && row.bottom <= Number.increment(box.bottom)
+}
+
 // Keep the same line across folds. A narrower page can run out of scroll: only a new scroll changes the remembered line.
 export function keepReading(
 	node: HTMLElement,
@@ -77,7 +83,7 @@ export function keepReading(
 		node
 ) {
 	const viewport = node === document.documentElement ? document : node
-	const place = {at: locate(), left: node.scrollTop, size: sizeOf(node), under: 0}
+	const place = {at: locate(), follow: false, left: node.scrollTop, size: sizeOf(node), under: 0}
 	function offset() {
 		if (place.at === node) return -node.scrollTop
 		return place.at.getBoundingClientRect().top - (viewport === document ? 0 : node.getBoundingClientRect().top)
@@ -89,8 +95,16 @@ export function keepReading(
 		place.under = offset()
 		return true
 	}
+	// Tab can reveal a link and the reader can fold before the scroll event arrives.
+	function focused() {
+		place.follow = viewport !== document
+	}
 	function scrolled() {
-		if (Math.abs(node.scrollTop - place.left) >= 1) remember()
+		if (Math.abs(node.scrollTop - place.left) < 1 || !remember() || viewport === document) return
+		place.follow =
+			Predicate.isNotNull(document.activeElement) &&
+			node.contains(document.activeElement) &&
+			fullyShown(node, document.activeElement)
 	}
 	remember()
 	function restore() {
@@ -104,6 +118,10 @@ export function keepReading(
 		} else if (place.at.isConnected) {
 			node.scrollBy(0, offset() - place.under)
 		}
+		// Reveal a focused row or link only until the reader scrolls away. Keep the line for the way back.
+		if (place.follow && node.checkVisibility({visibilityProperty: true})) {
+			node.querySelector(':focus')?.scrollIntoView({block: 'nearest'})
+		}
 		place.left = node.scrollTop
 	}
 	const resize = new ResizeObserver(restore)
@@ -113,8 +131,7 @@ export function keepReading(
 	// Someone who scrolls before the observer runs scrolls on from the line kept.
 	const release = onTake(restore)
 	viewport.addEventListener('scroll', scrolled, {passive: true})
-	// Tab can reveal a link and the reader can fold before the scroll event arrives.
-	node.addEventListener('keyup', scrolled)
+	node.addEventListener('focusin', focused)
 	return {
 		remember,
 		settled: () => sizeOf(node) === place.size,
@@ -123,7 +140,7 @@ export function keepReading(
 			removeEventListener('resize', restore)
 			release()
 			viewport.removeEventListener('scroll', scrolled)
-			node.removeEventListener('keyup', scrolled)
+			node.removeEventListener('focusin', focused)
 		}
 	}
 }

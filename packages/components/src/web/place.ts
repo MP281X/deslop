@@ -3,7 +3,7 @@ import {Array, Function, MutableRef, Number, Option, Predicate, Schema, pipe} fr
 import {Mount} from 'effect/ui'
 
 import {focusStop} from './focus.ts'
-import {keepReading, onTake, sizeOf, watch} from './layout.ts'
+import {fullyShown, keepReading, onTake, sizeOf, watch} from './layout.ts'
 import {DESTRUCTIVE} from './menu.ts'
 
 // How long a list opened far down waits to be tall enough, about half a second.
@@ -79,10 +79,8 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			// As far as a list still too short went is not where it was left.
 			if (node.checkVisibility() && !opening.on && reading.settled()) {
 				// Rotation follows a selection still fully in sight, not one scrolled past even partway.
-				const row = seat.opened?.getBoundingClientRect()
-				if (Predicate.isNotUndefined(row) && node.checkVisibility({visibilityProperty: true})) {
-					const box = node.getBoundingClientRect()
-					seat.follow = row.top >= Number.decrement(box.top) && row.bottom <= Number.increment(box.bottom)
+				if (Predicate.isNotNullish(seat.opened) && node.checkVisibility({visibilityProperty: true})) {
+					seat.follow = fullyShown(node, seat.opened)
 				}
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
