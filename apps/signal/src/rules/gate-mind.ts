@@ -4,9 +4,10 @@ import {Array, Function, Number, Option} from 'effect'
 
 import {exactHypot} from './exact.ts'
 import {clamp, smaller, wrap} from './math.ts'
-import {DT, Mind} from './mind.ts'
+import {Mind} from './mind.ts'
 import type {Roll, Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
+import {DT} from './wire.ts'
 
 export type GateWays = Ways & {
 	// The long push that goes across to him: how soon after its time he uses it instead of a step he cannot take, and when
@@ -40,10 +41,6 @@ export class GateMind extends Mind<GateWays> {
 		return phrase.blows[this.beat % phrase.blows.length] ?? this.ways.close[1]
 	}
 
-	protected carryOut() {
-		this.attack(this.next)
-	}
-
 	private attack(move: string) {
 		this.beat = Number.increment(this.beat)
 		this.me.strike(move)
@@ -54,7 +51,7 @@ export class GateMind extends Mind<GateWays> {
 		this.me.faceTo(this.to)
 		this.t = 0
 		this.wait = this.draw(this.ways.waits.blow)
-		this.commit(move, this.table.chronicle.tick, this.me.act.rate)
+		this.commit()
 	}
 
 	protected override think() {

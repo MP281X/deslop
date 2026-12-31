@@ -5,9 +5,10 @@ import type {Act} from './act.ts'
 import {exactAsin, exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, FOUR, larger, smaller, wrap} from './math.ts'
-import {DT, MOOD, Mind} from './mind.ts'
+import {MOOD, Mind} from './mind.ts'
 import type {Roll, Shies, Ways} from './mind.ts'
 import type {Vec} from './vector.ts'
+import {DT} from './wire.ts'
 
 const SIDES = [-1, 0, 1] as const
 
@@ -112,29 +113,19 @@ export class CagedMind extends Mind<CagedWays> {
 		this.me.faceTo(this.me.course)
 	}
 
-	private announce(act: Act) {
-		this.heat = 0
-		this.commit(act.name, this.table.chronicle.tick, act.rate)
-	}
-
 	private pass() {
 		const act = this.me.start('pass')
 		this.lead(act)
 		// From behind his back its sign lasts longer.
 		if (Math.abs(wrap(this.to + Math.PI - this.me.foe.yaw)) > 1.2) act.rate = 0.72
-		this.announce(act)
+		this.commit()
 	}
 
-	private circle(rate = this.draw(this.ways.swings)) {
+	private circle() {
 		this.me.strike('circle')
 		this.me.faceTo(this.to)
-		this.me.act.rate = rate
-		this.announce(this.me.act)
-	}
-
-	protected carryOut() {
-		if (this.order.move === 'pass') this.pass()
-		else this.circle(this.order.rate)
+		this.me.act.rate = this.draw(this.ways.swings)
+		this.commit()
 	}
 
 	protected engage() {

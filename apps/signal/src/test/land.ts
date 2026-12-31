@@ -2,12 +2,13 @@ import {Array, Function, MutableRef, Number, Option, Predicate, pipe} from 'effe
 
 import type {Encounter} from '#rules/encounter.ts'
 import {exactHypot, exactSin, exactTan} from '#rules/exact.ts'
-import {STEP_HEIGHT, ironRing} from '#rules/land.ts'
-import type {Land, SpawnPoint} from '#rules/land.ts'
+import {STEP_HEIGHT} from '#rules/land.ts'
+import type {IronRing, Land, SpawnPoint} from '#rules/land.ts'
 import {forRange, larger} from '#rules/math.ts'
 import {makeBox, makePost} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
-import {gustAt, rainAt} from '#rules/weather.ts'
+import {Vec} from '#rules/vector.ts'
+import {gustAt} from '#rules/weather.ts'
 
 const TEST_WIDE = 6
 const RAD = Math.PI / 180
@@ -20,6 +21,10 @@ const PROFILE: readonly (readonly [number, number])[] = [
 	[16, RAMP_TOP],
 	[20, RAMP_TOP]
 ]
+export function ironRing(at: readonly [number, number, number], to: readonly [number, number, number]): IronRing {
+	return {at: new Vec(...at), out: new Vec(at[0] - to[0], 0, at[2] - to[2]).unit(), to: new Vec(...to)}
+}
+
 function profileHeight(z: number) {
 	const clamped = Number.max(z, -20)
 	const found = MutableRef.make(PROFILE[Number.decrement(PROFILE.length)]?.[1] ?? 0)
@@ -94,7 +99,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 		near: (x, z, radius) =>
 			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),
 		places: [],
-		rain: rainAt,
+		rain: Function.constant(0),
 		rings: [ironRing([2.5, TERRACE_TOP + 0.65, 27.3], [2.5, Number.increment(TERRACE_TOP), 29])],
 		roof: Function.constant(Infinity),
 		solids,

@@ -5,10 +5,11 @@ import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {keeperContact, keeperStep} from './keeper-strikes.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, wrap} from './math.ts'
-import {DT, Mind} from './mind.ts'
+import {Mind} from './mind.ts'
 import type {Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
+import {DT} from './wire.ts'
 
 export type KeeperWays = Ways & {
 	readonly first: Array.NonEmptyReadonlyArray<string>
@@ -26,10 +27,6 @@ export class KeeperMind extends Mind<KeeperWays> {
 	private seenFor = 0
 	private split = false
 
-	protected carryOut() {
-		this.attack(this.order.move)
-	}
-
 	private attack(move: string) {
 		this.beat = Number.increment(this.beat)
 		this.me.finStep = 0
@@ -41,7 +38,7 @@ export class KeeperMind extends Mind<KeeperWays> {
 		this.me.act.contact = keeperContact(this.me.act.def, this.me.range)
 		this.t = 0
 		this.wait = this.ways.waits
-		this.commit(move, this.table.chronicle.tick, 1)
+		this.commit()
 	}
 
 	protected override think() {

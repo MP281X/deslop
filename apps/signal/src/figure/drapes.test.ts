@@ -8,11 +8,11 @@ import {HERO_LOOK} from './looks.ts'
 import {exactCos, exactSin, exactTan} from '#rules/exact.ts'
 import {Game} from '#rules/game.ts'
 import {ENEMY_KINDS} from '#rules/kinds.ts'
-import {STEP_HEIGHT, ironRing} from '#rules/land.ts'
+import {STEP_HEIGHT} from '#rules/land.ts'
 import {f32, forRange} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {ActorInput, FRIENDS, HZ, RINGS, RUN, Word} from '#rules/wire.ts'
-import {createTestLand} from '#test/land.ts'
+import {createTestLand, ironRing} from '#test/land.ts'
 
 it('pins each seam to its drawn piece even when the solver skips a picture', () => {
 	const game = new Game(createTestLand())
@@ -167,7 +167,6 @@ it('keeps dying enemy cloth and paper grounded on a 25-degree slope', () => {
 			dir: new Vec(exactSin(Math.PI), 0, exactCos(Math.PI)),
 			height: 0.6,
 			power: 4.5,
-			share: 1,
 			side: 1,
 			up: 0,
 			wear: 30

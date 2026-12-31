@@ -13,7 +13,7 @@ import {Nearest, Vec} from './vector.ts'
 // The cuts that follow on a first one.
 const ROW = ['cut2', 'cut3']
 
-export type Met = {readonly edge: Vec; readonly part: number; readonly share: number; readonly where: Vec}
+export type Met = {readonly edge: Vec; readonly part: number; readonly where: Vec}
 
 // All that is known of the two before anything has changed.
 type Weighed = {
@@ -99,7 +99,7 @@ export class Blow {
 	private knock(met: Met) {
 		this.by.blade.halt(1, 'rebound')
 		this.by.slow = this.by.feel.hitPause.knocks
-		return this.chronicle.say('block', this.on, {along: this.dir, at: met.where, share: met.share})
+		return this.chronicle.say('block', this.on, {along: this.dir, at: met.where})
 	}
 
 	private meet(act: Act, met: Met) {
@@ -177,7 +177,7 @@ export class Blow {
 		this.by.act.rate = 0.55
 		this.by.slow = this.by.feel.hitPause.turned
 		this.on.slow = this.on.feel.hitPause.turned
-		const said = {along: this.dir, at: met.where, power: def.power / 3.2, share: met.share}
+		const said = {along: this.dir, at: met.where, power: def.power / 3.2}
 		return this.chronicle.say('block', this.on, said)
 	}
 
@@ -193,14 +193,14 @@ export class Blow {
 		const hard = (loads && this.on.hp > 0) || this.stands(act, hurt)
 		const counts = this.on.kind.foe && !hurt.broke && !hurt.kneels && !hurt.reels
 		this.on.bear({bears: hurt.bears, counts, light: hurt.light, spent: hurt.spent})
-		this.throwBack(act.def, met, {...hurt, hard})
+		this.throwBack(act.def, {...hurt, hard})
 		this.on.give(met.part, met.where, met.edge, hard ? 0.5 : clamp(hurt.power / 3.2, 0.8, 1.7))
 		this.dwell(act, hurt)
 		return told
 	}
 
 	private tellCut(met: Met, hurt: Hurt) {
-		const said = {along: met.edge, at: met.where, power: hurt.power / 3.2, share: met.share}
+		const said = {along: met.edge, at: met.where, power: hurt.power / 3.2}
 		const told = this.chronicle.say('hit', this.by, said)
 		told.full = hurt.full
 		if (hurt.crit) {
@@ -238,7 +238,7 @@ export class Blow {
 		return armoured || hurt.bears || on.steel > 0 || (hurt.open && act.name !== 'heavy')
 	}
 
-	private throwBack(def: Motion, met: Met, hurt: Hurt & {readonly hard: boolean}) {
+	private throwBack(def: Motion, hurt: Hurt & {readonly hard: boolean}) {
 		if (this.on.act.def.lying && this.on.act.t < 1.2 && this.on.hp > 0 && !hurt.broke) {
 			this.on.velocity.x += this.dir.x * hurt.power * 0.3
 			this.on.velocity.z += this.dir.z * hurt.power * 0.3
@@ -259,7 +259,6 @@ export class Blow {
 			dir: this.dir,
 			height: hurt.height,
 			power: hurt.kneels ? 2.4 : hurt.power,
-			share: met.share,
 			side: def.side,
 			up: def.up,
 			wear: hurt.wear
@@ -285,7 +284,7 @@ export class Blow {
 		this.where.between(this.where, this.other, 0.5)
 		// A door is met where it met him.
 		if (String.isNonEmpty(def.gate)) this.where.set(met.where)
-		const said = {along: this.dir, at: this.where, power: def.power / 3.2, share: met.share}
+		const said = {along: this.dir, at: this.where, power: def.power / 3.2}
 		if (this.on.act.t + this.on.act.held < this.on.feel.parry.throws) return this.parry(def, said)
 		const told = this.chronicle.say('block', this.on, said)
 		this.withstand(def)
@@ -304,7 +303,7 @@ export class Blow {
 		}
 		const as = Option.some(broke ? 'stagger' : 'broken')
 		const dir = this.other.scaled(this.dir, -1)
-		this.by.suffer({as, dir, height: 0.8, power: 2.1, share: 1, side: -def.side, up: 1, wear: 0})
+		this.by.suffer({as, dir, height: 0.8, power: 2.1, side: -def.side, up: 1, wear: 0})
 		this.on.start('ward')
 		this.on.velocity.add(this.dir, 1.1)
 		return told
@@ -317,16 +316,7 @@ export class Blow {
 		this.on.rest = this.on.feel.stagger.calmBorne
 		this.on.hp -= def.harm * 0.12
 		if (this.on.posture >= this.on.feel.stagger.balance || this.on.hp <= 0) {
-			this.on.suffer({
-				as: Option.none(),
-				dir: this.dir,
-				height: 0.6,
-				power: def.power,
-				share: 1,
-				side: def.side,
-				up: 0,
-				wear: 0
-			})
+			this.on.suffer({as: Option.none(), dir: this.dir, height: 0.6, power: def.power, side: def.side, up: 0, wear: 0})
 			return
 		}
 		this.on.velocity.add(this.dir, def.power * 0.8)

@@ -4,11 +4,10 @@ import {Array, Function, Number, Option, Predicate} from 'effect'
 import type {ActorView} from './actor.ts'
 import {Reader, Writer} from './bytes.ts'
 import type {SimEvent} from './events.ts'
-import type {Friend, Game} from './game.ts'
+import type {Game} from './game.ts'
 import {moveOf} from './kinds.ts'
 import {forRange} from './math.ts'
 import type {Sight} from './sight.ts'
-import {HZ, fromShortAngle, shortAngle} from './wire.ts'
 
 // One, as it travels in a byte.
 const ONE = 127
@@ -55,14 +54,14 @@ const KINDS = [
 	'crack',
 	'turn'
 ] as const
-// These carry a clock of their own, independent of when the message arrives.
-const TIMED = ['beckon', 'white', 'red', 'sheet'] as const
+// The sign before a blow is told with the milliseconds left until it.
+const WARNS = ['white', 'red']
 // All others open the ink or leave a trace where they are: told with their height and their way.
 const PLAIN = ['dodge', 'plan', 'raise', 'turn', 'unplan']
 
 export const FRAME = 2
 
-// Of an announced blow `x` and `z` are no place, but the step it starts in and how fast it goes.
+// Of an announced blow `z` is no place, but how fast it goes.
 export type WireEvent = Readonly<ReturnType<typeof readEvent>>
 
 function kindOf(name: string) {
@@ -73,10 +72,6 @@ export function isTold(event: SimEvent) {
 	return Option.isSome(kindOf(event.n))
 }
 
-function timed(kind: string) {
-	return Array.some(TIMED, item => item === kind)
-}
-
 function strikes(kind: string) {
 	return !Array.contains(PLAIN, kind)
 }
@@ -84,20 +79,11 @@ function strikes(kind: string) {
 // How somebody was when the server last said so. The record is reused.
 export class Mark {
 	down = false
-	halt = false
-	held = 0
-	helper = -1
 	immune = 0
 	life = 1
-	move = 0
 	on = false
-	rate = 1
-	t = 0
-	vx = 0
-	vz = 0
 	x = 0
 	y = 0
-	yaw = 0
 	z = 0
 
 	hide() {
@@ -108,36 +94,18 @@ export class Mark {
 		this.on = true
 		this.x = reader.f32()
 		this.z = reader.f32()
-		this.yaw = fromShortAngle(reader.i16())
-		this.rate = reader.u8() / 100
-		this.move = reader.u8()
-		this.t = reader.u16() / HZ
 		this.life = reader.u8() / 255
-		const flags = reader.u8()
-		this.down = flags % 2 === 1
-		this.halt = flags >= 4
-		this.vx = reader.i8() / 5
-		this.vz = reader.i8() / 5
-		this.helper = reader.i8()
-		this.held = reader.u8()
+		this.down = reader.u8() === 1
 		this.immune = reader.u8()
 		this.y = reader.f32()
 	}
 }
 
-function writeMark(writer: Writer, view: ActorView, friend: Option.Option<Friend>) {
+function writeMark(writer: Writer, view: ActorView) {
 	writer.f32(view.x)
 	writer.f32(view.z)
-	writer.i16(shortAngle(view.yaw))
-	writer.u8(view.rate * 100)
-	writer.u8(view.move)
-	writer.u16(view.t * HZ)
 	writer.u8((255 * view.hp) / view.full)
-	writer.u8((view.down ? 1 : 0) + (view.immune > 0 ? 2 : 0) + (view.halt ? 4 : 0))
-	writer.i8(view.vx * 5)
-	writer.i8(view.vz * 5)
-	writer.i8(Option.match(friend, {onNone: Function.constant(-1), onSome: one => one.helper}))
-	writer.u8(Option.match(friend, {onNone: Function.constant(0), onSome: one => one.held}))
+	writer.u8(view.down ? 1 : 0)
 	writer.u8(view.immune)
 	writer.f32(view.y)
 }
@@ -154,7 +122,6 @@ function writeContact(writer: Writer, event: SimEvent) {
 	writer.i8(event.along.y * ONE)
 	writer.i8(event.along.z * ONE)
 	writer.f32(event.at.y)
-	if (!timed(event.n)) writer.f32(event.power)
 	if (wall(event.n)) writer.u8(material(event.thing) + (SOFT_RE.test(event.thing) ? 3 : 0))
 }
 
@@ -164,16 +131,11 @@ function writeEvent(writer: Writer, event: SimEvent) {
 	writer.i8(event.target)
 	writer.u32(event.tick)
 	writer.u8(moveOf(event.m))
-	writer.u16(event.harm * 100)
+	writer.f32(event.power)
 	if (event.n === 'hit') writer.u8(event.full ? 1 : 0)
-	writer.f32(event.n === 'plan' ? event.start : event.at.x)
+	writer.f32(event.at.x)
 	writer.f32(event.n === 'plan' ? event.rate : event.at.z)
-	if (timed(event.n)) {
-		writer.f64(event.t)
-		writer.f32(event.ms)
-		writer.f32(event.power)
-		writer.f32(event.yaw)
-	}
+	if (Array.contains(WARNS, event.n)) writer.f32(event.ms)
 	if (strikes(event.n)) writeContact(writer, event)
 }
 
@@ -184,7 +146,7 @@ export function writeFrame(game: Game, events: readonly SimEvent[], marks: Optio
 		onNone: () => Array.empty<number>(),
 		onSome: sight => Array.filter(Array.range(0, Number.decrement(game.v.length)), slot => sight.sees(slot))
 	})
-	const writer = new Writer(7 + seen.length * 27 + events.length * 45)
+	const writer = new Writer(7 + seen.length * 16 + events.length * 34)
 	writer.u8(FRAME)
 	writer.u32(game.m.tick)
 	writer.u8(seen.length)
@@ -193,7 +155,7 @@ export function writeFrame(game: Game, events: readonly SimEvent[], marks: Optio
 		const view = game.v[slot]
 		if (Predicate.isNotUndefined(view)) {
 			writer.u8(slot)
-			writeMark(writer, view, Array.get(game.friends, slot))
+			writeMark(writer, view)
 		}
 	}
 	for (const event of events) writeEvent(writer, event)
@@ -201,15 +163,14 @@ export function writeFrame(game: Game, events: readonly SimEvent[], marks: Optio
 }
 
 // Read in the order it was written.
-function readContact(reader: Reader, n: string, timedPower: number) {
+function readContact(reader: Reader, n: string) {
 	const strike = strikes(n)
 	const dx = strike ? reader.i8() / ONE : 0
 	const dy = strike ? reader.i8() / ONE : 0
 	const dz = strike ? reader.i8() / ONE : 0
 	const y = strike ? reader.f32() : 0
-	const power = strike && !timed(n) ? reader.f32() : timedPower
 	const thing = wall(n) ? reader.u8() : 0
-	return {dx, dy, dz, power, soft: thing >= 3, thing: THINGS[thing % 3] ?? '', y}
+	return {dx, dy, dz, soft: thing >= 3, thing: THINGS[thing % 3] ?? '', y}
 }
 function readEvent(reader: Reader) {
 	const n = KINDS[reader.u8()] ?? ''
@@ -217,16 +178,12 @@ function readEvent(reader: Reader) {
 	const target = reader.i8()
 	const tick = reader.u32()
 	const move = reader.u8()
-	const harm = reader.u16() / 100
+	const power = reader.f32()
 	const full = n === 'hit' && reader.u8() === 1
 	const x = reader.f32()
 	const z = reader.f32()
-	const extra = timed(n)
-	const t = extra ? reader.f64() : (tick * 1000) / HZ
-	const ms = extra ? reader.f32() : 0
-	const timedPower = extra ? reader.f32() : 1
-	const yaw = extra ? reader.f32() : 0
-	return {...readContact(reader, n, timedPower), full, harm, move, ms, n, source, t, target, tick, x, yaw, z}
+	const ms = Array.contains(WARNS, n) ? reader.f32() : 0
+	return {...readContact(reader, n), full, move, ms, n, power, source, target, tick, x, z}
 }
 
 // The step it was told of.

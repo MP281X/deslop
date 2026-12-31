@@ -24,7 +24,7 @@ import {Slab} from './slab.ts'
 import type {Tape} from './tape.ts'
 import {Tear} from './tear.ts'
 import {Vec} from './vector.ts'
-import {HZ} from './wire.ts'
+import {DT} from './wire.ts'
 
 const NOTHING = new Act('')
 // Once round itself: up to its speed, and out of it.
@@ -208,7 +208,7 @@ export abstract class Body {
 		this.snow = country?.map.read(x, z, 'snow') ?? 0
 		this.marsh = Predicate.isUndefined(country) ? 0 : smooth(this.land.water(x, z) - y, -0.94, 0.37)
 		const sheltered = this.land.roof(x, z, y) < Infinity
-		this.wetness = sheltered ? 0 : this.land.rain(this.clock)
+		this.wetness = sheltered ? 0 : this.land.rain()
 		this.slickness = this.surface === 'stone' ? this.wetness : 0
 		this.exposure = sheltered ? 0 : this.land.exposure(x, z, y)
 		this.windGust = this.land.wind(this.clock)
@@ -574,7 +574,7 @@ export abstract class Body {
 		if (act.def.steer) {
 			const leaps = act.name === 'leap'
 			const pull = lerp(this.feel.move.air, this.feel.move.apex, leaps ? this.apex : 0)
-			this.pull = leaps && act.t <= 1 / HZ ? 0 : pull
+			this.pull = leaps && act.t <= DT ? 0 : pull
 		} else if (act.winds) {
 			this.pull = this.feel.load.pull
 		} else if (act.roams) {
@@ -838,23 +838,18 @@ export abstract class Body {
 	private settleLanding(act: Act, speed: number) {
 		if (this.thuds(act, speed)) {
 			this.start('thud')
-			this.slowDown(this.rollBuffered ? this.feel.fall.rolls : this.feel.fall.keeps)
+			this.velocity.scale(this.rollBuffered ? this.feel.fall.rolls : this.feel.fall.keeps)
 			return
 		}
 		this.rollBuffered = false
 		if (act.name === 'leap' || act.name === 'clamber') this.stop()
-		else if (act.def.falls > 0) this.slowDown(this.feel.fall.plungeKeeps)
+		else if (act.def.falls > 0) this.velocity.scale(this.feel.fall.plungeKeeps)
 	}
 
 	private thuds(act: Act, speed: number) {
 		if (this.dead || act.def.lying || act.def.falls !== 0) return false
 		const soft = this.surface === 'sand' || this.surface === 'earth' ? this.feel.fall.soft * this.envBlend : 0
 		return speed > this.feel.fall.hard + soft
-	}
-
-	private slowDown(share: number) {
-		this.velocity.x *= share
-		this.velocity.z *= share
 	}
 
 	touchdown() {

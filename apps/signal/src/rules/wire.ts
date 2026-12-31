@@ -10,6 +10,8 @@ const BYTE = 256
 // bits and eight hold/target bits. A full-turn error stays below 0.006°.
 const TURN = 32_768
 export const HZ = 120
+// Seconds of one step.
+export const DT = 1 / HZ
 // Milliseconds of one step.
 export const MS = 1000 / HZ
 export const FRIENDS = 32
@@ -57,15 +59,6 @@ function unsigned(value: number, size: number) {
 
 function stickByte(value: number) {
 	return unsigned(clamp(Number.round(value * 100, 0), -127, 127), BYTE)
-}
-
-// An angle in the 16 bits it travels with.
-export function shortAngle(angle: number) {
-	return (exactAtan2(exactSin(angle), exactCos(angle)) * 32_767) / Math.PI
-}
-
-export function fromShortAngle(value: number) {
-	return (value * Math.PI) / 32_767
 }
 
 export function wordOfGesture(gesture: number) {
@@ -154,7 +147,7 @@ export class ActorInput {
 
 	private get press() {
 		return (
-			unsigned(Number.round(shortAngle(this.way) * (16_383 / 32_767), 0), TURN) * BYTE +
+			unsigned(Number.round((exactAtan2(exactSin(this.way), exactCos(this.way)) * 16_383) / Math.PI, 0), TURN) * BYTE +
 			clamp(Number.round(this.held / 4, 0), 0, 255)
 		)
 	}

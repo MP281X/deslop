@@ -34,9 +34,8 @@ function planted(one: Fighter, far: number) {
 }
 
 export class Hook {
-	// How far the left arm has gone to the rope, and how far the hook has flown.
+	// How far the left arm has gone to the rope.
 	arm = 0
-	tip = 0
 	// What the rope holds on to, for who hangs on it and for who pulls.
 	readonly at = new Vec()
 	readonly course = new Course()
@@ -277,7 +276,6 @@ export class Hook {
 		this.by = -1
 		this.who = who
 		this.since = 0
-		this.tip = 0
 		this.speed = 0
 		this.out = false
 		this.pulls = this.comes(who)
@@ -337,7 +335,6 @@ export class Hook {
 
 	private tug(dt: number) {
 		this.since += dt
-		this.tip = smaller(1, this.since / this.fighter.feel.hook.out)
 		const prey = Option.getOrUndefined(this.other(this.who))
 		if (Predicate.isUndefined(prey)) {
 			this.slip()
@@ -430,7 +427,6 @@ export class Hook {
 		const x: number = this.fighter.want.x
 		const z: number = this.fighter.want.z
 		this.since += dt
-		this.tip = smaller(1, this.since / this.fighter.feel.hook.out)
 		this.fighter.act.t = time - dt
 		this.fighter.want.put(0, 0, 0)
 		this.fighter.travel(dt)
@@ -513,7 +509,6 @@ export class Hook {
 			return
 		}
 		this.out = true
-		this.tip = 1
 		if (!this.vault) this.set(this.passage, this.goal)
 		const way = this.spot.difference(this.course.bend, this.course.from).unit()
 		const v: Vec = this.fighter.velocity
@@ -663,22 +658,7 @@ export class Hook {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(
-			this,
-			'arm',
-			'by',
-			'coastTime',
-			'since',
-			'speed',
-			'tip',
-			'who',
-			'limp',
-			'out',
-			'pulls',
-			'vault',
-			'at',
-			'tilt'
-		)
+		tape.keep(this, 'arm', 'by', 'coastTime', 'since', 'speed', 'who', 'limp', 'out', 'pulls', 'vault', 'at', 'tilt')
 		tape.keep(this, 'tiltSpeed', 'trail', 'trailSpeed', 'course')
 	}
 }
