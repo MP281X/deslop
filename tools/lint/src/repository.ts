@@ -175,16 +175,6 @@ export const LOCAL = {
 			selector: 'MemberExpression[object.name="Migrator"][property.name="make"]'
 		}
 	]),
-	'local-cause': rule([
-		{
-			// A contract may reach an RPC in another module. Only the server keeps its diagnostics.
-			files: /\/(?:contract|shared\/[a-z-]+)\.ts$/u,
-			message:
-				'Give an error that crosses an RPC its cause with LocalCause from @deslop/runtime/shared/cause: any other schema sends the server’s own diagnostics to the client.',
-			selector:
-				'CallExpression[callee.callee.object.name="Schema"][callee.callee.property.name="TaggedError"] > ObjectExpression > Property[key.name="cause"] > .value:not([name="LocalCause"])'
-		}
-	]),
 	'mcp-view-primitives': mcpViewPrimitives,
 	'mcp-view-region': mcpViewRegion,
 	'native-first': nativeFirst,

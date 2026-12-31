@@ -2,7 +2,20 @@ import {Array, Predicate} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {called, globalOf, matches, propertyName, readsOf, textOf, variableOf, within} from '#lib/node.ts'
+import {
+	called,
+	childNodes,
+	globalOf,
+	matches,
+	pipeline,
+	propertyName,
+	readsOf,
+	resolve,
+	returned,
+	textOf,
+	variableOf,
+	within
+} from '#lib/node.ts'
 import {rule} from '#lib/rule.ts'
 
 // What lets go of something: a scope, a kept entry, a key of a collection or a file.
@@ -29,14 +42,26 @@ function eventsOf(context: Context, name: ESTree.Node) {
 	return loop?.type === 'ForOfStatement' ? Array.map(within(context, loop.right), textOf) : []
 }
 
+// Only releases on the unconditional path count. A branch in a sibling (for example a log message) changes nothing.
+function releases(context: Context, node: ESTree.Node): boolean {
+	if (RELEASE(called(node))) return true
+	if (node.type === 'IfStatement' || node.type === 'ConditionalExpression' || node.type === 'SwitchStatement') {
+		return false
+	}
+	if (called(node) === 'Effect.when' || Array.some(pipeline(node), step => called(step) === 'Effect.when')) return false
+	return Array.some(childNodes(context, node), child => releases(context, child))
+}
+
 export const cleanupOnExit = rule([
 	{
 		message:
 			'Release with Effect.onError, or with Effect.onExit when success releases too: tapError skips an interrupt and a defect, so what it would let go of stays held.',
 		// Invalidating a session on a particular refusal is not cleanup owed after every exit.
-		selector:
-			'CallExpression[callee.object.name="Effect"][callee.property.name="tapError"] > :function.arguments:last-child:not(:has(IfStatement, ConditionalExpression))',
-		when: (handler, context) => Array.some(within(context, handler), part => RELEASE(called(part)))
+		selector: 'CallExpression[callee.object.name="Effect"][callee.property.name="tapError"] > .arguments:last-child',
+		when: (handler, context) => {
+			const action = resolve(context, handler)
+			return releases(context, resolve(context, returned(action) ?? action))
+		}
 	}
 ])
 

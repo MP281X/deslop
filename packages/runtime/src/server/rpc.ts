@@ -68,6 +68,14 @@ export type Undeclared<R> =
 			: never
 		: never
 
+// Only what the wire can carry matters, wherever the error was declared.
+export type DiagnosticEncoded<E> = E extends {readonly cause?: infer C} ? Exclude<C, undefined> : never
+export type Leaks<R extends Rpc.Any> = R extends Rpc.Any
+	? [DiagnosticEncoded<Rpc.ErrorExitSchema<R>['Encoded']>] extends [never]
+		? never
+		: R['_tag']
+	: never
+
 function carries(rpc: Rpc.Any, words: readonly AccessWord[]) {
 	if (!Predicate.hasProperty(rpc, 'middlewares') || !Predicate.isIterable(rpc.middlewares)) return false
 	const carried = HashSet.fromIterable(rpc.middlewares)
@@ -89,6 +97,9 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 		([Undeclared<Rpcs>] extends [never]
 			? unknown
 			: {readonly 'declare RpcGuest, RpcUser or RpcAdmin on': Undeclared<Rpcs>}) &
+		([Leaks<Rpcs>] extends [never]
+			? unknown
+			: {readonly 'use LocalCause to keep diagnostics off the wire in': Leaks<Rpcs>}) &
 		([Unsafe<Rpcs>] extends [never]
 			? unknown
 			: {readonly 'read the caller from CurrentUser and brand each id instead of a payload field in': Unsafe<Rpcs>})

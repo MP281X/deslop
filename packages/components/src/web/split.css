@@ -277,10 +277,20 @@
 	.ui-split:not([data-open]) > .ui-opened,
 	.ui-split[data-open] > .ui-split-list {
 		visibility: hidden;
-		pointer-events: none;
 	}
-	/* The second click of a double one lands on what the first uncovered; a fold uncovers nothing, so it holds no tap. */
-	.ui-split-list,
+	/* Catch a double click on the scroller itself, so a wheel or swipe can already move the list. */
+	.ui-split-list::before {
+		content: '';
+		position: absolute;
+		inset: 0;
+		z-index: 1;
+		pointer-events: none;
+		transition: pointer-events 300ms step-end allow-discrete;
+	}
+	.ui-split[data-open] > .ui-split-list::before {
+		pointer-events: auto;
+		transition: none;
+	}
 	.ui-split > .ui-opened {
 		transition: pointer-events 300ms step-end allow-discrete;
 	}

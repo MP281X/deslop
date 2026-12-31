@@ -18,8 +18,11 @@ const OPENED = ':scope > [data-row-link][aria-current]'
 function topRow(list: HTMLElement) {
 	if (list.scrollTop <= 0) return Option.none()
 	const box = list.getBoundingClientRect()
-	const at = list.ownerDocument.elementFromPoint(box.left + 4, box.top + 2)?.closest('[data-row-link]')
-	return at?.parentElement === list ? Option.some({at, under: at.getBoundingClientRect().top - box.top}) : Option.none()
+	return pipe(
+		list.ownerDocument.elementsFromPoint(box.left + 4, box.top + 2),
+		Array.findFirst(element => element.parentElement === list && element.hasAttribute('data-row-link')),
+		Option.map(at => ({at, under: at.getBoundingClientRect().top - box.top}))
+	)
 }
 
 // On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, remembers each scroll, and keeps its top row where it stood while the list takes a new width.
@@ -72,6 +75,11 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			seat.left = node.scrollTop
 		})
 		resized.observe(node)
+		// A live re-sort can change the leading row without scrolling.
+		const rows = new MutationObserver(() => {
+			if (node.clientWidth === seat.width && node.scrollTop > 0) seat.row = topRow(node)
+		})
+		rows.observe(node, {childList: true})
 		function scrolled() {
 			if (node.clientWidth === seat.width && Math.abs(node.scrollTop - seat.left) >= 1) {
 				seat.left = -1
@@ -88,6 +96,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		for (const input of INPUTS) document.addEventListener(input, touch, {capture: true, passive: true})
 		return () => {
 			for (const input of INPUTS) document.removeEventListener(input, touch, {capture: true})
+			rows.disconnect()
 			resized.disconnect()
 			cancelAnimationFrame(opening.frame)
 			node.removeEventListener('scroll', scrolled)

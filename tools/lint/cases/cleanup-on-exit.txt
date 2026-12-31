@@ -22,3 +22,10 @@ export const dropped = work.pipe(Effect.tap(() => Ref.update(inbounds, Record.re
 export const observed = Effect.tapError(fs.remove('/part'), error => Effect.logWarning('Failed', error))
 export const ended = work.pipe(Effect.tapError(error => Effect.andThen(Effect.logWarning('Failed', error), Scope.close(scope, Exit.void)))) // reported
 export const done = work.pipe(Effect.tapError(_error => Scope.close(scope, Exit.void))) // reported
+const forget = Cache.invalidate(pages, 'a')
+const close = () => Scope.close(scope, Exit.void)
+export const byName = work.pipe(Effect.tapError(close)) // reported
+export const saved = work.pipe(Effect.tapError(() => forget)) // reported
+export const conditionalLog = work.pipe(Effect.tapError(error => Effect.andThen(Effect.logWarning(error ? 'failed' : 'lost'), Scope.close(scope, Exit.void)))) // reported
+export const revoked = work.pipe(Effect.tapError(error => Cache.invalidate(pages, 'a').pipe(Effect.when(() => error === 'Gone'))))
+export const switched = work.pipe(Effect.tapError(error => {switch (error) { case 'Gone': return Cache.invalidate(pages, 'a'); default: return Effect.void }}))
