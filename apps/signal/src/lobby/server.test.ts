@@ -488,39 +488,38 @@ function measureFreeze(rttMs: number, seconds = 1.5) {
 	const check = new Freeze(freezeStart, freezeEnd)
 	const here = new Dashes()
 	const there = new Dashes()
-	for (const tick of Array.range(0, Number.decrement(5 * HZ))) {
+	forRange(0, 5 * HZ, tick => {
 		lobby.pulse()
 		there.see(lobby.game, slot)
 		// Between the two the page's main thread is frozen.
-		if (tick < freezeStart || tick >= freezeEnd) {
-			// The first picture comes before the news that waited.
-			const ready = Array.filter(state.queue, item => item.at <= tick && tick !== freezeEnd)
-			state.queue = Array.filter(state.queue, item => item.at > tick || tick === freezeEnd)
-			for (const item of ready) item.run()
-			Option.map(state.phone, phone => {
-				phone.play(
-					{
-						clock: state.lastClock,
-						estimate: tick + oneWay + BLOCK + LEAD,
-						heard: state.heard,
-						woke: tick >= freezeEnd && tick < freezeEnd + HZ / 2
-					},
-					() => check.steer(tick),
-					(_step, bytes) => {
-						state.queue = Array.append(state.queue, {
-							at: lobby.clock + oneWay,
-							run: () => {
-								lobby.hear(slot, bytes)
-							}
-						})
-					}
-				)
-				here.see(phone.live, slot)
-				if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
-				check.see(tick, phone.shown[slot]?.path.at.z ?? 0)
-			})
-		}
-	}
+		if (tick >= freezeStart && tick < freezeEnd) return
+		// The first picture comes before the news that waited.
+		const ready = Array.filter(state.queue, item => item.at <= tick && tick !== freezeEnd)
+		state.queue = Array.filter(state.queue, item => item.at > tick || tick === freezeEnd)
+		for (const item of ready) item.run()
+		Option.map(state.phone, phone => {
+			phone.play(
+				{
+					clock: state.lastClock,
+					estimate: tick + oneWay + BLOCK + LEAD,
+					heard: state.heard,
+					woke: tick >= freezeEnd && tick < freezeEnd + HZ / 2
+				},
+				() => check.steer(tick),
+				(_step, bytes) => {
+					state.queue = Array.append(state.queue, {
+						at: lobby.clock + oneWay,
+						run: () => {
+							lobby.hear(slot, bytes)
+						}
+					})
+				}
+			)
+			here.see(phone.live, slot)
+			if (tick % 2 === 0) phone.present((tick * 1000) / HZ)
+			check.see(tick, phone.shown[slot]?.path.at.z ?? 0)
+		})
+	})
 	return {
 		answeredTick: check.answeredTick,
 		beforeZ: check.beforeZ,

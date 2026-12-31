@@ -12,7 +12,7 @@ import {createTestLand, testEncounter} from '#test/land.ts'
 
 const SCREEN = {height: 800, width: 1000}
 function beaten(land: Land, trail: Trail, view: AtlasView, keys: readonly number[]) {
-	return Array.filter(exploredSeals(land, trail, view, SCREEN, keys), seal => seal.sign === 'beaten')
+	return Array.filter(exploredSeals({cleared: keys, land}, trail, view, SCREEN), seal => seal.sign === 'beaten')
 }
 
 describe('atlas shrine seals', () => {
@@ -34,17 +34,17 @@ describe('atlas shrine seals', () => {
 			const viewport = {height: 800, width: 1000}
 
 			// Unexplored shrine stays hidden even if cleared by a friend.
-			assert.deepStrictEqual(exploredSeals(land, trail, view, viewport, [shrine.key]), [])
+			assert.deepStrictEqual(exploredSeals({cleared: [shrine.key], land}, trail, view, viewport), [])
 
 			// Footprint just outside reveal edge keeps the seal hidden.
 			trail.walk({x: shrine.x + SEAL_REVEAL + 6, z: shrine.z})
-			assert.deepStrictEqual(exploredSeals(land, trail, view, viewport, []), [])
+			assert.deepStrictEqual(exploredSeals({cleared: [], land}, trail, view, viewport), [])
 
 			// Footprint within reveal distance shows uncleared, then cleared when its key is present.
 			trail.walk({x: shrine.x + 12, z: shrine.z})
-			const uncleared = exploredSeals(land, trail, view, viewport, [])
+			const uncleared = exploredSeals({cleared: [], land}, trail, view, viewport)
 			assert.isTrue(Array.some(uncleared, seal => seal.key === shrine.key && seal.sign === 'sealed'))
-			const cleared = exploredSeals(land, trail, view, viewport, [shrine.key])
+			const cleared = exploredSeals({cleared: [shrine.key], land}, trail, view, viewport)
 			assert.isTrue(Array.some(cleared, seal => seal.key === shrine.key && seal.sign === 'cleared'))
 		})
 	)

@@ -67,25 +67,24 @@ export function isRevealed(marks: Option.Option<readonly Footprint[]>, x: number
 }
 
 export function exploredSeals(
-	land: Land,
+	world: {readonly cleared: readonly number[]; readonly land: Land},
 	trail: Trail,
 	view: AtlasView,
-	viewport: Viewport,
-	clearedKeys: readonly number[]
+	viewport: Viewport
 ): readonly Seal[] {
-	const clearedSet = MutableHashSet.fromIterable(clearedKeys)
+	const clearedSet = MutableHashSet.fromIterable(world.cleared)
 	const radius = Math.hypot(viewport.width, viewport.height) / (2 * view.scale) + FIELD
 	// Only a boss leaves the key of its own ground, a shrine that of its site. Look at the address first: to ask who
 	// lives in a field far away costs a survey.
 	const beaten = pipe(
-		clearedKeys,
+		world.cleared,
 		Array.filter(key => {
 			const at = fieldAt(key)
 			const away = Math.hypot((at.i + 0.5) * FIELD - view.x, (at.j + 0.5) * FIELD - view.z)
-			return key < land.encounters.length || away <= radius
+			return key < world.land.encounters.length || away <= radius
 		}),
 		Array.flatMap(key => {
-			const fight = encounterAt(land, key)
+			const fight = encounterAt(world.land, key)
 			if (Predicate.isUndefined(fight) || !isBoss(fight)) return []
 			const x: number = fight.at.x
 			const z: number = fight.at.z
@@ -96,7 +95,7 @@ export function exploredSeals(
 		})
 	)
 	const found = Array.empty<Seal>()
-	Option.getOrUndefined(land.country)?.nearby(view.x, view.z, radius, site => {
+	Option.getOrUndefined(world.land.country)?.nearby(view.x, view.z, radius, site => {
 		if (!SETTLEMENTS[site.kind].trial) return
 		const page = address(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
 		if (!isRevealed(MutableHashMap.get(trail.pages, page), site.x, site.z)) return
