@@ -10,7 +10,6 @@ import type {Passes} from './passes.ts'
 import {PARTS} from './props.ts'
 import {Pyramid} from './pyramid.ts'
 import reduction from './pyramid.wgsl?raw'
-import {TRAVEL_PAD, TURN_PAD} from './receivers.ts'
 import {Shader} from './shader.ts'
 import visibility from './visibility.wgsl?raw'
 import {numbers} from './words.ts'
@@ -24,10 +23,8 @@ const INSTANCE = 48
 const DRAW = {far: 1, farLeaf: 3, leaf: 2, mesh: 0, seed: 4} as const
 // Stamps one group of the chip sorts.
 const GROUP = 64
-// Don't split the five-target paint pass for a sparse, geometry-light view.
-const DENSE = 6_000_000
 // What the shader does, by its number there.
-const PHASE = {dense: 1, late: 2, light: 3, sparse: 0, wholeLight: 4} as const
+const PHASE = {early: 0, late: 1, light: 2} as const
 // Which of its meshes, and whether the far ones are drawn apart: the sun sees all of them near.
 const MODES = {
 	leaf: {far: 'farLeaf', near: 'leaf', split: true},
@@ -49,10 +46,7 @@ export const buildCulling = Effect.fn('World.buildCulling')(function* (device: G
 	}
 	return yield* Effect.all(
 		{
-			compact: program({
-				...new Shader(device, 'Prop visibility', numbers(KIND) + visibility).stage('compact'),
-				constants: {pad: TURN_PAD, travel: TRAVEL_PAD}
-			}),
+			compact: program(new Shader(device, 'Prop visibility', numbers(KIND) + visibility).stage('compact')),
 			first: program({entryPoint: 'first', module: depth}),
 			reduce: program({entryPoint: 'reduce', module: depth})
 		},
@@ -103,12 +97,10 @@ function submit(
 
 export class Props {
 	readonly bed: number
-	// Too much stands here to draw it blind: first what the last picture suggests, then what it wrongly left out.
-	dense = false
 	private readonly device: GPUDevice
 	private readonly engine: Engine
 	private readonly compact: GPUComputePipeline
-	private readonly pyramid: Pyramid
+	readonly pyramid: Pyramid
 	private readonly parts: readonly Part[]
 	private readonly hoop: Option.Option<Part>
 	private readonly template: GPUBuffer
@@ -151,7 +143,7 @@ export class Props {
 		)
 		this.template = this.buffer(commands.byteLength, GPUBufferUsage.COPY_SRC)
 		device.queue.writeBuffer(this.template, 0, commands)
-		this.phases = Array.makeBy(5, i => {
+		this.phases = Array.makeBy(3, i => {
 			const phase = this.buffer(16, GPUBufferUsage.UNIFORM)
 			device.queue.writeBuffer(phase, 0, Uint32Array.of(i))
 			return phase
@@ -190,7 +182,6 @@ export class Props {
 		const size = this.measure()
 		this.groups = size.groups
 		this.total = size.count
-		this.dense = size.corners > DENSE
 		if ((this.end + size.fresh) * STAMP * 4 > this.source.size) {
 			this.spans = new WeakMap()
 			this.end = 0
@@ -202,18 +193,17 @@ export class Props {
 		this.device.queue.writeBuffer(this.clusters, 0, runs)
 		const bytes = size.count * 4 * INSTANCE
 		this.early.stamps = this.grown(this.early.stamps, bytes)
-		if (this.dense) this.late.stamps = this.grown(this.late.stamps, bytes)
+		this.late.stamps = this.grown(this.late.stamps, bytes)
 	}
 
 	private measure() {
-		const size = {corners: 0, count: 0, fresh: 0, groups: 0}
+		const size = {count: 0, fresh: 0, groups: 0}
 		for (const part of this.parts) {
 			const counts = Array.map(part.bucket.chunks, chunk => chunk.words.length / STAMP)
 			const count = Number.sumAll(counts)
 			part.bucket.count = count
 			part.base = size.count * 4
 			size.count += count
-			size.corners += count * part.mesh.count
 			size.groups += Number.sumAll(Array.map(counts, one => Math.ceil(one / GROUP)))
 			size.fresh += Number.sumAll(
 				Array.map(part.bucket.chunks, chunk => (this.spans.has(chunk.words) ? 0 : chunk.words.length / STAMP))
@@ -254,14 +244,13 @@ export class Props {
 		const mode = this.phases[phase]
 		if (Predicate.isUndefined(mode) || this.groups === 0) return
 		const buffers = [this.engine.frameBuffer, this.source, this.clusters, list.args, list.stamps, this.pending]
-		const blank = phase !== PHASE.dense && phase !== PHASE.late
 		pass.setPipeline(this.compact)
 		pass.setBindGroup(
 			0,
 			this.device.createBindGroup({
 				entries: [
 					...Array.map(buffers, (buffer, binding) => ({binding, resource: {buffer}})),
-					{binding: 6, resource: this.pyramid.view({blank})},
+					{binding: 6, resource: this.pyramid.texture.createView()},
 					{binding: 7, resource: {buffer: mode}}
 				],
 				layout: this.compact.getBindGroupLayout(0)
@@ -274,22 +263,20 @@ export class Props {
 		passes.encoder.copyBufferToBuffer(this.template, 0, list.args, 0, this.template.size)
 	}
 
-	// What throws a shadow into the picture, or into the whole map where that is no more work.
-	light(passes: Passes, options: {readonly cove: boolean}) {
-		const whole = !this.dense || options.cove
+	// What throws a shadow into the sun's map.
+	light(passes: Passes) {
 		this.empty(passes, this.early)
 		passes.compute('light', pass => {
-			this.sift(pass, this.early, whole ? PHASE.wholeLight : PHASE.light)
+			this.sift(pass, this.early, PHASE.light)
 		})
-		return {whole}
 	}
 
-	cull(passes: Passes, depth: GPUTexture) {
+	// First what the last picture suggests, then in `recall` what it wrongly left out.
+	cull(passes: Passes) {
 		this.engine.meter.add(Count.PropCandidates, this.total)
-		if (this.dense) this.pyramid.fit(depth)
 		this.empty(passes, this.early)
 		passes.compute('cull', pass => {
-			this.sift(pass, this.early, this.dense ? PHASE.dense : PHASE.sparse)
+			this.sift(pass, this.early, PHASE.early)
 		})
 	}
 
@@ -320,7 +307,7 @@ export class Props {
 	}
 
 	recalled(pass: GPURenderPassEncoder, mode: Mode) {
-		if (this.dense) this.list(pass, this.late, mode)
+		this.list(pass, this.late, mode)
 	}
 
 	private list(pass: GPURenderPassEncoder, list: Drawn, mode: Mode) {
@@ -341,7 +328,7 @@ export class Props {
 	ribbons(pass: GPURenderPassEncoder) {
 		const hoop = Option.getOrUndefined(this.hoop)
 		if (Predicate.isUndefined(hoop) || hoop.bucket.count === 0) return
-		for (const list of this.dense ? [this.early, this.late] : [this.early]) {
+		for (const list of [this.early, this.late]) {
 			pass.setVertexBuffer(0, list.stamps, hoop.base * INSTANCE)
 			pass.drawIndirect(list.args, (hoop.command + DRAW.leaf) * 20)
 		}

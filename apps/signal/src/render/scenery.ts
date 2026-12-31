@@ -2,7 +2,7 @@
 // it pass by pass.
 import {Array, Effect} from 'effect'
 
-import {uploadBook, uploadClouds, uploadPlate} from './brushwork.ts'
+import {uploadBook, uploadLevels, uploadPlate} from './brushwork.ts'
 import type {CastRenderer} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
 import {Cove} from './cove.ts'
@@ -71,9 +71,7 @@ export class Scenery {
 	private readonly land: Land
 	private readonly programs: Programs
 	private readonly queue: GPUQueue
-	// The air of this picture, and as it was when the sun's map was turned.
-	private readonly live: ReturnType<typeof airOf>
-	private readonly turned: ReturnType<typeof airOf>
+	private readonly air: ReturnType<typeof airOf>
 
 	constructor(parts: SceneryParts) {
 		this.authored = parts.cove
@@ -82,13 +80,17 @@ export class Scenery {
 		this.paper = parts.paper
 		this.programs = parts.programs
 		this.queue = parts.engine.device.queue
-		this.live = airOf(parts)
-		this.turned = airOf(parts)
+		this.air = airOf(parts)
 	}
 
 	// Whether the authored shore is near enough to be drawn.
 	get cove() {
 		return this.land.cove
+	}
+
+	// Whether its pool may be in the picture.
+	get pool() {
+		return this.land.pool
 	}
 
 	// The newest steps of everyone around, on wet ground and dry.
@@ -101,62 +103,55 @@ export class Scenery {
 		return this.land.step(x, z, journey)
 	}
 
-	light(passes: Passes) {
-		return this.land.props.light(passes, {cove: this.cove})
+	// The way the wind goes in this picture, and how large it is.
+	begin(page: Page) {
+		this.land.props.pyramid.fit(page.depth)
+		this.queue.writeBuffer(this.air.buffer, 0, this.environment.words)
 	}
 
-	shade(pass: GPURenderPassEncoder, options: {readonly turned: boolean}) {
-		if (options.turned) this.queue.writeBuffer(this.turned.buffer, 0, this.environment.words)
-		pass.setBindGroup(1, this.turned.group)
+	light(passes: Passes) {
+		this.land.props.light(passes)
+	}
+
+	shade(pass: GPURenderPassEncoder) {
+		pass.setBindGroup(1, this.air.group)
 		if (this.cove) this.authored.shade(pass, this.programs)
 		this.land.shade(pass, this.programs)
 	}
 
 	echo(pass: GPURenderPassEncoder) {
-		pass.setBindGroup(1, this.live.group)
+		pass.setBindGroup(1, this.air.group)
 		this.authored.echo(pass, this.programs)
 		pass.setPipeline(this.programs.echoSky)
 		pass.draw(3)
 	}
 
 	// The record of the picture. Whoever fights is drawn first: a body hides much and costs little to lay down, and nothing
-	// behind it is then painted. Of a crowded place the first half finds out what the second half can leave out.
+	// behind it is then painted. The first half finds out what the second can leave out.
 	draw(passes: Passes, page: Page, cast: CastRenderer) {
+		const programs = this.programs
 		const props = this.land.props
-		this.queue.writeBuffer(this.live.buffer, 0, this.environment.words)
-		props.cull(passes, page.depth)
+		props.cull(passes)
 		drawSheet(passes, page, 'scene', pass => {
 			cast.draw(pass)
-			this.solids(pass)
-			if (!props.dense) this.rest(pass, cast)
+			pass.setBindGroup(1, this.air.group)
+			if (this.cove) this.authored.solids(pass, programs)
+			this.land.solids(pass, programs)
 		})
-		if (!props.dense) return
 		props.recall(passes)
 		drawSheet(passes, page, 'late', pass => {
-			pass.setBindGroup(1, this.live.group)
-			pass.setPipeline(this.programs.solid)
+			pass.setBindGroup(1, this.air.group)
+			pass.setPipeline(programs.solid)
 			props.recalled(pass, 'solid')
-			this.rest(pass, cast)
+			this.land.growth(pass, programs)
+			pass.setPipeline(programs.sky)
+			pass.draw(3)
+			if (this.cove) this.authored.lines(pass, programs)
+			cast.reveal(pass)
+			cast.lines(pass)
+			pass.setBindGroup(1, this.air.group)
+			this.land.air(pass, programs)
 		})
-	}
-
-	private solids(pass: GPURenderPassEncoder) {
-		pass.setBindGroup(1, this.live.group)
-		if (this.cove) this.authored.solids(pass, this.programs)
-		this.land.solids(pass, this.programs)
-	}
-
-	private rest(pass: GPURenderPassEncoder, cast: CastRenderer) {
-		const programs = this.programs
-		if (this.cove) this.authored.plants(pass, programs)
-		this.land.growth(pass, programs)
-		pass.setPipeline(programs.sky)
-		pass.draw(3)
-		if (this.cove) this.authored.lines(pass, programs)
-		cast.reveal(pass)
-		cast.lines(pass)
-		pass.setBindGroup(1, this.live.group)
-		this.land.air(pass, programs)
 	}
 
 	stop() {
@@ -175,7 +170,9 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 		{
 			asset: Effect.flatMap(loadParcel(parcel), readLagoon),
 			book: Effect.flatMap(loadParcel(book), bytes => uploadBook(device, bytes)),
-			clouds: Effect.map(loadParcel(stratus), plate => uploadClouds(device, plate)),
+			clouds: Effect.map(loadParcel(stratus), plate =>
+				uploadLevels(device, {format: 'r8unorm', height: 652, width: 4096}, [plate])
+			),
 			groves: Effect.all(
 				Array.map([groveParcel, sanctuary], url => Effect.flatMap(loadParcel(url), readGrove)),
 				{concurrency: 'unbounded'}

@@ -1,6 +1,6 @@
 // What the graphics device holds and what each picture asks of it. Counted at the device itself, so no asset, upload
 // or draw can be forgotten: whoever makes a resource only names what it is for in its label.
-import {Array, MutableRef, Number, Predicate, Record, String, Tuple} from 'effect'
+import {Array, MutableRef, Number, Predicate, Record, Schema, String, Tuple} from 'effect'
 
 import {f64, forRange, larger} from '#rules/math.ts'
 import {Step} from '#stage/steps.ts'
@@ -32,13 +32,12 @@ export const Count = {
 	TilesDrawn: 9,
 	TilesEvicted: 10,
 	TilesGenerated: 11,
-	TilesReused: 12,
-	UploadBytes: 13,
-	Vertices: 14
+	UploadBytes: 12,
+	Vertices: 13
 } as const
 const COUNTS = Array.map(Record.keys(Count), name => String.toLowerCase(String.replaceAll(name, /\B(?=[A-Z])/gu, '.')))
 // Rare work: a window tells all of it, not its mean.
-const RARE: readonly number[] = [Count.TilesEvicted, Count.TilesGenerated, Count.TilesReused]
+const RARE: readonly number[] = [Count.TilesEvicted, Count.TilesGenerated]
 const NOTHING = new Float64Array(COUNTS.length)
 
 export type Texels = {
@@ -77,9 +76,11 @@ export type Metered = {
 	}
 }
 
+type Kind = typeof Kind.Type
+const Kind = Schema.Literals(['buffers', 'textures'])
+
 export class Meter {
 	readonly held: Record<string, number> = {...Record.fromIterableWith(Record.values(Held), name => [name, 0]), other: 0}
-	private tiles = {live: 0, spare: 0}
 	buffers = 0
 	textures = 0
 	private readonly device: Metered
@@ -102,20 +103,13 @@ export class Meter {
 		const makeTexture = this.device.createTexture.bind(this.device)
 		this.device.createBuffer = descriptor => {
 			const made = makeBuffer(descriptor)
-			this.buffers += made.size
 			if (descriptor.mappedAtCreation === true) this.add(Count.UploadBytes, made.size)
-			made.destroy = this.hold(made, made.size, () => {
-				this.buffers -= made.size
-			})
+			made.destroy = this.hold(made, made.size, 'buffers')
 			return made
 		}
 		this.device.createTexture = descriptor => {
 			const made = makeTexture(descriptor)
-			const bytes = textureBytes(made)
-			this.textures += bytes
-			made.destroy = this.hold(made, bytes, () => {
-				this.textures -= bytes
-			})
+			made.destroy = this.hold(made, textureBytes(made), 'textures')
 			return made
 		}
 	}
@@ -151,15 +145,18 @@ export class Meter {
 	}
 
 	// Its bytes are given back once, however often it is destroyed.
-	private hold(made: GPUBuffer | GPUTexture, bytes: number, gone: () => void) {
+	private hold(made: GPUBuffer | GPUTexture, bytes: number, kind: Kind) {
 		const name = Record.has(this.held, made.label) ? made.label : 'other'
-		this.held[name] = (this.held[name] ?? 0) + bytes
+		const count = (by: number) => {
+			this.held[name] = (this.held[name] ?? 0) + by
+			this[kind] += by
+		}
+		count(bytes)
 		const destroy = made.destroy.bind(made)
 		const kept = MutableRef.make(true)
 		return () => {
 			if (!MutableRef.getAndSet(kept, false)) return
-			this.held[name] = (this.held[name] ?? 0) - bytes
-			gone()
+			count(-bytes)
 			destroy()
 		}
 	}
@@ -209,11 +206,6 @@ export class Meter {
 		this.now[count] = f64(this.now, count) + by
 	}
 
-	// Tiles of land that are in reach, and buffers waiting for the next one.
-	keeps(tiles: {readonly live: number; readonly spare: number}) {
-		this.tiles = tiles
-	}
-
 	// What passed since the last mark was this step.
 	mark(step: number) {
 		this.watch.mark(step)
@@ -256,6 +248,6 @@ export class Meter {
 			this.sums.set(NOTHING)
 			this.peaks.set(NOTHING)
 		}
-		return {...told, ...this.memory, 'tiles.live': this.tiles.live, 'tiles.spare': this.tiles.spare}
+		return {...told, ...this.memory}
 	}
 }

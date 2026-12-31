@@ -9,41 +9,15 @@ struct Draw { indices:u32, instances:atomic<u32>, first:u32, vertex:u32, instanc
 @group(0) @binding(4) var<storage,read_write> packed:array<Stamp>;
 @group(0) @binding(5) var<storage,read_write> pending:array<u32>;
 @group(0) @binding(6) var pyramid:texture_2d<f32>;
-// 0: sparse eye. 1: dense prediction. 2: same-frame recovery.
-// 3: guarded receivers. 4: whole light map (also covers reflections).
+// 0: what the last picture suggests. 1: what it wrongly left out. 2: what the sun sees.
 @group(0) @binding(7) var<uniform> phase:u32;
-
-override pad:f32;
-override travel:f32;
 
 fn reachesLight(p:Resident)->bool {
  // First reject outside the light's receiver square plus one PCF texel.
  let m=frame.lightVP;
  let c=(m*vec4f(p.centre.xyz,1.)).xyz;
  let r=abs(m[0].xyz)*p.radius.x+abs(m[1].xyz)*p.radius.y+abs(m[2].xyz)*p.radius.z;
- if(any(abs(c.xy)>r.xy+1.001) || c.z+r.z<0. || c.z-r.z>1.){return false;}
- if(phase==4u){return true;}
- // Intersect the extruded box with all four guard planes at a common
- // distance down the ray. Never clip a caster to the eye itself.
- let pos=frame.viewProj*vec4f(p.centre.xyz,1.);
- let v=frame.viewProj;
- let radius=p.radius.xyz+vec3f(travel+.5);
- let rEye=abs(v[0])*radius.x+abs(v[1])*radius.y+abs(v[2])*radius.z;
- let ray=v*vec4f(m[0].z,m[1].z,m[2].z,0.)*220.;
- let start=vec4f(pos.w+pos.x,pos.w-pos.x,pos.w+pos.y,pos.w-pos.y);
- let bound=rEye.wwww+rEye.xxyy;
- let drift=vec4f(ray.w+ray.x,ray.w-ray.x,ray.w+ray.y,ray.w-ray.y);
-
- let line=start+bound+pad*(pos.w+rEye.w);
- let slope=drift+pad*ray.w;
- // Flat slopes cannot cross a plane unless already within roundoff.
- let flat=abs(slope)<vec4f(1e-6);
- let t=line/-select(slope,vec4f(1.),flat);
- let lo=select(vec4f(0.),t,slope>=vec4f(1e-6));
- let hi=select(vec4f(220.),t,slope<vec4f(-1e-6));
- let startAt=max(max(max(lo.x,lo.y),max(lo.z,lo.w)),0.);
- let endAt=min(min(min(hi.x,hi.y),min(hi.z,hi.w)),220.);
- return startAt<=endAt;
+ return all(abs(c.xy)<=r.xy+1.001) && c.z+r.z>=0. && c.z-r.z<=1.;
 }
 
 // A max tree: clear (1) anywhere in a footprint always keeps it open.
@@ -69,14 +43,14 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
  let id=run.start+lane;
  // History is only a prediction. A zero-initialized tree after resize
  // simply sends work to recovery; it cannot drop a visible stamp.
- if(phase==2u && pending[id]==0u){return;}
- if(phase==1u){pending[id]=0u;}
+ if(phase==1u && pending[id]==0u){return;}
+ if(phase==0u){pending[id]=0u;}
  let p=props[id];
  var stamp=p.stamp;
  var far=false;
  var seed=false;
  var tier=0u;
- if(phase>=3u){
+ if(phase==2u){
   if(run.local==0u || !reachesLight(p)){return;}
  }else{
   let m=frame.viewProj;
@@ -91,31 +65,25 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
   // keep tall structures sharp when zoomed and simplify small projections.
   let budget=select(150.,12.,run.local!=0u);
   far=run.split!=0u && error<budget;
-  if(phase!=0u || stamp.pos.w>RING){
-   var lo=vec2f(0.);
-   var hi=vec2f(1.);
-   if(c.z>r.z && depth>0.){
-    let centre=c.xy*vec2f(.5,-.5);
-    let low=centre-r.xy*.5;
-    let high=centre+r.xy*.5;
-    lo=saturate(.5+min(low/depth,low/(c.w+r.w)));
-    hi=saturate(.5+max(high/depth,high/(c.w+r.w)));
-    // z and w grow together in our perspective projection. Subtract
-    // cancellation and raster roundoff before comparing their nearest ratio.
-    let margin=0.000002*(1.+dot(abs(frame.eye.xyz),vec3f(1.))/depth);
-    if(phase!=0u && hidden(lo,hi,(c.z-r.z)/depth-margin)){
-     if(phase==1u){pending[id]=1u;}
-     return;
-    }
+  var lo=vec2f(0.);
+  var hi=vec2f(1.);
+  if(c.z>r.z && depth>0.){
+   let centre=c.xy*vec2f(.5,-.5);
+   let low=centre-r.xy*.5;
+   let high=centre+r.xy*.5;
+   lo=saturate(.5+min(low/depth,low/(c.w+r.w)));
+   hi=saturate(.5+max(high/depth,high/(c.w+r.w)));
+   // z and w grow together in our perspective projection. Subtract
+   // cancellation and raster roundoff before comparing their nearest ratio.
+   let margin=0.000002*(1.+dot(abs(frame.eye.xyz),vec3f(1.))/depth);
+   if(hidden(lo,hi,(c.z-r.z)/depth-margin)){
+    if(phase==0u){pending[id]=1u;}
+    return;
    }
-   let coverage=(hi.x-lo.x)*(hi.y-lo.y);
-   // In a deep stack, limit duplicate vertex work to the front walls.
-   tier=u32(depth>8.);
-   // Low-poly cliffs can mask an expensive hillside even across a valley.
-   let cliff=phase==0u && draws[run.command].indices<=512u;
-   let front=coverage>select(.12,.008,phase==0u) && depth<22.;
-   seed=phase!=2u && !far && stamp.pos.w>RING && select(front,coverage>.003,cliff);
   }
+  // In a deep stack, limit duplicate vertex work to the front walls.
+  tier=u32(depth>8.);
+  seed=phase==0u && !far && stamp.pos.w>RING && (hi.x-lo.x)*(hi.y-lo.y)>.12 && depth<22.;
  }
  if(run.lit==0u){stamp.turn.w=0.;}
  let band=u32(far);

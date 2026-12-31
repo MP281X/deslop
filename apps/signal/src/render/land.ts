@@ -1,5 +1,5 @@
 // The generated land: tiles, water, grass, trees and everything that stands on them.
-import {Array, Function} from 'effect'
+import {Array} from 'effect'
 
 import {boundStamps, extent} from './bounds.ts'
 import type {Engine, Journey} from './engine.ts'
@@ -13,7 +13,7 @@ import type {Meter} from './meter.ts'
 import {Pieces} from './pieces.ts'
 import type {Tile} from './pieces.ts'
 import type {Programs} from './programs.ts'
-import {Survey, TURN, seesFrom} from './survey.ts'
+import {Survey, seesFrom} from './survey.ts'
 import {CELLS, TERRAIN_COUNT, VERTICES, triangleOrder} from './terrain.ts'
 import {Props} from './visibility.ts'
 
@@ -55,32 +55,6 @@ const LIMESTONE = Float32Array.from(
 	)
 )
 
-// What the last whole picture was drawn from.
-class Last {
-	private readonly words = new Float64Array(20)
-	private readonly now = new Float64Array(20)
-	private seals: readonly number[] = []
-	private whole = false
-
-	is(journey: Journey, eye: {readonly x: number; readonly z: number}) {
-		const seals = journey.state.seals ?? []
-		this.now.set(journey.frame.viewProj)
-		this.now.set([eye.x, eye.z, journey.state.hero?.[0] ?? eye.x, journey.state.hero?.[2] ?? eye.z], 16)
-		const same =
-			this.whole &&
-			this.now.every((word, i) => word === this.words[i]) &&
-			seals.length === this.seals.length &&
-			Array.every(seals, (seal, i) => this.seals[i] === seal)
-		this.whole = same
-		return same
-	}
-	keep(journey: Journey) {
-		this.words.set(this.now)
-		this.seals = Array.copy(journey.state.seals ?? [])
-		this.whole = true
-	}
-}
-
 export class Land {
 	readonly props: Props
 	private readonly haze: Haze
@@ -95,7 +69,8 @@ export class Land {
 	private readonly order: GPUBuffer
 	private readonly shelves: Float32Array
 	private readonly look: Float32Array
-	private readonly last = new Last()
+	// Whether the pool in the middle of the authored shore may be in the picture.
+	pool = false
 	private readonly eye = {x: 0, z: 0}
 	private readonly warmed = {x: Infinity, z: Infinity}
 
@@ -144,42 +119,33 @@ export class Land {
 
 	// Asks for what this picture needs. The last whole picture stays until all of it is here; the game never waits.
 	step(x: number, z: number, journey: Journey) {
-		const jumped = Math.abs(x - this.eye.x) + Math.abs(z - this.eye.z) > FIELD
 		this.eye.x = x
 		this.eye.z = z
 		journey.frame.look.set(this.look)
-		if (this.last.is(journey, this.eye)) {
-			this.guide.step(journey, this.eye, Function.constVoid)
-			return true
-		}
 		const sees = seesFrom(x, z, journey.frame.viewProj)
 		const travels = this.travels(x, z)
-		this.pieces.begin({jumped})
+		this.pieces.begin()
 		if (travels) this.pieces.turnsAround()
 		this.survey.begin(x, z)
+		this.pool = this.cove && sees(0, 0, 29)
 		this.guide.step(journey, this.eye, (site, d, options) => {
 			const a = Math.floor(site.x / FIELD)
 			const b = Math.floor(site.z / FIELD)
-			if (travels) this.pieces.ask(a, b, 0, this.pieces.rear)
+			if (travels) this.pieces.hold(a, b, 0)
 			const near = d < 77
-			if (!near && !sees(site.x, site.z, 70 + d * TURN)) return
-			const seen = near || (d < 470 && sees(site.x, site.z, 34))
-			this.survey.show(
-				a,
-				b,
-				{band: -1, lit: options.lit ? 1 : 0, near: near ? 1 : 0},
-				seen ? this.pieces.needed : this.pieces.ahead
-			)
+			if (near || (d < 470 && sees(site.x, site.z, 34))) {
+				this.survey.show(a, b, {band: -1, lit: options.lit ? 1 : 0, near: near ? 1 : 0})
+			}
 		})
 		this.engine.meter.mark(Step.Props)
-		this.survey.tiles(sees, {travels})
+		this.survey.tiles(sees)
+		if (travels) this.survey.reserve()
 		this.engine.meter.mark(Step.Terrain)
-		this.survey.props(sees, {travels})
+		this.survey.props(sees)
 		this.survey.end()
 		this.pieces.settle()
 		// The workers go on baking what lies ahead and behind; only what this picture draws holds it back.
-		if (!this.pieces.needed.empty) return false
-		this.last.keep(journey)
+		if (this.pieces.waits) return false
 		this.grass.grow(this.survey.terrain, journey.frame.viewProj, this.eye)
 		this.crowns.stand(this.survey.meadow)
 		this.engine.meter.mark(Step.Terrain)
@@ -223,16 +189,17 @@ export class Land {
 		this.count()
 		pass.setPipeline(programs.seed)
 		this.props.seed(pass)
+		// What stands on the ground hides much of it.
+		pass.setPipeline(programs.solid)
+		this.props.draw(pass, 'solid')
 		pass.setPipeline(programs.earth)
 		this.tiles(pass, this.survey.terrain)
 		pass.setPipeline(programs.river)
 		for (const tile of this.survey.rivers) {
 			pass.setVertexBuffer(0, tile.buffer, 0, VERTICES)
 			pass.setIndexBuffer(tile.buffer, 'uint16', VERTICES)
-			pass.drawIndexed(tile.waterCount)
+			pass.drawIndexed(tile.mesh.waterCount)
 		}
-		pass.setPipeline(programs.solid)
-		this.props.draw(pass, 'solid')
 	}
 
 	private count() {

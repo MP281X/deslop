@@ -23,25 +23,26 @@ export const synthesize = Effect.fn('Brushwork.synthesize')((plate: ArrayBuffer 
 	})
 )
 
-export function uploadGrain(device: GPUDevice, noise: Levels[number]) {
-	const texture = device.createTexture({
-		format: 'rgba8unorm',
-		label: Held.Atlas,
-		size: [512, 512],
-		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
-	})
-	device.queue.writeTexture({texture}, noise, {bytesPerRow: 2048}, [512, 512])
-	return texture
-}
+export type Plate = {readonly format: GPUTextureFormat; readonly height: number; readonly width: number}
 
-export function uploadClouds(device: GPUDevice, plate: ArrayBuffer) {
+// A plate of numbers and its smaller levels.
+export function uploadLevels(
+	device: GPUDevice,
+	plate: Plate,
+	levels: readonly (ArrayBuffer | Uint8Array<ArrayBuffer>)[]
+) {
 	const texture = device.createTexture({
-		format: 'r8unorm',
+		format: plate.format,
 		label: Held.Atlas,
-		size: [4096, 652],
+		mipLevelCount: levels.length,
+		size: [plate.width, plate.height],
 		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
 	})
-	device.queue.writeTexture({texture}, plate, {bytesPerRow: 4096}, [4096, 652])
+	Array.forEach(levels, (pixels, mipLevel) => {
+		const height = plate.height / 2 ** mipLevel
+		const size = [plate.width / 2 ** mipLevel, height]
+		device.queue.writeTexture({mipLevel, texture}, pixels, {bytesPerRow: pixels.byteLength / height}, size)
+	})
 	return texture
 }
 
@@ -68,16 +69,5 @@ export const uploadBook = Effect.fn('Brushwork.uploadBook')(function* (device: G
 	const [levels, strokes] = yield* Effect.all([synthesize(bytes), uploadPlate(device, plate)], {
 		concurrency: 'unbounded'
 	})
-	const nib = device.createTexture({
-		format: 'rg8unorm',
-		label: Held.Atlas,
-		mipLevelCount: levels.length,
-		size: [1024, 1024],
-		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
-	})
-	Array.forEach(levels, (pixels, mipLevel) => {
-		const width = 1024 / 2 ** mipLevel
-		device.queue.writeTexture({mipLevel, texture: nib}, pixels, {bytesPerRow: width * 2}, [width, width])
-	})
-	return {nib, strokes}
+	return {nib: uploadLevels(device, {format: 'rg8unorm', height: 1024, width: 1024}, levels), strokes}
 })

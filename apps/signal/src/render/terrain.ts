@@ -25,7 +25,7 @@ export const VERTICES = GRID * PLOT * 4
 export const TERRAIN_COUNT = CELLS * CELLS * 6
 export const TILE_BYTES = VERTICES + 2 * TERRAIN_COUNT
 
-export type PlotRequest = {readonly key: number; readonly step: number; readonly x: number; readonly z: number}
+export type PlotRequest = {readonly step: number; readonly x: number; readonly z: number}
 export function triangleOrder() {
 	const crownStart = TERRAIN_COUNT + 72
 	const crownCount = 12 * 12 * 6
@@ -209,7 +209,7 @@ class Ground {
 
 // A triangle stays dry only when every corner stays dry at both resolutions.
 export function bake(country: Country, indices: Uint16Array, request: PlotRequest, bounds: readonly Extent[]) {
-	if (request.step === 0) return {key: request.key, props: stageField(country, request.x, request.z, bounds)}
+	if (request.step === 0) return {props: stageField(country, request.x, request.z, bounds)}
 	const bytes = new ArrayBuffer(TILE_BYTES)
 	const values = new Float32Array(bytes, 0, GRID * PLOT)
 	const surface = new Ground(country, request.x, request.z, request.step).rise(values)
@@ -261,7 +261,6 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 		bytes,
 		crowns: Float32Array.from(Array.flatten(surface.crowns)),
 		foam: Array.flatten(surface.foam),
-		key: request.key,
 		roots: roots.subarray(0, grass.n),
 		waterCount: state.count
 	}

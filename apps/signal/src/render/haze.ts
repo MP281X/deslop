@@ -34,7 +34,7 @@ export class Haze {
 	gather(tiles: readonly Tile[]) {
 		const at = {n: 0}
 		for (const tile of tiles) {
-			const room = Array.take(tile.foam, this.foam.length - at.n)
+			const room = Array.take(tile.mesh.foam, this.foam.length - at.n)
 			this.foam.set(room, at.n)
 			at.n += room.length
 		}

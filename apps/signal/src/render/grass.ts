@@ -29,7 +29,7 @@ export class Grass {
 		this.n = 0
 		for (const tile of tiles) {
 			tile.first = this.n
-			if (tile.distance < MEADOW) this.clip(tile.roots, view, eye)
+			if (tile.distance < MEADOW) this.clip(tile.mesh.roots, view, eye)
 			tile.count = this.n - tile.first
 		}
 		if (this.n > 0) this.queue.writeBuffer(this.buffer, 0, this.ids, 0, this.n)
@@ -93,7 +93,7 @@ export class Crowns {
 	stand(tiles: readonly Tile[]) {
 		if (tiles.length === this.tiles.length && Array.every(tiles, (tile, i) => this.tiles[i] === tile)) return
 		this.tiles = Array.copy(tiles)
-		const words = Number.sumAll(Array.map(tiles, tile => tile.crowns.length))
+		const words = Number.sumAll(Array.map(tiles, tile => tile.mesh.crowns.length))
 		if (words > this.data.length) {
 			this.data = new Float32Array(2 ** Math.ceil(Math.log2(words)))
 			this.buffer.destroy()
@@ -101,8 +101,8 @@ export class Crowns {
 		}
 		this.total = 0
 		for (const tile of tiles) {
-			this.data.set(tile.crowns, this.total * STRIDE)
-			this.total += tile.crowns.length / STRIDE
+			this.data.set(tile.mesh.crowns, this.total * STRIDE)
+			this.total += tile.mesh.crowns.length / STRIDE
 		}
 		if (words > 0) this.device.queue.writeBuffer(this.buffer, 0, this.data, 0, words)
 	}

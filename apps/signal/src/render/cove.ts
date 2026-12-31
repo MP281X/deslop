@@ -58,13 +58,11 @@ export class Cove {
 	solids(pass: GPURenderPassEncoder, programs: Programs) {
 		draw(pass, programs.rockSeed, this.rock)
 		draw(pass, programs.poolSeed, this.rock, this.shore)
+		// The plants hide much of the rock, and nothing behind them is then painted.
+		draw(pass, programs.card, this.cards)
 		draw(pass, programs.rock, this.rock)
 		draw(pass, programs.pool, this.rock, this.shore)
 		draw(pass, programs.falls, this.falls)
-	}
-
-	plants(pass: GPURenderPassEncoder, programs: Programs) {
-		draw(pass, programs.card, this.cards)
 	}
 
 	lines(pass: GPURenderPassEncoder, programs: Programs) {

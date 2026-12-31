@@ -1,7 +1,7 @@
 // What of the land one picture needs: which tiles at which size, which fields of props and sites. Near to far.
 import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
-import type {Pieces, Queue, Tile} from './pieces.ts'
+import type {Pieces, Tile} from './pieces.ts'
 import type {Staging} from './props.ts'
 import {CELLS, MEADOW, ROOT, SIDE} from './terrain.ts'
 
@@ -21,27 +21,21 @@ const RANGE = Math.ceil((HORIZON + 8) / (SIDE * ROOT))
 
 const byDistance = Order.mapInput(Number.Order, (tile: Tile) => tile.distance)
 
-// Two-level grid, traversed in near-to-far blocks. Reject a block
-// before looking at any of its nine fields, regardless of occupancy.
-function offsets(side: number) {
-	const half = Math.floor(side / 2)
-	return pipe(
-		Array.range(0, Number.decrement(side * side)),
-		Array.map(k => ({da: (k % side) - half, db: Math.floor(k / side) - half})),
-		Array.sortWith(one => one.da * one.da + one.db * one.db, Number.Order)
-	)
-}
-const BLOCKS = offsets(7)
-const NINE = offsets(3)
+// The fields around him, near to far.
+const AROUND = pipe(
+	Array.range(0, Number.decrement(17 * 17)),
+	Array.map(k => ({da: (k % 17) - 8, db: Math.floor(k / 17) - 8})),
+	Array.sortWith(one => one.da * one.da + one.db * one.db, Number.Order)
+)
 
 export type Sees = (x: number, z: number, r: number) => boolean
 // One way down the tree of tiles.
 type Walk = {
 	// Whether the authored shore covers the middle.
 	readonly cove: boolean
+	// At the coarser of two sizes, before the finer is left.
+	readonly eases: (x: number, z: number, step: number) => void
 	readonly leaf: (x: number, z: number, step: number, d: number) => void
-	// Where the parent of a cut waits.
-	readonly queue: Queue
 	readonly sees: Sees
 }
 export type Shown = {readonly band: number; readonly lit: number; readonly near: number}
@@ -119,45 +113,36 @@ export class Survey {
 		return larger(Math.abs(x + size / 2 - this.x), Math.abs(z + size / 2 - this.z)) - size / 2
 	}
 
-	tiles(sees: Sees, options: {readonly travels: boolean}) {
+	tiles(sees: Sees) {
 		this.roots({
 			cove: this.cove,
+			eases: Function.constVoid,
 			leaf: (x, z, step, d) => {
 				this.draw(x, z, step, {d, sees})
 			},
-			queue: this.pieces.ahead,
 			sees
 		})
-		if (options.travels) {
-			this.roots({
-				cove: this.cove,
-				leaf: (x, z, step, d) => {
-					this.finer(x, z, step, {d, queue: this.pieces.rear})
-					this.pieces.ask(x, z, step, this.pieces.rear)
-				},
-				queue: this.pieces.rear,
-				sees: Function.constTrue
-			})
-			this.changeover()
-		}
 		this.terrain = Array.sort(this.drawn, byDistance)
 	}
 
-	// The authored shore replaces four fine cells. Preheat the other
-	// subdivision of their parents on either side of the changeover.
-	private changeover() {
-		if (Math.abs(larger(Math.abs(this.x), Math.abs(this.z)) - COVE) >= 14) return
-		const other: Walk = {
-			cove: !this.cove,
-			leaf: (x, z, step) => {
-				this.pieces.ask(x, z, step, this.pieces.rear)
-			},
-			queue: this.pieces.rear,
-			sees: Function.constTrue
+	// All that the next turn or step may ask for, with both sizes wherever one gives way to the other.
+	reserve() {
+		const hold = this.pieces.hold.bind(this.pieces)
+		const edge = Math.abs(larger(Math.abs(this.x), Math.abs(this.z)) - COVE) < 14
+		for (const cove of edge ? [true, false] : [this.cove]) {
+			this.roots({
+				cove,
+				eases: hold,
+				leaf: (x, z, step, d) => {
+					if (step > 1 && d < step * SIDE * 1.65 + 6) eachQuarter(x, z, step, hold)
+					hold(x, z, step)
+				},
+				sees: Function.constTrue
+			})
 		}
-		for (const a of [-CELLS * ROOT, 0]) {
-			for (const b of [-CELLS * ROOT, 0]) this.walk(a, b, ROOT, other)
-		}
+		this.around((a, b, d) => {
+			if (d <= PROPS) this.pieces.hold(a, b, 0)
+		})
 	}
 
 	private roots(walk: Walk) {
@@ -181,7 +166,7 @@ export class Survey {
 			walk.leaf(x, z, step, d)
 			return
 		} else if (d > size * 1.65 - 6) {
-			this.pieces.ask(x, z, step, walk.queue)
+			walk.eases(x, z, step)
 		}
 		eachQuarter(x, z, step, (u, v, half) => {
 			this.walk(u, v, half, walk)
@@ -196,72 +181,46 @@ export class Survey {
 		return true
 	}
 
-	// Ask for all four children before crossing the boundary to them.
-	private finer(x: number, z: number, step: number, options: {readonly d: number; readonly queue: Queue}) {
-		if (step === 1 || options.d >= step * SIDE * 1.65 + 6) return
-		eachQuarter(x, z, step, (u, v, half) => {
-			this.pieces.ask(u, v, half, options.queue)
-		})
-	}
-
 	private draw(x: number, z: number, step: number, options: {readonly d: number; readonly sees: Sees}) {
 		const size = step * SIDE
 		const d: number = options.d
 		const seen = d <= HORIZON && options.sees(x * PITCH + size / 2, z * PITCH + size / 2, size * 0.72)
-		this.finer(x, z, step, {d, queue: this.pieces.ahead})
-		const tile = Option.getOrUndefined(
-			this.pieces.ask(x, z, step, seen || d < 48 ? this.pieces.needed : this.pieces.ahead).tile
-		)
+		if (!seen) this.culled += 1
+		if (!seen && d >= 48) return
+		const tile = Option.getOrUndefined(this.pieces.need(x, z, step).tile)
 		if (Predicate.isUndefined(tile)) return
 		if (d < 48) this.shade[this.shade.length] = tile
-		if (!seen) {
-			this.culled += 1
-			return
-		}
+		if (!seen) return
 		tile.distance = d
 		tile.corners = cornersAt(d)
 		this.drawn[this.drawn.length] = tile
-		if (tile.waterCount > 0) this.rivers[this.rivers.length] = tile
+		if (tile.mesh.waterCount > 0) this.rivers[this.rivers.length] = tile
 		if (d < MEADOW) this.meadow[this.meadow.length] = tile
 	}
 
-	props(sees: Sees, options: {readonly travels: boolean}) {
+	private around(visit: (a: number, b: number, d: number) => void) {
 		const u = Math.floor(this.x / FIELD)
 		const v = Math.floor(this.z / FIELD)
-		for (const block of BLOCKS) {
-			const a = u + block.da * 3
-			const b = v + block.db * 3
-			if (
-				this.distance(Number.decrement(a) * FIELD, Number.decrement(b) * FIELD, FIELD * 3) < 52 ||
-				sees(a * FIELD + 20, b * FIELD + 20, 244)
-			) {
-				for (const one of NINE) this.field(a + one.da, b + one.db, sees)
-			}
+		for (const one of AROUND) {
+			const a = u + one.da
+			const b = v + one.db
+			visit(a, b, this.distance(a * FIELD, b * FIELD, FIELD))
 		}
-		if (!options.travels) return
-		forRange(u - 8, u + 9, a =>
-			forRange(v - 8, v + 9, b => {
-				if (this.distance(a * FIELD, b * FIELD, FIELD) <= PROPS) this.pieces.ask(a, b, 0, this.pieces.rear)
-			})
-		)
 	}
 
-	private field(a: number, b: number, sees: Sees) {
-		const d = this.distance(a * FIELD, b * FIELD, FIELD)
-		const near = d < 52
-		if (d > PROPS || (!near && !sees(a * FIELD + 20, b * FIELD + 20, 72 + d * TURN))) return
-		const seen = near || (d <= 280 && this.inReach(a, b) && sees(a * FIELD + 20, b * FIELD + 20, 38))
-		this.show(a, b, {band: innerBand(d), lit: 1, near: near ? 1 : 0}, seen ? this.pieces.needed : this.pieces.ahead)
-	}
-
-	private inReach(a: number, b: number) {
-		return a >= Math.floor(this.x / FIELD) - 7 && b >= Math.floor(this.z / FIELD) - 7
+	props(sees: Sees) {
+		this.around((a, b, d) => {
+			const near = d < 52
+			if (near || (d <= 280 && sees(a * FIELD + 20, b * FIELD + 20, 38))) {
+				this.show(a, b, {band: innerBand(d), lit: 1, near: near ? 1 : 0})
+			}
+		})
 	}
 
 	// A field in its band, or under 0 the site that stands in it.
-	show(a: number, b: number, shown: Shown, queue: Queue) {
-		const baked = Option.getOrUndefined(this.pieces.ask(a, b, 0, queue).baked)
-		if (queue !== this.pieces.needed || Predicate.isUndefined(baked) || !Predicate.hasProperty(baked, 'props')) return
+	show(a: number, b: number, shown: Shown) {
+		const baked = Option.getOrUndefined(this.pieces.need(a, b, 0).baked)
+		if (Predicate.isUndefined(baked) || !Predicate.hasProperty(baked, 'props')) return
 		const last = this.fields[this.count]
 		if (last?.props !== baked.props || last.band !== shown.band || last.near !== shown.near || last.lit !== shown.lit) {
 			this.fields[this.count] = {...shown, props: baked.props}

@@ -2,7 +2,7 @@
 // from that the paint and the ink.
 import {Effect, Fiber, MutableRef, Number, Option, pipe} from 'effect'
 
-import {synthesize, uploadGrain} from './brushwork.ts'
+import {synthesize, uploadLevels} from './brushwork.ts'
 import {createCast} from './cast.ts'
 import type {CastRenderer} from './cast.ts'
 import {ChipClock} from './chip-clock.ts'
@@ -18,7 +18,6 @@ import type {Timer} from './meter.ts'
 import {drawPool} from './paper.ts'
 import type {Page, Paper} from './paper.ts'
 import {Passes} from './passes.ts'
-import {clipPool, poolBounds} from './pool.ts'
 import type {Scenery} from './scenery.ts'
 import {Sunlight} from './sunlight.ts'
 import type {Look} from './sunlight.ts'
@@ -166,7 +165,7 @@ export class Engine {
 			size: this.words.byteLength,
 			usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
 		})
-		this.sunlight = new Sunlight(device, this.shadowLayout)
+		this.sunlight = new Sunlight(device)
 		this.tear = new Tear(device)
 		const linear: GPUSamplerDescriptor = {magFilter: 'linear', minFilter: 'linear'}
 		const frame = {binding: 0, resource: {buffer: this.frameBuffer}}
@@ -214,14 +213,20 @@ export class Engine {
 		const painted = (paint.style ?? 1) > 0
 		const passes = new Passes(this.device, this.meter, this.clock)
 		this.meter.mark(Step.Encode)
-		this.sunlight.aim(this.frame, look, hourOf(options.sky))
+		this.sunlight.aim(this.frame, look.eye, {cove: scenery.cove, hour: hourOf(options.sky)})
 		this.tell(paint, look, {page, time})
 		this.pose(passes, look)
 		this.tread(scenery.heels, time)
 		this.device.queue.writeBuffer(this.frameBuffer, 0, this.words)
-		this.sunlight.shadeLand(passes, scenery, look, {frame: this.frame, words: this.words})
-		this.sunlight.shadeCast(passes, this.cast, this.eyeGroup)
-		if (scenery.cove && painted) this.reflect(passes, page, scenery, time)
+		scenery.begin(page)
+		this.sunlight.shade(passes, this.eyeGroup, {cast: this.cast, scenery})
+		if (scenery.pool && painted) {
+			drawPool(passes, page, pass => {
+				pass.setBindGroup(0, this.poolGroup)
+				this.cast.mirror(pass)
+				scenery.echo(pass)
+			})
+		}
 		scenery.draw(passes, page, this.cast)
 		this.print(passes, page, scenery.paper, {glass: picture.glass, painted})
 		passes.submit()
@@ -291,17 +296,6 @@ export class Engine {
 		indexContacts(this.masks, this.frame.feet, feet, heels, time)
 	}
 
-	private reflect(passes: Passes, page: Page, scenery: Scenery, time: number) {
-		Option.map(poolBounds(this.frame.viewProj, scenery.heels, time), bounds => {
-			drawPool(passes, page, pass => {
-				clipPool(pass, page.pool, bounds)
-				pass.setBindGroup(0, this.poolGroup)
-				this.cast.mirror(pass)
-				scenery.echo(pass)
-			})
-		})
-	}
-
 	private print(
 		passes: Passes,
 		page: Page,
@@ -339,7 +333,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	)
 	const meter = new Meter(device, options.watch)
 	const layouts = layoutsOf(device)
-	const [noise] = yield* Fiber.join(grain)
+	const noise = yield* Fiber.join(grain)
 	timed('device', asked)
 	const compiled = performance.now()
 	const ready = MutableRef.make(0)
@@ -357,5 +351,12 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 	options.onCompile?.('figures', FIGURE_PROGRAMS, compiled, performance.now() - compiled)
 	timed('firstPrograms', compiled)
-	return new Engine({...opened, cast, grain: uploadGrain(device, noise), layouts, meter, options})
+	return new Engine({
+		...opened,
+		cast,
+		grain: uploadLevels(device, {format: 'rgba8unorm', height: 512, width: 512}, noise),
+		layouts,
+		meter,
+		options
+	})
 })
