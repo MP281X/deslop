@@ -47,7 +47,7 @@ const APP_UI_IMPORTS = {
 
 // An RPC named for a change it makes, such as `notes.remove` or `ai-proxy.setKey`.
 const CHANGES = matches(
-	/^[a-z-]+\.(?:act|add|cancel|capture|clear|create|delete|dismiss|edit|end|expose|import|record|register|remove|rename|repair|restart|retry|revoke|run|save|send|set|stop|update|withdraw|write)(?:[A-Z]\w*)?$/u
+	/^[a-z-]+\.(?:(?:record|run)|(?:act|add|archive|cancel|capture|clear|create|delete|dismiss|edit|end|expose|import|mark|move|pin|register|remove|rename|repair|restart|retry|revoke|save|send|set|share|stop|update|withdraw|write)(?:[A-Z]\w*)?)$/u
 )
 
 export const LOCAL = {
@@ -177,12 +177,12 @@ export const LOCAL = {
 	]),
 	'local-cause': rule([
 		{
-			// Where a client and its server share an error; one a client raises for itself never crosses.
+			// A contract may reach an RPC in another module. Only the server keeps its diagnostics.
 			files: /\/(?:contract|shared\/[a-z-]+)\.ts$/u,
 			message:
 				'Give an error that crosses an RPC its cause with LocalCause from @deslop/runtime/shared/cause: any other schema sends the server’s own diagnostics to the client.',
 			selector:
-				'Program:has(> ImportDeclaration[source.value="effect/rpc"]) CallExpression[callee.callee.object.name="Schema"][callee.callee.property.name="TaggedError"] > ObjectExpression > Property[key.name="cause"] > .value:not([name="LocalCause"])'
+				'CallExpression[callee.callee.object.name="Schema"][callee.callee.property.name="TaggedError"] > ObjectExpression > Property[key.name="cause"] > .value:not([name="LocalCause"])'
 		}
 	]),
 	'mcp-view-primitives': mcpViewPrimitives,

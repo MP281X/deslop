@@ -15,7 +15,7 @@ export const read = Rpc.make('notes.read', {error: NoteError})
 import {Schema} from 'effect'
 
 export class MediaError extends Schema.TaggedError<MediaError>()('MediaError', {
-	cause: Schema.OptionFromOptional(Schema.Defect())
+	cause: Schema.OptionFromOptional(Schema.Defect()) // reported
 }) {}
 // file: apps/signal/src/lobby/client.ts
 import {Schema} from 'effect'

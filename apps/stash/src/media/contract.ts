@@ -1,9 +1,10 @@
 import {Effect, Schema, pipe} from 'effect'
 
+import {LocalCause} from '@deslop/runtime/shared/cause'
 import {DurationFromSeconds} from '@deslop/runtime/shared/time'
 
 export class MediaError extends Schema.TaggedError<MediaError, {readonly brand: unique symbol}>()('MediaError', {
-	cause: Schema.OptionFromOptional(Schema.Defect()).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	cause: LocalCause,
 	message: Schema.String,
 	// Refused: Gateway refused the person's request, so every later request would be refused too.
 	reason: Schema.OptionFromOptional(Schema.Literal('Refused')).pipe(Schema.withConstructorDefault(Effect.succeedNone))

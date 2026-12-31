@@ -12,19 +12,14 @@ const OPENING_FRAMES = 30
 const INPUTS = ['keydown', 'pointerdown', 'touchstart', 'wheel'] as const
 const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', 'Tab', ' ', 'j', 'k'] as const
 
-const ROW = ':scope > [data-row-link]'
+const OPENED = ':scope > [data-row-link][aria-current]'
 
-function underEdge(list: HTMLElement, row: Element) {
-	return row.getBoundingClientRect().top - list.getBoundingClientRect().top
-}
-
-// The first row in sight of a list scrolled down, and how far under its edge it stands.
+// Hit the leading gutter just below the edge, without measuring every earlier row on each scroll.
 function topRow(list: HTMLElement) {
-	return pipe(
-		Array.fromIterable(list.querySelectorAll(ROW)),
-		Array.findFirst(row => list.scrollTop > 0 && underEdge(list, row) + row.clientHeight > 1),
-		Option.map(row => ({at: row, under: underEdge(list, row)}))
-	)
+	if (list.scrollTop <= 0) return Option.none()
+	const box = list.getBoundingClientRect()
+	const at = list.ownerDocument.elementFromPoint(box.left + 4, box.top + 2)?.closest('[data-row-link]')
+	return at?.parentElement === list ? Option.some({at, under: at.getBoundingClientRect().top - box.top}) : Option.none()
 }
 
 // On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, remembers each scroll, and keeps its top row where it stood while the list takes a new width.
@@ -55,31 +50,23 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			opening.on = waits || (opening.left < top && frames > 0)
 			opening.frame = requestAnimationFrame(() => open(waits ? frames : Number.decrement(frames)))
 		}
-		// Drawn under what covers its page, such as a chapter opened from a search, it scrolls only once it shows.
-		const shown = new ResizeObserver(() => {
-			if (!node.checkVisibility()) return
-			shown.disconnect()
-			open(OPENING_FRAMES)
-		})
-		shown.observe(node)
 		// `left` is where a new width left the list, which is nobody's scroll.
-		const seat = {
-			left: 0,
-			opened: node.querySelector(`${ROW}[aria-current]`),
-			row: topRow(node),
-			width: node.clientWidth
-		}
+		const seat = {left: 0, opened: node.querySelector(OPENED), row: topRow(node), width: node.clientWidth}
 		const resized = new ResizeObserver(() => {
+			// A list drawn under another page opens only once it shows.
+			if (opening.frame === 0 && opening.on && node.checkVisibility()) open(OPENING_FRAMES)
 			// Hidden, it keeps the width it had.
 			if (node.clientWidth === 0 || node.clientWidth === seat.width) return
 			seat.width = node.clientWidth
 			pipe(
 				seat.row,
 				Option.filter(row => row.at.isConnected),
-				Option.map(row => node.scrollBy(0, underEdge(node, row.at) - row.under))
+				Option.map(row =>
+					node.scrollBy(0, row.at.getBoundingClientRect().top - node.getBoundingClientRect().top - row.under)
+				)
 			)
 			// Opening a box narrows its wall, which stands it further down.
-			const opened = node.querySelector(`${ROW}[aria-current]`)
+			const opened = node.querySelector(OPENED)
 			if (opened !== seat.opened) opened?.scrollIntoView({block: 'nearest'})
 			seat.opened = opened
 			seat.left = node.scrollTop
@@ -101,7 +88,6 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		for (const input of INPUTS) document.addEventListener(input, touch, {capture: true, passive: true})
 		return () => {
 			for (const input of INPUTS) document.removeEventListener(input, touch, {capture: true})
-			shown.disconnect()
 			resized.disconnect()
 			cancelAnimationFrame(opening.frame)
 			node.removeEventListener('scroll', scrolled)

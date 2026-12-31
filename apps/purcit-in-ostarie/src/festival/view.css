@@ -669,6 +669,14 @@ section section,
 		}
 		.menu-foot {
 			margin-top: auto;
+			/* Keep the swipe in this scrollport even when every link fits. */
+			&::before {
+				content: '';
+				position: absolute;
+				bottom: -3px;
+				height: 1px;
+				width: 1px;
+			}
 			padding-bottom: 0.35rem;
 		}
 		.menu-dates {

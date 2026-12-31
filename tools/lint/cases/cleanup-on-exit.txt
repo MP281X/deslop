@@ -20,3 +20,5 @@ export const logged = work.pipe(Effect.tapError(error => Effect.logWarning('Fail
 export const noted = work.pipe(Effect.tapError(() => Ref.update(refusing, HashSet.add('host'))))
 export const dropped = work.pipe(Effect.tap(() => Ref.update(inbounds, Record.remove('a'))))
 export const observed = Effect.tapError(fs.remove('/part'), error => Effect.logWarning('Failed', error))
+export const ended = work.pipe(Effect.tapError(error => Effect.andThen(Effect.logWarning('Failed', error), Scope.close(scope, Exit.void)))) // reported
+export const done = work.pipe(Effect.tapError(_error => Scope.close(scope, Exit.void))) // reported

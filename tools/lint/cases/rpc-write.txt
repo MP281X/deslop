@@ -12,3 +12,6 @@ export const running = shell.ask(Client, call => call('activities.running', {}))
 export const settings = shell.ask(Client, call => call('account.settings', {}))
 export const pressed = hero.ask('notes.remove')
 export const searched = shell.ask(Client, call => call('notes.read', {text: 'notes.remove'}))
+export const moved = shell.ask(Client, call => call('notes.move', {})) // reported
+export const count = shell.ask(Client, call => call('notes.recordCount', {}))
+export const history = shell.ask(Client, call => call('jobs.runHistory', {}))

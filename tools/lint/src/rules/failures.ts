@@ -35,7 +35,7 @@ export const cleanupOnExit = rule([
 			'Release with Effect.onError, or with Effect.onExit when success releases too: tapError skips an interrupt and a defect, so what it would let go of stays held.',
 		// Invalidating a session on a particular refusal is not cleanup owed after every exit.
 		selector:
-			'CallExpression[callee.object.name="Effect"][callee.property.name="tapError"] > :function.arguments[params.length=0]:last-child',
+			'CallExpression[callee.object.name="Effect"][callee.property.name="tapError"] > :function.arguments:last-child:not(:has(IfStatement, ConditionalExpression))',
 		when: (handler, context) => Array.some(within(context, handler), part => RELEASE(called(part)))
 	}
 ])
