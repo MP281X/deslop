@@ -65,7 +65,9 @@ export class Yard extends Mason {
 	}
 	stall(at: Mark, facing: Facing, y: number) {
 		this.put('stall', {...at, y}, facing, [2.8, 2.6, 2])
-		this.box(at, facing === Facing.Down ? [1.35, 0.95] : [0.95, 1.35], [y - 0.4, Number.increment(y)], 'counter')
+		const half = facing === Facing.Down ? ([1.35, 0.95] as const) : ([0.95, 1.35] as const)
+		this.box(at, half, [y - 0.4, Number.increment(y)], 'counter')
+		this.box(at, half, [y + 2.05, y + 2.55], 'awning')
 	}
 	// Stones that let the snow slide over: open to the front.
 	shelter(at: Mark, y: number) {

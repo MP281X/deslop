@@ -198,6 +198,7 @@ export const STRUCTURES = {
 		drawn: drawn('block', KIND.arcade, ['arcade']),
 		hook: 'top'
 	},
+	awning: JOINERY,
 	barrels: LOW,
 	bed: LOW,
 	bench: LOW,
