@@ -151,6 +151,13 @@ function singleLine(line: string) {
 	)
 }
 
+// The same palette can arrive as rows of a table or items of a list.
+function palette(lines: readonly string[], fallback: () => Block) {
+	return Option.some<Block>(
+		Option.match(Swatch.all(lines), {onNone: fallback, onSome: colours => Block.Swatches({colours})})
+	)
+}
+
 // The block some lines open with, and the lines after it; none for a rule or an empty line.
 function blockOf(lines: Array.NonEmptyReadonlyArray<string>) {
 	const line = Array.headNonEmpty(lines)
@@ -174,12 +181,7 @@ function blockOf(lines: Array.NonEmptyReadonlyArray<string>) {
 			)
 		)
 		return Tuple.make(
-			Option.some<Block>(
-				Option.match(Swatch.all(Array.map(body, Array.join(' '))), {
-					onNone: () => Block.Table({head, rows: body}),
-					onSome: colours => Block.Swatches({colours})
-				})
-			),
+			palette(Array.map(body, Array.join(' ')), () => Block.Table({head, rows: body})),
 			rest
 		)
 	}
@@ -194,12 +196,7 @@ function blockOf(lines: Array.NonEmptyReadonlyArray<string>) {
 		const [more, rest] = Array.span(later, next => LINE.test(next) || (String.startsWith(next, ' ') && goesOn(next)))
 		const items = ListLine.all([line, ...more])
 		return Tuple.make(
-			Option.some<Block>(
-				Option.match(Swatch.all(Array.map(items, Struct.get('text'))), {
-					onNone: () => Block.List({lines: items}),
-					onSome: colours => Block.Swatches({colours})
-				})
-			),
+			palette(Array.map(items, Struct.get('text')), () => Block.List({lines: items})),
 			rest
 		)
 	}

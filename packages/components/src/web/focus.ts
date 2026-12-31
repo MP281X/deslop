@@ -10,10 +10,6 @@ import {DESTRUCTIVE} from './menu.ts'
 // What the arrows walk: the menu's items.
 const MENU_STOPS = '[data-menu-item]:not(:disabled)'
 
-function stopsOf(menu: HTMLElement) {
-	return Array.fromIterable(menu.querySelectorAll<HTMLElement>(MENU_STOPS))
-}
-
 function menuReturn(menu: HTMLElement) {
 	const origin = menu.parentElement?.querySelector<HTMLElement>('[data-menu-origin]')
 	if (Predicate.isNotNullish(origin)) return origin
@@ -33,18 +29,18 @@ export const NavigateMenu = Mount.makeStream(
 				MutableRef.get(release)()
 				MutableRef.set(release, Function.constVoid)
 			}
-			function trigger() {
-				return Option.orElse(MutableRef.get(returnTo), () => Option.fromUndefinedOr(menuReturn(node)))
+			function leave() {
+				const opener = Option.orElse(MutableRef.get(returnTo), () => Option.fromUndefinedOr(menuReturn(node)))
+				node.hidePopover()
+				Option.map(opener, element => element.focus({preventScroll: true}))
 			}
 			function onKeyDown(event: KeyboardEvent) {
 				// Tab leaves the menu closed, continuing from its trigger.
 				if (event.key === 'Tab') {
-					const opener = trigger()
-					node.hidePopover()
-					Option.map(opener, element => element.focus({preventScroll: true}))
+					leave()
 					return
 				}
-				const items = stopsOf(node)
+				const items = Array.fromIterable(node.querySelectorAll<HTMLElement>(MENU_STOPS))
 				// Arrows wrap at either end; an empty menu has no target and keeps the key.
 				const next = ListNavigation.target(event.key, {
 					at: pipe(
@@ -60,47 +56,40 @@ export const NavigateMenu = Mount.makeStream(
 				items[next]?.focus()
 			}
 			function onClick(event: MouseEvent) {
-				if (!(
+				if (
 					event.target instanceof Element &&
 					node.contains(event.target) &&
 					Predicate.isNotNull(event.target.closest(MENU_STOPS))
-				)) {
-					return
+				) {
+					leave()
 				}
-				const opener = trigger()
-				node.hidePopover()
-				Option.map(opener, element => element.focus({preventScroll: true}))
 			}
 			function onBeforeToggle(event: ToggleEvent) {
+				unhold()
 				if (event.newState !== 'open') {
 					removeEventListener('click', onClick, true)
-					unhold()
 					return
 				}
-				unhold()
 				MutableRef.set(release, HtmlSubscription.holdModal(node))
 				// Handle activation before the host's document listener can disable the chosen item.
 				addEventListener('click', onClick, true)
 				const active: Document['activeElement'] = document.activeElement
-				if (active instanceof HTMLElement && node.parentElement?.contains(active) === true && !node.contains(active)) {
-					MutableRef.set(returnTo, Option.some(active))
-					active.setAttribute('data-menu-origin', '')
-					return
-				}
-				const anchor = Option.fromUndefinedOr(menuReturn(node))
+				const anchor =
+					active instanceof HTMLElement && node.parentElement?.contains(active) === true && !node.contains(active)
+						? Option.some(active)
+						: Option.fromUndefinedOr(menuReturn(node))
 				MutableRef.set(returnTo, anchor)
 				Option.map(anchor, element => element.setAttribute('data-menu-origin', ''))
 			}
 			function onToggle(event: ToggleEvent) {
 				// A menu of choices opens on the one checked, such as the range shown; others on their first item.
 				if (event.newState === 'open') {
-					const items = stopsOf(node)
-					pipe(
-						items,
-						Array.findFirst(item => item.matches('[aria-pressed="true"]')),
-						Option.orElse(() => Array.head(items)),
-						Option.map(item => item.focus())
-					)
+					// One without items holds the keyboard itself, so Tab still closes it.
+					;(
+						node.querySelector<HTMLElement>(`${MENU_STOPS}[aria-pressed="true"]`) ??
+						node.querySelector<HTMLElement>(MENU_STOPS) ??
+						node
+					).focus()
 					return
 				}
 				const anchor = MutableRef.get(returnTo)
@@ -142,7 +131,7 @@ function openedBy() {
 				Option.getOrElse(() => element)
 			)
 		),
-		Option.map(opener => ({opener, page: opener.closest('[data-pane]') ?? document.documentElement}))
+		Option.map(opener => ({opener, page: opener.closest('dialog, [data-pane]') ?? document.documentElement}))
 	)
 }
 
@@ -160,10 +149,12 @@ export const RestoreSheetFocus = Mount.makeStream('RestoreDesignSheetFocus', {ar
 				if (document.activeElement !== document.body && !node.contains(document.activeElement)) return
 				for (const from of Option.toArray(MutableRef.get(asked))) {
 					Option.map(
-						from.opener.isConnected && !from.opener.matches(DESTRUCTIVE)
+						from.opener.isConnected && !from.opener.matches(`:disabled, ${DESTRUCTIVE}`)
 							? Option.some(from.opener)
 							: Option.fromNullishOr(
-									from.page.querySelector<HTMLElement>(`[data-scroll] :is(a[href], button:enabled):not(${DESTRUCTIVE})`)
+									from.page.querySelector<HTMLElement>(
+										`dialog[open] [autofocus], [data-scroll] :is(a[href], button:enabled):not(${DESTRUCTIVE})`
+									)
 								),
 						focusStop
 					)

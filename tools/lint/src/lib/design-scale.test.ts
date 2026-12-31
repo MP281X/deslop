@@ -96,3 +96,17 @@ it('accepts app geometry and token spacing, leaving appearance to components', (
 		[2]
 	)
 })
+
+it('allows only composited transitions and discrete switches', () => {
+	const css = Array.join(
+		[
+			'.row { transition: background-color 80ms ease; }',
+			'.row { transition: 100ms; }',
+			'.row { transition-property: opacity, width; }',
+			'.row { transition: opacity 80ms, transform 100ms cubic-bezier(0, 0, 1, 1); }',
+			'.row { transition: display 300ms allow-discrete; }'
+		],
+		'\n'
+	)
+	assert.deepStrictEqual(Array.map(stylesheetFindings(css), Struct.get('line')), [1, 2, 3])
+})

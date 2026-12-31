@@ -1,0 +1,36 @@
+// file: cleanup.ts
+import {Cache, Effect, Exit, FileSystem, HashSet, RcMap, Record, Ref, Scope} from 'effect'
+
+declare const work: Effect.Effect<void, string>
+declare const scope: Scope.Closeable
+declare const sessions: RcMap.RcMap<string, void>
+declare const pages: Cache.Cache<string, string>
+declare const inbounds: Ref.Ref<Record<string, number>>
+declare const refusing: Ref.Ref<HashSet.HashSet<string>>
+declare const fs: FileSystem.FileSystem
+export const closed = work.pipe(Effect.tapError(() => Scope.close(scope, Exit.void))) // reported
+export const invalidated = work.pipe(Effect.tapError(() => RcMap.invalidate(sessions, 'a'))) // reported
+export const forgotten = Effect.tapError(work, () => Ref.update(inbounds, Record.remove('a'))) // reported
+export const erased = work.pipe(Effect.tapError(() => { return fs.remove('/part') })) // reported
+export const tagged = work.pipe(Effect.tapErrorTag('Gone', () => Cache.invalidate(pages, 'a')))
+export const expired = work.pipe(Effect.tapError(reason => reason === 'Gone' ? Cache.invalidate(pages, 'a') : Effect.void))
+export const failed = work.pipe(Effect.onError(() => Scope.close(scope, Exit.void)))
+export const always = work.pipe(Effect.onExit(() => RcMap.invalidate(sessions, 'a')))
+export const logged = work.pipe(Effect.tapError(error => Effect.logWarning('Failed', error)))
+export const noted = work.pipe(Effect.tapError(() => Ref.update(refusing, HashSet.add('host'))))
+export const dropped = work.pipe(Effect.tap(() => Ref.update(inbounds, Record.remove('a'))))
+export const observed = Effect.tapError(fs.remove('/part'), error => Effect.logWarning('Failed', error))
+export const ended = work.pipe(Effect.tapError(error => Effect.andThen(Effect.logWarning('Failed', error), Scope.close(scope, Exit.void)))) // reported
+export const done = work.pipe(Effect.tapError(_error => Scope.close(scope, Exit.void))) // reported
+const forget = Cache.invalidate(pages, 'a')
+const close = () => Scope.close(scope, Exit.void)
+export const byName = work.pipe(Effect.tapError(close)) // reported
+export const saved = work.pipe(Effect.tapError(() => forget)) // reported
+export const conditionalLog = work.pipe(Effect.tapError(error => Effect.andThen(Effect.logWarning(error ? 'failed' : 'lost'), Scope.close(scope, Exit.void)))) // reported
+export const revoked = work.pipe(Effect.tapError(error => Cache.invalidate(pages, 'a').pipe(Effect.when(() => error === 'Gone'))))
+export const switched = work.pipe(Effect.tapError(error => {switch (error) { case 'Gone': return Cache.invalidate(pages, 'a'); default: return Effect.void }}))
+export const guarded = work.pipe(Effect.tapError(error => { if (error === 'Kept') return Effect.void; return Cache.invalidate(pages, 'a') }))
+export const matched = work.pipe(Effect.tapError(error => Option.match(Option.fromNullable(error), {onNone: () => Effect.void, onSome: () => Cache.invalidate(pages, 'a')})))
+export const called = work.pipe(Effect.tapError(() => close())) // reported
+export const chosen = work.pipe(Effect.tapError(error => Effect.if(error === 'Gone', {onTrue: () => Cache.invalidate(pages, 'a'), onFalse: () => Effect.void})))
+export const short = work.pipe(Effect.tapError(error => error && Cache.invalidate(pages, 'a')))

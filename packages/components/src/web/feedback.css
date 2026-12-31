@@ -118,11 +118,6 @@
 	font-size: 0.8125rem;
 }
 
-/* Loading: bones in the rows' own places, shown only after 150 ms, so the layout never jumps. */
-.ui-bones {
-	animation: ui-delay 0s 150ms backwards;
-}
-
 /* A dialog: a raised surface over a scrim, what it asks and its answers at the foot. */
 .ui-dialog {
 	box-sizing: border-box;
@@ -147,6 +142,7 @@
 
 .ui-dialog > h2 {
 	margin: 0;
+	overflow-wrap: anywhere;
 	font: 600 0.8125rem/1.25rem var(--font);
 }
 
@@ -160,7 +156,8 @@
 /* A toast: what just happened, at the foot of the page, with its OK. */
 .ui-toast {
 	display: flex;
-	align-items: center;
+	/* However many lines it takes, its icon and buttons stand on the first. */
+	align-items: baseline;
 	gap: 8px;
 	position: fixed;
 	bottom: calc(var(--gutter) + env(safe-area-inset-bottom));
@@ -182,11 +179,17 @@
 	flex: 1;
 	min-width: 0;
 	margin: 0;
+	padding-block: 8px;
 	overflow-wrap: anywhere;
 }
 
 .ui-toast > .ui-icon {
+	/* From the baseline to the middle of its capitals. */
+	translate: 0 calc((var(--size) - 1cap) / 2);
 	color: var(--error);
+}
+.ui-toast > .ui-icon-button {
+	align-self: start;
 }
 .ui-toast[data-tone='healthy'] > .ui-icon {
 	color: var(--healthy);

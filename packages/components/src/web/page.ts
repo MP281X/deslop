@@ -4,11 +4,12 @@ import type {Component, Renderer, Router, View} from 'effect/ui'
 import {BrowserHost, BrowserRouter, Html, HtmlHydrate, HtmlServer} from 'effect/ui/html'
 
 import {layerKeyboard} from './keyboard.ts'
+import {layerPictures} from './pictures.ts'
 
 export type WebHost<M = never> = Html.H<M>
 export type WebVocabulary = View.Vocabulary<Html.Elements>
 
-// Shows the component `app` builds from the HTML elements in `root`, with the keys every app shares.
+// Shows the component `app` builds from the HTML elements in `root`, with the keys and pictures every app shares.
 export function mountWeb<Name extends string, Props, Model, Msg, Events, R, V extends View.Elements, RP = never>(
 	app: (
 		elements: WebVocabulary
@@ -16,7 +17,7 @@ export function mountWeb<Name extends string, Props, Model, Msg, Events, R, V ex
 	props: Component.PropsInput<Props, never, RP>,
 	root: HTMLElement
 ) {
-	return Layer.merge(BrowserHost.mount(app(Html.vocabulary), props, root), layerKeyboard(root))
+	return Layer.mergeAll(BrowserHost.mount(app(Html.vocabulary), props, root), layerKeyboard(root), layerPictures(root))
 }
 
 // A page visitors open, such as the public profile, as the server draws it once, to read and print before any script arrives: its markup, and its state as JSON a script element can hold.

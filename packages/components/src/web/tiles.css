@@ -53,7 +53,7 @@
 	animation-delay: 0s, 300ms;
 }
 /* Later while the page itself is on its way, as nothing may slow that down. */
-.ui-bones .ui-tile-wait {
+[data-skeleton] .ui-tile-wait {
 	content-visibility: visible;
 
 	> .ui-spinner {
@@ -153,6 +153,33 @@
 	}
 }
 
+/* Leave room for the badge and mark before fitting whole caption lines. */
+.ui-masonry .ui-tile-cover:has(> .ui-tile-words) {
+	container: caption / size;
+}
+@container caption (height < 8.5rem) {
+	.ui-tile-words > span:not(.ui-icon, .ui-mark) {
+		-webkit-line-clamp: 2;
+	}
+}
+@container caption (height < 7.25rem) {
+	.ui-tile-words > span:not(.ui-icon, .ui-mark) {
+		-webkit-line-clamp: 1;
+	}
+}
+
+/* On a shallow picture keep the title whole before keeping its mark. */
+@container caption (height < 6rem) {
+	.ui-tile-cover:has(> b) > .ui-tile-words > :first-child:not(:only-child) {
+		display: none;
+	}
+}
+@container caption (height < 5rem) {
+	.ui-tile-words > :first-child:not(:only-child) {
+		display: none;
+	}
+}
+
 /* A manga page: `panelPage` says where each slanted panel stands, in shares of the page's width. What stands between them is black in both appearances, as the reader is. */
 .ui-panels {
 	/* Dark in both appearances, as its reader is. */
@@ -184,11 +211,6 @@
 	/* A face is mostly in a cover's upper half. */
 	.ui-tile-cover > img {
 		object-position: 50% 25%;
-	}
-
-	/* Nothing of it before all of it, as the spinner stands there. */
-	.ui-tile-cover > img:not([data-drawn]) {
-		opacity: 0;
 	}
 
 	/* In the middle of what the slants leave of it. */

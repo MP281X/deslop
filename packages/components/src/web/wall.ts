@@ -26,7 +26,7 @@ import type {Html} from 'effect/ui/html'
 import {Answer} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
-import {Button, IconButton, LinkButton} from './controls.ts'
+import {Button, IconButton, LinkButton, Skeleton} from './controls.ts'
 import {BlockLabel, Facts} from './detail.ts'
 import {Question} from './feedback.ts'
 import {compare, endIn} from './hour.ts'
@@ -41,7 +41,8 @@ import {Avatar, Mark} from './status.ts'
 
 import {appMarkOf, failureAlert} from '#src/shared/components.ts'
 import {momentOf, noneOf} from '#src/shared/format.ts'
-import type {Press, Selection} from '#src/shared/model.ts'
+import {Profile} from '#src/shared/model.ts'
+import type {Press} from '#src/shared/model.ts'
 import {WALL_RANGE, WallRange} from '#src/shared/range.ts'
 import {shellProblem} from '#src/shared/shell.ts'
 import {
@@ -75,11 +76,7 @@ export function TileIcon<M>(h: Html.H<M>, mark: TileMark) {
 		Brand: found => Mark(h, Struct.pick(found, ['brand'])),
 		Logo: found => Mark(h, Struct.pick(found, ['source'])),
 		Person: found =>
-			h.span
-				.class('ui-mark')
-				.children(
-					Avatar(h, {initial: String.toUpperCase(String.takeLeft(found.name, 1)), url: Option.some(found.source)})
-				),
+			h.span.class('ui-mark').children(Avatar(h, {initial: Profile.initial(found), url: Option.some(found.source)})),
 		Symbol: found => Mark(h, Struct.pick(found, ['symbol']))
 	})
 }
@@ -244,20 +241,16 @@ function pressAct<M>(button: ReturnType<typeof Button<M>>, act: TileAct, tile: T
 		.key(act.id)
 }
 
+type WallView = {
+	readonly app: string
+	// Whether what is shown was opened, or is only the first of the list.
+	readonly chosen: boolean
+	readonly screen: WallScreenOptions
+	readonly wall: Wall
+}
+
 // The rows of a list, each a link to its tile opened.
-function links<M>(
-	h: Html.H<M>,
-	tiles: readonly Tile[],
-	options: {
-		readonly app: string
-		// Whether what is shown was opened, or is only the first of the list.
-		readonly chosen: boolean
-		readonly open: Selection['select']
-		readonly screen: WallScreenOptions
-		readonly shown: Option.Option<Tile>
-		readonly wall: Wall
-	}
-) {
+function links<M>(h: Html.H<M>, tiles: readonly Tile[], options: WallView, shown: Option.Option<Tile>) {
 	const days = Option.match(options.wall.squares, {
 		onNone: Function.constant(0),
 		onSome: squares => Squares.days(squares)
@@ -277,12 +270,12 @@ function links<M>(
 		})
 		// Its buttons lie on the row, as a link holds none.
 		return [
-			options
-				.open(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.screen.range))), ROW_OPEN, tile.id)
+			options.screen.selection
+				.select(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.screen.range))), ROW_OPEN, tile.id)
 				.key(tile.id)
 				.class('ui-row')
 				.attrs({
-					'aria-current': options.chosen && Option.contains(options.shown, tile) ? 'true' : undefined,
+					'aria-current': options.chosen && Option.contains(shown, tile) ? 'true' : undefined,
 					'aria-label': row.label,
 					'data-apart': pipe(
 						Array.get(tiles, Number.decrement(at)),
@@ -294,7 +287,7 @@ function links<M>(
 					'data-dimmed': tile.dimmed ? '' : undefined,
 					'data-past': Option.isSome(tile.past) ? '' : undefined,
 					'data-row-link': '',
-					'data-shown': !options.chosen && Option.contains(options.shown, tile) ? '' : undefined,
+					'data-shown': !options.chosen && Option.contains(shown, tile) ? '' : undefined,
 					'data-wide': firstWide ? '' : undefined
 				})
 				.style({
@@ -399,10 +392,24 @@ function peakText(peak: string) {
 	return `peak ${peak}`
 }
 
-// When a chart's peak hour or day stood, in this device's clock.
-function peakWhen(hours: readonly Hour[], options: {readonly days: boolean}) {
-	return Option.flatMap(Hour.peakOf(hours), hour =>
-		Option.flatMap(Hour.end(hours), now => Hour.when(hour, {days: options.days, now}))
+// The highest of a chart's hours or days and when that stood, in this device's clock: as the tile `counted` it, else as the hour says, unless it is `shown` already.
+function peakSaid(
+	counted: Tile['counted'],
+	hours: readonly Hour[],
+	options: {readonly days: boolean; readonly shown?: string}
+) {
+	return pipe(
+		counted,
+		Option.flatMap(Struct.get('peak')),
+		Option.match({
+			onNone: () => Hour.peakText(hours, {...options, prefix: 'peak '}),
+			onSome: peak => {
+				const when = Option.flatMap(Hour.peakOf(hours), hour =>
+					Option.flatMap(Hour.end(hours), now => Hour.when(hour, {days: options.days, now}))
+				)
+				return Option.some(Array.join([peakText(peak), ...Option.toArray(when)], ' · '))
+			}
+		})
 	)
 }
 
@@ -478,31 +485,15 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 				marks: labelsOf(tile.hours),
 				steps: daySteps(tile.hours),
 				to: 'Now',
-				trailing: pipe(
-					tile.counted,
-					Option.flatMap(Struct.get('peak')),
-					Option.match({
-						onNone: () => Hour.peakText(tile.hours, {days: false, prefix: 'peak '}),
-						onSome: peak =>
-							Option.some(Array.join([peakText(peak), ...Option.toArray(peakWhen(tile.hours, {days: false}))], ' · '))
-					}),
-					Option.getOrUndefined
-				)
+				trailing: Option.getOrUndefined(peakSaid(tile.counted, tile.hours, {days: false}))
 			}),
 		// A day with anything in it stands over one with nothing, however little.
 		...Array.map(tile.measures, measure => {
 			const days = Option.isSome(measure.from)
-			const peak = Option.match(
-				pipe(
-					tile.counted,
-					Option.filter(() => Tile.counts(tile, measure)),
-					Option.flatMap(Struct.get('peak'))
-				),
-				{
-					onNone: () => Hour.peakText(measure.hours, {days, prefix: 'peak ', shown: measure.figure}),
-					onSome: found =>
-						Option.some(Array.join([peakText(found), ...Option.toArray(peakWhen(measure.hours, {days}))], ' · '))
-				}
+			const peak = peakSaid(
+				Option.filter(tile.counted, () => Tile.counts(tile, measure)),
+				measure.hours,
+				{days, shown: measure.figure}
 			)
 			return chart(h, {
 				from: Option.getOrElse(measure.from, Function.constant('24 h ago')),
@@ -540,17 +531,8 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 }
 
 // A tile opened beside the list, or over it on a phone. One that holds others opens into a list of them, and each of those leads back to it.
-function openedTile<M>(
-	h: Html.H<M>,
-	tile: Tile,
-	options: {
-		readonly app: string
-		readonly chosen: boolean
-		readonly held: readonly Tile[]
-		readonly screen: WallScreenOptions
-		readonly wall: Wall
-	}
-) {
+function openedTile<M>(h: Html.H<M>, tile: Tile, options: WallView) {
+	const held = Wall.held(options.wall, tile.id)
 	const section = Opened(h, {
 		chosen: options.chosen,
 		href: addressOf(Option.some(tile.id), options.screen.range),
@@ -589,21 +571,8 @@ function openedTile<M>(
 				),
 				...Option.toArray(Option.map(tile.cause, cause => h.small.children(cause)))
 			),
-		...(Array.isReadonlyArrayNonEmpty(options.held)
-			? [
-					h.div
-						.class('ui-opened-held ui-rows')
-						.children(
-							...links(h, options.held, {
-								app: options.app,
-								chosen: false,
-								open: options.screen.selection.select,
-								screen: options.screen,
-								shown: Option.none(),
-								wall: options.wall
-							})
-						)
-				]
+		...(Array.isReadonlyArrayNonEmpty(held)
+			? [h.div.class('ui-opened-held ui-rows').children(...links(h, held, options, Option.none()))]
 			: openedParts(h, tile, options.screen))
 	)
 }
@@ -666,42 +635,44 @@ export function WallCard<M>(h: Html.H<M>, options: {readonly app: string; readon
 	})
 }
 
+export type WallPageOptions = {
+	readonly app: string
+	readonly name: string
+	readonly screen: WallScreenOptions
+	// About how many tiles it has, or the ids of its boxes of squares, for the shapes before its first answer.
+	readonly tiles: number | readonly string[]
+}
+
 // The list before its first answer: the lines of as many rows as it will likely hold, or its boxes of squares, quiet.
-function WallBones<M>(
-	h: Html.H<M>,
-	options: {readonly app: string; readonly opening: boolean; readonly tiles: number | readonly string[]}
-) {
+function WallBones<M>(h: Html.H<M>, options: WallPageOptions) {
+	const opening = Option.isSome(options.screen.opened)
 	const tiles = options.tiles
-	return h.div
+	const row = h.div.class('ui-row')
+	const mark = h.i.class('ui-mark')
+	const value = h.i.class('ui-row-end')
+	const line = [mark, h.i.class('ui-row-name'), h.i.class('ui-graph'), value]
+	const rows = Predicate.isNumber(tiles)
+		? Array.makeBy(tiles, at => row.key(`${at}`).children(...line))
+		: Array.map(Wall.waiting(tiles).tiles, tile =>
+				row
+					.key(tile.id)
+					.attr('data-beside', '')
+					.style({...ink(tileColor(tile, options.app)), '--days': `${WEEK_DAYS}`, '--tiles': `${tiles.length}`})
+					.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS, wide: false}))
+			)
+	return Skeleton(h)
 		.key('wall')
 		.class('ui-split')
-		.attrs({'aria-label': 'Loading', 'data-opening': options.opening ? '' : undefined, role: 'status'})
+		.attr('data-open', opening ? '' : undefined)
 		.children(
-			h.div.class('ui-split-list ui-rows').children(
-				...(Predicate.isNumber(tiles)
-					? Array.makeBy(tiles, at => h.div.key(`${at}`).class('ui-row'))
-					: Array.map(Wall.waiting(tiles).tiles, tile =>
-							h.div
-								.key(tile.id)
-								.class('ui-row')
-								.style({...ink(tileColor(tile, options.app)), '--days': `${WEEK_DAYS}`, '--tiles': `${tiles.length}`})
-								.children(...squareBox(h, tile, {cells: QUIET_WEEK, days: WEEK_DAYS, wide: false}))
-						))
-			)
+			h.div.class('ui-split-list ui-rows').children(...rows),
+			(opening || Predicate.isNumber(tiles)) &&
+				h.div.class('ui-opened').children(h.p.class('ui-opened-state').children(mark, value))
 		)
 }
 
 // The whole page of an app that is a wall: its bar, the wall or what its read stands at, and why the last press did nothing.
-export function WallPage(
-	h: WebHost,
-	options: {
-		readonly app: string
-		readonly name: string
-		readonly screen: WallScreenOptions
-		// About how many tiles it has, or the ids of its boxes of squares, for the shapes before its first answer.
-		readonly tiles: number | readonly string[]
-	}
-): View.Content<never> {
+export function WallPage(h: WebHost, options: WallPageOptions): View.Content<never> {
 	const screen = options.screen
 	const chosen = Option.flatMap(screen.wall, wall => Wall.opened(wall, screen.opened))
 	// Boxes of squares have the whole page until one is opened; any other list has its first beside it.
@@ -721,33 +692,17 @@ export function WallPage(
 				list: {
 					content: () =>
 						Option.getOrUndefined(
-							Option.map(screen.wall, wall =>
-								// What needs a look first, beside the one that is open, or the first while none is. On a phone the list fills the page and the open one lies over it.
-								Split(h, {
+							Option.map(screen.wall, wall => {
+								const tiles = Wall.drawn(wall, screen.opened)
+								const view = {app: options.app, chosen: Option.isSome(chosen), screen, wall}
+								return Split(h, {
 									key: Option.some(options.app),
 									label: options.name,
 									leave: Option.map(chosen, found => leaveOf(found.tile, screen)),
-									opened: Option.getOrUndefined(
-										Option.map(shown, found =>
-											openedTile(h, found.tile, {
-												app: options.app,
-												chosen: Option.isSome(chosen),
-												held: Wall.held(wall, found.tile.id),
-												screen,
-												wall
-											})
-										)
-									),
-									rows: links(h, Wall.drawn(wall, screen.opened), {
-										app: options.app,
-										chosen: Option.isSome(chosen),
-										open: screen.selection.select,
-										screen,
-										shown: Option.map(shown, Struct.get('on')),
-										wall
-									})
-								}).onMount(compare(Wall.drawn(wall, screen.opened)))
-							)
+									opened: Option.getOrUndefined(Option.map(shown, found => openedTile(h, found.tile, view))),
+									rows: links(h, tiles, view, Option.map(shown, Struct.get('on')))
+								}).onMount(compare(tiles))
+							})
 						),
 					// How far back the page looks.
 					filters: Option.getOrUndefined(
@@ -772,7 +727,7 @@ export function WallPage(
 					),
 					read: screen.read,
 					title: options.name,
-					waiting: () => WallBones(h, {...options, opening: Option.isSome(screen.opened)})
+					waiting: () => WallBones(h, options)
 				},
 				name: options.name,
 				notice: Option.getOrUndefined(screen.notice),

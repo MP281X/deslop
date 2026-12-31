@@ -32,7 +32,7 @@ import {Apns, layerApnsClient} from '#server/apns.ts'
 import {Auth, route, sessionIdOf} from '#server/auth.ts'
 import {identifyRequestOf} from '#server/callers.ts'
 import {layerHttp} from '#server/http.ts'
-import {asMachine} from '#server/machine.ts'
+import {machineClient} from '#server/machine.ts'
 import {notificationMigrations} from '#server/notification-migrations.ts'
 import {Origins} from '#server/origins.ts'
 import {Owner, Phones} from '#server/owner.ts'
@@ -243,9 +243,7 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 			const sql = yield* SqlClient.SqlClient
 			const apns = yield* Apns
 			const domain = (yield* Origins).domain
-			const http = (yield* asMachine)(
-				Context.get(yield* Effect.context<HttpClient.HttpClient>(), HttpClient.HttpClient)
-			)
+			const http = yield* machineClient
 			// A phone keeps what it was told when it registers again; an app's new push-to-start token takes over from its last.
 			const register = SqlSchema.void({
 				Request: Registered,

@@ -1,4 +1,4 @@
-import {Array, Record} from 'effect'
+import {Array, Predicate, Record} from 'effect'
 
 import type {OxlintConfig} from 'vite-plus/lint'
 import {definePlugin} from 'vite-plus/lint/plugins'
@@ -6,6 +6,7 @@ import type {Plugin} from 'vite-plus/lint/plugins'
 
 import {restrictedGlobals, restrictedImports} from '#restricted.ts'
 
+import {isFunction, matches, readsOf, textOf, variableOf} from '#lib/node.ts'
 import {APP, rule} from '#lib/rule.ts'
 import {
 	appStyles,
@@ -43,6 +44,11 @@ const APP_UI_IMPORTS = {
 		}
 	]
 }
+
+// An RPC named for a change it makes, such as `notes.remove` or `ai-proxy.setKey`.
+const CHANGES = matches(
+	/^[a-z-]+\.(?:(?:record|run)|(?:act|add|archive|cancel|capture|clear|create|delete|dismiss|edit|end|expose|import|mark|move|pin|register|remove|rename|repair|restart|retry|revoke|save|send|set|share|stop|update|withdraw|write)(?:[A-Z]\w*)?)$/u
+)
 
 export const LOCAL = {
 	'allow-zoom': rule([
@@ -200,6 +206,26 @@ export const LOCAL = {
 			// A helper named for an empty or missing state, such as `unavailable(line)`, hides the word behind a parameter.
 			selector:
 				'CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"] Property[key.name="message"] > :matches(Identifier[name="NOT_FOUND"], CallExpression[callee.name=/^no(?:ne|Match)/u]), :matches(FunctionDeclaration[id.name=/^(?:unavailable|nothing|missing|empty)/iu], VariableDeclarator[id.name=/^(?:unavailable|nothing|missing|empty)/iu]) CallExpression[callee.object.name="PaneRead"][callee.property.name="Failed"]'
+		}
+	]),
+	'rpc-write': rule([
+		{
+			message:
+				'Ask for a change with shell.write: an answer lost on the way then reads as one that may have been made, where shell.ask calls it a failure and invites a second try.',
+			selector: 'CallExpression[callee.property.name="ask"][arguments.0.name=/Client$/u]',
+			when: (node, context) => {
+				const callback = node.type === 'CallExpression' ? node.arguments[1] : undefined
+				if (Predicate.isUndefined(callback) || !isFunction(callback) || Predicate.isUndefined(callback.params[0])) {
+					return false
+				}
+				return Array.some(
+					readsOf(variableOf(context, callback.params[0])),
+					read =>
+						read.parent.type === 'CallExpression' &&
+						read.parent.callee === read &&
+						CHANGES(textOf(read.parent.arguments[0]))
+				)
+			}
 		}
 	]),
 	'runtime-address': rule([
