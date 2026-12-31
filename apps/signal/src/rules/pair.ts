@@ -7,11 +7,8 @@ import {Tread} from './tread.ts'
 import {Nearest, Vec} from './vector.ts'
 import {FRIENDS} from './wire.ts'
 
-// Metres between two that fight, when one of them dashes or lies, and between friends.
-const ROOM = 1.15
+// Metres between friends.
 const FRIENDLY = 1
-// Metres the Doorman keeps.
-const WIDE = 1.35
 // Metres within which their bodies may touch.
 const NEAR = 3.3
 
@@ -107,10 +104,6 @@ export class Pair {
 		return this.p.act.soars || this.q.act.soars
 	}
 
-	private get towers() {
-		return this.p.rig.build.weapon.gate || this.q.rig.build.weapon.gate
-	}
-
 	private get tumbles() {
 		return (
 			this.p.act.def.dash ||
@@ -123,8 +116,8 @@ export class Pair {
 	}
 
 	private keepRoom(x: number, z: number, far: number) {
-		const near = this.tumbles ? 0.8 : ROOM
-		const least = this.towers ? WIDE : near
+		const kept = this.tumbles ? 'tumbles' : 'stands'
+		const least = larger(this.p.rig.build.room[kept], this.q.rig.build.room[kept])
 		if (far >= least || !this.q.firm) return
 		const by = ((least - far) * (this.tumbles ? 14 : 20)) / far
 		const stop = this.tumbles ? 0 : smaller(1, (least - far) / 0.15) / far
@@ -152,7 +145,7 @@ export class Pair {
 		const x = this.p.place.x - this.q.place.x
 		const z = this.p.place.z - this.q.place.z
 		if (exactHypot(x, z) > 3) return false
-		if (this.towers && this.treads(nth)) return true
+		if (this.treads(nth)) return true
 		const box = this.q.contact.outline
 		if (box.apart(this.p.contact.outline)) return false
 		this.deep = 0.001
@@ -167,7 +160,8 @@ export class Pair {
 	}
 
 	private treads(nth: number) {
-		return this.q.rig.build.weapon.gate ? this.tread.clear(this.p, this.q, nth) : this.tread.clear(this.q, this.p, nth)
+		if (this.q.rig.build.treads) return this.tread.clear(this.p, this.q, nth)
+		return this.p.rig.build.treads && this.tread.clear(this.q, this.p, nth)
 	}
 
 	// How much of the way out the first of them goes: whoever stands against a wall cannot.
