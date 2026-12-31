@@ -201,15 +201,16 @@ export class BlowPen {
 	}
 	private torn(blow: Blow, share: number) {
 		if (blow.k >= TORN.width.length || !this.pen.room(18, 48)) return
-		// On the glass.
-		this.pen.choose(ink(MARK.brush, DYE.shade, DYE.ink), blow.seed, -9)
+		// On the glass: one rough wet stroke, deeper here than there.
+		this.pen.choose(ink(MARK.brush, DYE.ink), blow.seed, -9)
 		this.pen.fade(TORN.wear[blow.k] ?? 0)
+		const deep = (TORN.width[blow.k] ?? 0) * share
 		forRange(0, 9, i => {
 			const angle = blow.angle + Math.PI + (i - 4) * 0.2
 			const x = Math.cos(angle)
 			const y = Math.sin(angle)
 			const m = 1 / larger(Math.abs(x), Math.abs(y))
-			const h = (TORN.width[blow.k] ?? 0) * share * (1 - ((i - 4) / 4.6) ** 2)
+			const h = deep * (0.45 + 0.9 * grain(blow.seed, i)) * (1 - ((i - 4) / 4.6) ** 2)
 			this.spot.put(x * m * 1.02, y * m * 1.02, 0)
 			const j = this.pen.corner(this.spot, i * 0.3, -0.6, 0)
 			this.spot.put(x * (m - h), y * (m - h * 0.7), 0)
