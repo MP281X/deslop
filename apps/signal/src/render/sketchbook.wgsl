@@ -16,7 +16,7 @@ fn viewRay(uv:vec2f)->vec3f{
  let front=transpose(frame.viewProj)[3].xyz;
  let offset=dot(transpose(frame.viewProj)[1].xyz,front);
  let ndc=uv*vec2f(2.,-2.)+vec2f(-1.,1.-offset);
- return normalize(front+frame.invVP[0].xyz*ndc.x+frame.invVP[1].xyz*ndc.y);
+ return normalize(front+frame.reach[0].xyz*ndc.x+frame.reach[1].xyz*ndc.y);
 }
 // A falling sheet in angular coordinates. Shear the grid as well as the
 // stroke so each drop follows one continuous path across cell boundaries.
@@ -92,7 +92,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
 @fragment fn impression(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.pos.xy);
  let p=i.uv;
- let pixel=1./frame.screen.xy;
+ let pixel=1./frame.screen;
  let a=textureLoad(sheetNormals,xy,0);
  let info=textureLoad(details,xy,0);
  let overlay=textureLoad(page,xy,0);
@@ -102,15 +102,15 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  let sh=info.r;
  let ray=viewRay(p);
  let d=textureLoad(ranges,xy,0).r;
- let pt=frame.eye.xyz+ray*d;
+ let pt=frame.eye+ray*d;
  let normal=a.rgb*2.-1.;
  let sky=m==0.||m==21.;
  let river=m==27.;
  let water=river||m==24.||m==29.;
- let time=frame.eye.w*frame.wind.z;
- let solar=frame.sun.xyz;
+ let time=frame.time*frame.moves;
+ let solar=frame.sun;
  let sunset=sunsetAmount();
- let dusk=saturate(frame.mode.z*2.-1.);
+ let dusk=saturate(frame.night*2.-1.);
  // Keep the same world-point calculation on all three plates. Let rip's
  // whole() fast path return before the cut; folding it away moves fine grain.
  if(plate<0&&sky){dome=smoothstep(.02,.67,ray.y);}
@@ -231,7 +231,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   }
  }
  if(hidden){
-  let cloak=select(vec3f(.92,.19,.075),ownerColour(u32(frame.me.w)),frame.me.w>0.);
+  let cloak=select(vec3f(.92,.19,.075),ownerColour(u32(frame.cloak)),frame.cloak>0.);
   wash=cloak*.86+vec3f(.055,.032,.018);
   drawing=wash;
  }
@@ -239,12 +239,12 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  var picture=wash*(1.-overlay.a)+overlay.rgb;
  let bloom=textureSampleLevel(glow,edgeSampler,p,0.);
  let warmth=mix(vec3f(1.,.936,.638),vec3f(1.,.579,.227),sunset);
- let fog=frame.fog.w;
- let rain=frame.mode.y;
- let light=min(frame.key.rgb,vec3f(1.));
+ let fog=frame.fog;
+ let rain=frame.rain;
+ let light=min(frame.key,vec3f(1.));
  if(!sky){
   let bank=noise4(pt.xz*.053).r;
-  let low=1.-smoothstep(-2.,23.,pt.y-frame.me.y+bank*5.);
+  let low=1.-smoothstep(-2.,23.,pt.y-frame.hero.y+bank*5.);
   let depth=max(0.,d-4.)*(.0047+.004*low+(.018+.046*low)*fog+.009*rain);
   let veil=1.-exp(-depth);
   let mist=mix(mix(vec3f(.535,.688,.725),vec3f(.818,.49,.359),sunset),vec3f(.253,.326,.521),dusk);
@@ -254,8 +254,8 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  picture+=bloom.rgb*.17;
  if(plate!=1&&rain>0.){
   picture*=mix(vec3f(1.),vec3f(.72,.80,.88),rain);
-  if(frame.wind.z>0.){
-   let lean=.13+.30*frame.wind.w*dot(frame.wind.xy,normalize(transpose(frame.viewProj)[0].xz));
+  if(frame.moves>0.){
+   let lean=.13+.30*frame.gale*dot(frame.wind,normalize(transpose(frame.viewProj)[0].xz));
    let uv=i.pos.xy/frame.screen.y;
    let streak=drops(uv,time,lean,rain)+.62*drops(uv*1.65+9.,time*1.27,lean,rain);
    var splash=0.;

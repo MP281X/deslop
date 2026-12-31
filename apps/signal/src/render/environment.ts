@@ -1,6 +1,8 @@
 // One pressure front moving through the Lagoon. Sample it along the wind,
-// not once per plant or per fighter. Run in lagoon.wgsl reads the same strip.
+// not once per plant or per fighter. The land's shaders read the same strip.
 import {Array, Number, Option, Predicate} from 'effect'
+
+import {shared} from './words.ts'
 
 import type {Standing} from '#hands/subject.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -10,17 +12,31 @@ import {HZ} from '#rules/wire.ts'
 
 const RATE = 6
 const COUNT = 8
-const STRIP = COUNT * 8
 
-const SURFACE = STRIP + 64 + 4
-const EMPTY = new Float32Array(SURFACE + COUNT)
+// Where a foot or a blade met the ground: x z y and when, then which way, how hard and whether it is wet.
+export const STEP = shared('Step', {at: 'vec4f', push: 'vec4f'})
+export const AIR = shared('Air', {
+	front: ['vec4f', 16],
+	heels: [STEP, COUNT],
+	// 0 under reduced motion.
+	moves: 'f32',
+	// Metres along the wind of the middle of the strip, readings a metre and readings a second.
+	origin: 'f32',
+	pace: 'f32',
+	rate: 'f32',
+	// The water over each heel.
+	surface: ['vec4f', COUNT / 4]
+})
+const EMPTY = new Float32Array(AIR.words)
 export type Focus = {readonly seconds: number; readonly x: number; readonly z: number}
 
 export class Environment {
-	// Each contact is a position and birth time, then travel direction,
-	// impulse and whether the sole is still wet. No independent spray queue.
-	readonly words = new Float32Array(EMPTY)
-	readonly contacts = Array.makeBy(COUNT, i => this.words.subarray(i * 8, i * 8 + 8))
+	readonly words = new Float32Array(AIR.words)
+	private readonly run = AIR.open(this.words)
+	// The newest first. No independent spray queue.
+	readonly contacts = Array.makeBy(COUNT, i =>
+		this.run.heels.subarray(i * STEP.words, Number.increment(i) * STEP.words)
+	)
 	private lastSweep = new WeakMap<Standing['body'], number>()
 	private wet = new WeakMap<Standing['body'], number>()
 	private since = -Infinity
@@ -32,12 +48,12 @@ export class Environment {
 
 	wind(x: number, z: number, delay = 0) {
 		const at = clamp(
-			32 - RATE * (delay + (x * WIND_UNIT.x + z * WIND_UNIT.z - f32(this.words, STRIP + 67)) / WIND.speed),
+			32 - RATE * (delay + (x * WIND_UNIT.x + z * WIND_UNIT.z - f32(this.run.origin, 0)) / WIND.speed),
 			0,
 			62.999
 		)
 		const i = Math.floor(at)
-		return lerp(f32(this.words, STRIP + i), f32(this.words, STRIP + Number.increment(i)), at - i)
+		return lerp(f32(this.run.front, i), f32(this.run.front, Number.increment(i)), at - i)
 	}
 
 	step(
@@ -63,10 +79,13 @@ export class Environment {
 		forRange(0, 64, i => {
 			const t = time + (i - 32) / RATE
 			const front = 0.5 + 0.5 * Math.sin(t * 2.37 + 0.87 * Math.sin(t * 1.31))
-			this.words[STRIP + i] =
+			this.run.front[i] =
 				(options.wind ?? 1) * ((0.18 + 0.82 * gustAt(t)) * (0.12 + front * front) + 0.08 * Math.sin(t * 6.7))
 		})
-		this.words.set([1, RATE, RATE / WIND.speed, focus.x * WIND_UNIT.x + focus.z * WIND_UNIT.z], STRIP + 64)
+		this.run.moves.set([1])
+		this.run.origin.set([focus.x * WIND_UNIT.x + focus.z * WIND_UNIT.z])
+		this.run.pace.set([RATE / WIND.speed])
+		this.run.rate.set([RATE])
 		if (this.reset) return
 		for (const event of events) this.contact(event, focus, standing)
 		for (const one of standing) this.sweep(one.body, focus)
@@ -137,10 +156,10 @@ export class Environment {
 		const speed = Math.hypot(velocity.x, velocity.z)
 		const dx = speed > 0.3 ? velocity.x / speed : Math.sin(body.yaw)
 		const dz = speed > 0.3 ? velocity.z / speed : Math.cos(body.yaw)
-		this.words.copyWithin(8, 0, STRIP - 8)
-		this.words.copyWithin(Number.increment(SURFACE), SURFACE)
-		this.words[SURFACE] = water
-		this.words.set([
+		this.run.heels.copyWithin(STEP.words, 0)
+		this.run.surface.copyWithin(1, 0)
+		this.run.surface[0] = water
+		this.run.heels.set([
 			at.x,
 			at.z,
 			at.y,

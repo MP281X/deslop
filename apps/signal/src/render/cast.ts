@@ -171,8 +171,7 @@ export const createCast = Effect.fnUntraced(function* (options: {
 	const mSkin = new Shader(
 		options.device,
 		'cast skin',
-		`diagnostic(off, derivative_uniformity);
-${rows}
+		`${rows}
 ${skinShader}`
 	)
 	const mPaint = new Shader(

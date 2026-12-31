@@ -2,8 +2,7 @@ struct Stamp { pos:vec4f, scale:vec4f, turn:vec4f }
 struct Resident { stamp:Stamp, centre:vec4f, radius:vec4f }
 struct Cluster { start:u32, count:u32, command:u32, lit:u32, base:u32, capacity:u32, local:u32, split:u32 }
 struct Draw { indices:u32, instances:atomic<u32>, first:u32, vertex:u32, instance:u32 }
-struct Camera { view:mat4x4f, light:mat4x4f, inverse:mat4x4f, eye:vec4f, screen:vec4f }
-@group(0) @binding(0) var<uniform> camera:Camera;
+@group(0) @binding(0) var<uniform> frame:Frame;
 @group(0) @binding(1) var<storage,read> props:array<Resident>;
 @group(0) @binding(2) var<storage,read> clusters:array<Cluster>;
 @group(0) @binding(3) var<storage,read_write> draws:array<Draw>;
@@ -19,15 +18,15 @@ override travel:f32;
 
 fn reachesLight(p:Resident)->bool {
  // First reject outside the light's receiver square plus one PCF texel.
- let m=camera.light;
+ let m=frame.lightVP;
  let c=(m*vec4f(p.centre.xyz,1.)).xyz;
  let r=abs(m[0].xyz)*p.radius.x+abs(m[1].xyz)*p.radius.y+abs(m[2].xyz)*p.radius.z;
  if(any(abs(c.xy)>r.xy+1.001) || c.z+r.z<0. || c.z-r.z>1.){return false;}
  if(phase==4u){return true;}
  // Intersect the extruded box with all four guard planes at a common
  // distance down the ray. Never clip a caster to the eye itself.
- let pos=camera.view*vec4f(p.centre.xyz,1.);
- let v=camera.view;
+ let pos=frame.viewProj*vec4f(p.centre.xyz,1.);
+ let v=frame.viewProj;
  let radius=p.radius.xyz+vec3f(travel+.5);
  let rEye=abs(v[0])*radius.x+abs(v[1])*radius.y+abs(v[2])*radius.z;
  let ray=v*vec4f(m[0].z,m[1].z,m[2].z,0.)*220.;
@@ -50,7 +49,7 @@ fn reachesLight(p:Resident)->bool {
 // A max tree: clear (1) anywhere in a footprint always keeps it open.
 // Use integer texel coordinates throughout, including partial edge blocks.
 fn hidden(lo:vec2f,hi:vec2f,z:f32)->bool {
- let pixels=camera.screen.xy;
+ let pixels=frame.screen;
  let a=vec2u(max(vec2f(0.),floor(lo*pixels)-1.))/4u;
  let b=vec2u(min(pixels-1.,ceil(hi*pixels)+1.))/4u;
  let size=max(b.x-a.x,b.y-a.y);
@@ -80,19 +79,19 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
  if(phase>=3u){
   if(run.local==0u || !reachesLight(p)){return;}
  }else{
-  let m=camera.view;
+  let m=frame.viewProj;
   let c=m*vec4f(p.centre.xyz,1.);
   let r=abs(m[0])*p.radius.x+abs(m[1])*p.radius.y+abs(m[2])*p.radius.z;
   if(c.w+r.w<=0. || any(abs(c.xy)>r.xy+c.w+r.w) || c.z+r.z<0.){return;}
-  if(stamp.pos.w<8. && distance(stamp.pos.xz,camera.eye.xz)>282.1){return;}
+  if(stamp.pos.w<=RING && distance(stamp.pos.xz,frame.eye.xz)>282.1){return;}
   let depth=c.w-r.w;
-  let zoom=length(vec3f(m[0].y,m[1].y,m[2].y))*camera.screen.y*.5;
-  let error=zoom*max(max(stamp.scale.x,stamp.scale.y),stamp.scale.z)/max(.01,distance(stamp.pos.xyz,camera.eye.xyz));
+  let zoom=length(vec3f(m[0].y,m[1].y,m[2].y))*frame.screen.y*.5;
+  let error=zoom*max(max(stamp.scale.x,stamp.scale.y),stamp.scale.z)/max(.01,distance(stamp.pos.xyz,frame.eye.xyz));
   // Retain full detail through the authored transition band. Beyond it,
   // keep tall structures sharp when zoomed and simplify small projections.
   let budget=select(150.,12.,run.local!=0u);
   far=run.split!=0u && error<budget;
-  if(phase!=0u || stamp.pos.w>=8.){
+  if(phase!=0u || stamp.pos.w>RING){
    var lo=vec2f(0.);
    var hi=vec2f(1.);
    if(c.z>r.z && depth>0.){
@@ -103,7 +102,7 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
     hi=saturate(.5+max(high/depth,high/(c.w+r.w)));
     // z and w grow together in our perspective projection. Subtract
     // cancellation and raster roundoff before comparing their nearest ratio.
-    let margin=0.000002*(1.+dot(abs(camera.eye.xyz),vec3f(1.))/depth);
+    let margin=0.000002*(1.+dot(abs(frame.eye.xyz),vec3f(1.))/depth);
     if(phase!=0u && hidden(lo,hi,(c.z-r.z)/depth-margin)){
      if(phase==1u){pending[id]=1u;}
      return;
@@ -115,7 +114,7 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
    // Low-poly cliffs can mask an expensive hillside even across a valley.
    let cliff=phase==0u && draws[run.command].indices<=512u;
    let front=coverage>select(.12,.008,phase==0u) && depth<22.;
-   seed=phase!=2u && !far && stamp.pos.w>=8. && select(front,coverage>.003,cliff);
+   seed=phase!=2u && !far && stamp.pos.w>RING && select(front,coverage>.003,cliff);
   }
  }
  if(run.lit==0u){stamp.turn.w=0.;}

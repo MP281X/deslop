@@ -2,6 +2,8 @@
 // and a program whose text an update left alone is still in the browser. So nothing else here makes a shader module.
 import {Array, MutableHashMap, MutableHashSet, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
+import {FRAME} from './frame.ts'
+
 const NOTE_RE = /\/\/[^\n]*|\/\*[\s\S]*?\*\//gu
 const EDGE_RE = /[(){};]/gu
 const NAMED_RE = /^\s*(?:@\w+(?:\([^)]*\))?\s*)*(?<kind>[a-z]+)\b(?:<[^>]*>)?\s*(?<name>\w*)/u
@@ -98,7 +100,8 @@ export class Shader {
 	constructor(device: GPUDevice, label: string, code: string) {
 		this.device = device
 		this.label = label
-		this.text = new ShaderText(code)
+		// Every text may read the picture's own numbers.
+		this.text = new ShaderText(`diagnostic(off, derivative_uniformity);${FRAME.wgsl}${code}`)
 	}
 
 	stage(entryPoint: string) {

@@ -1,7 +1,5 @@
-struct Step { at:vec4f, push:vec4f }
-struct Run { heels:array<Step,8>, front:array<vec4f,16>, motion:vec4f, surface:array<vec4f,2> }
 @group(1) @binding(0) var paint:texture_2d<f32>;
-@group(1) @binding(1) var<uniform> run:Run;
+@group(1) @binding(1) var<uniform> run:Air;
 @group(1) @binding(3) var brush:sampler;
 struct Vertex {
  @location(0) p:vec4i, @location(1) n:vec4f, @location(2) uv:vec2f, @location(3) colour:vec4f
@@ -20,14 +18,14 @@ struct Shade { @builtin(position) pos:vec4f,@location(0) uv:vec2f }
 // Read the same pressure strip as the cloth solver. The delay is the
 // time it takes a material to give, not a phase chosen for each object.
 fn gust(p:vec2f,delay:f32)->f32{
- let s=clamp(32.-dot(p,frame.wind.xy)*run.motion.z-delay*run.motion.y,0.,62.999);
+ let s=clamp(32.-dot(p,frame.wind)*run.pace-delay*run.rate,0.,62.999);
  let i=u32(s);
  let j=i+1u;
  return mix(run.front[i/4u][i%4u],run.front[j/4u][j%4u],fract(s));
 }
 fn bend(root:vec3f,lift:f32)->vec2f{
  var push=vec2f(0.);
- if(distance(root.xz,frame.me.xz)>5.){return push;}
+ if(distance(root.xz,frame.hero.xz)>5.){return push;}
  // The live two soles and blade, then the short elastic return. A boot
  // overhead can't press a tuft on the bank below the bridge.
  for(var j=0;j<12;j++){
@@ -43,14 +41,14 @@ fn bend(root:vec3f,lift:f32)->vec2f{
 }
 fn vertex(i:Vertex,inverted:bool)->BankVertex {
  var p=vec3f(i.p.xyz)/512.;
- if(i.uv.y>.25 && (i.uv.y<.75 || i.uv.x<.5) && run.motion.x>0.){
+ if(i.uv.y>.25 && (i.uv.y<.75 || i.uv.x<.5) && run.moves>0.){
   let tip=saturate((.988-fract(i.uv.y*4.))/.976);
   if(i.n.w>0.){
    let offset=vec3f((i.colour.gb*255.-128.)/128.,(i.n.w*127.-24.)/64.);
    let root=p-offset.xzy;
    let lift=max(0.,offset.z);
    let force=gust(root.xz,.036+.095*lift);
-   let wind=frame.wind.xy*force*(.17+.14*lift);
+   let wind=frame.wind*force*(.17+.14*lift);
    let flex=wind+.93*bend(root,lift);
    // Bend through an arc about the packed pivot shared with the flower.
    let angle=length(flex);
@@ -70,7 +68,7 @@ fn vertex(i:Vertex,inverted:bool)->BankVertex {
  // between uneven tongues, including in the reflected pass.
  if(i.uv.y>.75 && i.uv.x>.5){
   let t=(i.uv.y-.753)/.244;
-  let flight=t-frame.eye.w*run.motion.x*.67;
+  let flight=t-frame.time*run.moves*.67;
   let curl=sin(p.x*11.+flight*13.)+.46*sin(p.x*23.-flight*21.);
   let lift=smoothstep(.0,.08,t)*(1.-smoothstep(.15,.43,t));
   p.y+=.135*lift*curl;
@@ -108,13 +106,13 @@ fn swatch(tile:vec2f,p:vec2f)->vec3f{
 // the mask on the light ray so it runs from rail to tread to water.
 fn dapple(w:vec3f)->f32{
  let q=w.xz-w.y*frame.sun.xz/frame.sun.y;
- let wind=frame.wind.xy*gust(q,.31);
+ let wind=frame.wind*gust(q,.31);
  let gap=noise4(q*1.14-wind*.19).g+.38*noise4(q*4.6-wind*.83).b+.12*noise4(q*13.).r;
  return .14+.86*smoothstep(.64,.74,gap);
 }
 const landings=array<vec2f,3>(vec2f(-9.22,-5.51),vec2f(-7.71,-6.31),vec2f(-5.9,-7.05));
 fn sun(w:vec3f,n:vec3f)->f32{
- return sunlight(w+frame.sun.xyz*.025,n);
+ return sunlight(w+frame.sun*.025,n);
 }
 fn contactTile(p:vec2f)->vec4u{
  let tile=vec2u(vec2i(floor(p*.5))&vec2i(15));
@@ -159,10 +157,10 @@ fn mineral(i:BankVertex,n:vec3f)->vec3f{
  let timber=i.uv.x>.5;
  let sand=(i.uv.x>.25 && !timber) || i.fitting==FLAGSTONE;
  let top=abs(n.y)>.56;
- let d=distance(frame.eye.xyz,w);
+ let d=distance(frame.eye,w);
  let pool=lamplight(w,n);
  let sunlight=sun(w,n)*dapple(w);
- let facing=smoothstep(-.08,.38,dot(n,frame.sun.xyz));
+ let facing=smoothstep(-.08,.38,dot(n,frame.sun));
  let lit=sunlight*facing;
  var base=vec3f(0.);
  var contact=0.;
@@ -238,13 +236,13 @@ fn cascade(i:BankVertex)->vec3f{
  let span=select(3.06-.37*uv.y,.51,side);
  let pixel=clamp(fwidth(uv.x)*span,.002,.25);
  let t=uv.y;
- let time=frame.eye.w*run.motion.x;
+ let time=frame.time*run.moves;
 
  // t is time of flight in the mesh, not height. The same carved silhouette
  // appears in the mirror. Let the rock show through the thin end of a run.
  let left=uv.x*span;
  let right=span-left;
- let d=distance(i.w,frame.eye.xyz);
+ let d=distance(i.w,frame.eye);
  let flight=t-.67*time;
  let fold=noise4(vec2f(left*2.7,flight*5.7))-.5;
  let strand=noise4(vec2f(left*13.+fold.g*.26,flight*9.3))-.5;
@@ -289,7 +287,7 @@ fn cascade(i:BankVertex)->vec3f{
  let fast=swatch(FALL,vec2f(u*1.71+.1,1.58+2.*flight));
  let foam=smoothstep(.87,1.,t+.093*(fast.r-.62))+.37*pulse;
  let water=mix(stream,fast,.42)*mix(vec3f(.91,1.,1.05),vec3f(.44,.81,.96),cool)+.092*strand.r;
- let body=mix(water,vec3f(.97,.99,.95),saturate(foam))*mix(frame.key.rgb,vec3f(1.),.44);
+ let body=mix(water,vec3f(.97,.99,.95),saturate(foam))*mix(frame.key,vec3f(1.),.44);
  return stitch(body,mix(PAPER*(1.-.078*cool),GRAPHITE,saturate(lead*fade*1.41)),i.w);
 }
 @fragment fn stone(i:BankVertex)->Sheet{
@@ -310,17 +308,17 @@ fn cascade(i:BankVertex)->vec3f{
  var sheet=hewn(w,n,m,shade,select(.91,.18,tread));
  if(tread){
   let gap=w.z-round(w.z/.3)*.3+.005*sin(3.1*(w.x+1.85)+floor(w.z/.3));
-  sheet.detail.b=pencil((w.x+1.85)*113.,gap/max(.001,fwidth(w.z)),distance(w,frame.eye.xyz),.37,1.19);
+  sheet.detail.b=pencil((w.x+1.85)*113.,gap/max(.001,fwidth(w.z)),distance(w,frame.eye),.37,1.19);
  }
- if(frame.mode.x>0.){
+ if(frame.style>0.){
   let light=gold*lamplight(w,n)+cageLight(w,n);
-  sheet.colour=vec4f(light*saturate(frame.mode.x),0.);
+  sheet.colour=vec4f(light*saturate(frame.style),0.);
  }
- if(n.y>.5 && distance(frame.me.xz,i.w.xz)<14.){
+ if(n.y>.5 && distance(frame.hero.xz,i.w.xz)<14.){
   for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
    let j=firstTrailingBit(bits);
    let step=run.heels[j].at;
-   let age=frame.eye.w-step.w;
+   let age=frame.time-step.w;
    if(run.heels[j].push.w==0. || step.z<0. || age>2. || abs(step.z-i.w.y)>.13){continue;}
    let along=run.heels[j].push.xy;
    let local=i.w.xz-step.xy;
@@ -361,7 +359,7 @@ fn cascade(i:BankVertex)->vec3f{
  var v=vertex(i,false);
  if(i.uv.y<.25){
   let along=(i.uv.x-.003)/.244;
-  let phase=frame.eye.w*run.motion.x;
+  let phase=frame.time*run.moves;
   let orbit=phase*.64+i.uv.y*34.;
   let tail=sin(phase*6.-along*4.+orbit)*(1.-along);
   let axis=normalize(vec2f(.54*cos(orbit),-.32*sin(orbit)));
@@ -370,8 +368,8 @@ fn cascade(i:BankVertex)->vec3f{
   let fin=side+.093*tail;
   v.w.x+=.54*sin(orbit)+spine*(axis.x-1.)-fin*axis.y;
   v.w.z+=.32*cos(orbit)+spine*axis.y+fin*axis.x-side;
-  let ray=v.w-frame.eye.xyz;
-  let surface=frame.eye.xyz+ray*((frame.eye.y-.002)/max(.001,-ray.y));
+  let ray=v.w-frame.eye;
+  let surface=frame.eye+ray*((frame.eye.y-.002)/max(.001,-ray.y));
   v.pos=frame.viewProj*vec4f(surface,1.);
   v.w=vec3f(surface.x,v.w.y,surface.z);
  }
@@ -382,7 +380,7 @@ fn cascade(i:BankVertex)->vec3f{
   let water=cascade(i);
   let t=(i.uv.y-.753)/.244;
   let froth=smoothstep(.819,.993,t+.229*(water.g-.66));
-  return falling(i.w,i.w.x,froth,frame.eye.w*run.motion.x);
+  return falling(i.w,i.w.x,froth,frame.time*run.moves);
  }
  return shallows(i,true);
 }
@@ -414,11 +412,11 @@ fn column(w:vec3f,lamp:vec3f,wave:vec2f)->f32{
 fn shallows(i:BankVertex,koi:bool)->Sheet{
  let w=vec3f(i.w.x,0.,i.w.z);
  let material=select(24.,29.,koi);
- if(frame.mode.x==0.){return sketch(w,vec3f(0.,1.,0.),0.,material,0.,.061);}
- let v=normalize(frame.eye.xyz-w);
- let t=frame.eye.w;
- let flow=t*run.motion.x;
- let axis=frame.wind.xy;
+ if(frame.style==0.){return sketch(w,vec3f(0.,1.,0.),0.,material,0.,.061);}
+ let v=normalize(frame.eye-w);
+ let t=frame.time;
+ let flow=t*run.moves;
+ let axis=frame.wind;
  // Fix the reflection strokes to the water, not the camera heading.
  let away=normalize(vec2f(.24,1.));
  let q=vec2f(dot(w.xz,vec2f(away.y,-away.x)),dot(w.xz,away));
@@ -439,7 +437,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let paintWave=mix(washA,washB,smoothstep(.26,.65,noise4(w.xz*.53).r));
  let swellColour=paintWave.rg-vec2f(.22,.55);
  let wave=(.62*swellColour+f.rg+.61*g.gb+.074*hair.rb)*(.81+.42*gust(w.xz,.22));
- let uv=i.pos.xy/frame.screen.xy;
+ let uv=i.pos.xy/frame.screen;
  let depth=smoothstep(.0,1.52,-i.w.y);
  let key=sun(w,vec3f(0.,1.,0.))*mix(.69,1.,dapple(w));
  let poolColour=min(paintWave,vec3f(.63,.78,.73))*mix(vec3f(.91,1.17,1.09),vec3f(.72,1.03,1.02),depth);
@@ -460,8 +458,8 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  var shadow=0.;
  var slope=vec2f(0.);
  let pixel=max(.003,.71*length(fwidth(w.xz)));
- let reach=distance(w,frame.eye.xyz);
- if(distance(w.xz,frame.me.xz)<4. && run.motion.x>0.){
+ let reach=distance(w,frame.eye);
+ if(distance(w.xz,frame.hero.xz)<4. && run.moves>0.){
   for(var j=0;j<2;j++){
    let head=frame.brush[j];
    let tail=frame.brush[j+6];
@@ -500,7 +498,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  }
  let mirror=textureSampleLevel(glass,edgeSampler,uv+(wave+slope*.24)*vec2f(.051,.125),0.);
  let image=mirror.rgb;
- let bubbles=saturate(foam*(.88+g.r)+shore*.145+rings*.46+froth*run.motion.x);
+ let bubbles=saturate(foam*(.88+g.r)+shore*.145+rings*.46+froth*run.moves);
  let lights=column(w,lampA,wave)+column(w,lampB,wave)+column(w,lampC,wave);
  // Along the two stringers, every other post runs down through the pool.
  let pile=vec2f(abs(w.x+1.85)-1.03,w.z-3.*clamp(round(w.z/3.),-2.,2.));
@@ -512,10 +510,10 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let reflected=.19+.36*pow(1.-saturate(v.y),3.);
  let skyLight=saturate((frame.key.r-frame.key.b-.15)*1.8);
  let skyRefl=skyPaint(reflect(-v,vec3f(wave.x*.18,1.,wave.y*.18))).rgb;
- let bounce=mix(mix(skyRefl,image,.68),frame.fog.rgb*frame.key.rgb,skyLight*(.35+.35*key));
+ let bounce=mix(mix(skyRefl,image,.68),frame.air*frame.key,skyLight*(.35+.35*key));
  let pool=mix(gouache(dye,.22+.78*key,w),bounce,reflected+skyLight*.28)+wave.x*.085+gold*lights*.18;
  let body=mix(pool*(1.-foot*.38-shadow*.41),vec3f(.96,.97,.91),max(bubbles,.78*contactFoam));
- let wake=max(contactFoam,max(shadow*run.motion.x,rings*(.48+g.x)));
+ let wake=max(contactFoam,max(shadow*run.moves,rings*(.48+g.x)));
 
  // A dark mark belongs to the post and its broken echo. Skip tangles
  // where ripples are narrower than a pixel. No outline at a box boundary.
@@ -545,21 +543,21 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  // combat particle budget. Fade out at the ends of each short flight.
  if(index>=27u){
   let seed=fract(vec3f(k*.618034,k*.754878,k*.56984));
-  let time=frame.eye.w*run.motion.x;
+  let time=frame.time*run.moves;
   let age=fract(k*.4142+time*(.064+.053*seed.z));
   // Wrap in a moving window, but anchor each trajectory in metres.
   let cell=vec2f(26.,29.);
-  let root=(seed.xy+round(frame.me.xz/cell-seed.xy))*cell;
+  let root=(seed.xy+round(frame.hero.xz/cell-seed.xy))*cell;
   let force=gust(root,.12);
-  let xz=root+frame.wind.xy*((age-.5)*4.+.39*force);
-  let y=frame.me.y+.46+4.68*seed.z+.27*sin(k+age*8.)+.16*force;
+  let xz=root+frame.wind*((age-.5)*4.+.39*force);
+  let y=frame.hero.y+.46+4.68*seed.z+.27*sin(k+age*8.)+.16*force;
   let centre=vec3f(xz.x,y,xz.y);
   let angle=time*(1.+seed.y)+k;
   let axis=vec2f(cos(angle),sin(angle));
   let right=billboardRight(centre);
   let offset=axis*uv.x*.012+vec2f(-axis.y,axis.x)*uv.y*.034;
   let w=centre+right*offset.x+vec3f(0.,offset.y,0.);
-  let fade=run.motion.x*smoothstep(.08,.27,age)*(1.-smoothstep(.65,.94,age))*(1.-smoothstep(8.,13.,distance(root,frame.me.xz)));
+  let fade=run.moves*smoothstep(.08,.27,age)*(1.-smoothstep(.65,.94,age))*(1.-smoothstep(8.,13.,distance(root,frame.hero.xz)));
   return Haze(frame.viewProj*vec4f(w,1.),uv,6.+fade,w);
  }
  let lamp=index>=24u;
@@ -570,18 +568,18 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let fan=index<6u;
  let drop=index>=12u;
  let speed=select(select(.29,.64,fan),1.04,drop);
- let a=fract(frame.eye.w*run.motion.x*(speed+.027*sin(k*2.7))+k*.618);
+ let a=fract(frame.time*run.moves*(speed+.027*sin(k*2.7))+k*.618);
  let spread=vec2f(sin(17.*k+2.),cos(7.*k));
  let drift=gust(bed,.13+.37*a)*select(select(1.48,.46,fan),.29,drop);
  let outflow=spread*select(1.11,1.58,drop);
- let wind=frame.wind.xy*drift;
+ let wind=frame.wind*drift;
  let xz=bed+.13*spread+a*outflow+wind*a*a;
  let height=select(select(.63,.77,flow==2u),1.,flow==1u);
  let arc=5.9;
  let rise=select(select(.18+1.48*a,.15+.39*a,fan)*height,.15+arc*a*(1.-a),drop);
  let centre=vec3f(xz.x,rise,xz.y);
- let p=select(centre,source+normalize(frame.eye.xyz-source)*.28,lamp);
- let reach=distance(frame.eye.xyz,centre);
+ let p=select(centre,source+normalize(frame.eye-source)*.28,lamp);
+ let reach=distance(frame.eye,centre);
  let extent=select(select(vec2f(1.47,.85),vec2f(.94,.53),fan),vec2f(.063,.134)*smoothstep(.0,11.,reach),drop);
  let size=select(extent*select((1.+.45*a)*height,1.,drop),vec2f(.92),lamp);
  let right=billboardRight(p);
@@ -593,7 +591,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let fade=smoothstep(0.,.18,a)*(1.-smoothstep(.59,1.,a));
  // Let the camera pass through the plume without veiling the fight.
  let thin=mix(.37,1.,smoothstep(1.9,6.8,reach));
- let strength=select(select(.61,.91,fan)*thin,run.motion.x,drop);
+ let strength=select(select(.61,.91,fan)*thin,run.moves,drop);
  let opacity=fade*strength+select(select(0.,4.,fan),2.,drop);
  return Haze(frame.viewProj*vec4f(w,1.),uv,select(opacity,-1.,lamp),w);
 }
@@ -646,7 +644,7 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 }
 @fragment fn daylight(i:Horizon)->Sheet{
  let direction=viewRay(i.uv);
- let w=frame.eye.xyz+direction*1023.;
+ let w=frame.eye+direction*1023.;
  let cloud=skyPaint(direction);
  var sky=sketch(w,direction,0.,21.,cloud.a,0.);
  sky.dye=pack4x8unorm(cloud);
@@ -666,13 +664,13 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
  var colour=vec3f(0.);
  for(var j=-1;j<=1;j++){
   for(var k=-1;k<=1;k++){
-   let c=textureSampleLevel(page,edgeSampler,i.uv+vec2f(f32(j),f32(k))*3./frame.screen.xy,0.).rgb;
+   let c=textureSampleLevel(page,edgeSampler,i.uv+vec2f(f32(j),f32(k))*3./frame.screen,0.).rgb;
    colour+=c*smoothstep(.94,1.,c.r)*smoothstep(.16,.42,c.r-c.b);
   }
  }
  // At quarter scale, integrate the actual sky gaps through the tracery.
  // Contour alpha is log depth; distant mountains must still occlude the sun.
- let sun=frame.viewProj*vec4f(frame.sun.xyz,0.);
+ let sun=frame.viewProj*vec4f(frame.sun,0.);
  var shafts=0.;
  if(sun.w>.18){
   let source=sun.xy/sun.w*vec2f(.5,-.5)+.5;

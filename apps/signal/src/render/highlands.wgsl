@@ -23,12 +23,12 @@ struct PropVertex {
 
 // Coherent traveling pressure wave synced at WIND.speed = 7.0 m/s with hero cloak, Lagoon foliage & water.
 fn breeze(w:vec2f,delay:f32)->f32{
- let front=gust(w-frame.wind.xy*run.motion.w,delay);
- let phase=dot(w,frame.wind.xy)*.16-frame.eye.w*run.motion.x*1.12-delay*2.8;
+ let front=gust(w-frame.wind*run.origin,delay);
+ let phase=dot(w,frame.wind)*.16-frame.time*run.moves*1.12-delay*2.8;
  let cross=dot(w,vec2f(-frame.wind.y,frame.wind.x))*.055;
- let wave=.5+.5*sin(phase+sin(cross+frame.eye.w*run.motion.x*.34)*1.3);
+ let wave=.5+.5*sin(phase+sin(cross+frame.time*run.moves*.34)*1.3);
  let rolling=wave*wave*(.62+.38*sin(phase*.45-cross*1.1));
- return saturate(front*.58+rolling*.84*frame.wind.w)*run.motion.x;
+ return saturate(front*.58+rolling*.84*frame.gale)*run.moves;
 }
 
 @group(1) @binding(2) var strokes:texture_2d<f32>;
@@ -42,18 +42,18 @@ fn cutout(tile:f32,uv:vec2f)->vec4f{
 @group(1) @binding(4) var stratus:texture_2d<f32>;
 fn skyPaint(ray:vec3f)->vec4f{
  let h=max(0.,ray.y);
- let wind=frame.eye.w*frame.wind.z*frame.wind.w;
+ let wind=frame.time*frame.moves*frame.gale;
  let uv=vec2f(atan2(ray.x,-ray.z)/6.283185+.5,1.-h+.473*smoothstep(.24,.57,h)*max(0.,h-.386));
  let p=uv-vec2f(.00036*wind,0.);
  let pigment=textureSampleLevel(stratus,coreRepeat,p,0.).r;
  let billow=textureSampleLevel(stratus,coreRepeat,uv*vec2f(1.,.817)+vec2f(.00019*wind,.077),0.).r;
  let edge=textureSampleLevel(stratus,coreRepeat,p+vec2f(.000023,.0021),0.).r;
  let line=smoothstep(.055,.105,pigment-edge)*step(.43,pigment)*smoothstep(.07,.22,h);
- let dusk=smoothstep(.51,1.,frame.mode.z);
- let low=sin(frame.mode.z*3.14159265);
+ let dusk=smoothstep(.51,1.,frame.night);
+ let low=sin(frame.night*3.14159265);
  let heat=low*low;
- let storm=frame.mode.y;
- let opening=exp(-4.8*length(ray-frame.sun.xyz));
+ let storm=frame.rain;
+ let opening=exp(-4.8*length(ray-frame.sun));
  let f=min(1.,mix(pigment,max(pigment,billow),.25*smoothstep(.34,.72,h))+.47*opening);
  let zenith=mix(mix(vec3f(.072,.164,.292),vec3f(.242,.13,.255),heat),vec3f(.044,.075,.176),dusk);
  let middle=mix(mix(vec3f(.292,.562,.684),vec3f(.663,.321,.362),heat),vec3f(.206,.282,.471),dusk);
@@ -62,8 +62,8 @@ fn skyPaint(ray:vec3f)->vec4f{
  var c=mix(horizon,cloud,smoothstep(.03,.44,h));
  c=mix(c,c*vec3f(.42,.54,.67)+.025,storm*(1.-opening));
  c+=opening*mix(vec3f(.58,.47,.29),vec3f(.21,.17,.13),dusk);
- let r=distance(ray,frame.sun.xyz);
- let crescent=smoothstep(.032,.034,distance(ray,normalize(frame.sun.xyz+vec3f(.009,.013,0.))));
+ let r=distance(ray,frame.sun);
+ let crescent=smoothstep(.032,.034,distance(ray,normalize(frame.sun+vec3f(.009,.013,0.))));
  c=mix(c,vec3f(1.,.975,.818),(1.-smoothstep(.031,.033,r))*mix(1.,crescent,dusk));
  return vec4f(c,line);
 }
@@ -78,24 +78,24 @@ fn highPoint(i:Plot,isWater:bool)->CountryVertex{
  let water=mix(i.b.z,i.b.y,morph);
  let w=vec3f(i.p.x,select(bed,water,isWater),i.p.z);
  let n=normalize(vec3f(i.a.x,1.,i.a.y));
- return CountryVertex(frame.viewProj*vec4f(w,1.),w-frame.eye.xyz,n,vec4f(select(i.a.zw,vec2f(max(0.,i.cell.w),0.),isWater),water-bed,i.b.w),0.,max(0.,-i.cell.w*.5));
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w-frame.eye,n,vec4f(select(i.a.zw,vec2f(max(0.,i.cell.w),0.),isWater),water-bed,i.b.w),0.,max(0.,-i.cell.w*.5));
 }
 @vertex fn earth(i:Plot)->CountryVertex{return highPoint(i,false);}
 @vertex fn river(i:Plot)->CountryVertex{return highPoint(i,true);}
 @vertex fn hillShade(i:Plot)->@builtin(position) vec4f{return frame.lightVP*vec4f(i.p.xyz,1.);}
 
 fn shadowAt(w:vec3f,n:vec3f)->f32{
- if(distance(w,frame.eye.xyz)>52.){return 0.;}
+ if(distance(w,frame.eye)>52.){return 0.;}
  return 1.-sunlight(w,n);
 }
 fn daylightAt(w:vec3f,n:vec3f)->f32{
- return 1.-max(saturate(.49-dot(n,frame.sun.xyz)*.72),shadowAt(w,n)*.72);
+ return 1.-max(saturate(.49-dot(n,frame.sun)*.72),shadowAt(w,n)*.72);
 }
 fn hewn(w:vec3f,n:vec3f,m:f32,shade:f32,width:f32)->Sheet{
  var sh=shade;
  var detail=0.;
  if(m==4.||m==6.||m==7.){
-  let f=abs(dot(n,normalize(frame.eye.xyz-w)));
+  let f=abs(dot(n,normalize(frame.eye-w)));
   detail=.58*(1.-smoothstep(.04,.31,f));
  }
  if(m<=5.){
@@ -172,7 +172,7 @@ fn outcrop(w:vec3f,n:vec3f,d:f32,climate:f32)->Sheet{
  return sheet;
 }
 @fragment fn hillside(i:CountryVertex)->Sheet{
- let w=i.w+frame.eye.xyz;
+ let w=i.w+frame.eye;
  let d=length(i.w);
  var n=normalize(i.n);
  if(d>90.){
@@ -230,10 +230,10 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  return sketch(w,vec3f(0.,0.,.09),froth,23.,threads*(1.-froth),.08);
 }
 @fragment fn rapids(i:CountryVertex)->Sheet{
- let w=i.w+frame.eye.xyz;
- let t=frame.eye.w*run.motion.x;
+ let w=i.w+frame.eye;
+ let t=frame.time*run.moves;
  let reach=length(i.w);
- let flow=w.xz-frame.wind.xy*(.28*t+.04*breeze(w.xz,.16));
+ let flow=w.xz-frame.wind*(.28*t+.04*breeze(w.xz,.16));
  let ripple=noise4(flow*vec2f(1.35,2.45)+t*.3)-.5;
  let falls=smoothstep(.18,.84,i.climate.w)*smoothstep(.03,.14,i.climate.z);
  var froth=smoothstep(.56,.94,i.climate.x*.88+ripple.b*.39);
@@ -252,7 +252,7 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  let shore=(1.-smoothstep(.008,.044,abs(margin-.081)))*smoothstep(.16,.76,broken.a);
  var wake=0.;
  var wakeEdge=0.;
- if(reach<18. && run.motion.x>0.){
+ if(reach<18. && run.moves>0.){
   for(var j=0;j<2;j++){
    let head=frame.brush[j];
    let tail=frame.brush[j+6];
@@ -269,7 +269,7 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
   for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
    let k=firstTrailingBit(bits);
    let heel=run.heels[k].at;
-   let age=frame.eye.w-heel.w;
+   let age=frame.time-heel.w;
    if(heel.w>0. && age>=0. && age<1.3 && heel.z<w.y+.025 && run.heels[k].push.w>0.){
     let delta=w.xz-heel.xy;
     let r=length(delta);
@@ -299,17 +299,17 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
  let local=vec3f(v.p.xyz)/1024.;
  let d=distance(frame.eye.xz,inst.posKind.xz);
  let kind=inst.posKind.w;
- let isArch=kind>=8.;
+ let isArch=kind>RING;
  let horizonScale=select(1.-smoothstep(240.,282.,d),1.,isArch);
  var s=local*inst.scaleSeed.xyz*horizonScale;
  // The hoop and the pier recede about one common pivot.
- if(kind==7.){s.y+=inst.rotEnv.w*horizonScale;}
+ if(kind==RING){s.y+=inst.rotEnv.w*horizonScale;}
 
- let isTree=kind>=3. && kind<=6.;
+ let isTree=kind>=OAK && kind<=BIRCH;
  if(isTree && !isLeaf && inst.rotEnv.w>.01){
   let trunkFit=clamp(inst.rotEnv.w/max(.04,inst.scaleSeed.x*.095),.22,1.18);
   let nearBase=1.-smoothstep(.16,.36,local.y);
-  let root=select(0.,1.-smoothstep(.01,.14,local.y),kind==3.);
+  let root=select(0.,1.-smoothstep(.01,.14,local.y),kind==OAK);
   let boost=mix(1.,trunkFit,nearBase)*(1.+root*.48);
   s.x*=boost;
   s.z*=boost;
@@ -319,11 +319,11 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
  let sn=inst.rotEnv.y;
  var rot=vec3f(c*s.x-sn*s.z,s.y,sn*s.x+c*s.z);
 
- if(kind==16.&&v.p.w>=25){
+ if(kind==VIGIL&&v.p.w>=25){
   let tip=saturate(local.y*4.-1.1);
-  let t=frame.eye.w*run.motion.x;
-  rot.x+=tip*(.08*sin(t*6.+local.y*18.)+.11*frame.wind.w)*run.motion.x;
-  rot.y+=tip*.079*sin(t*8.+local.y*7.)*run.motion.x;
+  let t=frame.time*run.moves;
+  rot.x+=tip*(.08*sin(t*6.+local.y*18.)+.11*frame.gale)*run.moves;
+  rot.y+=tip*.079*sin(t*8.+local.y*7.)*run.moves;
  }
  // Subtle organic trunk lean variation per tree instance so silhouettes never look stamped!
  if(isTree){
@@ -334,18 +334,18 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec4f{
 
  // Coherent wind sway on reaching tree branches, foliage sprays and architectural cloth ribbons!
  let swayWeight=max(0.,v.n.w);
- if(isTree && swayWeight>.001 && run.motion.x>0.){
+ if(isTree && swayWeight>.001 && run.moves>0.){
   let g=breeze(inst.posKind.xz+rot.xz*.35,.18+.16*swayWeight);
-  let flutter=sin(frame.eye.w*3.1+inst.scaleSeed.w*19.+rot.x*1.7+rot.z*1.3)*.035*frame.wind.w;
-  let bendAmt=(.055*frame.wind.w+g*.16+flutter)*swayWeight*inst.scaleSeed.y*.22;
+  let flutter=sin(frame.time*3.1+inst.scaleSeed.w*19.+rot.x*1.7+rot.z*1.3)*.035*frame.gale;
+  let bendAmt=(.055*frame.gale+g*.16+flutter)*swayWeight*inst.scaleSeed.y*.22;
   rot.x+=frame.wind.x*bendAmt;
   rot.z+=frame.wind.y*bendAmt;
   rot.y+=abs(flutter)*swayWeight*.12;
- }else if(isArch && swayWeight>.001 && run.motion.x>0.){
+ }else if(isArch && swayWeight>.001 && run.moves>0.){
   let g=breeze(inst.posKind.xz+rot.xz*.35,.10+.12*swayWeight);
-  let wave=sin(frame.eye.w*4.2+inst.scaleSeed.w*17.+rot.y*2.4+rot.x*1.9);
-  let ripple=sin(frame.eye.w*7.1+inst.scaleSeed.w*9.-rot.z*2.7)*.4;
-  let lift=(.05+.15*frame.wind.w+.20*g)*(wave+ripple)*swayWeight;
+  let wave=sin(frame.time*4.2+inst.scaleSeed.w*17.+rot.y*2.4+rot.x*1.9);
+  let ripple=sin(frame.time*7.1+inst.scaleSeed.w*9.-rot.z*2.7)*.4;
+  let lift=(.05+.15*frame.gale+.20*g)*(wave+ripple)*swayWeight;
   var swayXZ=vec2f(
    frame.wind.x*(.04+.12*g)*swayWeight+frame.wind.y*lift*.42,
    frame.wind.y*(.04+.12*g)*swayWeight-frame.wind.x*lift*.42
@@ -376,8 +376,8 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  let tr=propTransform(v,inst,false);
  let w=tr.xyz;
  let kind=inst.posKind.w;
- let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+1.+saturate(inst.rotEnv.z),kind>=8.);
- return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,select(kind,0.,kind==2.&&inst.rotEnv.w==1.),vec2f(inst.scaleSeed.w,f32(v.p.w)));
+ let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+1.+saturate(inst.rotEnv.z),kind>RING);
+ return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,select(kind,0.,kind==BLOCK&&inst.rotEnv.w==1.),vec2f(inst.scaleSeed.w,f32(v.p.w)));
 }
 
 @vertex fn propLeaf(v:Vertex,inst:PropInst)->PropVertex{
@@ -401,7 +401,7 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
 @fragment fn propPaint(i:PropVertex)->Sheet{
  var sheet=propSurface(i);
  let tag=round(i.extra.y);
- if(i.kind>=12.&&i.kind<=16.&&(tag<=4.||tag==24.)){
+ if(i.kind>=ARCADE&&i.kind<=VIGIL&&(tag<=4.||tag==24.)){
   sheet.detail.g+=.5;
  }
  return sheet;
@@ -414,10 +414,10 @@ fn emissive(base:Sheet,dye:vec3f,glow:vec3f)->Sheet{
 }
 fn propSurface(i:PropVertex)->Sheet{
  let w=i.w;
- let n=normalize(i.n)*sign(dot(i.n,frame.eye.xyz-w));
- if(i.kind>=8.){
-  if(i.kind>=17.){
-   let d=distance(frame.eye.xyz,w);
+ let n=normalize(i.n)*sign(dot(i.n,frame.eye-w));
+ if(i.kind>RING){
+  if(i.kind>=BUTTRESS){
+   let d=distance(frame.eye,w);
    var face=outcrop(w,n,d,saturate(i.snow-1.));
    face.detail.r=max(face.detail.r,(1.-saturate(i.shade))*.78);
    return face;
@@ -428,16 +428,16 @@ fn propSurface(i:PropVertex)->Sheet{
   let snow=saturate(i.snow-litBucket*4.-1.);
   let seed=i.extra.x;
   let ao=saturate(i.shade);
-  let dusk=smoothstep(.22,.95,frame.mode.z);
+  let dusk=smoothstep(.22,.95,frame.night);
   let sunset=sunsetAmount();
-  let here=saturate(frame.mode.x);
-  let baseShade=max(saturate(.429-.57*dot(n,frame.sun.xyz)-.16*n.y),shadowAt(w,n)*.69);
+  let here=saturate(frame.style);
+  let baseShade=max(saturate(.429-.57*dot(n,frame.sun)-.16*n.y),shadowAt(w,n)*.69);
   let shade=saturate(max(baseShade,(1.-ao)*.62));
   let frost=snow*smoothstep(.42,.74,n.y+.18*(paperNoise(w.xz*1.9)-.5));
 
   if(tag==25.||tag==26.){
    let core=tag==26.;
-   let hot=smoothstep(.19,.62,dot(n,normalize(frame.eye.xyz-w)));
+   let hot=smoothstep(.19,.62,dot(n,normalize(frame.eye-w)));
    let fire=select(mix(vec3f(.94,.104,.01),vec3f(1.,.468,.012),hot),vec3f(1.,.897,.361),core);
    var flame=sketch(w,n,0.,28.,0.,.39);
    flame.dye=pack4x8unorm(vec4f(fire,1.));
@@ -447,7 +447,7 @@ fn propSurface(i:PropVertex)->Sheet{
   // Lantern brazier ember & flame core (charcoal unlit -> glowing amber + dusk bloom on lit).
   if(tag==23.){
    if(lit>.05){
-    let flicker=.92+.08*sin(frame.eye.w*7.3+seed*29.+w.y*5.)*run.motion.x;
+    let flicker=.92+.08*sin(frame.time*7.3+seed*29.+w.y*5.)*run.moves;
     let glowBoost=(.72+1.25*max(dusk,sunset*.75))*lit*flicker*here;
     return emissive(sketch(w,n,.02,28.,0.,.48),mix(vec3f(1.,.74,.22),vec3f(1.,.88,.44),dusk),vec3f(1.08,.66,.16)*glowBoost);
    }
@@ -457,7 +457,7 @@ fn propSurface(i:PropVertex)->Sheet{
   // Carved shrine rune diamonds & spirals (deep stone groove unlit -> radiant sacred rune on lit).
   if(tag==24.){
    if(lit>.05){
-    let pulse=.52+.26*sin(frame.eye.w*2.6+w.y*1.4+seed*11.)*run.motion.x;
+    let pulse=.52+.26*sin(frame.time*2.6+w.y*1.4+seed*11.)*run.moves;
     let runeCol=mix(vec3f(.98,.48,.10),vec3f(1.,.84,.30),pulse);
     let glowBoost=(.58+1.05*max(dusk,sunset*.7))*lit*here;
     return wall(emissive(sketch(w,n,.05,28.,.18,.82),runeCol,vec3f(1.04,.60,.14)*glowBoost),n);
@@ -522,7 +522,7 @@ fn propSurface(i:PropVertex)->Sheet{
   // Hammered bronze/iron fittings or deep shadow recesses.
   if(tag==14.||tag==16.){return wall(sketch(w,n,select(shade,max(shade,.68),tag==16.),tag,0.,.88),n);}
 
-  if(i.kind==16.){
+  if(i.kind==VIGIL){
    // Carved folds and chisel ridges, not masonry bond lines across a face.
    return wall(sketch(w,n,saturate(shade+.27*(1.-ao)),select(2.,3.,tag==1.),0.,1.),n);
   }
@@ -531,18 +531,18 @@ fn propSurface(i:PropVertex)->Sheet{
   var sheet=hewn(w,n,m,select(shade,shade*.52,m==15.),1.);
   if(m==4.){sheet.detail.r*=.91;}
   // Subtle warm local lantern firelight bounce on the stone brazier & hood when lit!
-  if(i.kind==15. && lit>.05){
+  if(i.kind==LANTERN && lit>.05){
    let bounce=(.16+.52*max(dusk,sunset*.6))*lit*here*(.35+.65*saturate(.5-n.y*.5));
    sheet.colour=vec4f(vec3f(.85,.48,.12)*bounce,0.);
   }
   return wall(sheet,n);
  }
 
- let tree=i.kind>=3.&&i.kind<=6.;
+ let tree=i.kind>=OAK&&i.kind<=BIRCH;
  var m=select(max(1.,round(i.extra.y)),6.,tree);
- if(i.kind==3.){m=select(7.,9.,i.extra.y==9.);}
- if(i.kind==6.){m=13.;}
- if(i.kind==7.){m=14.;}
+ if(i.kind==OAK){m=select(7.,9.,i.extra.y==9.);}
+ if(i.kind==BIRCH){m=13.;}
+ if(i.kind==RING){m=14.;}
  let shade=max(formShade(n),shadowAt(w,n)*.74);
  var sheet=hewn(w,n,m,shade,1.);
  if(m==4.){sheet.detail.r*=.91;}
@@ -557,7 +557,7 @@ fn propSurface(i:PropVertex)->Sheet{
   sheet.detail.b=(1.-smoothstep(.007,.042+width,mark))*smoothstep(.28,.65,smoothN(vec2f(floor(p.x),p.y*2.7)))*.74;
   sheet.detail.r=.11+.77*shade+.18*sin(p.x*1.77);
  }
- if(i.kind==1.||i.kind==2.){return wall(sheet,n);}
+ if(i.kind==ARCH||i.kind==BLOCK){return wall(sheet,n);}
  return sheet;
 }
 fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
@@ -566,10 +566,10 @@ fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
  let leaf=noise4(q*5.7);
  let sprays=noise4(q*16.1+leaf.xy*.74);
  let brushUV=fract(q*vec2f(1.05,1.56)+.18*leaf.rg);
- let dab=textureSampleLevel(strokes,brush,(vec2f(2.,0.)+brushUV)*.25,clamp(log2(distance(w,frame.eye.xyz)*.14),0.,5.));
+ let dab=textureSampleLevel(strokes,brush,(vec2f(2.,0.)+brushUV)*.25,clamp(log2(distance(w,frame.eye)*.14),0.,5.));
  let pressure=leaf.g+.73*sprays.r+.39*sprays.b+.49*dab.a;
- let edge=abs(dot(n,normalize(frame.eye.xyz-w)));
- let range=distance(w,frame.eye.xyz);
+ let edge=abs(dot(n,normalize(frame.eye-w)));
+ let range=distance(w,frame.eye);
  if(range<.64||pressure+.92*edge<1.465){discard;}
  let plane=normalize(mix(n,flatFace(w),.24));
  let marks=floor(5.*(leaf.r+.69*sprays.g-.38*dab.a))/5.-.54;
@@ -577,15 +577,15 @@ fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
  return sketch(w,plane,shade,select(species,15.,snow>.55&&plane.y>.45),.36*smoothstep(1.75,2.,pressure),.64);
 }
 @fragment fn propFoliage(i:PropVertex)->Sheet{
- return foliage(i.w,normalize(i.n),select(9.,8.,i.kind==4.),i.snow);
+ return foliage(i.w,normalize(i.n),select(9.,8.,i.kind==PINE),i.snow);
 }
 
 fn heelTrail(root:vec3f)->vec2f{
  var push=vec2f(0.);
- if(distance(root.xz,frame.me.xz)>11.){return push;}
+ if(distance(root.xz,frame.hero.xz)>11.){return push;}
  for(var j=0;j<8;j++){
   let step=run.heels[j].at;
-  let age=frame.eye.w-step.w;
+  let age=frame.time-step.w;
   if(step.w<=0. || age<0. || age>1.65 || abs(step.z-root.y)>.65){continue;}
   let delta=root.xz-step.xy;
   let r2=dot(delta,delta);
@@ -643,7 +643,7 @@ fn hash22(p:vec2f)->vec2f{
  let slope=length(i.a.xy);
  let aboveWater=root.y-i.b.z;
  let isReed=aboveWater>-.14 && aboveWater<.33 && slope<.84 && i.b.w<.14 && patchNoise.b>.49;
- let camDist=distance(root,frame.eye.xyz);
+ let camDist=distance(root,frame.eye);
 
  let onTrail=trackWear(root.xz)*smoothstep(-.45,.16,-i.a.z)*(1.-smoothstep(.19,.42,slope));
  let meadow=smoothstep(.10,.38,aboveWater)*(1.-smoothstep(.56,1.01,slope))*(1.-onTrail*.84);
@@ -659,12 +659,12 @@ fn hash22(p:vec2f)->vec2f{
  let mass=.28+.35*smoothstep(.09,.87,clump);
  // Fold near stems along the boot sightline instead of triggering
  // the solid-colour occlusion silhouette on the lower legs.
- let ray=frame.eye.xyz-frame.me.xyz;
- let along=saturate(dot(root.xz-frame.me.xz,ray.xz)/max(.01,dot(ray.xz,ray.xz)));
- let toBoot=distance(root,frame.me.xyz+along*ray);
+ let ray=frame.eye-frame.hero;
+ let along=saturate(dot(root.xz-frame.hero.xz,ray.xz)/max(.01,dot(ray.xz,ray.xz)));
+ let toBoot=distance(root,frame.hero+along*ray);
  let clear=mix(.09,1.,smoothstep(.30,1.04,toBoot));
  let H=clear*select(mass*(.62+.54*bladeHash.y),.52+.37*bladeHash.y,isReed)*allow*select(1.,1.16,isFlower);
- let windDir=frame.wind.xy;
+ let windDir=frame.wind;
  let yaw=sin(47.91*i.p.x+i.p.z*32.44)*1.28+f32(bladeIdx%2u)*1.57;
  let bladeSide=vec2f(cos(yaw),-sin(yaw));
  let g=breeze(root.xz,.035+.085*H);
@@ -675,7 +675,7 @@ fn hash22(p:vec2f)->vec2f{
  // when the approaching wave bends straight into the lens.
  let across=bladeSide*dot(bladeSide,windDir);
  let gustLean=across+(windDir-across)*.53;
- let windLean=gustLean*(.29*frame.wind.w+g*.98)*select(1.-.43*fern,.51,isReed)+bladeSide*(fan+.86*(patchNoise.b-.41))+bootPush;
+ let windLean=gustLean*(.29*frame.gale+g*.98)*select(1.-.43*fern,.51,isReed)+bladeSide*(fan+.86*(patchNoise.b-.41))+bootPush;
  let hillNorm=normalize(vec3f(i.a.x,1.,i.a.y));
  let tipNorm=normalize(vec3f(i.a.x+windDir.x*g*.19,1.23,i.a.y+windDir.y*g*.19));
  let shrub=step2&&thinning>.74&&clump>.37&&meadow>.24&&!isReed;
@@ -766,7 +766,7 @@ fn hash22(p:vec2f)->vec2f{
  let roundTop=array<f32,13>(.085,.08,.07,.07,.095,.64,.92,.78,1.,.82,.74,.48,0.)[row];
  let radius=select(roundTop,taper,spire)*(1.+.53*shake.y);
  let skirt=axis*size.xz*radius;
- let sway=frame.wind.xy*breeze(root.xz,.17)*.055;
+ let sway=frame.wind*breeze(root.xz,.17)*.055;
  let shift=skirt+(sway+vec2f(sin(seed),cos(seed))*.045)*t*t*size.y;
  let y=(t-.085+shake.x*.144*radius)*size.y-dot(inst.rotEnv.xy,skirt)*(1.-t);
  let w=root+vec3f(shift.x,y,shift.y);
@@ -793,7 +793,7 @@ fn hash22(p:vec2f)->vec2f{
  let tex=cutout(tile,vec2f(.5+.5*i.climate.x,1.-t));
  if(tex.a<.27){discard;}
  let sh=saturate(.47*tex.r+(1.-i.light)*.63+.14*(1.-t));
- return sketch(i.w,i.n,sh,select(20.,22.,tex.b>.54),max(tex.g,.95*(1.-tex.a))*(1.-.56*smoothstep(6.,24.,distance(i.w,frame.eye.xyz))),.56);
+ return sketch(i.w,i.n,sh,select(20.,22.,tex.b>.54),max(tex.g,.95*(1.-tex.a))*(1.-.56*smoothstep(6.,24.,distance(i.w,frame.eye))),.56);
 }
 
 // One short ballistic fan per wet contact, shared by rivers and the pool.
@@ -801,9 +801,9 @@ fn hash22(p:vec2f)->vec2f{
  let k=index/32u;
  let hit=run.heels[k];
  let water=run.surface[k/4u][k%4u];
- let age=frame.eye.w-hit.at.w;
+ let age=frame.time-hit.at.w;
  let inactive=Haze(vec4f(0.),vec2f(0.),0.,vec3f(0.));
- if(hit.at.w<=0.||water<=hit.at.z||age<0.||age>1.||run.motion.x==0.){return inactive;}
+ if(hit.at.w<=0.||water<=hit.at.z||age<0.||age>1.||run.moves==0.){return inactive;}
  let seed=hash22(vec2f(f32(index%32u),fract(hit.at.w)*7.));
  let power=hit.push.z;
  let up=(1.5+power*1.5)*(.48+.52*seed.x);
@@ -832,15 +832,15 @@ fn hash22(p:vec2f)->vec2f{
 @vertex fn fallsMist(@location(0) emitter:vec4f,@builtin(vertex_index) j:u32,@builtin(instance_index) idx:u32)->Haze{
  let uv=quadUV(j);
  let seed=emitter.w;
- let t=frame.eye.w*run.motion.x;
+ let t=frame.time*run.moves;
  let age=fract(t*(.38+.14*seed)+seed*3.7+f32(idx)*.23);
  let spread=vec2f(sin(seed*41.+f32(idx)*2.1),cos(seed*29.-f32(idx)*1.7));
- let wind=frame.wind.xy*breeze(emitter.xz,.12)*1.1;
+ let wind=frame.wind*breeze(emitter.xz,.12)*1.1;
  let centre=emitter.xyz+vec3f(spread.x*age*.73+wind.x*age*age*.4,.04+age*(1.-age)*1.8,spread.y*age*.73+wind.y*age*age*.4);
  let size=vec2f(.83,.42)*(1.+.35*age);
  let right=billboardRight(centre);
  let w=centre+right*(uv.x*size.x)+vec3f(0.,uv.y*size.y,0.);
- let fade=smoothstep(0.,.22,age)*(1.-smoothstep(.52,1.,age))*smoothstep(2.5,7.,distance(frame.eye.xyz,centre));
+ let fade=smoothstep(0.,.22,age)*(1.-smoothstep(.52,1.,age))*smoothstep(2.5,7.,distance(frame.eye,centre));
  return Haze(frame.viewProj*vec4f(w,1.),uv,fade,w);
 }
 
@@ -862,9 +862,9 @@ fn hash22(p:vec2f)->vec2f{
  let f=f32(cell/140u);
  let t=(f32(cell%28u)+corner.x)/28.;
  let a=(f32(cell/28u%5u)+corner.y)/5.;
- let time=frame.eye.w*run.motion.x;
+ let time=frame.time*run.moves;
  let gust0=breeze(inst.posKind.xz,.08);
- let across=frame.wind.xy;
+ let across=frame.wind;
  let side=vec2f(-across.y,across.x);
  let span=.24+t*(mix(1.074,.99,f)-.112*sin(3.14159*a)*pow(t,8.));
  let flap=gust0*t*(.118*sin(t*9.-time*3.8+1.1+inst.posKind.x)+.041*sin(t*13.-time*6.));
@@ -885,7 +885,7 @@ fn hash22(p:vec2f)->vec2f{
  let u=(f32(vertex/6u)+corner.x)/36.;
  let lane=f32(index);
  let leaf=index>=2u;
- let time=frame.eye.w*frame.guide.w;
+ let time=frame.time*frame.guide.w;
  let pulse=fract(.21*time+.46);
  let phase=select(.47,pulse,frame.guide.w>.5);
  let front=phase*1.52-.26;
@@ -898,17 +898,17 @@ fn hash22(p:vec2f)->vec2f{
  let curve=sin(turn)*(.37+t*.72)+select(.84+.35*lane,1.21*sin(lane*3.94),leaf);
  let edge=sin(3.14159*u)*corner.y*smoothstep(0.,.09,t)*(1.-smoothstep(.85,1.,t));
  let width=edge*select(.019+.008*sin(u*15.+lane),.071,leaf);
- let p=frame.me.xz+dist*dir+side*(curve+width*sin(tilt));
+ let p=frame.hero.xz+dist*dir+side*(curve+width*sin(tilt));
  let level=dist/4.25;
  let k=min(3u,u32(level));
  let ground=array<f32,5>(0.,frame.windBed.x,frame.windBed.y,frame.windBed.z,frame.windBed.w);
  let bed=mix(ground[k],ground[k+1u],level-f32(k));
- let y=frame.me.y+bed+1.09+.32*sin(turn*1.51)+select(.22*lane,.42*cos(lane*2.9),leaf)+width*select(1.,cos(tilt),leaf);
+ let y=frame.hero.y+bed+1.09+.32*sin(turn*1.51)+select(.22*lane,.42*cos(lane*2.9),leaf)+width*select(1.,cos(tilt),leaf);
  let w=vec3f(p.x,y,p.y);
  return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.),vec4f(u,corner.y,0.,0.),lane,0.);
 }
 @fragment fn windStroke(i:CountryVertex)->Sheet{
- if(distance(i.w,frame.eye.xyz)<1.9){discard;}
+ if(distance(i.w,frame.eye)<1.9){discard;}
  let leaf=i.kind>1.;
  let n=flatFace(i.w);
  let edge=smoothstep(.57,.98,abs(i.climate.y));

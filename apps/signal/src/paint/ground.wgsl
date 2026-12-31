@@ -33,7 +33,7 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
   let e=max(head-.34,trail);let soft=max(px*1.4,.012);
   let on=smoothstep(-soft,soft,e);let rim=smoothstep(-soft,soft,e+.055)*(1.-on);if(on+rim<.01){discard;}
   let gone=1.-smoothstep(.86,1.,age);let hot=smoothstep(.10,.30,head-.34);
-  let day=1.-frame.mode.z;let paint=coreWipe(i.w);
+  let day=1.-frame.night;let paint=coreWipe(i.w);
   let blue=mix(vec3f(.16,.56,.98),vec3f(.80,.97,1.),max(hot,.35*smoothstep(.05,.2,e)))*(.86+.28*grain);
   let c=mix(vec3f(1.,.958,.852),blue,paint);
   let cover=on*mix(.78,.96,hot)*gone;let dark=rim*mix(.30,.62,day)*gone;
@@ -79,7 +79,7 @@ fn h1(x:f32)->f32{return fract(sin(x*127.1)*43758.5453);}
  let hold=smoothstep(worn*1.1-.12,worn*1.1,grain*.6+fine.g*.4);a*=hold*i.size.z;lip*=hold*i.size.z;
  a*=.86+.14*smoothstep(.35,.5,grain);
  if(a+lip<.01){discard;}
- let light=(frame.shade.rgb*.7+frame.key.rgb*.35)*(1.-.55*frame.mode.z)*(.72+.56*grain);
+ let light=(frame.shade.rgb*.7+frame.key.rgb*.35)*(1.-.55*frame.night)*(.72+.56*grain);
  if(kind==3u){let hot=1.-smoothstep(.05,.09,age);return vec4f(mix(max(light,vec3f(.21))*vec3f(1.,.95,.88)*(.7+.5*fine.r),vec3f(1.,.93,.78),hot)*lip,1.-.95*lip-.8*a);} // bare metal, bright while it is fresh
  let wet=select(vec3f(.045,.036,.06),vec3f(.20,.028,.036),kind==0u);
  return vec4f(light*(wet*a+vec3f(.62,.56,.50)*lip*1.15),1.-.90*a-.35*lip);

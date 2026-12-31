@@ -2,6 +2,7 @@ import {Array, Number, Option, Order, Predicate, Record, Struct, pipe} from 'eff
 
 import type {Extent} from './bounds.ts'
 import {boundStamps} from './bounds.ts'
+import {KIND} from './kinds.ts'
 
 import {BEDS} from '#rules/cliffs.ts'
 import type {Country, Feature} from '#rules/country.ts'
@@ -26,7 +27,7 @@ const SCENERY = {
 	ruin: scenery(9, 'ruin')
 }
 const ORDERED = pipe(Record.keys(SCENERY), Array.sortBy(Order.mapInput(Order.Number, key => SCENERY[key].order)))
-const MASONRY = Array.map([...KIT.literals, ...BEDS.literals], (mesh, k) => ({kind: 8 + k, mesh}))
+const MASONRY = Array.map([...KIT.literals, ...BEDS.literals], mesh => ({kind: KIND[mesh], mesh}))
 
 // One contiguous run per material per field, in the same order as the draw buckets.
 class Stamp {
@@ -43,10 +44,10 @@ export function propBuckets<A>(make: () => A) {
 }
 
 function treeTarget(buckets: ReturnType<typeof propBuckets<Stamp>>['buckets'], name: string) {
-	if (name === 'pine') return {bucket: buckets.pine, kind: 4, spreadMax: 0.9, spreadMin: 0.68}
-	if (name === 'orchard') return {bucket: buckets.orchard, kind: 5, spreadMax: 0.84, spreadMin: 0.62}
-	if (name === 'birch') return {bucket: buckets.birch, kind: 6, spreadMax: 1.04, spreadMin: 0.78}
-	return {bucket: buckets.oak, kind: 3, spreadMax: 1.32, spreadMin: 1.02}
+	if (name === 'pine') return {bucket: buckets.pine, kind: KIND.pine, spreadMax: 0.9, spreadMin: 0.68}
+	if (name === 'orchard') return {bucket: buckets.orchard, kind: KIND.orchard, spreadMax: 0.84, spreadMin: 0.62}
+	if (name === 'birch') return {bucket: buckets.birch, kind: KIND.birch, spreadMax: 1.04, spreadMin: 0.78}
+	return {bucket: buckets.oak, kind: KIND.oak, spreadMax: 1.32, spreadMin: 1.02}
 }
 
 function addSolidInstance(buckets: ReturnType<typeof propBuckets<Stamp>>['buckets'], item: Feature, snow: number) {
@@ -87,7 +88,7 @@ function addSolidInstance(buckets: ReturnType<typeof propBuckets<Stamp>>['bucket
 			item.solid.centre.x,
 			groundY,
 			item.solid.centre.z,
-			2,
+			KIND.block,
 			item.solid.half.x * 1.12,
 			height,
 			item.solid.half.z * 1.12,
@@ -107,7 +108,7 @@ function addSolidInstance(buckets: ReturnType<typeof propBuckets<Stamp>>['bucket
 				item.solid.centre.x,
 				item.solid.centre.y,
 				item.solid.centre.z,
-				7,
+				KIND.ring,
 				1,
 				1,
 				1,
@@ -122,7 +123,7 @@ function addSolidInstance(buckets: ReturnType<typeof propBuckets<Stamp>>['bucket
 			item.solid.centre.x,
 			item.solid.centre.y,
 			item.solid.centre.z,
-			2,
+			KIND.block,
 			item.solid.half.x,
 			item.solid.half.y,
 			item.solid.half.z,
@@ -151,7 +152,7 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 			(pier.solid.centre.x + other.centre.x) / 2,
 			smaller(pier.solid.y1, other.y1) - 0.02,
 			(pier.solid.centre.z + other.centre.z) / 2,
-			1,
+			KIND.arch,
 			1,
 			1,
 			1,
@@ -200,7 +201,7 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 				{
 					index,
 					limit: part.mesh === 'buttress' || part.mesh === 'cantilever' ? 156 : ground,
-					site: site && part.kind >= 8 && part.kind < 8 + KIT.literals.length,
+					site: site && part.kind > KIND.ring && part.kind < KIND.buttress,
 					words: boundStamps(Float32Array.from(part.bucket.words), box)
 				}
 			]

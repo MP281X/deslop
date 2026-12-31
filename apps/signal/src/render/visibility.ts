@@ -3,10 +3,12 @@ import {Array, Function, Number, Option, Predicate, Schema, String, pipe} from '
 import {STAMP} from './bounds.ts'
 import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
+import {KIND_WGSL} from './kinds.ts'
 import {Count, Held} from './meter.ts'
 import {propBuckets} from './props.ts'
 import reduction from './pyramid.wgsl?raw'
 import {TRAVEL_PAD, TURN_PAD} from './receivers.ts'
+import {Shader} from './shader.ts'
 import visibility from './visibility.wgsl?raw'
 
 import {forRange, larger, smaller} from '#rules/math.ts'
@@ -91,9 +93,8 @@ export function visibilityLists(engine: Engine, grove: GroveKit) {
 	})
 	const compact = device.createComputePipeline({
 		compute: {
-			constants: {pad: TURN_PAD, travel: TRAVEL_PAD},
-			entryPoint: 'compact',
-			module: device.createShaderModule({code: visibility, label: 'Prop visibility'})
+			...new Shader(device, 'Prop visibility', KIND_WGSL + visibility).stage('compact'),
+			constants: {pad: TURN_PAD, travel: TRAVEL_PAD}
 		},
 		layout: 'auto'
 	})

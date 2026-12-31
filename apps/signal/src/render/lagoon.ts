@@ -3,10 +3,11 @@ import {Array, Effect, MutableRef, Number, Option, pipe} from 'effect'
 import {brushwork, synthesize} from './brushwork.ts'
 import {worldShader} from './engine.ts'
 import type {Engine, Landmark} from './engine.ts'
-import {Environment} from './environment.ts'
+import {AIR, Environment, STEP} from './environment.ts'
 import {readGrove, uploadGrove} from './grove.ts'
 import {highlands} from './highlands.ts'
 import hills from './highlands.wgsl?raw'
+import {KIND_WGSL} from './kinds.ts'
 import lagoon from './lagoon.wgsl?raw'
 import {Held} from './meter.ts'
 import {withMips} from './mips.ts'
@@ -113,7 +114,11 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 	const bright = device.createBindGroupLayout({
 		entries: Array.makeBy(2, binding => ({binding, texture: {}, visibility: GPUShaderStage.FRAGMENT}))
 	})
-	const shader = worldShader(device, 'Signal landscape', `${lagoon}\n${hills}\n${sketchbook}`)
+	const shader = worldShader(
+		device,
+		'Signal landscape',
+		`${STEP.wgsl}${AIR.wgsl}${KIND_WGSL}${lagoon}\n${hills}\n${sketchbook}`
+	)
 	const pipeline = Effect.fnUntraced(function* (
 		vertex: string,
 		fragment: string,
@@ -461,13 +466,13 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			Option.map(current.current, page => {
 				pass.setBindGroup(1, page.group)
 				// Read the final frame, not the pre-cull state: the fight can supply a tear in picture().
-				const style = f32(frame, 56)
+				const style = f32(frame.style, 0)
 				const changing =
-					(f32(frame, 87) > 0.5 && f32(frame, 86) < 19) ||
-					f32(frame, 57) > 0 ||
-					f32(frame, 75) > 0 ||
-					f32(frame, 98) > 0 ||
-					f32(frame, 103) > 0
+					(f32(frame.shrine, 3) > 0.5 && f32(frame.shrine, 2) < 19) ||
+					f32(frame.rain, 0) > 0 ||
+					f32(frame.fog, 0) > 0 ||
+					f32(frame.zone, 2) > 0 ||
+					f32(frame.ebb, 3) > 0
 				const uniform = style === 0 ? print.ink : print.normal
 				pass.setPipeline(changing || (style > 0 && style < 1) ? print.transition : uniform)
 				pass.draw(3)
@@ -540,7 +545,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 			// A guard miss finds more casters for the same light map. Keep the
 			// original wind pose so turning cannot advance static leaf shadows.
 			if (snapshot.refresh) {
-				device.queue.writeBuffer(sun, 0, snapshot.frame)
+				device.queue.writeBuffer(sun, 0, snapshot.words)
 				device.queue.writeBuffer(gusts, 0, environment.words)
 			}
 			pass.setBindGroup(0, sunGroup)

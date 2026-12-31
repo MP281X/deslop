@@ -3,6 +3,7 @@ import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 import {boundStamps, extent} from './bounds.ts'
 import type {Engine, Journey} from './engine.ts'
 import type {GroveKit} from './grove.ts'
+import {KIND} from './kinds.ts'
 import {Count, Held} from './meter.ts'
 import type {Staging} from './props.ts'
 import type {Seed} from './terrain-worker.ts'
@@ -162,16 +163,16 @@ class GuidingWind {
 		this.key = local.key
 		this.cleared = cleared
 		const radius = cleared ? (journey.time - this.since) * 12 : -1
-		journey.frame.set([local.y + 1.46], 81)
-		journey.frame.set([local.x, local.z, radius, local.key >= 0 ? 1 : 0], 84)
+		journey.frame.flameY.set([local.y + 1.46])
+		journey.frame.shrine.set([local.x, local.z, radius, local.key >= 0 ? 1 : 0])
 		this.visible = closest.d < Infinity && closest.d > 9 && larger(Math.abs(heroX), Math.abs(heroZ)) > 29
 		if (this.visible) {
 			const dx = (closest.x - heroX) / closest.d
 			const dz = (closest.z - heroZ) / closest.d
-			journey.frame.set([dx, dz, smaller(17, closest.d), journey.state.calm === true ? 0 : 1], 88)
+			journey.frame.guide.set([dx, dz, smaller(17, closest.d), journey.state.calm === true ? 0 : 1])
 			forRange(0, 4, k => {
 				const s = Number.increment(k) * 4.25
-				journey.frame.set([country.map.read(heroX + dx * s, heroZ + dz * s, 'bed') - y], 92 + k)
+				journey.frame.windBed.set([country.map.read(heroX + dx * s, heroZ + dz * s, 'bed') - y], k)
 			})
 		}
 	}
@@ -233,7 +234,7 @@ const LIMESTONE = Float32Array.from(
 						x + 0.41 * v,
 						i * height * 0.1 - 0.22,
 						z + 0.53 * v,
-						2,
+						KIND.block,
 						radius * (1.19 - 0.24 * v),
 						height * 0.118,
 						radius * (0.83 + 0.41 * v),

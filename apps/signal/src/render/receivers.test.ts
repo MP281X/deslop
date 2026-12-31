@@ -1,7 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
 import {boundStamps, extent} from './bounds.ts'
-import {projectMatrix} from './palette.ts'
+import {projectEye} from './frame.ts'
 import {Receivers, TRAVEL_PAD} from './receivers.ts'
 
 import {f32} from '#rules/math.ts'
@@ -11,7 +11,7 @@ it('keeps the light map only while all four receiver rays and the new eye fit it
 	const view = new Float32Array(16)
 	const inv = new Float32Array(8)
 	function covers(yaw: number, aspect: number, sink = 0, x = 0) {
-		projectMatrix({aspect, eye: [x, 0, 0], fov: 1.04, inv, out: view, pitch: -0.11, sink, yaw})
+		projectEye({aspect, eye: [x, 0, 0], fov: 1.04, out: view, pitch: -0.11, reach: inv, sink, yaw})
 		return cache.covers([x, 0, 0], view, inv, sink)
 	}
 	assert.isTrue(covers(1, 1))

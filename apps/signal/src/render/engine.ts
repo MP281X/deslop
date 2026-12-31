@@ -6,12 +6,13 @@ import type {CastRenderer} from './cast.ts'
 import {ChipClock} from './chip-clock.ts'
 import type {GpuPass, Times} from './chip-clock.ts'
 import commonWgsl from './common.wgsl?raw'
-import {indexContacts, MASK_WORDS} from './contacts.ts'
+import {indexContacts} from './contacts.ts'
 import {ANSWER, ownDevice} from './device.ts'
+import {FRAME, lightHour, projectEye, projectSun} from './frame.ts'
+import type {Frame} from './frame.ts'
 import {hourOf} from './hour.ts'
 import {Held, Meter} from './meter.ts'
 import type {Timer} from './meter.ts'
-import {FRAME, fillLight, projectMatrix} from './palette.ts'
 import {clipPool, poolBounds} from './pool.ts'
 import {Receivers} from './receivers.ts'
 import {Shader} from './shader.ts'
@@ -19,8 +20,6 @@ import {Shader} from './shader.ts'
 import {f32, forRange} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
-import {WIND_UNIT} from '#rules/weather.ts'
-import {ACTORS} from '#rules/wire.ts'
 import {Step, timed} from '#stage/watch.ts'
 import {standsStill} from '#stretch/signs.ts'
 
@@ -59,7 +58,7 @@ export type RenderStateOptions = {
 	readonly zone?: Zone
 }
 
-export type Journey = {readonly frame: Float32Array; readonly state: RenderStateOptions; readonly time: number}
+export type Journey = {readonly frame: Frame; readonly state: RenderStateOptions; readonly time: number}
 export type Landmark = {
 	readonly destroy: () => void
 	readonly heels: readonly Float32Array[]
@@ -68,7 +67,7 @@ export type Landmark = {
 		stamp: Pick<GPUComputePassDescriptor, 'timestampWrites'>
 	) => {readonly whole: boolean}
 	readonly mirror: (pass: GPURenderPassEncoder) => void
-	readonly paint: (pass: GPURenderPassEncoder, frame: Float32Array) => void
+	readonly paint: (pass: GPURenderPassEncoder, frame: Frame) => void
 	readonly prepare: (
 		encoder: GPUCommandEncoder,
 		frame: GPUBindGroup,
@@ -84,7 +83,7 @@ export type Landmark = {
 	) => GPUTextureView
 	readonly shadow: (
 		pass: GPURenderPassEncoder,
-		snapshot: {readonly frame: Float32Array<ArrayBuffer>; readonly refresh: boolean}
+		snapshot: {readonly refresh: boolean; readonly words: Float32Array<ArrayBuffer>}
 	) => void
 	readonly step: (
 		x: number,
@@ -227,12 +226,13 @@ function writeTearStrike(options: {
 	options.queue.writeBuffer(options.bladeBuf, 0, options.strike)
 }
 
-function writeGround(frame: Float32Array, state: RenderStateOptions) {
+function writeGround(frame: Frame, state: RenderStateOptions) {
 	const zone = state.zone ?? NO_ZONE
 	const ebb = state.ebb ?? NO_EBB
-	frame.set(state.cage ?? NO_CAGE, 108)
-	frame.set(state.brush ?? NO_BRUSH, 116)
-	frame.set([zone.x, zone.z, zone.radius, zone.wash, ebb.x, ebb.y, ebb.z, ebb.radius], 96)
+	frame.cage.set(state.cage ?? NO_CAGE)
+	frame.brush.set(state.brush ?? NO_BRUSH)
+	frame.zone.set([zone.x, zone.z, zone.radius, zone.wash])
+	frame.ebb.set([ebb.x, ebb.y, ebb.z, ebb.radius])
 }
 
 function fieldOfView(camFov: number, aspect: number, punch = 0) {
@@ -244,10 +244,8 @@ function writeFrameState(options: {
 	readonly aspect: number
 	readonly bladeBuf: GPUBuffer
 	readonly eye: Vec3
-	readonly frame: Float32Array
-	readonly night: number
+	readonly frame: Frame
 	readonly queue: GPUQueue
-	readonly rain: number
 	readonly state: RenderStateOptions
 	readonly strike: Float32Array
 	readonly targets: ScreenTargets
@@ -255,11 +253,14 @@ function writeFrameState(options: {
 	readonly view: Float32Array
 	readonly wasCut: boolean
 }) {
-	const [x, y, z0] = options.eye
 	const styleValue = options.state.style ?? 1
-	options.frame.set([x, y, z0, options.time, options.targets.w, options.targets.h], 48)
-	options.frame.set([styleValue, options.rain, options.night], 56)
-	options.frame.set(options.state.hero ?? [...options.eye, 0], 76)
+	const [hx, hy, hz, cloak] = options.state.hero ?? [...options.eye, 0]
+	options.frame.eye.set(options.eye)
+	options.frame.time.set([options.time])
+	options.frame.screen.set([options.targets.w, options.targets.h])
+	options.frame.style.set([styleValue])
+	options.frame.hero.set([hx, hy, hz])
+	options.frame.cloak.set([cloak])
 	writeGround(options.frame, options.state)
 	const tear = styleValue > 0 && styleValue < 1
 	const cut = options.state.cut ?? Option.none()
@@ -417,11 +418,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	})
 	options.onCompile?.('figures', work.total, compiled, performance.now() - compiled)
 	timed('firstPrograms', compiled)
-	const frame = new Float32Array(FRAME + ACTORS * 8 + MASK_WORDS)
-	const contacts = frame.subarray(FRAME, FRAME + ACTORS * 8)
-	const masks = new Uint32Array(frame.buffer, contacts.byteOffset + contacts.byteLength)
+	const words = new Float32Array(FRAME.words)
+	const frame = FRAME.open(words)
+	const masks = new Uint32Array(words.buffer, frame.contacts.byteOffset, frame.contacts.length)
 	const strike = new Float32Array(16)
-	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, frame.byteLength)
+	const frameBuf = makeBuffer(GPUBufferUsage.UNIFORM, words.byteLength)
 	const bladeBuf = makeBuffer(GPUBufferUsage.UNIFORM, 64)
 	const eyeGroup = device.createBindGroup({entries: [{binding: 0, resource: {buffer: frameBuf}}], layout: basicLayout})
 
@@ -430,9 +431,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	const movingDepth = makeTexture(2048, 2048, 'depth16unorm', depthBinding, Held.Shadow)
 	own(movingDepth)
 	own(shadow)
-	const view = frame.subarray(0, 16)
-	const sunView = frame.subarray(16, 32)
-	const inverse = frame.subarray(32, 40)
+	const view = frame.viewProj
 	const screenTargets = MutableRef.make(Option.none<ScreenTargets>())
 
 	function makeFrameBind(glassTex: GPUTexture) {
@@ -514,10 +513,8 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 			const sink = state.sink ?? 0
 			const mx = Math.hypot(1, 1 / (Math.tan(angle * 0.5) * aspect))
 			const my = Math.hypot(1, 1 / Math.tan(angle * 0.5))
-			projectMatrix({aspect, eye, fov: angle, inv: inverse, near: state.near, out: view, pitch, sink, yaw})
-			fillLight({...hour, frame})
-
-			frame.set([WIND_UNIT.x, WIND_UNIT.z, state.calm === true ? 0 : 1, drawOptions.sky.wind], 104)
+			projectEye({aspect, eye, fov: angle, near: state.near, out: view, pitch, reach: frame.reach, sink, yaw})
+			lightHour(frame, hour, {calm: state.calm === true})
 			const land = drawOptions.landmark.step(x, z0, view, {frame, state, time: drawOptions.time})
 			if (!land.ready) return false
 			const picture = drawOptions.picture()
@@ -534,11 +531,13 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				drawing.x = Math.floor(x / 8 + 0.5) * 8
 				drawing.y = Math.floor(y / 8 + 0.5) * 8
 				drawing.z = Math.floor(z0 / 8 + 0.5) * 8
-				projectMatrix({
-					aspect: 1,
-					eye: [drawing.x + f32(frame, 60) * 110, drawing.y + f32(frame, 61) * 110, drawing.z + f32(frame, 62) * 110],
-					fov: 0,
-					out: sunView,
+				projectSun({
+					eye: [
+						drawing.x + f32(frame.sun, 0) * 110,
+						drawing.y + f32(frame.sun, 1) * 110,
+						drawing.z + f32(frame.sun, 2) * 110
+					],
+					out: frame.lightVP,
 					pitch: -hour.sun[1],
 					span: 29,
 					yaw: hour.sun[0] + Math.PI
@@ -550,9 +549,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				bladeBuf,
 				eye,
 				frame,
-				night: hour.night,
 				queue: device.queue,
-				rain: hour.rain,
 				state: paint,
 				strike,
 				targets,
@@ -576,10 +573,11 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 				zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))
 			})
 			skins.end()
-			frame[80] = cast.soles(contacts)
-			indexContacts(masks, contacts, f32(frame, 80), drawOptions.landmark.heels, drawOptions.time)
-			device.queue.writeBuffer(frameBuf, 0, frame)
-			if (refresh || land.mirror !== drawing.mirror || !receivers.covers(eye, view, inverse, sink)) {
+			const feet = cast.soles(frame.feet)
+			frame.footCount.set([feet])
+			indexContacts(masks, frame.feet, feet, drawOptions.landmark.heels, drawOptions.time)
+			device.queue.writeBuffer(frameBuf, 0, words)
+			if (refresh || land.mirror !== drawing.mirror || !receivers.covers(eye, view, frame.reach, sink)) {
 				drawing.mirror = land.mirror
 				receivers.remember(eye, view, drawOptions.landmark.light(encoder, stampSpread(stampOf(clock, 'light'))))
 				const sun = meter.pass(encoder, {
@@ -587,7 +585,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 					depthStencilAttachment: depthView(shadow, {store: true}),
 					...stampSpread(stampOf(clock, 'staticShadow'))
 				})
-				drawOptions.landmark.shadow(sun, {frame, refresh})
+				drawOptions.landmark.shadow(sun, {refresh, words})
 				sun.end()
 			}
 			const motionPass = meter.pass(encoder, {
