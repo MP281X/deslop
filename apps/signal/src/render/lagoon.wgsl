@@ -160,7 +160,7 @@ fn froths(i:BankVertex)->f32{
  let split=abs(left-.49+.17*t+twist)-.063*smoothstep(.06,.27,t+.09*fold.r);
  let fringe=.019+twist*.56+.061*t*t+.052*t*strand.r;
  if(min(min(min(left,span-left)-fringe,cleft),select(split,1.,side))<0.){discard;}
- return smoothstep(.819,.993,t+.1*fold.g);
+ return smoothstep(.77,.935,t+.1*fold.g);
 }
 @fragment fn stone(i:BankVertex)->Sheet{return bank(i,1.);}
 fn bank(i:BankVertex,side:f32)->Sheet{
