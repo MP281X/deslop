@@ -1,11 +1,10 @@
 // Reconciliation moves the drawn bones relative to the predicted fighter.
-// Track exactly the pose sent to the renderer, without moving the simulation.
+// Track exactly the pose sent to the renderer, without moving the simulation: only the joints the camera looks at.
 import {Array, Option, Predicate, Tuple} from 'effect'
 
 import type {Spot} from './lens.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
-import type {Arm, Leg} from '#rules/skeleton.ts'
 import {Vec} from '#rules/vector.ts'
 
 export type Standing = {
@@ -40,33 +39,14 @@ class Joint {
 		this.at.set(source.at).add(by)
 	}
 }
-class Sleeve {
-	readonly upper = new Joint()
-	readonly fore = new Joint()
-	readonly hand = new Joint()
-	move(arm: Arm, by: Vec) {
-		this.upper.move(arm.upper, by)
-		this.fore.move(arm.fore, by)
-		this.hand.move(arm.hand, by)
-	}
-}
-class Boot {
-	readonly foot = new Joint()
-	readonly shin = new Joint()
-	move(leg: Leg, by: Vec) {
-		this.foot.move(leg.foot, by)
-		this.shin.move(leg.shin, by)
-	}
-}
-
 export class SubjectPose {
 	private readonly place = new Vec()
 	private readonly offset = new Vec()
 	private readonly rig = {
-		arms: Tuple.make(new Sleeve(), new Sleeve()),
+		arms: Tuple.make({upper: new Joint()}, {upper: new Joint()}),
 		chest: new Joint(),
 		head: new Joint(),
-		legs: Tuple.make(new Boot(), new Boot()),
+		legs: Tuple.make({shin: new Joint()}, {shin: new Joint()}),
 		pelvis: new Joint()
 	}
 	read(body: Fighter, standing: readonly Standing[]) {
@@ -79,15 +59,14 @@ export class SubjectPose {
 		this.rig.chest.move(body.rig.chest, offset)
 		this.rig.head.move(body.rig.head, offset)
 		this.rig.pelvis.move(body.rig.pelvis, offset)
-		this.rig.arms[0].move(body.rig.arms[0], offset)
-		this.rig.arms[1].move(body.rig.arms[1], offset)
-		this.rig.legs[0].move(body.rig.legs[0], offset)
-		this.rig.legs[1].move(body.rig.legs[1], offset)
+		this.rig.arms[0].upper.move(body.rig.arms[0].upper, offset)
+		this.rig.arms[1].upper.move(body.rig.arms[1].upper, offset)
+		this.rig.legs[0].shin.move(body.rig.legs[0].shin, offset)
+		this.rig.legs[1].shin.move(body.rig.legs[1].shin, offset)
 		return {
 			act: body.act,
 			alt: body.alt,
 			ground: body.ground,
-			land: body.land,
 			place: this.place,
 			rig: this.rig,
 			velocity: body.velocity,

@@ -245,13 +245,11 @@ export class Pictures {
 	}
 
 	private follow(moment: Moment) {
-		const cam = this.world.camera.step(
-			secondsOf(moment.dt),
-			moment.player,
-			this.canvas.element.width / this.canvas.element.height,
-			moment.standing,
-			{calm: this.calm.matches}
-		)
+		const cam = this.world.camera.step(secondsOf(moment.dt), moment.player, {
+			aspect: this.canvas.element.width / this.canvas.element.height,
+			calm: this.calm.matches,
+			standing: moment.standing
+		})
 		if (this.world.camera.ink > 0 || String.isNonEmpty(this.canvas.element.style.opacity)) {
 			this.canvas.element.style.opacity = this.world.camera.ink > 0 ? `${1 - this.world.camera.ink}` : ''
 		}

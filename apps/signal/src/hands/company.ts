@@ -1,7 +1,7 @@
 // Two quick strokes on the margin, in the same dyes as the cloak.
-import {Array, Option, Predicate} from 'effect'
+import {Array, Option, Predicate, Result} from 'effect'
 
-import type {Lens} from './lens.ts'
+import type {Lens, Spot} from './lens.ts'
 import type {Dot, Strokes} from './strokes.ts'
 import {shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
@@ -43,33 +43,44 @@ function separate(near: number, low: number, high: number, used: readonly number
 	return near
 }
 
-export function company(strokes: Strokes, lens: Lens, standing: readonly Standing[]) {
-	const left = Array.empty<number>()
-	const right = Array.empty<number>()
-	const top = Array.empty<number>()
-	const foot = Array.empty<number>()
+// Where others stand already along the same side.
+function along(used: readonly Dot[], at: Dot, options: {readonly upright: boolean}) {
+	return options.upright
+		? Array.filterMap(used, one => (one.x === at.x ? Result.succeed(one.y) : Result.failVoid))
+		: Array.filterMap(used, one => (one.y === at.y ? Result.succeed(one.x) : Result.failVoid))
+}
+
+// Where the way to somebody outside the picture crosses its margin, on which side, and which way he is.
+function crossing(lens: Lens, chest: Spot) {
+	const spot = lens.project(chest, {absolute: true})
 	const w = lens.wide / 2
 	const h = lens.high / 2
-	Array.forEach(standing, one => {
-		if (one.nth <= 0 || one.nth > FRIENDS || one.ink >= 1) return
+	const dx = spot.x - w
+	const dy = spot.far > 0 ? spot.y - h : h
+	const x = dx > 0 ? lens.wide - lens.right - 13 : lens.left + 13
+	const y = dy > 0 ? lens.high - lens.low - 15 : lens.top + 26
+	const tx = Math.abs(x - w) / larger(0.001, Math.abs(dx))
+	const ty = Math.abs(y - h) / larger(0.001, Math.abs(dy))
+	const far = larger(0.001, Math.hypot(dx, dy))
+	const way = {x: dx / far, y: dy / far} satisfies Dot
+	return tx < ty ? {at: {x, y: h + dy * tx}, upright: true, way} : {at: {x: w + dx * ty, y}, upright: false, way}
+}
+
+export function company(strokes: Strokes, lens: Lens, standing: readonly Standing[]) {
+	const outside = Array.filterMap(standing, one => {
 		const chest = shiftOf(one).add(one.body.rig.chest.at)
-		if (lens.holds(chest)) return
-		const spot = lens.project(chest, {absolute: true})
-		const dx = spot.x - w
-		const dy = spot.far > 0 ? spot.y - h : h
-		const x = dx > 0 ? lens.wide - lens.right - 13 : lens.left + 13
-		const y = dy > 0 ? lens.high - lens.low - 15 : lens.top + 26
-		const tx = Math.abs(x - w) / larger(0.001, Math.abs(dx))
-		const ty = Math.abs(y - h) / larger(0.001, Math.abs(dy))
-		const d = larger(0.001, Math.hypot(dx, dy))
-		const upright = tx < ty
-		const wall = dx > 0 ? right : left
-		const edge = dy > 0 ? foot : top
-		const line = upright ? wall : edge
-		const v = upright
-			? separate(h + dy * tx, lens.top + 34, lens.high - lens.low - 24, line)
-			: separate(w + dx * ty, lens.left + 23, lens.wide - lens.right - 23, line)
-		line[line.length] = v
-		point(strokes, upright ? {x, y: v} : {x: v, y}, {x: dx / d, y: dy / d}, one)
+		return one.nth <= 0 || one.nth > FRIENDS || one.ink >= 1 || lens.holds(chest)
+			? Result.failVoid
+			: Result.succeed({...crossing(lens, chest), one})
 	})
+	const used = Array.empty<Dot>()
+	const placed = Array.map(outside, from => {
+		const line = along(used, from.at, from)
+		const at = from.upright
+			? {x: from.at.x, y: separate(from.at.y, lens.top + 34, lens.high - lens.low - 24, line)}
+			: {x: separate(from.at.x, lens.left + 23, lens.wide - lens.right - 23, line), y: from.at.y}
+		used[used.length] = at
+		return {...from, at}
+	})
+	for (const from of placed) point(strokes, from.at, from.way, from.one)
 }

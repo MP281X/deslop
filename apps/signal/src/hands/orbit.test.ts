@@ -3,7 +3,8 @@ import {assert, it} from '@effect/vitest'
 import {Option} from 'effect'
 
 import {Camera} from './camera.ts'
-import {RAD, bearing} from './framing.ts'
+import {RAD} from './feel.ts'
+import {bearing} from './framing.ts'
 import {Touch} from './touch.ts'
 
 import {Game} from '#rules/game.ts'
@@ -55,7 +56,7 @@ it('follows across the angle seam, yields until release and lets go on unlock', 
 		track.turn({held: input.held === true, toggle: input.toggle === true, wheel: 0, x: input.x ?? 0, y: 0})
 		track.choose(player, 1 / HZ)
 		const before: number = track.yaw
-		camera.step(1 / HZ, Option.some(player), 466 / 678)
+		camera.step(1 / HZ, Option.some(player), {aspect: 466 / 678, calm: false, standing: []})
 		assert.isBelow(Math.abs(bearing(track.yaw - before)), 4 * RAD)
 	}
 	picture(0)
@@ -85,7 +86,7 @@ it('keeps the stop and reverse reachable after a sprint regrip near the glass ed
 	touch.down({at: 0, id: 1, still: false, x: 16, y: 510})
 	touch.move({at: 100, id: 1, x: 126, y: 510})
 	touch.tick(100)
-	touch.up({at: 155, id: 1, x: 126, y: 510}, {lost: false})
+	touch.up({at: 155, id: 1, x: 126, y: 510}, 'released')
 	touch.down({at: 255, id: 2, still: false, x: 101, y: 510})
 	touch.tick(255)
 	assert.isAbove(touch.stick.x, 1.1)

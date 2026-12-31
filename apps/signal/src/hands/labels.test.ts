@@ -1,25 +1,19 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Number, Predicate} from 'effect'
+import {Array, Number, Struct, pipe} from 'effect'
 
-import {nameMetrics, placeLabels} from './marks.ts'
-import type {LabelBox} from './marks.ts'
+import {nameMetrics, placeLabels} from './labels.ts'
+import type {LabelBox} from './labels.ts'
 
 function touches(a: LabelBox, b: LabelBox) {
 	return a.x0 < b.x1 && a.x1 > b.x0 && a.y0 < b.y1 && a.y1 > b.y0
 }
 
 function assertNoOverlaps(placed: readonly {readonly box: LabelBox}[], bars: readonly LabelBox[]) {
-	for (const i of Array.range(0, Number.decrement(placed.length))) {
-		const a = placed[i]
-		if (Predicate.isNotUndefined(a)) {
-			for (const bar of bars) assert.isFalse(touches(a.box, bar))
-			for (const j of Array.range(Number.increment(i), Number.decrement(placed.length))) {
-				const b = placed[j]
-				if (Predicate.isNotUndefined(b)) assert.isFalse(touches(a.box, b.box))
-			}
-		}
-	}
+	Array.forEach(placed, (one, nth) => {
+		const others = pipe(placed, Array.drop(Number.increment(nth)), Array.map(Struct.get('box')))
+		for (const other of [...bars, ...others]) assert.isFalse(touches(one.box, other))
+	})
 }
 
 describe('friend name sizing and de-overlap', () => {

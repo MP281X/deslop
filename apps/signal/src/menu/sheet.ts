@@ -19,8 +19,8 @@ import {hand, save} from './settings.ts'
 import signUrl from './sign.webp?url'
 import {Speed} from './speed.ts'
 
+import type {Device} from '#hands/controls.ts'
 import type {Edges} from '#hands/glass.ts'
-import type {Device} from '#hands/input.ts'
 import {larger, smaller} from '#rules/math.ts'
 import {NAME_MAX, NAME_MIN, cleanName, scrubTypedName} from '#rules/names.ts'
 

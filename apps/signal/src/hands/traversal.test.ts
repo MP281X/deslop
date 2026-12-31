@@ -2,9 +2,11 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, MutableRef, Option, Struct} from 'effect'
 
-import {Asks, Press, clicks} from './asks.ts'
+import {Asks} from './asks.ts'
 import {Camera} from './camera.ts'
-import {BASE_FOV, RAD} from './framing.ts'
+import {RAD, feel} from './feel.ts'
+import {clicks} from './mouse.ts'
+import {Press} from './presses.ts'
 import {Touch} from './touch.ts'
 import {coalesced, shortcut} from './waiting.ts'
 
@@ -12,6 +14,8 @@ import {Game} from '#rules/game.ts'
 import {forRange} from '#rules/math.ts'
 import {ActorInput, FRIENDS, HZ, RUN, Word} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
+
+const PAGE = {aspect: 16 / 9, calm: false, standing: []}
 
 describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', () => {
 	it('preserves touch sprint across short thumb regrips', () => {
@@ -23,7 +27,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		touch.tick(150)
 		assert.isAbove(Math.hypot(touch.stick.x, touch.stick.y), 1.1)
 		// Lift thumb for 150 ms and land nearby (short regrip).
-		touch.up({at: 200, id: 1, x: 100, y: 460}, {lost: false})
+		touch.up({at: 200, id: 1, x: 100, y: 460}, 'released')
 		touch.tick(200)
 		touch.down({at: 350, id: 2, still: false, x: 108, y: 465})
 		touch.tick(350)
@@ -65,11 +69,11 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 				game.step([input])
 			})
 		}
-		asks.press(one.press, {at: clock.current, down: true, lost: false})
+		asks.press({at: clock.current, hold: 'pressed', press: one.press})
 		hold(HZ)
 		assert.isTrue(me.act.winds)
 		// Over the map the button is let go as ever; the menu takes it.
-		asks.press(one.press, {at: clock.current, down: false, lost: one.over === 'menu'})
+		asks.press({at: clock.current, hold: one.over === 'menu' ? 'taken' : 'released', press: one.press})
 		asks.leave()
 		hold(2)
 		assert.isFalse(me.act.on)
@@ -90,7 +94,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		}
 		touch.down({at: 1000, id: 1, still: false, x: 400, y: 600})
 		for (const at of [1100, 1250, 1400, 1550]) touch.tick(at)
-		touch.up({at: 1560, id: 1, x: 400, y: 600}, {lost: false})
+		touch.up({at: 1560, id: 1, x: 400, y: 600}, 'released')
 		// Nothing was heard yet when the second finger opens the menu.
 		asks.leave()
 		assert.deepStrictEqual(touch.glass.hear(), [])
@@ -105,16 +109,16 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 	})
 
 	it.each([
-		{end: Word.Drop, lost: true},
-		{end: Word.Heavy, lost: false}
-	])('ends a held left button with word $end when the mouse is lost: $lost', one => {
+		{ending: 'taken' as const, word: Word.Drop},
+		{ending: 'released' as const, word: Word.Heavy}
+	])('ends a held left button that is $ending with word $word', one => {
 		const touch = new Touch()
 		const asks = new Asks(touch)
-		for (const press of clicks(0, 1, {lost: false})) asks.press(press.press, {...press, at: 1000})
+		for (const press of clicks(0, 1, 'released')) asks.press({...press, at: 1000})
 		for (const at of [1100, 1250, 1400, 1550]) touch.tick(at)
-		for (const press of clicks(1, 0, {lost: one.lost})) asks.press(press.press, {...press, at: 1600})
+		for (const press of clicks(1, 0, one.ending)) asks.press({...press, at: 1600})
 		const words = Array.map(touch.glass.hear(), Struct.get('word'))
-		assert.deepStrictEqual(words, [Word.Touch, Word.Charge, one.end])
+		assert.deepStrictEqual(words, [Word.Touch, Word.Charge, one.word])
 	})
 
 	it('applies speed-coupled FOV breath, arm pull-back, look-ahead, touchdown dip and slope pitch drift cleanly', () => {
@@ -131,8 +135,8 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
 		const player = Option.some({foe: (slot: number) => game.m.fighter(slot), land, me, untilRise: Infinity})
 		const camera = new Camera(land)
-		camera.step(1 / 60, player, 16 / 9)
-		assert.closeTo(camera.view.fov, BASE_FOV, 1e-4)
+		camera.step(1 / 60, player, PAGE)
+		assert.closeTo(camera.view.fov, feel.camera.fov.rest * RAD, 1e-4)
 
 		// 1. Sprinting widens FOV up toward +3.5 deg and drifts uphill pitch without mutating track.pitch.
 		const startPitch: number = camera.track.pitch
@@ -141,21 +145,21 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		forRange(0, 45, () => {
 			game.step([input])
 			game.step([input])
-			camera.step(1 / 60, player, 16 / 9)
+			camera.step(1 / 60, player, PAGE)
 		})
-		assert.isAbove(camera.view.fov, BASE_FOV + 2.5 * RAD)
-		assert.isAtMost(camera.view.fov, BASE_FOV + 3.6 * RAD)
+		assert.isAbove(camera.view.fov, feel.camera.fov.rest * RAD + 2.5 * RAD)
+		assert.isAtMost(camera.view.fov, feel.camera.fov.rest * RAD + 3.6 * RAD)
 		assert.strictEqual(camera.track.pitch, startPitch)
 		// Uphill pitch drift tilts look slightly higher (less negative view.pitch).
 		assert.isAbove(camera.view.pitch, -startPitch + 0.5 * RAD)
 
 		// 2. Manual camera input yields drift immediately.
 		camera.track.turn({toggle: false, wheel: 0, x: 5, y: 0})
-		camera.step(1 / 60, player, 16 / 9)
-		assert.strictEqual(camera.view.fov, BASE_FOV)
+		camera.step(1 / 60, player, PAGE)
+		assert.strictEqual(camera.view.fov, feel.camera.fov.rest * RAD)
 		assert.strictEqual(camera.view.pitch, -camera.track.pitch)
 		forRange(0, 75, () => {
-			camera.step(1 / 60, player, 16 / 9)
+			camera.step(1 / 60, player, PAGE)
 		})
 
 		// 3. Dash widens FOV toward +5 deg.
@@ -165,24 +169,24 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		forRange(0, 10, () => {
 			game.step([input])
 			game.step([input])
-			camera.step(1 / 60, player, 16 / 9)
+			camera.step(1 / 60, player, PAGE)
 		})
-		assert.isAbove(camera.view.fov, BASE_FOV + 3.8 * RAD)
+		assert.isAbove(camera.view.fov, feel.camera.fov.rest * RAD + 3.8 * RAD)
 
 		// 4. Lock-on zeroes FOV breath and camera elasticity.
 		camera.track.lock = Option.some(foe)
-		camera.step(1 / 60, player, 16 / 9)
-		assert.strictEqual(camera.view.fov, BASE_FOV)
+		camera.step(1 / 60, player, PAGE)
+		assert.strictEqual(camera.view.fov, feel.camera.fov.rest * RAD)
 
 		// 5. Reduced-motion (calm) tones down FOV breath and zeroes slope drift.
 		camera.track.lock = Option.none()
 		const calmCam = new Camera(land)
-		calmCam.step(1 / 60, player, 16 / 9, [], {calm: true})
+		calmCam.step(1 / 60, player, {...PAGE, calm: true})
 		me.velocity.put(0, 0, 8.9)
 		forRange(0, 45, () => {
-			calmCam.step(1 / 60, player, 16 / 9, [], {calm: true})
+			calmCam.step(1 / 60, player, {...PAGE, calm: true})
 		})
-		assert.isBelow(calmCam.view.fov, BASE_FOV + RAD)
+		assert.isBelow(calmCam.view.fov, feel.camera.fov.rest * RAD + RAD)
 		assert.closeTo(calmCam.view.pitch, -calmCam.track.pitch, 1e-3)
 
 		// 6. Vertical touchdown dip fires on landing when unlocked.
@@ -192,21 +196,21 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		const jumper = Option.getOrThrow(dropGame.m.fighter(0))
 		const dropPlayer = Option.some({foe: () => Option.none(), land: flat, me: jumper, untilRise: Infinity})
 		const dropCam = new Camera(flat)
-		dropCam.step(1 / 60, dropPlayer, 16 / 9)
+		dropCam.step(1 / 60, dropPlayer, PAGE)
 		const restingEyeY: number = dropCam.view.eye.y
 		jumper.alt = 0.2
 		jumper.vy = -8
-		dropCam.step(1 / 60, dropPlayer, 16 / 9)
+		dropCam.step(1 / 60, dropPlayer, PAGE)
 		jumper.alt = 0
 		jumper.vy = 0
 		const lowestEyeY = MutableRef.make(restingEyeY)
 		forRange(0, 12, () => {
-			dropCam.step(1 / 60, dropPlayer, 16 / 9)
+			dropCam.step(1 / 60, dropPlayer, PAGE)
 			if (dropCam.view.eye.y < lowestEyeY.current) lowestEyeY.current = dropCam.view.eye.y
 		})
 		assert.isBelow(lowestEyeY.current, restingEyeY - 0.04)
 		forRange(0, HZ, () => {
-			dropCam.step(1 / 60, dropPlayer, 16 / 9)
+			dropCam.step(1 / 60, dropPlayer, PAGE)
 		})
 		assert.closeTo(dropCam.view.eye.y, restingEyeY, 0.05)
 	})
