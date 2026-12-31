@@ -602,7 +602,7 @@ const Limb = Schema.Literals(['fan', 'fist', 'ring'])
 // Which of its feet, and when.
 export type Beat = {readonly at: number; readonly limb: typeof Feet.Type}
 const Feet = Schema.Literals(['fore', 'hind'])
-type Lip = {readonly at: Vec3; readonly bone: number}
+export type Lip = {readonly at: Vec3; readonly bone: number}
 
 export type Range = {from: number; to: number}
 

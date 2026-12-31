@@ -24,7 +24,7 @@ const SCRATCH = VALUES.front.scratch
 const WAY = VALUES.front.gap
 const MOVES = HashSet.make('breakwater', 'close')
 
-type Span = {readonly from: number; readonly to: number}
+export type Span = {readonly from: number; readonly to: number}
 
 // What of the ground it strikes at a moment: from where to where out of its middle, where its crest is, which way it
 // runs, and the furthest it ever is.

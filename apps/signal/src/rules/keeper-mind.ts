@@ -10,12 +10,11 @@ import type {Order, Ways} from './mind.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
-type Pattern = readonly [string, ...string[]]
-type KeeperWays = Ways & {
-	readonly first: Pattern
+export type KeeperWays = Ways & {
+	readonly first: Array.NonEmptyReadonlyArray<string>
 	readonly hunt: number
 	readonly reach: Readonly<Record<string, number>>
-	readonly second: Pattern
+	readonly second: Array.NonEmptyReadonlyArray<string>
 	readonly waits: number
 }
 

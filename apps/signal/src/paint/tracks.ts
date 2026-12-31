@@ -4,9 +4,7 @@ import {Number, Option, Predicate} from 'effect'
 
 import {PerBody, Recent, standingAt} from './effect.ts'
 import type {FightEffect, Kit, Picture} from './effect.ts'
-import type {Floor} from './floor.ts'
 import {MARK, grain, ink} from './pen.ts'
-import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 import type {Beat} from './values.ts'
 
@@ -40,14 +38,12 @@ class Watch {
 }
 
 export class Tracks implements FightEffect {
-	private readonly floor: Floor
-	private readonly pen: Pen
+	private readonly kit: Kit
 	private readonly prints = new Recent(16, () => new Track())
 	private readonly watches = new PerBody(() => new Watch())
 	private readonly from = new Vec()
 	constructor(kit: Kit) {
-		this.floor = kit.floor
-		this.pen = kit.pen
+		this.kit = kit
 	}
 
 	hear(event: WireEvent, frame: Picture) {
@@ -88,9 +84,9 @@ export class Tracks implements FightEffect {
 		Option.map(VALUES.bodies[one.body.kind.name].track, sole => {
 			const track = this.prints.next()
 			track.ahead.put(Math.sin(one.body.yaw), 0, Math.cos(one.body.yaw))
-			track.at.put(at.x, this.floor.height(at.x, at.z, one.at.y), at.z)
-			const ahead = this.floor.lay(track, SLOPE, 0, 0).y
-			const aside = this.floor.lay(track, 0, SLOPE, 0).y
+			track.at.put(at.x, this.kit.floor.height(at.x, at.z, one.at.y), at.z)
+			const ahead = this.kit.floor.lay(track, SLOPE, 0, 0).y
+			const aside = this.kit.floor.lay(track, 0, SLOPE, 0).y
 			track.rise = {ahead: (ahead - track.at.y) / SLOPE, aside: (aside - track.at.y) / SLOPE}
 			track.born = wall
 			track.drag = drag
@@ -102,12 +98,12 @@ export class Tracks implements FightEffect {
 	draw(frame: Picture) {
 		for (const track of this.prints.all) {
 			const share = (frame.wall - track.born) / TRACKS.lasts
-			if (share < 1 && track.at.distance(this.pen.eye) < TRACKS.far) this.print(track, share)
+			if (share < 1 && track.at.distance(this.kit.pen.eye) < TRACKS.far) this.print(track, share)
 		}
 	}
 	private print(track: Track, share: number) {
-		this.pen.choose(ink(MARK.brush, DYE.ink, DYE.shade), track.seed, TRACKS.lift)
-		this.pen.fade(within(TRACKS.wear, share * share))
+		this.kit.pen.choose(ink(MARK.brush, DYE.ink, DYE.shade), track.seed, TRACKS.lift)
+		this.kit.pen.fade(within(TRACKS.wear, share * share))
 		// Dragged, only the track.sole.claws reach the ground.
 		if (track.drag === 1) {
 			this.stroke(track, {aside: 0, from: -track.sole.long, to: track.sole.long, width: track.sole.wide})
@@ -123,8 +119,8 @@ export class Tracks implements FightEffect {
 		track: Track,
 		line: {readonly aside: number; readonly from: number; readonly to: number; readonly width: number}
 	) {
-		this.pen.lie()
-		this.pen.strip(5, (point, u) => {
+		this.kit.pen.lie()
+		this.kit.pen.strip(5, (point, u) => {
 			const ahead = lerp(line.from, line.to, u)
 			// Claws spread as they go.
 			const aside = line.aside * (1 + 0.5 * u)

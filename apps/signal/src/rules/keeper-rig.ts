@@ -82,6 +82,14 @@ export class KeeperRig {
 		const step = this.shift.put(this.velocity.x * d, 0.24 * this.walk * exactSin(Math.PI * rising), this.velocity.z * d)
 		const lunge: Motion['lunge'] = f.act.def.lunge
 		if (lunge.far === 0 || f.act.t < lunge.from - 0.19 || f.act.t > lunge.to + 0.19) return step
+		this.lunge(side, lead)
+		return step
+	}
+
+	private lunge(side: number, lead: number) {
+		const f: Fighter = this.body
+		const lunge: Motion['lunge'] = f.act.def.lunge
+		const step: Vec = this.shift
 		// In the two leaps all four feet leave the rock. Otherwise carry the
 		// leading foot first and let the other stay behind under the load.
 		const flies = f.act.name === 'crossing' || f.act.name === 'bound'
@@ -102,29 +110,12 @@ export class KeeperRig {
 			step.y += 0.27 * high * smaller(1, Math.abs(span) * 2)
 			step.z += clamp(leftOf(f.act.def, f.act.reach, f.act.t) - span * (1 - phaseOfStep), -0.65, 0.65)
 		}
-		return step
 	}
 
-	write(dt: number) {
+	private sample(dt: number) {
 		const f: Fighter = this.body
-		const stone = f.kind.build === SENTINEL
-		const act = f.act
-		const p = this.pose
-		const rig = f.rig
-		this.frame.euler(f.yaw, 0, 0)
-		rig.setGround(f.place.y + f.ground.ride, f.ground.rail.x, f.ground.rail.z, f.place.x, f.place.z)
-		const speed = exactHypot(f.velocity.x, f.velocity.z)
-		const stride = stone ? 0.75 : 0.61
-		const before = f.feet.phase
-		f.feet.phase = (before + dt * smaller(speed / (stride * 3), stone ? 1.15 : 2.7)) % 1
-		this.walk = smooth(speed, 0.02, 1.35) * (act.on ? 1 - smooth(act.t, 0, 0.19) : 1)
-		this.velocity
-			.unturned(this.frame, f.velocity)
-			.unit()
-			.scale(stride * 3)
-		if (this.walk > 0.45 && Math.floor(before * 2) !== Math.floor(f.feet.phase * 2)) {
-			f.tell('step', rig.legs[f.feet.phase < 0.5 ? 0 : 1].toe.at, 1)
-		}
+		const p: Pose = this.pose
+		const act: Fighter['act'] = f.act
 		if (act.name === 'fall') {
 			f.kind.motions['die']?.keys.write(p, smaller(0.94, 0.2 + act.t * 2.2))
 			p.towards(f.kind.spent, smooth(act.t, act.def.dur * 0.68, act.def.dur))
@@ -143,6 +134,36 @@ export class KeeperRig {
 			p.towards(f.bearing.now, clamp(1 - (4 * dt) / larger(0.001, 0.19 - act.t)))
 		}
 		f.bearing.now.towards(p, 1)
+	}
+
+	private march(dt: number) {
+		const f: Fighter = this.body
+		const stone = f.kind.build === SENTINEL
+		const act: Fighter['act'] = f.act
+		const speed = exactHypot(f.velocity.x, f.velocity.z)
+		const stride = stone ? 0.75 : 0.61
+		const before = f.feet.phase
+		f.feet.phase = (before + dt * smaller(speed / (stride * 3), stone ? 1.15 : 2.7)) % 1
+		this.walk = smooth(speed, 0.02, 1.35) * (act.on ? 1 - smooth(act.t, 0, 0.19) : 1)
+		this.velocity
+			.unturned(this.frame, f.velocity)
+			.unit()
+			.scale(stride * 3)
+		if (this.walk > 0.45 && Math.floor(before * 2) !== Math.floor(f.feet.phase * 2)) {
+			f.tell('step', f.rig.legs[f.feet.phase < 0.5 ? 0 : 1].toe.at, 1)
+		}
+	}
+
+	write(dt: number) {
+		const f: Fighter = this.body
+		const stone = f.kind.build === SENTINEL
+
+		const p: Pose = this.pose
+		const rig: Rig = f.rig
+		this.frame.euler(f.yaw, 0, 0)
+		rig.setGround(f.place.y + f.ground.ride, f.ground.rail.x, f.ground.rail.z, f.place.x, f.place.z)
+		this.march(dt)
+		this.sample(dt)
 		const beat = TURN * f.feet.phase
 		const settle = this.walk * exactCos(2 * beat)
 		p.place.y += (f.dead ? 0 : 0.035 * exactSin(f.breath)) - settle * (stone ? 0.095 : 0.12)
@@ -191,7 +212,7 @@ export class KeeperRig {
 
 	private sentinel() {
 		const f: Fighter = this.body
-		const p = this.pose
+		const p: Pose = this.pose
 		const r: Rig = f.rig
 		r.pelvis.point(r.belly.at, 0, 0.4, 0)
 		r.belly.point(r.chest.at, 0, 0.6, 0)
@@ -212,21 +233,31 @@ export class KeeperRig {
 			leg.foot.point(leg.toe.at, 0, 0, 0.36)
 			leg.toe.turn.set(leg.foot.turn)
 		}
+		this.iron()
+	}
+
+	private fold() {
+		const act: Fighter['act'] = this.body.act
+		if (act.name !== 'sluice' && act.name !== 'weight' && act.name !== 'rip') return 0
+		return smooth(act.t, 0, 0.32) * smooth(act.def.dur - act.t, 0, 0.32)
+	}
+	private iron() {
+		const f: Fighter = this.body
+		const p: Pose = this.pose
+		const r: Rig = f.rig
+		const fold = this.fold()
+		r.chest.point(r.arms[0].upper.at, 1, 0.35, 0)
+		r.chest.point(r.arms[1].upper.at, -1.2, 0.55, 0)
 		for (const arm of r.arms) {
 			const long = arm.side === -1
 			const goal = long ? p.grip : p.palm
-			const fold =
-				long && (f.act.name === 'sluice' || f.act.name === 'weight' || f.act.name === 'rip')
-					? smooth(f.act.t, 0, 0.32) * smooth(f.act.def.dur - f.act.t, 0, 0.32)
-					: 0
-			r.chest.point(arm.upper.at, long ? -1.2 : 1, long ? 0.55 : 0.35, 0)
 			this.point(arm.hand, goal.x, goal.y, goal.z + this.walk * exactSin(TURN * f.feet.phase) * arm.side * 0.41)
 			this.chain.bend(
 				this.frame,
 				arm.upper,
 				arm.fore,
 				arm.hand,
-				[long ? 1.3 : 1, long ? 1.8 : 0.8],
+				long ? [1.3, 1.8] : [1, 0.8],
 				long ? [arm.side + 1.25 * fold, -0.42 - 0.58 * fold, -0.8 + 0.42 * fold] : [1, 0.06, -1.7]
 			)
 			this.chain.align(this.frame, arm.upper, arm.fore, long ? [-0.25, -1.3, 0] : DOWN)
@@ -240,7 +271,7 @@ export class KeeperRig {
 
 	private stalker() {
 		const f: Fighter = this.body
-		const p = this.pose
+		const p: Pose = this.pose
 		const r: Rig = f.rig
 		r.pelvis.point(r.belly.at, 0, -0.12, 0.98)
 		r.belly.point(r.chest.at, 0, 0.14, 0.73)
