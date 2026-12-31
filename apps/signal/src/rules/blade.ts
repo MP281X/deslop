@@ -18,6 +18,8 @@ const FIFTHS = [0, 1, 2, 3, 4] as const
 // How thick the edge and the hands are for what stands there.
 const THIN = 0.008
 const HANDS = 0.045
+// How far a blade in a face of earth is turned up at a time.
+const BURIED = 0.08
 const ROUNDS = Array.range(0, 13)
 
 function over(way: Vec, dt: number) {
@@ -809,8 +811,10 @@ export class Blade {
 		const z = this.held.z + this.line.z * this.size.to
 		const low = this.body.act.def.skim.high > 0 ? this.body.ground.beneath(x, z) : this.body.ground.under(x, z)
 		const y = this.held.y + this.line.y * this.size.to - low
-		if (y >= 0.035) return met.any
-		const need = (0.035 - y) / this.size.to
+		// In a face of earth it comes up beside him, out of there, unless a blow is on its way.
+		const buried = !this.body.act.on && !this.body.kind.foe && this.body.ground.buries(x, z, y + low)
+		if (y >= 0.035 && !buried) return met.any
+		const need = buried ? BURIED : (0.035 - y) / this.size.to
 		this.across.cross(this.line, UP)
 		const length = larger(0.2, this.across.dot(this.across))
 		this.spin.add(this.across, (need / length / dt) * 0.5)

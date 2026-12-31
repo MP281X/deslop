@@ -161,6 +161,11 @@ export class Ground {
 		return floor === -Infinity ? this.body.place.y - DEEP : floor
 	}
 
+	// That place lies inside a face too high to step on.
+	buries(x: number, z: number, y: number) {
+		return this.height(x, z, larger(y, this.body.place.y)) === Infinity
+	}
+
 	private round(x: number, z: number) {
 		return this.height(this.body.place.x + x, this.body.place.z + z, this.body.place.y + 0.5)
 	}
@@ -397,8 +402,14 @@ export class Ground {
 		// If a climb outruns the spring, catch up to the fitted plane, not
 		// the next stair. Leave the action's own crouch and bob untouched.
 		const follow = y + this.rise * dt
-		const lag = larger(0, mean - follow - 0.04)
-		this.ride = clamp(follow + lag * (1 - exactExp(-dt * this.feel.catches)) - this.body.place.y, -0.45, 0.45)
+		this.ride = follow - this.body.place.y
+		this.ride += larger(0, mean - follow - 0.04) * (1 - exactExp(-dt * this.feel.catches))
+		// The hill goes down faster than he does: he is in the air, from where his hips are.
+		if (this.ride > 0.45) {
+			this.stepOff(-this.ride)
+			this.ride = 0
+		}
+		this.ride = larger(this.ride, -0.45)
 	}
 
 	get slopeTilt() {
