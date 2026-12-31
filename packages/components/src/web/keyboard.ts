@@ -14,7 +14,7 @@ import {
 } from 'effect'
 
 import {focusStop} from './focus.ts'
-import {hasModifier, isCovered, isPlainClick, resumeRow, scrollerOf, tileToward, turnPage, wallEnd} from './layout.ts'
+import {hasModifier, isCovered, isPlainClick, resumeRow, scrollerOf, tileToward, turnPage} from './layout.ts'
 import {LEAVE, PRESSES, swallow} from './menu.ts'
 
 const ROW = '[data-row-link]'
@@ -49,17 +49,16 @@ function rowsInSight() {
 	)
 }
 
-// Start at the open row or the first one, resuming in view after a scroll.
+// The open row or the first one, or where the list was scrolled to since.
 function homeRow(rows = rowsInSight()) {
-	return pipe(
+	const at = pipe(
 		rows,
 		Array.findFirstIndex(row => row.matches('[aria-current="true"]')),
-		Option.getOrElse(Function.constant(0)),
-		index =>
-			Array.get(
-				rows,
-				Option.getOrElse(resumeRow(rows, index), () => index)
-			)
+		Option.getOrElse(Function.constant(0))
+	)
+	return Array.get(
+		rows,
+		Option.getOrElse(resumeRow(rows, at), () => at)
 	)
 }
 
@@ -101,111 +100,38 @@ function stepRow(event: KeyboardEvent) {
 	)
 }
 
-// A quick walk can start while Back still covers the list. Keep only navigation, never an action on the old page.
-const returning = MutableRef.make(Option.none<(event: KeyboardEvent, key: Option.Option<typeof stepRow>) => boolean>())
-
-function pageKey(event: KeyboardEvent) {
-	return Array.contains(['Home', 'End', 'PageUp', 'PageDown', ' '], event.key)
-}
-
-function walkKey(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
-	return event.key === 'Enter' || Option.contains(key, stepRow) || pageKey(event)
-}
-
-const reopen = MutableRef.make('')
-const lastRow = MutableRef.make({again: false, at: -Infinity, blocked: false, href: '', side: '', x: 0, y: 0})
-
-function returned() {
-	MutableRef.set(reopen, MutableRef.get(lastRow).href)
-}
-
-function settleBack() {
-	returned()
-	const left = new URL(document.URL)
-	const origin = document.activeElement
-	const covered =
-		Predicate.isNotNull(document.querySelector('dialog[open][data-opened]')) ||
-		document.querySelector('[data-open] > nav')?.checkVisibility({visibilityProperty: true}) === false
-	const action = {steps: Array.empty<{key: string; replay: () => void}>()}
-	function hold(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
-		if (event.key === 'Shift') return false
-		// Once Enter opens detail, a page key must not scroll the list underneath it.
-		const opening = Option.exists(Array.last(action.steps), step => step.key === 'Enter')
-		if (opening && pageKey(event)) return true
-		if (walkKey(event, key)) {
-			if (covered && opening) return true
-			action.steps = Array.append(action.steps, {
-				key: event.key,
-				replay: () => {
-					if (event.key === 'Enter') document.querySelector<HTMLElement>(`a${ROW}:focus`)?.click()
-					else Option.map(key, press => press(event))
-				}
-			})
-		} else if (event.key === 'Escape') {
-			action.steps = Array.filter(action.steps, step => step.key !== 'Enter')
-		} else {
-			MutableRef.set(returning, Option.none())
-			return false
-		}
-		return true
-	}
-	MutableRef.set(returning, Option.some(hold))
-	function settle(frames: number) {
+// The page moves a frame or more after Back; the row whose address it left takes the focus once it has.
+function settleBack(left = new URL(document.URL), frames = 30, origin = document.activeElement) {
+	requestAnimationFrame(() => {
 		const destination = document.URL
-		if (destination === left.href && frames > 0) {
-			requestAnimationFrame(() => settle(Number.decrement(frames)))
+		if (destination === left.href) {
+			if (frames > 0) settleBack(left, Number.decrement(frames), origin)
 			return
 		}
 		requestAnimationFrame(() => {
-			if (!Option.contains(MutableRef.get(returning), hold)) return
-			MutableRef.set(returning, Option.none())
-			if (destination === left.href || document.URL !== destination || isCovered()) return
-			const back = linkAt(left)
-			// Ignore a stale row restored by the previous pane during a rapid open/back sequence.
-			const restored = covered ? document.querySelector(`${ROW}:focus`) : origin
-			if (!Array.contains([document.body, origin, restored, ...Option.toArray(back)], document.activeElement)) return
-			Option.map(back, row => {
-				const [place, edges] = [row.getBoundingClientRect(), scrollerOf(row).getBoundingClientRect()]
-				if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
-				else focusStop(row)
-			})
-			for (const step of action.steps) step.replay()
+			if (document.URL !== destination) return
+			const back = Option.getOrUndefined(linkAt(left))
+			if (Predicate.isUndefined(back)) return
+			if (!Array.contains([document.body, origin, back], document.activeElement)) return
+			const [place, edges] = [back.getBoundingClientRect(), scrollerOf(back).getBoundingClientRect()]
+			// Still in sight, even cut by an edge, it leaves the page where it stands.
+			if (place.bottom > edges.top && place.top < edges.bottom) back.focus({preventScroll: true})
+			else focusStop(back)
 		})
-	}
-	requestAnimationFrame(() => settle(30))
+	})
 }
 
-// Scroll the list directly from the page or a focused tile. A browser's own page scroll can still be moving when a fold takes its place.
+// The list scrolls by pages while nothing has the focus: a browser scrolls only what has it, which on a page just opened is nothing. On a wall's tile Home and End go to the first and the last one.
 function scrollList(event: KeyboardEvent) {
-	const pane = document.activeElement?.closest('header')?.parentElement?.querySelector(':scope > [data-pane]')
-	if (Predicate.isNotNullish(pane)) {
-		return Option.flatMap(
-			Option.fromNullishOr(
-				pane.querySelector('[data-open] > [data-opened]') ?? pane.querySelector('nav[aria-label], [data-scroll]')
-			),
-			node => turnPage(event, node)
-		)
+	// With Shift the others select text.
+	if (event.shiftKey && event.key !== ' ') return Option.none()
+	const rows = rowsInSight()
+	if (document.activeElement === document.body) {
+		return Option.flatMap(Array.head(rows), row => turnPage(event, scrollerOf(row)))
 	}
-	// A queued key already prevented the browser from scrolling a focused link.
-	const selector = event.defaultPrevented ? `${ROW}:focus` : `[data-tile] ${ROW}:focus`
-	return pipe(
-		document.activeElement === document.body ? homeRow() : first(selector),
-		// With Shift the others select text.
-		Option.filter(() => event.key === ' ' || !event.shiftKey),
-		Option.flatMap(row => {
-			if (event.key === 'End') {
-				const end = wallEnd.get(row.closest('[data-count]') ?? row)
-				if (Predicate.isNotUndefined(end)) {
-					end()
-					return Option.some(undefined)
-				}
-			}
-			if (event.key === 'Home' && row.matches(`[data-tile] ${ROW}`)) {
-				return Option.map(Array.head(rowsInSight()), focusStop)
-			}
-			return turnPage(event, scrollerOf(row))
-		})
-	)
+	if (document.activeElement?.matches(`[data-tile] ${ROW}`) !== true) return Option.none()
+	if (event.key !== 'Home' && event.key !== 'End') return Option.none()
+	return Option.map(event.key === 'Home' ? Array.head(rows) : Array.last(rows), focusStop)
 }
 
 // Back, pressed or reached by Escape, returns focus to the row that opened what it leaves, such as a run's row after its trace, wherever that row is drawn once the page has moved.
@@ -231,7 +157,6 @@ function rowInView() {
 const origin = MutableRef.make(Option.none<HTMLElement>())
 
 function onFocusIn(event: FocusEvent) {
-	if (event.target instanceof HTMLInputElement) MutableRef.set(returning, Option.none())
 	// A search that already narrows the list keeps where it came from.
 	if (!Option.exists(field(), input => input === event.target && String.isEmpty(input.value))) return
 	MutableRef.set(origin, event.relatedTarget instanceof HTMLElement ? Option.some(event.relatedTarget) : rowInView())
@@ -331,10 +256,6 @@ const FIELD_KEYS: typeof KEYS = {
 		)
 }
 
-function sameSpot(event: MouseEvent, point: {readonly x: number; readonly y: number}) {
-	return Math.hypot(event.clientX - point.x, event.clientY - point.y) < 12
-}
-
 function rowHref(event: MouseEvent) {
 	return event.target instanceof Element ? (event.target.closest<HTMLAnchorElement>(ROW)?.href ?? '') : ''
 }
@@ -350,51 +271,55 @@ function outsideMenu(target: Element) {
 	)
 }
 
-// A press outside an open menu only closes it. A double press must not go through to the other pane.
-function onAnyPress(event: PointerEvent) {
-	MutableRef.set(returning, Option.none())
-	const target = event.target instanceof Element ? event.target : document.body
-	const side = target.closest('nav[aria-label], [data-opened], [data-tiles], dialog')?.tagName ?? ''
-	const last = MutableRef.get(lastRow)
-	const previous = MutableRef.getAndSet(reopen, '')
-	if (
-		String.isNonEmpty(side) &&
-		String.isNonEmpty(last.side) &&
-		side !== last.side &&
+const lastPress = MutableRef.make({at: -Infinity, blocked: false, href: '', side: Option.none<Element>(), x: 0, y: 0})
+
+function sameSpot(event: MouseEvent) {
+	const last = MutableRef.get(lastPress)
+	return Math.hypot(event.clientX - last.x, event.clientY - last.y) < 12
+}
+
+// A second press meant for what the first one closed or opened, such as a dialog, must not go through to what stands there now.
+function passesThrough(event: MouseEvent | KeyboardEvent, target: Element) {
+	const last = MutableRef.get(lastPress)
+	const side = target.closest('dialog, nav[aria-label], [data-opened], [data-tiles]')
+	const blocked =
 		event.timeStamp - last.at < 300 &&
-		sameSpot(event, last)
-	) {
-		MutableRef.set(lastRow, {...last, at: event.timeStamp, blocked: true})
-		return
-	}
-	const href = rowHref(event)
-	MutableRef.set(lastRow, {
-		again: previous === href,
+		Predicate.isNotNull(side) &&
+		Option.exists(last.side, before => before !== side) &&
+		(event instanceof KeyboardEvent || sameSpot(event))
+	MutableRef.set(lastPress, {
+		...last,
 		at: event.timeStamp,
-		blocked: outsideMenu(target),
-		href,
-		side,
-		x: event.clientX,
-		y: event.clientY
+		blocked,
+		side: blocked ? last.side : Option.fromNullOr(side)
 	})
+	return blocked
 }
 
-function replayRow(event: MouseEvent, press: {readonly href: string; readonly x: number; readonly y: number}) {
-	if (sameSpot(event, press)) Option.map(linkAt(new URL(press.href)), row => row.click())
+// A press outside an open menu only closes it.
+function onAnyPress(event: PointerEvent) {
+	const target = event.target instanceof Element ? event.target : document.body
+	const blocked = passesThrough(event, target) || outsideMenu(target)
+	MutableRef.update(lastPress, last => ({...last, blocked, href: rowHref(event), x: event.clientX, y: event.clientY}))
 }
 
-// A fold or live sort can move another row under a held finger. Touch browsers hit-test the synthetic click again, even with pointer capture.
+// A fold or live sort can move another row under a held finger, and a browser clicks what it finds there: the row pressed opens instead.
 function finishPress(event: MouseEvent) {
-	const press = MutableRef.get(lastRow)
-	if (press.blocked && event.button === 0) {
+	const press = MutableRef.get(lastPress)
+	if (press.blocked) {
 		swallow(event)
 		return
 	}
-	if (event.detail === 0 || !isPlainClick(event) || String.isEmpty(press.href)) return
-	// Escape or browser Back between taps makes the next one a new selection, even at the same spot.
-	if (rowHref(event) === press.href && !(event.detail > 1 && press.again)) return
+	if (event.detail === 0 || !isPlainClick(event) || String.isEmpty(press.href) || rowHref(event) === press.href) return
 	swallow(event)
-	if (event.type === 'click') replayRow(event, press)
+	if (event.type === 'click' && sameSpot(event)) Option.map(linkAt(new URL(press.href)), row => row.click())
+}
+
+function onAnswer(event: KeyboardEvent) {
+	if ((event.key !== 'Enter' && event.key !== ' ') || !(event.target instanceof Element) || event.isComposing) return
+	if (!passesThrough(event, event.target)) return
+	event.preventDefault()
+	event.stopPropagation()
 }
 
 // App keys come first: a key a screen already took, such as its own Escape, is not taken again.
@@ -402,27 +327,15 @@ function onKeyDown(event: KeyboardEvent) {
 	if (event.isComposing || event.defaultPrevented || hasModifier(event) || isCovered()) return
 	const inField = Option.exists(field(), input => input === event.target)
 	if (typing(event) && !inField) return
-	const key = Record.get(inField ? FIELD_KEYS : KEYS, event.key)
 	if (
-		Option.exists(MutableRef.get(returning), hold => hold(event, key)) ||
-		Option.exists(key, press => Option.isSome(press(event)))
+		pipe(
+			Record.get(inField ? FIELD_KEYS : KEYS, event.key),
+			Option.flatMap(press => press(event)),
+			Option.isSome
+		)
 	) {
 		event.preventDefault()
 	}
-}
-
-function answer(event: KeyboardEvent, target: Element) {
-	return {
-		at: (event.key === 'Enter' || event.key === ' ') && target.matches('dialog button') ? event.timeStamp : -Infinity,
-		question: target.matches('dialog[closedby="closerequest"] button')
-	}
-}
-
-function repeatsAnswer(event: KeyboardEvent, target: Element, last: ReturnType<typeof answer>) {
-	if (event.key !== 'Enter' && event.key !== ' ') return false
-	if (event.repeat && target.matches('dialog[closedby="closerequest"] button')) return true
-	if (event.timeStamp - last.at >= 300 && !(event.repeat && event.key === 'Enter')) return false
-	return target.matches(ROW) || (last.question && target.matches('button'))
 }
 
 // One installation per page, however many views it mounts.
@@ -437,51 +350,13 @@ export function layerKeyboard(root: HTMLElement) {
 			signal.addEventListener('abort', () => {
 				MutableRef.set(installed, false)
 			})
-			addEventListener('popstate', returned, {signal})
 			addEventListener('pointerdown', onAnyPress, {capture: true, signal})
 			for (const type of PRESSES) addEventListener(type, finishPress, {capture: true, signal})
-			const answered = MutableRef.make({at: -Infinity, question: false})
-			// A second key press answering a dialog must not open the control its first press uncovers.
-			addEventListener(
-				'keydown',
-				event => {
-					if (!(event.target instanceof Element) || hasModifier(event) || event.isComposing) return
-					// A bar stays usable while Back settles. Its next key is not meant for the returning row.
-					if (event.target.matches('header *')) MutableRef.set(returning, Option.none())
-					const last = MutableRef.getAndSet(answered, answer(event, event.target))
-					if (repeatsAnswer(event, event.target, last)) {
-						MutableRef.set(answered, {...last, at: event.timeStamp})
-						event.preventDefault()
-						event.stopPropagation()
-					}
-				},
-				{capture: true, signal}
-			)
-			// A viewer can still hold the next arrow while its cancel is taking the page back.
+			addEventListener('keydown', onAnswer, {capture: true, signal})
 			root.addEventListener(
 				'cancel',
 				event => {
 					if (event.target instanceof Element && event.target.matches('dialog[data-opened]')) settleBack()
-				},
-				{capture: true, signal}
-			)
-			addEventListener(
-				'keydown',
-				event => {
-					if (hasModifier(event) || event.shiftKey || event.isComposing || event.defaultPrevented) return
-					if (!(event.target instanceof Element)) return
-					// Keep a wall's arrow and the following Enter together even if focus is back before the pane settles.
-					if (Predicate.isNull(event.target.closest(`dialog[data-opened], [data-tile] ${ROW}`))) {
-						return
-					}
-					const key = Record.get(KEYS, event.key)
-					if (
-						(event.key === 'Escape' || walkKey(event, key)) &&
-						Option.exists(MutableRef.get(returning), hold => hold(event, key))
-					) {
-						event.preventDefault()
-						event.stopPropagation()
-					}
 				},
 				{capture: true, signal}
 			)

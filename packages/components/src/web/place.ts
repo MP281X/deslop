@@ -3,20 +3,15 @@ import {Array, Function, MutableRef, Number, Option, Predicate, Schema, pipe} fr
 import {Mount} from 'effect/ui'
 
 import {focusStop} from './focus.ts'
-import {fullyShown, keepReading, onTake, sizeOf, watch} from './layout.ts'
+import {firstIn, keepReading, onTake, watch} from './layout.ts'
 import {DESTRUCTIVE} from './menu.ts'
 
 // How long a list opened far down waits to be tall enough, about half a second.
 const OPENING_FRAMES = 30
 // How someone scrolls: in the list, or by a key while nothing else has the focus.
-const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', 'Tab', ' ', 'j', 'k'] as const
+const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', ' ', 'j', 'k'] as const
 
-// These scroll and can leave the focus where it was.
-const PAGE_KEYS = ['End', 'Home', 'PageDown', 'PageUp', ' '] as const
-
-const OPENED = ':scope > [data-row-link][aria-current]'
-
-// On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, remembers each scroll, and keeps its top row where it stood while the list takes a new width.
+// On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, and remembers each scroll. Its rows, unlike a wall's tiles, keep their own place here.
 export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: HTMLElement, args) =>
 	watch<never>(() => {
 		const place = `deslop.place.${args.key}`
@@ -28,7 +23,6 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			Option.getOrElse(Function.constant(0))
 		)
 		const opening = {frame: 0, left: 0, on: top > 0, touched: false}
-
 		// A list far down is short until its rows are measured, and Safari goes back to the top as they take the place of what waited for them, so it is taken there until they stand.
 		function open(frames: number) {
 			if (!opening.on) return
@@ -39,52 +33,18 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			opening.on = waits || (opening.left < top && frames > 0)
 			opening.frame = requestAnimationFrame(() => open(waits ? frames : Number.decrement(frames)))
 		}
-		const reading = keepReading(node, () => {
-			const box = node.getBoundingClientRect()
-			// A restored list under an item cannot be hit until it shows.
-			if (node.checkVisibility({visibilityProperty: true})) {
-				return node.ownerDocument.elementFromPoint(box.left + 4, box.top + 2)?.closest('[data-row-link]') ?? node
-			}
-			for (const row of node.children) {
-				if (row.hasAttribute('data-row-link') && row.getBoundingClientRect().bottom > box.top) return row
-			}
-			return node
-		})
-		const seat = {
-			follow: !node.checkVisibility({visibilityProperty: true}),
-			opened: top === 0 ? undefined : node.querySelector(OPENED)
-		}
-		function showRow() {
-			// A direct address or newly opened box brings its row into sight.
-			const opened = node.querySelector(OPENED)
-			if (!node.checkVisibility({visibilityProperty: true})) return
-			if (opened !== seat.opened) seat.follow = !(Predicate.isUndefined(seat.opened) && opening.touched)
-			if (seat.follow) opened?.scrollIntoView({block: 'nearest'})
-			seat.opened = opened
-		}
-		const resized = new ResizeObserver(() => {
+		// Drawn under what covers its page, such as a chapter opened from a search, it scrolls only once it shows.
+		const shown = new ResizeObserver(() => {
 			if (!node.checkVisibility()) return
-			if (opening.frame === 0 && opening.on) open(OPENING_FRAMES)
-			showRow()
+			shown.disconnect()
+			open(OPENING_FRAMES)
 		})
-		resized.observe(node)
-		// A live re-sort changes the leading row without scrolling. A covered list keeps its last visible row.
-		const rows = new MutationObserver(changes => {
-			if (!Array.some(changes, change => change.target === node || change.type === 'attributes')) return
-			if (!node.checkVisibility({visibilityProperty: true})) return
-			// When opening narrows the wall, reveal the row after the resize restores its anchor.
-			if (reading.remember() && node.querySelector(OPENED) !== seat.opened) showRow()
-		})
-		rows.observe(node, {attributeFilter: ['aria-current'], childList: true, subtree: true})
+		shown.observe(node)
 		function scrolled() {
 			// Someone who scrolls first stays where they went.
 			if (opening.touched && node.scrollTop !== opening.left) opening.on = false
 			// As far as a list still too short went is not where it was left.
-			if (node.checkVisibility() && !opening.on && reading.settled()) {
-				// Rotation follows a selection still fully in sight, not one scrolled past even partway.
-				if (Predicate.isNotNullish(seat.opened) && node.checkVisibility({visibilityProperty: true})) {
-					seat.follow = fullyShown(node, seat.opened)
-				}
+			if (node.checkVisibility() && !opening.on) {
 				Option.liftThrowable(() => sessionStorage.setItem(place, `${node.scrollTop}`))()
 			}
 		}
@@ -95,11 +55,21 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			const isHere = node.contains(event.target) || (event.type === 'keydown' && event.target === document.body)
 			if (scrolls && isHere) opening.touched = true
 		}, document)
+		const reading = node.matches('nav')
+			? Option.some(keepReading(node, last => firstIn(node, node, last)))
+			: Option.none()
+		// Rows that change order move under a page that stays still. One opened beside the list, also by its address, comes into sight.
+		const rows = new MutationObserver(changes => {
+			if (!node.checkVisibility({visibilityProperty: true})) return
+			if (Array.some(changes, change => change.target === node)) Option.map(reading, line => line.remember())
+			if (Array.some(changes, change => change.type === 'attributes')) Option.map(reading, line => line.show())
+		})
+		rows.observe(node, {attributeFilter: ['aria-current'], childList: true, subtree: true})
 		return () => {
 			release()
-			reading.stop()
 			rows.disconnect()
-			resized.disconnect()
+			Option.map(reading, line => line.stop())
+			shown.disconnect()
 			cancelAnimationFrame(opening.frame)
 			node.removeEventListener('scroll', scrolled)
 		}
@@ -118,15 +88,15 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 		const page = pane
 		const scrolls = new WeakMap<Element, number>()
 		const focused = MutableRef.make(Option.none<HTMLElement>())
-		const state = {covered: false, focuses: 0, frame: 0, key: '', size: ''}
+		const state = {covered: false, frame: 0, size: ''}
 		function scrolled(event: Event) {
-			if (event.target instanceof HTMLElement && event.target.checkVisibility()) {
+			// Safari scrolls a page that shows again to its top.
+			if (!state.covered && event.target instanceof HTMLElement && event.target.checkVisibility()) {
 				scrolls.set(event.target, event.target.scrollTop)
 			}
 		}
 		function focusIn(event: FocusEvent) {
 			if (event.target instanceof HTMLElement) MutableRef.set(focused, Option.some(event.target))
-			if (state.covered) state.focuses = Number.increment(state.focuses)
 		}
 		// Focus the page lost goes to `target` a frame later, unless it has moved on by itself.
 		function refocus(target: () => Option.Option<HTMLElement>, focus: (found: HTMLElement) => void) {
@@ -135,27 +105,21 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 				if (document.activeElement === document.body) Option.map(target(), focus)
 			})
 		}
-		function restore() {
-			const scroller = page.querySelector('[data-scroll]')
-			if (Predicate.isNotNull(scroller)) scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
-		}
-		// Before the next frame, in which Safari reports its top and a key pressed during Back goes on from there.
-		const uncovered = new MutationObserver(() => {
-			if (page.checkVisibility()) restore()
-		})
 		const resized = new ResizeObserver(() => {
 			if (!page.checkVisibility()) {
 				state.covered = true
-				state.focuses = 0
 				return
 			}
-			const size = sizeOf(page)
+			const size = `${page.clientWidth} ${page.clientHeight}`
 			const isAsLeft = size === state.size
 			state.size = size
 			if (!state.covered) return
 			state.covered = false
-			// Reading may have moved the chapter's tile to the top, and Back its focus with it: the page still comes back where it was left, unless a key went on from there.
-			if (isAsLeft && state.focuses <= 1 && !Array.contains(PAGE_KEYS, state.key)) restore()
+			const scroller = page.querySelector('[data-scroll]')
+			// Reading may have moved the chapter's tile to the top, and focus with it: the page still comes back where it was left.
+			if (Predicate.isNotNull(scroller) && (isAsLeft || !scroller.contains(document.activeElement))) {
+				scroller.scrollTop = scrolls.get(scroller) ?? scroller.scrollTop
+			}
 			refocus(
 				() => Option.filter(MutableRef.get(focused), takesFocus),
 				// At the size it was left, the page stays still.
@@ -168,18 +132,12 @@ export const KeepPlace = Mount.makeStream('SplitKeepPlace', {args: {}}, (node: H
 				refocus(() => Option.fromNullishOr(page.querySelector('[data-recovery] button:enabled')), focusStop)
 			}
 		}
-		const release = onTake(event => {
-			state.key = event instanceof KeyboardEvent ? event.key : ''
-		}, document)
-		uncovered.observe(node, {attributeFilter: ['hidden']})
 		resized.observe(page)
 		page.addEventListener('scroll', scrolled, {capture: true, passive: true})
 		page.addEventListener('focusin', focusIn)
 		page.addEventListener('focusout', focusOut)
 		return () => {
 			cancelAnimationFrame(state.frame)
-			release()
-			uncovered.disconnect()
 			resized.disconnect()
 			page.removeEventListener('scroll', scrolled, {capture: true})
 			page.removeEventListener('focusin', focusIn)
