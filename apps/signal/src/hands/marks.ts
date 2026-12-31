@@ -41,8 +41,9 @@ const WINGS = [
 	{ax: 4.6, ay: -9.5, bx: 17.5, by: 7.5, half: WEIGHT.rule - 0.3, late: 18, lean: 1, seed: 8}
 ] as const
 
-// How far the life stroke sits above the head.
-const ABOVE = new Vec(0, 0.5, 0)
+// Metres the life stroke sits above the top of the head.
+const ABOVE = 0.14
+const UP = new Vec(0, 1, 0)
 
 export type Sheet = {
 	readonly at: number
@@ -193,7 +194,9 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 			Array.map(one => ({
 				down: one.down,
 				dyes: Option.getOrElse(dyesOf(one.colour), () => ({main: Ink.Red, trim: Ink.Red})),
-				head: shiftOf(one).add(one.body.rig.head.at).add(ABOVE),
+				head: shiftOf(one)
+					.add(one.body.rig.head.at)
+					.add(UP, one.body.rig.build.head1.y + one.body.rig.build.radii.head + ABOVE),
 				left: one.left,
 				name: one.nth > 0 && one.nth <= FRIENDS ? one.name : '',
 				nth: one.nth,

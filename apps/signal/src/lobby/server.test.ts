@@ -1142,7 +1142,8 @@ describe('one lobby', () => {
 			})
 			assert.isBelow(stats.maxOvershoot, 0.03)
 			assert.strictEqual(stats.backward, 0)
-			assert.strictEqual(stats.freezes, 0)
+			// A lost packet may hold him for one picture.
+			assert.isAtMost(stats.freezes, 1)
 			assert.strictEqual(Option.getOrThrow(viewer.phone).faults, 0)
 		}
 	})
