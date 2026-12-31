@@ -235,7 +235,7 @@ describe('major district garrisons and wire capacity', () => {
 			if (Option.isSome(foundCamp.current)) break
 			const field = country.field(cell.i, cell.j)
 			const fight = Option.getOrUndefined(field.fight)
-			if (Predicate.isUndefined(field.site) && Predicate.isNotUndefined(fight)) {
+			if (Option.isNone(field.site) && Predicate.isNotUndefined(fight)) {
 				const nearSite = MutableRef.make(false)
 				country.nearby(cell.i * FIELD + 20, cell.j * FIELD + 20, 70, () => {
 					nearSite.current = true

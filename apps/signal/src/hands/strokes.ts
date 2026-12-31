@@ -30,6 +30,11 @@ export type Stroke = {
 	readonly to: Dot
 }
 
+// Fast at first: how far a pen has come along its line.
+export function drawn(share: number) {
+	return 1 - (1 - share) ** 3
+}
+
 export class Strokes {
 	count = 0
 	lettering = MOST
@@ -41,28 +46,30 @@ export class Strokes {
 	}
 
 	add(stroke: Stroke) {
-		if (this.count === MOST || (stroke.end <= stroke.start && stroke.tear > 0) || stroke.alpha < 0.01) return
-		this.data.set(
-			[
-				stroke.from.x,
-				stroke.from.y,
-				stroke.by.x,
-				stroke.by.y,
-				stroke.to.x,
-				stroke.to.y,
-				stroke.half,
-				stroke.seed,
-				stroke.start,
-				stroke.end,
-				stroke.tear,
-				stroke.rim,
-				stroke.ink,
-				stroke.alpha,
-				this.count >= this.lettering ? -1 : 0,
-				0
-			],
-			this.count * PER
-		)
+		if ((stroke.end <= stroke.start && stroke.tear > 0) || stroke.alpha < 0.01) return
+		this.put([
+			stroke.from.x,
+			stroke.from.y,
+			stroke.by.x,
+			stroke.by.y,
+			stroke.to.x,
+			stroke.to.y,
+			stroke.half,
+			stroke.seed,
+			stroke.start,
+			stroke.end,
+			stroke.tear,
+			stroke.rim,
+			stroke.ink,
+			stroke.alpha,
+			this.count >= this.lettering ? -1 : 0,
+			0
+		])
+	}
+
+	private put(numbers: readonly number[]) {
+		if (this.count === MOST) return
+		this.data.set(numbers, this.count * PER)
 		this.count = Number.increment(this.count)
 	}
 
@@ -79,29 +86,24 @@ export class Strokes {
 			readonly trim: number
 		}
 	) {
-		if (this.count === MOST) return
-		this.data.set(
-			[
-				at.x,
-				at.y,
-				at.x + look.long / 2,
-				at.y - look.half * 0.24,
-				at.x + look.long,
-				at.y,
-				look.half,
-				look.seed,
-				0,
-				1,
-				look.lost,
-				1,
-				look.main,
-				1,
-				Number.increment(look.left),
-				look.trim
-			],
-			this.count * PER
-		)
-		this.count = Number.increment(this.count)
+		this.put([
+			at.x,
+			at.y,
+			at.x + look.long / 2,
+			at.y - look.half * 0.24,
+			at.x + look.long,
+			at.y,
+			look.half,
+			look.seed,
+			0,
+			1,
+			look.lost,
+			1,
+			look.main,
+			1,
+			Number.increment(look.left),
+			look.trim
+		])
 	}
 
 	// A point, or one drawn out on its way.

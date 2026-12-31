@@ -185,7 +185,7 @@ export class KeeperRig {
 		if (act.def.power > 0 || f.dead) {
 			act.def.keys.write(p, act.t)
 		} else {
-			f.kind.carry.keys.write(p, 0)
+			f.kind.carry.write(p, 0)
 			if (act.on) {
 				const down = smooth(act.t, 0, 0.16) * (1 - smooth(act.t, act.def.dur * 0.65, act.def.dur))
 				p.towards(f.kind.spent, down)

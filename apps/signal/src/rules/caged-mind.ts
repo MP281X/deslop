@@ -1,42 +1,61 @@
 // Caged light runs round him, stops dead to look, and runs past him; near him it strikes once right round.
-import {Array, String} from 'effect'
+import {Array} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactAsin, exactCos, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, larger, smaller, wrap} from './math.ts'
 import {DT, MOOD, Mind} from './mind.ts'
-import type {Dice, Table} from './mind.ts'
-import type {Tape} from './tape.ts'
+import type {Roll, Shies, Ways} from './mind.ts'
 import type {Vec} from './vector.ts'
 
-// Metres from him at which it runs round, and metres a second.
-const ROUND = 4.9
-const SPEED = 4.7
-// Metres between the line of its run and him, and metres a second of that run at most.
-const BESIDE = 1.15
-const FASTEST = 9.5
-// Seconds of the run until which its way is chosen, and until which the sword still trails.
-const CHOSEN = 0.82
-const TRAILS = 0.955
-// How impatient it is when it no longer asks what ground it stands on.
-const LASTS = 3.4
 const QUARTERS = [0, 1, 2, 3] as const
 const SIDES = [-1, 0, 1] as const
 
-export class CagedMind extends Mind {
-	protected readonly pairs = false
-	// Another run follows the one before.
-	private again = false
-
-	constructor(me: Fighter, table: Table, dice: Dice) {
-		super(me, table, dice, SPEED)
-		this.set(MOOD.ring, 0.8)
+export type CagedWays = Ways & {
+	// How often another run follows the one before.
+	readonly again: number
+	// How often it answers a blow that met nothing, and from how near by going round and from how far by a run.
+	readonly answers: {readonly chance: number; readonly circle: number; readonly run: readonly [number, number]}
+	// Seconds it keeps away after it has backed off.
+	readonly backs: {readonly waits: Roll; readonly wide: number}
+	// How often it answers three blows in a row, else it hops off and keeps away.
+	readonly fedUp: {readonly chance: number; readonly steel: number; readonly waits: Roll; readonly wide: number}
+	// How impatient it is before it strikes somebody next to it, and when it no longer asks what ground it stands on; how
+	// fast that grows, as it comes and with somebody next to it.
+	readonly heat: {
+		readonly comes: number
+		readonly lasts: number
+		readonly near: number
+		readonly range: number
+		readonly strikes: Roll
 	}
+	readonly level: number
+	// Seconds it looks before it runs, and how often it then does.
+	readonly looks: {readonly chance: number; readonly range: readonly [number, number]; readonly waits: Roll}
+	// A loaded blow let go of: from how near and how often it is off to a side.
+	readonly release: {readonly aside: Roll; readonly chance: number; readonly range: number}
+	// Metres from him at which it runs round, how often it turns back, and how long until it looks: pressed, and again.
+	readonly ring: {readonly again: Roll; readonly at: number; readonly turns: number; readonly waits: Roll}
+	// Its run past him: metres between its line and him, metres a second at most, seconds until which its way is chosen, and
+	// until which its sword still trails.
+	readonly run: {
+		readonly beside: number
+		readonly chosen: number
+		readonly fastest: number
+		readonly from: number
+		readonly trails: number
+	}
+	readonly seizes: number
+	readonly shies: Shies
+	// How fast it goes round.
+	readonly swings: Roll
+}
 
+export class CagedMind extends Mind<CagedWays> {
 	// It runs in and out by nature: were the ways round forgotten each time, it would do so for ever between things.
 	protected override goesRound() {
-		this.heat += DT * 0.9
+		this.heat += DT * this.ways.heat.comes
 	}
 
 	// Room to run past him and come to a stop behind.
@@ -75,21 +94,21 @@ export class CagedMind extends Mind {
 	}
 
 	private near(to: number) {
-		return this.heat > LASTS || this.level || this.even(to)
+		return this.heat > this.ways.heat.lasts || this.level || this.even(to)
 	}
 
 	// Where it runs so that he is on the side of the sword, and how fast, to be there when the edge is. He may walk back as
 	// he likes, it runs on past him.
 	private lead(act: Act) {
 		const him: Fighter = this.me.foe
-		const range = larger(this.me.range, BESIDE + 0.05)
+		const range = larger(this.me.range, this.ways.run.beside + 0.05)
 		const left = larger(0.08, act.def.touch - 0.02 - act.t)
-		this.me.course = this.me.toward + exactAsin(smaller(0.9, BESIDE / range))
-		const along = Math.sqrt(larger(0, range * range - BESIDE * BESIDE)) - 0.3
+		this.me.course = this.me.toward + exactAsin(smaller(0.9, this.ways.run.beside / range))
+		const along = Math.sqrt(larger(0, range * range - this.ways.run.beside * this.ways.run.beside)) - 0.3
 		const [from] = act.def.roams
 		const time = act.t < from + 0.1 ? act.def.touch - from - 0.08 : left
 		const goes = him.velocity.x * exactSin(this.me.course) + him.velocity.z * exactCos(this.me.course)
-		act.reaches(clamp(along / time + goes, 4.5, FASTEST))
+		act.reaches(clamp(along / time + goes, 4.5, this.ways.run.fastest))
 		this.me.faceTo(this.me.course)
 	}
 
@@ -106,7 +125,7 @@ export class CagedMind extends Mind {
 		this.announce(act)
 	}
 
-	private circle(to: number, rate = 0.94 + this.dice.roll() * 0.16) {
+	private circle(to: number, rate = this.draw(this.ways.swings)) {
 		this.me.strike('circle')
 		this.me.faceTo(to)
 		this.me.act.rate = rate
@@ -120,7 +139,6 @@ export class CagedMind extends Mind {
 
 	protected engage(range: number, to: number) {
 		this.notice()
-		const him: Fighter = this.me.foe
 		if (this.leavesLoad(range, to)) return
 		if (this.me.act.on) {
 			this.during(this.me.act, range, to)
@@ -128,11 +146,11 @@ export class CagedMind extends Mind {
 		}
 		if (this.steps(range, to)) return
 		this.rank(range)
-		const mine = !him.dead && !him.act.def.lying && Math.abs(him.place.y - this.me.place.y) < 2.2 && this.turn()
+		const mine = this.mayStrike(this.ways.level)
 		if (this.fedUp(to, {mine}) || this.backsOff(range, to)) return
 		if (mine && this.answers(range, to)) return
 		if (this.pressed(range, to, {mine})) return
-		if (mine && this.heat > LASTS && this.mood !== MOOD.come) this.set(MOOD.come, 2.2)
+		if (mine && this.heat > this.ways.heat.lasts && this.mood !== MOOD.come) this.set(MOOD.come, 2.2)
 		if (this.t > this.wait && this.looked(range, to, {mine})) return
 		if (this.runsAgain(range, to, {mine})) return
 		this.move(range, to, {mine})
@@ -140,36 +158,33 @@ export class CagedMind extends Mind {
 
 	// Into the moment in which he loads or is spent.
 	private steps(range: number, to: number) {
-		if (!this.seizes(range, 0.5)) return false
-		if (range > 2.9 && this.free(range, to)) this.pass(to)
-		else if (range < 2.9 && this.near(to)) this.circle(to)
+		if (!this.seizes(range, this.ways.seizes)) return false
+		if (range > this.ways.run.from && this.free(range, to)) this.pass(to)
+		else if (range < this.ways.run.from && this.near(to)) this.circle(to)
 		return this.me.act.on
 	}
 
 	private runsAgain(range: number, to: number, turn: {readonly mine: boolean}) {
 		if (!this.again) return false
 		this.again = false
-		if (range <= 2.9 || !turn.mine || !this.free(range, to)) return false
+		if (range <= this.ways.run.from || !turn.mine || !this.free(range, to)) return false
 		this.pass(to)
 		return true
 	}
 
 	// It sees a loaded blow come, and most times it is gone, also out of its own run; the blow spent, it comes at once.
 	private leavesLoad(range: number, to: number) {
-		const blow: Act = this.me.foe.act
-		if (blow.name !== 'heavy') this.load = 0
-		if (blow.name !== 'heavy' || !blow.let || this.load > 0 || blow.struck) return false
-		this.load = 1
+		if (!this.seesRelease()) return false
 		const act: Act = this.me.act
 		if (
-			(act.on && !(act.name === 'pass' && act.t < TRAILS)) ||
+			(act.on && !(act.name === 'pass' && act.t < this.ways.run.trails)) ||
 			this.me.alt > 0 ||
-			range >= 4 ||
-			this.dice.roll() >= 0.7
+			range >= this.ways.release.range ||
+			this.dice.roll() >= this.ways.release.chance
 		) {
 			return false
 		}
-		this.hop(this.flip() * (1.5 + this.dice.roll() * 1.3))
+		this.hopAside(this.ways.release.aside)
 		this.me.faceTo(to)
 		this.set(MOOD.still, 0.05)
 		this.wary = true
@@ -185,9 +200,9 @@ export class CagedMind extends Mind {
 
 	private runPast(act: Act, range: number, to: number) {
 		if (act.t >= act.def.roams[0]) act.goesAt(1)
-		if (act.t < CHOSEN) this.lead(act)
-		else if (!act.struck && act.t < TRAILS && act.waited < 0.5) this.runAfter(act, range, to)
-		if (act.t > 2 && act.t <= 2 + DT) this.again = this.dice.roll() < 0.3
+		if (act.t < this.ways.run.chosen) this.lead(act)
+		else if (!act.struck && act.t < this.ways.run.trails && act.waited < 0.5) this.runAfter(act, range, to)
+		if (act.t > 2 && act.t <= 2 + DT) this.again = this.dice.roll() < this.ways.again
 		if (!act.roams) return
 		this.me.want.put(exactSin(this.me.course) * act.reach, 0, exactCos(this.me.course) * act.reach)
 	}
@@ -204,9 +219,9 @@ export class CagedMind extends Mind {
 		if (on <= act.reach * (act.def.touch - act.t) || (!flees && act.waited === 0)) return
 		act.lingers(DT)
 		act.goesAt(0.02)
-		act.reaches(smaller(FASTEST, act.reach + DT * 12))
+		act.reaches(smaller(this.ways.run.fastest, act.reach + DT * 12))
 		if (range <= 1.7 || !flees) return
-		const by = wrap(to + exactAsin(BESIDE / range) - this.me.course)
+		const by = wrap(to + exactAsin(this.ways.run.beside / range) - this.me.course)
 		this.me.course += clamp(by, -DT * 5, DT * 5)
 		this.me.faceTo(this.me.course)
 	}
@@ -224,22 +239,22 @@ export class CagedMind extends Mind {
 
 	// Three blows in a row it does not take, and right after one it is off.
 	private fedUp(to: number, turn: {readonly mine: boolean}) {
-		if (!this.snaps(0.6)) return false
-		if (this.dice.roll() < 0.5 && turn.mine && this.level) {
+		if (!this.snaps(this.ways.fedUp.steel)) return false
+		if (this.dice.roll() < this.ways.fedUp.chance && turn.mine && this.level) {
 			this.circle(to)
 		} else {
-			this.hop(Math.PI + (this.dice.roll() - 0.5) * 1.6)
-			this.set(MOOD.ring, 0.6 + this.dice.roll() * 0.5)
+			this.hopBack(this.ways.fedUp.wide)
+			this.set(MOOD.ring, this.draw(this.ways.fedUp.waits))
 		}
 		this.me.faceTo(to)
 		return true
 	}
 
 	private backsOff(range: number, to: number) {
-		if (!String.includes(this.news, 'cut') || range >= 2.7 || this.dice.roll() >= 0.35) return false
-		this.hop(Math.PI + (this.dice.roll() - 0.5) * 1.8)
+		if (!this.shies(range, this.ways.shies)) return false
+		this.hopBack(this.ways.backs.wide)
 		this.me.faceTo(to)
-		this.set(MOOD.ring, 0.5 + this.dice.roll() * 0.5)
+		this.set(MOOD.ring, this.draw(this.ways.backs.waits))
 		return true
 	}
 
@@ -250,27 +265,32 @@ export class CagedMind extends Mind {
 		if (blow.def.power === 0 || blow.struck || blow.t <= spent || blow.t > spent + DT || this.me.foe.slow > 0) {
 			return false
 		}
-		if (this.dice.roll() >= 0.3) return false
-		if (range < 3.2 && this.level) this.circle(to)
-		else if (range > 2.9 && range < 6.5 && this.free(range, to)) this.pass(to)
+		const how = this.ways.answers
+		if (this.dice.roll() >= how.chance) return false
+		if (range < how.circle && this.level) this.circle(to)
+		else if (range > how.run[0] && range < how.run[1] && this.free(range, to)) this.pass(to)
 		return this.me.act.on
 	}
 
 	// Somebody next to it makes it impatient fast.
 	private pressed(range: number, to: number, turn: {readonly mine: boolean}) {
-		if (range >= 2.6 || this.me.foe.dead) return false
-		this.heat += DT * 2.6
-		if (this.heat > 0.3 + this.dice.roll() * 3 && turn.mine && (this.level || (this.heat > 1.5 && this.near(to)))) {
+		if (range >= this.ways.heat.range || this.me.foe.dead) return false
+		this.heat += DT * this.ways.heat.near
+		if (
+			this.heat > this.draw(this.ways.heat.strikes) &&
+			turn.mine &&
+			(this.level || (this.heat > 1.5 && this.near(to)))
+		) {
 			this.circle(to)
 			return true
 		}
-		if (this.mood === MOOD.still) this.set(MOOD.ring, 0.7 + this.dice.roll() * 0.6)
+		if (this.mood === MOOD.still) this.set(MOOD.ring, this.draw(this.ways.ring.waits))
 		return false
 	}
 
 	private stopsToLook(range: number, to: number, turn: {readonly mine: boolean}) {
-		if (turn.mine && range < 6.2 && !this.free(range, to)) this.set(MOOD.come, 2.2)
-		else this.set(MOOD.still, (0.33 + this.dice.roll() * 0.5) * (this.crowd > 0 ? 0.3 : 1))
+		if (turn.mine && range < this.ways.looks.range[1] && !this.free(range, to)) this.set(MOOD.come, 2.2)
+		else this.set(MOOD.still, this.draw(this.ways.looks.waits) * (this.crowd > 0 ? 0.3 : 1))
 	}
 
 	// It has looked: past him, or on. It stops to look only where a run past him can follow.
@@ -279,7 +299,12 @@ export class CagedMind extends Mind {
 			this.stopsToLook(range, to, turn)
 			return false
 		}
-		if (turn.mine && range > 3.3 && range < 6.2 && this.dice.roll() < (this.wary ? 1 : 0.85)) {
+		if (
+			turn.mine &&
+			range > this.ways.looks.range[0] &&
+			range < this.ways.looks.range[1] &&
+			this.dice.roll() < (this.wary ? 1 : this.ways.looks.chance)
+		) {
 			this.wary = false
 			if (this.free(range, to)) {
 				this.pass(to)
@@ -289,8 +314,8 @@ export class CagedMind extends Mind {
 			return false
 		}
 		this.wary = true
-		if (this.dice.roll() < 0.45) this.side = -this.side
-		this.set(MOOD.ring, (0.4 + this.dice.roll() * 0.7) * (this.crowd > 0 ? 0.5 : 1.07))
+		if (this.dice.roll() < this.ways.ring.turns) this.side = -this.side
+		this.set(MOOD.ring, this.draw(this.ways.ring.again) * (this.crowd > 0 ? 0.5 : 1.07))
 		return false
 	}
 
@@ -311,29 +336,24 @@ export class CagedMind extends Mind {
 			this.comesIn(range, to, turn)
 			return
 		}
-		const ahead = clamp((range - ROUND - 0.25 * this.crowd) * 0.8, -1, 1)
+		const ahead = clamp((range - this.ways.ring.at - 0.25 * this.crowd) * 0.8, -1, 1)
 		const aside = this.side * Math.sqrt(1 - ahead * ahead * 0.8)
 		this.me.want.put(s * ahead + c * aside, 0, c * ahead - s * aside).unit()
-		this.me.want.scale(SPEED)
+		this.me.want.scale(this.ways.pace)
 		this.detour.bend(this.me, DT)
 		if (this.detour.isStuck) this.side = -this.side
 	}
 
 	private comesIn(range: number, to: number, turn: {readonly mine: boolean}) {
-		this.heat += DT * 0.9
-		if (range < (this.heat > LASTS ? 3.1 : 2.4)) {
+		this.heat += DT * this.ways.heat.comes
+		if (range < (this.heat > this.ways.heat.lasts ? 3.1 : 2.4)) {
 			if (turn.mine && this.near(to)) {
 				this.circle(to)
 				return
 			}
 			this.set(MOOD.ring, 0.5)
 		}
-		this.me.want.put(exactSin(to) * SPEED * 0.8, 0, exactCos(to) * SPEED * 0.8)
+		this.me.want.put(exactSin(to) * this.ways.pace * 0.8, 0, exactCos(to) * this.ways.pace * 0.8)
 		this.detour.bend(this.me, DT)
-	}
-
-	override keep(tape: Tape) {
-		super.keep(tape)
-		this.again = tape.flag({on: this.again})
 	}
 }

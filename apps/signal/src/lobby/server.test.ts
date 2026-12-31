@@ -29,10 +29,9 @@ import {makeWorldLobby} from './server.ts'
 
 import {Commands} from '#rules/commands.ts'
 import {Country} from '#rules/country.ts'
-import {PAUSE} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Game} from '#rules/game.ts'
-import {HOOK_SPEED} from '#rules/hook.ts'
+import {HERO_KIND} from '#rules/kinds.ts'
 import {forRange, larger} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
 import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
@@ -44,6 +43,8 @@ const STALLED = 2
 const LEAD = 2
 // 150 ms in each direction.
 const DELAY = 18
+// Steps from the start of a dash to the next one's.
+const PAUSE = HERO_KIND.handling.dash.pause * HZ
 const FAR = {dashes: 0, delay: DELAY, late: 0}
 
 type Connection = {
@@ -502,7 +503,7 @@ function measureHookPull(rttMs: number) {
 				if (shown?.on !== true || Predicate.isUndefined(live)) return
 				const sp =
 					live.act.flies || live.hook.towed
-						? HOOK_SPEED
+						? HERO_KIND.handling.hook.speedMost
 						: Math.hypot(live.velocity.x, live.vy + live.ground.rise, live.velocity.z)
 				trackOvershoot(selfTrack, shown.path.at, sp)
 			})

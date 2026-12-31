@@ -18,11 +18,21 @@ export type Voice = {
 	// What is heard as he meets the ground, after the sound of his fall.
 	readonly out: Option.Option<SoundKind>
 	readonly says: Readonly<Record<string, SoundKind>>
-	// Its leads are themselves the white or red warning: they end as the blow arrives, and no other warning is heard.
+	// A blow that strikes it, however hard, instead of what the edge meets.
+	readonly struck: Option.Option<SoundKind>
 	readonly warns: boolean
 }
 
-export const PLAIN: Voice = {drawn: Option.none(), land: CLOTH, leads: {}, out: Option.none(), says: {}, warns: false}
+export const PLAIN: Voice = {
+	drawn: Option.none(),
+	land: CLOTH,
+	leads: {},
+	out: Option.none(),
+	says: {},
+	struck: Option.none(),
+	warns: false
+}
+export const HERO_VOICE: Voice = {...PLAIN, struck: Option.some('being_hit')}
 
 export const HALF_VOICE: Voice = {
 	drawn: Option.some({
@@ -48,6 +58,7 @@ export const HALF_VOICE: Voice = {
 		step: 'step_iron',
 		white: 'half_red'
 	},
+	struck: Option.none(),
 	warns: false
 }
 
@@ -74,6 +85,7 @@ export const CAGED_VOICE: Voice = {
 		step: 'step_claw',
 		white: 'caged_white'
 	},
+	struck: Option.none(),
 	warns: false
 }
 
@@ -97,6 +109,7 @@ export const DOORMAN_VOICE: Voice = {
 		step: 'door_step',
 		turn: 'door_turn'
 	},
+	struck: Option.none(),
 	warns: false
 }
 
@@ -125,6 +138,7 @@ export const TORN_VOICE: Voice = {
 		through: 'torn_through',
 		white: 'torn_white'
 	},
+	struck: Option.none(),
 	warns: false
 }
 
@@ -148,6 +162,7 @@ export const SENTINEL_VOICE: Voice = {
 		stagger: 'sentinel_broken',
 		step: 'sentinel_step'
 	},
+	struck: Option.none(),
 	warns: true
 }
 
@@ -175,5 +190,6 @@ export const STALKER_VOICE: Voice = {
 		stagger: 'stalker_broken',
 		step: 'stalker_step'
 	},
+	struck: Option.none(),
 	warns: true
 }

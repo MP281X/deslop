@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Accent} from './accent.ts'
 
-import {moveOf} from '#rules/many.ts'
+import {moveOf} from '#rules/kinds.ts'
 
 it('holds only a local contact for two or three pictures and never waits on a slow display', () => {
 	const motion = {matches: false}

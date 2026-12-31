@@ -1,0 +1,12 @@
+// file: apps/signal/src/stage/play.ts
+Stream.fromEventListener(document,'visibilitychange') // reported
+// file: apps/signal/src/stage/play.ts
+while(still < seconds){
+if(!document.hidden) still += 1 // reported
+}
+// file: apps/signal/src/stage/play.ts
+document.addEventListener('visibilitychange',() => {if(document.hidden) leave()},{signal})
+// file: apps/signal/src/stage/play.ts
+yield* pictured
+// file: apps/trips/src/web/main.ts
+Stream.fromEventListener(document,'visibilitychange')

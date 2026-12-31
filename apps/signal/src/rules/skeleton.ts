@@ -45,6 +45,8 @@ export type Weapon = {
 	readonly mass: number
 	// Held in the right hand alone: the left goes where the body wants it.
 	readonly one: boolean
+	// Metres round him within which a wall can be in its way.
+	readonly reach: number
 	readonly to: number
 }
 
@@ -84,10 +86,14 @@ export type Build = typeof BASE & {
 		readonly thigh: number
 		readonly upper: number
 	}
+	// Metres others keep from its middle, and when one of the two dashes or lies.
+	readonly room: {readonly stands: number; readonly tumbles: number}
 	// Half the width of a flat body at hips, belly and chest: it is struck where it is drawn.
 	readonly sheet: Option.Option<readonly [number, number, number]>
 	// Where its feet are on guard, if not one before the other: left and right.
 	readonly stand: Option.Option<readonly [Place, Place]>
+	// Its feet are big enough to push aside who lies at them.
+	readonly treads: boolean
 	// Hips, belly and ribs.
 	readonly trunk: readonly [Girth, Girth, Girth]
 	readonly weapon: Weapon
@@ -102,10 +108,23 @@ export const HERO: Build = {
 	k: 1,
 	limp: 0,
 	radii: {belly: 0.09, fore: 0.075, head: 0.13, hips: 0.115, ribs: 0.12, shin: 0.085, thigh: 0.065, upper: 0.045},
+	room: {stands: 1.15, tumbles: 0.8},
 	sheet: Option.none(),
 	stand: Option.none(),
+	treads: false,
 	trunk: trunkOf(1),
-	weapon: {balance: 0.42, claw: false, end: -0.345, from: 0.1, gap: 0.27, gate: false, mass: 5, one: false, to: 1.42},
+	weapon: {
+		balance: 0.42,
+		claw: false,
+		end: -0.345,
+		from: 0.1,
+		gap: 0.27,
+		gate: false,
+		mass: 5,
+		one: false,
+		reach: 3.4,
+		to: 1.42
+	},
 	weight: 82
 }
 export const FOE: Build = {
@@ -118,11 +137,24 @@ export const FOE: Build = {
 	k: 1.14,
 	limp: 0,
 	radii: {belly: 0.12, fore: 0.085, head: 0.15, hips: 0.13, ribs: 0.14, shin: 0.075, thigh: 0.08, upper: 0.095},
+	room: HERO.room,
 	sheet: Option.none(),
 	shoulder: 0.235,
 	stand: Option.none(),
+	treads: false,
 	trunk: trunkOf(1.14),
-	weapon: {balance: 0.6, claw: false, end: -0.42, from: 0.16, gap: 0.46, gate: false, mass: 7, one: false, to: 1.5},
+	weapon: {
+		balance: 0.6,
+		claw: false,
+		end: -0.42,
+		from: 0.16,
+		gap: 0.46,
+		gate: false,
+		mass: 7,
+		one: false,
+		reach: 3.4,
+		to: 1.5
+	},
 	weight: 120
 }
 export const CAGED: Build = {
@@ -143,7 +175,18 @@ export const CAGED: Build = {
 	toe: 0.005,
 	trunk: [FOE.trunk[0], FOE.trunk[1], {a: new Vec(0, -0.05, 0.04), b: new Vec(0, 0.06, 0.04), radius: 0.32}],
 	waist: 0.11,
-	weapon: {balance: 0.5, claw: false, end: -0.18, from: 0.12, gap: 0, gate: false, mass: 4, one: true, to: 1.45},
+	weapon: {
+		balance: 0.5,
+		claw: false,
+		end: -0.18,
+		from: 0.12,
+		gap: 0,
+		gate: false,
+		mass: 4,
+		one: true,
+		reach: 3.4,
+		to: 1.45
+	},
 	weight: 96
 }
 
@@ -176,7 +219,18 @@ export const HALF: Build = {
 		{...FOE.trunk[2], radius: 0.21}
 	],
 	waist: 0.125,
-	weapon: {balance: 0.05, claw: true, end: 0, from: -0.5, gap: 0, gate: false, mass: 6, one: true, to: 0.46},
+	weapon: {
+		balance: 0.05,
+		claw: true,
+		end: 0,
+		from: -0.5,
+		gap: 0,
+		gate: false,
+		mass: 6,
+		one: true,
+		reach: 3.4,
+		to: 0.46
+	},
 	weight: 150
 }
 
@@ -218,6 +272,7 @@ export const DOORMAN: Build = {
 	k: 2.17,
 	neck: 0.6,
 	radii: {belly: 0.44, fore: 0.19, head: 0.35, hips: 0.43, ribs: 0.5, shin: 0.24, thigh: 0.22, upper: 0.19},
+	room: {stands: 1.35, tumbles: 1.35},
 	shin: 1,
 	shoulder: 0.8,
 	shoulderY: 0.46,
@@ -227,9 +282,10 @@ export const DOORMAN: Build = {
 	]),
 	thigh: 1,
 	toe: 0.17,
+	treads: true,
 	trunk: [bar(0.06 * 2.17, 0, 0.4), bar(0.045 * 2.17, 0.07 * 2.17, 0.41), bar(0.075 * 2.17, 0.11 * 2.17, 0.47)],
 	waist: 0.25,
-	weapon: {balance: 0, claw: false, end: -1.4, from: -1.4, gap: 0, gate: true, mass: 40, one: false, to: 1.4},
+	weapon: {balance: 0, claw: false, end: -1.4, from: -1.4, gap: 0, gate: true, mass: 40, one: false, reach: 5, to: 1.4},
 	weight: 510
 }
 
@@ -519,14 +575,13 @@ export class Arm {
 	private fit(rig: Rig, swing: number) {
 		const elbow = this.probe.bend(this.wishTried.set(this.wish).spin(this.axis, swing))
 		const middle = this.probedMiddle.between(this.shoulder, elbow, 0.55)
-		return Number.sumAll(
-			Array.map(
-				rig.core,
-				part =>
-					larger(0, part.radius + 0.06 * this.build.k - this.near.between(elbow, this.grip, part.a, part.b)) +
-					0.5 * larger(0, part.radius + 0.03 * this.build.k - this.near.between(middle, elbow, part.a, part.b))
-			)
-		)
+		const deep = {sum: 0}
+		for (const part of rig.core) {
+			deep.sum +=
+				larger(0, part.radius + 0.06 * this.build.k - this.near.between(elbow, this.grip, part.a, part.b)) +
+				0.5 * larger(0, part.radius + 0.03 * this.build.k - this.near.between(middle, elbow, part.a, part.b))
+		}
+		return deep.sum
 	}
 
 	// A correction without time moves the elbow, not the wrist: only its speed limit and rounding are kept.
@@ -979,13 +1034,14 @@ export class Rig {
 		this.root()
 		for (const share of REACHES) {
 			this.take(place, blade)
-			const moved = Array.reduce(this.holders, 0, (most, arm) => {
+			const moved = {most: 0}
+			for (const arm of this.holders) {
 				const strain = arm.strain(near, far)
 				if (strain !== 0) arm.pull(place, strain, share)
-				return larger(most, Math.abs(strain))
-			})
-			if (moved === 0) return
-			if (moved < 1e-4) break
+				moved.most = larger(moved.most, Math.abs(strain))
+			}
+			if (moved.most === 0) return
+			if (moved.most < 1e-4) break
 		}
 		this.take(place, blade)
 	}
@@ -1034,7 +1090,8 @@ export class Rig {
 		for (const part of this.trunkParts) part.hurt.set(part.solid.a, part.solid.b)
 		this.head.point(this.headHurt.a, this.build.head0.x, this.build.head0.y, this.build.head0.z)
 		this.head.point(this.headHurt.b, this.build.head1.x, this.build.head1.y, this.build.head1.z)
-		for (const limb of [...this.legs, ...this.arms]) limb.wound()
+		for (const leg of this.legs) leg.wound()
+		for (const arm of this.arms) arm.wound()
 		Option.map(this.build.sheet, widths => {
 			this.unfold(widths)
 		})

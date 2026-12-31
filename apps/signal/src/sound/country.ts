@@ -2,8 +2,10 @@ import {Array, Number, Option, Predicate} from 'effect'
 
 import type {Ear} from './fight.ts'
 
+import type {Biome} from '#rules/biome.ts'
 import type {Land} from '#rules/land.ts'
 import {clamp, forRange, larger, smooth} from '#rules/math.ts'
+import {structureOf} from '#rules/structures.ts'
 import {basin, FIELD, PITCH} from '#rules/watershed.ts'
 
 export type Point = {readonly x: number; readonly y: number; readonly z: number}
@@ -17,23 +19,18 @@ export function direction(ear: Ear, point: Point, radius: number) {
 	return {gain: 1 - smooth(d, 2, radius), pan: clamp((x * ear.rx + z * ear.rz) / larger(2, d), -0.91, 0.91)}
 }
 
-function ground(land: Land, at: Point) {
+function ground(land: Land, at: Point, crest: number) {
 	const x: number = at.x
 	const y: number = at.y
 	const z: number = at.z
 	const walls = land.near(x, z, 5)
-	const ruin = Array.some(walls, wall => wall.name === 'column' || wall.name === 'ruin' || wall.name === 'causeway')
+	const ruin = Array.some(walls, wall => structureOf(wall).sound === 'ruin')
 	const place = Option.getOrUndefined(Array.findFirst(land.places, item => distance(item.spot, at) < 2.5))
-	const stone =
-		ruin ||
-		Array.some(
-			walls,
-			wall => wall.y1 > y + 1.6 && (wall.name === 'box' || wall.name === 'post' || wall.name === 'outcrop')
-		)
+	const stone = ruin || Array.some(walls, wall => wall.y1 > y + 1.6 && structureOf(wall).sound === 'stone')
 	const high = land.ground(x, z)
 	return {
 		crest:
-			high > 28 &&
+			high > crest &&
 			Math.abs(y - high) < 1 &&
 			Array.some(
 				[
@@ -53,7 +50,11 @@ function ground(land: Land, at: Point) {
 // The Lagoon's curtain hits the pool west of the named lookout.
 export function survey(land: Land, at: Point) {
 	const result = {
-		...ground(land, at),
+		...ground(
+			land,
+			at,
+			Option.match(land.country, {onNone: () => Infinity, onSome: one => one.map.biome.sounds.crest})
+		),
 		bird: Option.none<Point>(),
 		cascade: {x: -7.9, y: 1, z: -6.2},
 		rapids: Option.none<Point>(),
@@ -62,6 +63,7 @@ export function survey(land: Land, at: Point) {
 	Option.map(land.country, country => {
 		const fall = country.map.gorgeAt(at.x, at.z)
 		if (Predicate.isNotUndefined(fall)) result.cascade = {x: fall.x, y: fall.level, z: fall.z}
+		const sounds: Biome['sounds'] = country.map.biome.sounds
 		const nearest = {tree: Infinity, water: Infinity, wind: Infinity}
 		const a = Number.round(at.x / 4, 0)
 		const b = Number.round(at.z / 4, 0)
@@ -75,14 +77,14 @@ export function survey(land: Land, at: Point) {
 					nearest.water = d
 					result.rapids = Option.some({x, y: node.water, z})
 				}
-				if (node.bed > 47 && d < nearest.wind && i % 3 === 0 && j % 3 === 0) {
+				if (node.bed > sounds.wind && d < nearest.wind && i % 3 === 0 && j % 3 === 0) {
 					nearest.wind = d
 					result.ridge = Option.some({x, y: node.bed + 4, z})
 				}
 				if (
 					node.bed > node.water &&
-					node.bed < 36 &&
-					(node.grove > 0.08 || basin(x, z)) &&
+					node.bed < sounds.birds.below &&
+					(node.grove > sounds.birds.grove || basin(x, z)) &&
 					i % 3 === 0 &&
 					j % 3 === 0 &&
 					d < nearest.tree

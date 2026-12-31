@@ -7,48 +7,61 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, larger, smaller} from './math.ts'
 import {DT, MOOD, Mind} from './mind.ts'
-import type {Dice, Table} from './mind.ts'
+import type {Roll, Shies, Third, Ways} from './mind.ts'
 import {Way} from './solid.ts'
-import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
-// Metres a second as a line, and open and far from him.
-const DRIFTS = 6.4
-const WALKS = 3.6
-// Metres from him at which it opens after a slide, and at which it opens to strike.
-const OUTER = 3.7
-const REACHES = 1.8
-// How impatient a blow leaves it, and somebody near makes it every second.
-const HATES = 1.6
 const QUARTER = Math.PI / 2
 
 type Turn = {readonly mine: boolean}
 
-// How fast it comes, open.
-function comes(range: number) {
-	if (range > 6.5) return WALKS
-	if (range > OUTER + 0.6) return 1.6
-	return range < 2.4 ? -1.2 : 0
+export type TornWays = Ways & {
+	// How often another blow follows the one before, and from how near.
+	readonly again: {readonly chance: number; readonly range: number}
+	// Metres a second as a line.
+	readonly drifts: number
+	readonly fedUp: {readonly chance: number; readonly steel: number}
+	// How impatient it is before it strikes; how fast that grows near him, and further off; what one more of its own kind
+	// makes of that, and what others do.
+	readonly heat: {
+		readonly far: number
+		readonly kin: number
+		readonly near: number
+		readonly others: number
+		readonly strikes: Roll
+	}
+	readonly level: number
+	// Seconds it waits as a line before it opens at him, a share of them beside others, and from how near it does.
+	readonly line: {readonly crowd: number; readonly opens: number; readonly waits: Roll}
+	// How often it closes again in the middle of standing open, when it sees a blow being loaded.
+	readonly lingers: number
+	// A loading is met with a line: how soon it sees it, how often it does, and how often that line strikes.
+	readonly loading: {readonly after: Roll; readonly chance: number; readonly range: number; readonly strikes: number}
+	// Seconds it stands open.
+	readonly opens: Roll
+	// Metres from him at which it opens after a slide.
+	readonly outer: number
+	readonly release: {readonly chance: number; readonly range: number}
+	readonly seizes: number
+	// How often it falls over him as a sheet instead, alone and beside others, and from how far.
+	readonly sheet: {readonly alone: number; readonly crowd: number; readonly from: number}
+	readonly shies: Shies
+	readonly slides: Roll
+	// From how near it strikes at all.
+	readonly strikes: number
+	readonly third: Third
 }
 
-export class TornMind extends Mind {
-	protected readonly pairs = false
-	// Another blow follows the one before.
-	private again = false
+export class TornMind extends Mind<TornWays> {
 	// Whether it was free to do anything of its own in this step.
 	private free = false
 	private readonly out = new Way()
-
-	constructor(me: Fighter, table: Table, dice: Dice) {
-		super(me, table, dice, WALKS)
-		this.set(MOOD.still, 0.5)
-	}
 
 	// Which side it will open to, seen from it: 1 its right, -1 its left.
 	private line(side = this.flip()) {
 		this.me.strike(side > 0 ? 'line0' : 'line1')
 		// Seconds it waits as a line.
-		this.me.act.reaches((0.4 + 0.6 * this.dice.roll()) * (this.crowd > 0 ? 0.85 : 1))
+		this.me.act.reaches(this.draw(this.ways.line.waits) * (this.crowd > 0 ? this.ways.line.crowd : 1))
 		this.me.turnThin(side)
 		this.announce()
 	}
@@ -125,15 +138,22 @@ export class TornMind extends Mind {
 		)
 	}
 
+	// How fast it comes, open.
+	private comes(range: number) {
+		if (range > 6.5) return this.ways.pace
+		if (range > this.ways.outer + 0.6) return 1.6
+		return range < 2.4 ? -1.2 : 0
+	}
+
 	private slides(side = this.flip()) {
 		this.side = side
 		this.me.turnThin(side)
-		this.set(MOOD.ring, 0.34 + 0.34 * this.dice.roll())
+		this.set(MOOD.ring, this.draw(this.ways.slides))
 	}
 
 	private opens() {
 		this.me.turnThin(0)
-		this.set(MOOD.still, (0.7 + 0.9 * this.dice.roll()) / (1 - 0.35 * this.me.tired))
+		this.set(MOOD.still, this.draw(this.ways.opens) / (1 - 0.35 * this.me.tired))
 	}
 
 	protected carryOut() {
@@ -154,23 +174,21 @@ export class TornMind extends Mind {
 	protected engage(range: number, to: number) {
 		this.frees({now: true})
 		this.notice()
-		const him: Fighter = this.me.foe
-		const down = him.dead || him.act.def.lying
-		const mine = !down && Math.abs(him.place.y - this.me.place.y) < 1.6 && this.turn() && this.me.clear()
+		const mine = this.mayStrike(this.ways.level) && this.me.clear()
 		if (this.leavesLoad(range) || this.answersThird({mine}) || this.baits(range, {mine})) return
 		if (this.me.act.on) this.during(this.me.act, range, to)
-		else if (range < 5 && this.seizes(range)) this.line()
-		else this.moves(range, to, {down, mine})
+		else if (range < this.ways.seizes && this.seizes(range)) this.line()
+		else this.moves(range, to, {mine})
 	}
 
-	private moves(range: number, to: number, turn: Turn & {readonly down: boolean}) {
+	private moves(range: number, to: number, turn: Turn) {
 		const nth = this.rank(range)
 		if (this.fedUp(turn)) return
-		if (turn.down) {
+		if (this.isDown) {
 			this.waits(range, to)
 			return
 		}
-		if (String.includes(this.news, 'cut') && range < 2.7 && this.me.thin === 0 && this.dice.roll() < 0.35) {
+		if (this.me.thin === 0 && this.shies(range, this.ways.shies)) {
 			this.slides()
 			return
 		}
@@ -181,11 +199,8 @@ export class TornMind extends Mind {
 
 	// It sees a loaded blow let go, and most times it is already a line.
 	private leavesLoad(range: number) {
-		const blow: Act = this.me.foe.act
-		if (blow.name !== 'heavy') this.load = 0
-		if (blow.name !== 'heavy' || !blow.let || this.load > 1 || blow.struck) return false
-		this.load = 2
-		if (this.me.act.on || this.me.thin !== 0 || this.me.alt > 0 || range >= 4 || this.dice.roll() >= 0.85) return false
+		if (!this.seesRelease() || this.me.act.on || this.me.thin !== 0 || this.me.alt > 0) return false
+		if (range >= this.ways.release.range || this.dice.roll() >= this.ways.release.chance) return false
 		this.slides()
 		return true
 	}
@@ -194,22 +209,19 @@ export class TornMind extends Mind {
 	private answersThird(turn: Turn) {
 		if (this.me.quick <= 2 || !turn.mine || (this.me.act.on && this.me.act.name !== 'hurt')) return false
 		this.me.quick = 0
-		if (this.dice.roll() >= 0.75) return false
+		if (this.dice.roll() >= this.ways.third.chance) return false
 		this.line()
-		this.me.steel = larger(this.me.steel, 0.3)
-		this.me.bore = false
-		this.me.enough = false
+		this.hardens(this.ways.third.steel)
 		return true
 	}
 
 	// A loading is met with a line: whoever lets go into it is had.
 	private baits(range: number, turn: Turn) {
-		const blow: Act = this.me.foe.act
-		if (blow.name !== 'heavy' || blow.let || this.load > 0 || blow.held <= 0.1 + this.dice.roll() * 0.5) return false
-		this.load = 1
+		const loading = this.ways.loading
+		if (!this.seesLoading(loading.after)) return false
 		const chance = this.dice.roll()
-		if (this.me.act.on || range >= 5 || chance >= 0.92) return false
-		if (turn.mine && chance < 0.6) this.line()
+		if (this.me.act.on || range >= loading.range || chance >= loading.chance) return false
+		if (turn.mine && chance < loading.strikes) this.line()
 		else this.slides()
 		return true
 	}
@@ -221,7 +233,7 @@ export class TornMind extends Mind {
 			this.glide(act)
 		} else {
 			this.me.turnThin(0)
-			if (act.name === 'hurt') this.heat = larger(this.heat, HATES)
+			if (act.name === 'hurt') this.heat = larger(this.heat, this.ways.heat.near)
 			// It gets up as a line.
 			if (act.name !== 'fall' || act.t < act.def.free || this.me.foe.dead) return
 			this.me.stop()
@@ -234,8 +246,8 @@ export class TornMind extends Mind {
 		if (act.t < act.def.track) this.me.faceTo(to - (this.me.thin === 0 ? 1 : this.me.thin) * QUARTER)
 		act.goesAt(this.pace(act))
 		if (act.t > act.def.spin.from + 0.05) this.me.turnThin(0)
-		const late = act.t < act.def.touch ? clamp((range - REACHES) * 8, -2, 5.5) : 0
-		const speed = act.t < till ? clamp((range - REACHES - 0.5) * 5, -1.5, DRIFTS) : late
+		const late = act.t < act.def.touch ? clamp((range - this.ways.line.opens) * 8, -2, 5.5) : 0
+		const speed = act.t < till ? clamp((range - this.ways.line.opens - 0.5) * 5, -1.5, this.ways.drifts) : late
 		this.me.want.put(exactSin(to) * speed, 0, exactCos(to) * speed)
 		if (act.t > 1.6 && act.t <= 1.6 + DT) this.lingers()
 	}
@@ -249,9 +261,9 @@ export class TornMind extends Mind {
 	}
 
 	private lingers() {
-		this.again = this.dice.roll() < 0.38
+		this.again = this.dice.roll() < this.ways.again.chance
 		// Wide open for a second, but not for a loaded blow that it sees coming.
-		if (this.me.foe.act.name !== 'heavy' || this.dice.roll() >= 0.6) return
+		if (this.me.foe.act.name !== 'heavy' || this.dice.roll() >= this.ways.lingers) return
 		this.me.stop()
 		this.slides()
 	}
@@ -270,8 +282,8 @@ export class TornMind extends Mind {
 	}
 
 	private fedUp(turn: Turn) {
-		if (!this.snaps(0.3)) return false
-		if (this.dice.roll() < 0.5 && turn.mine) this.line()
+		if (!this.snaps(this.ways.fedUp.steel)) return false
+		if (this.dice.roll() < this.ways.fedUp.chance && turn.mine) this.line()
 		else this.slides()
 		return true
 	}
@@ -286,22 +298,26 @@ export class TornMind extends Mind {
 
 	private get impatience() {
 		if (this.crowd === 0) return 1
-		return Array.some(this.allies, mind => mind instanceof TornMind) ? 0.75 : 2.2
+		return this.kin ? this.ways.heat.kin : this.ways.heat.others
 	}
 
 	private strikes(range: number, to: number, nth: number) {
-		this.heat += DT * (range < 2.6 ? HATES : 0.8) * this.impatience
+		this.heat += DT * (range < 2.6 ? this.ways.heat.near : this.ways.heat.far) * this.impatience
 		if (this.again) {
 			this.again = false
-			if (range < 5) {
+			if (range < this.ways.again.range) {
 				this.line()
 				return true
 			}
 		}
 		const stands = nth > 0 || (this.me.thin === 0 && this.t > 0.3)
-		if (range >= 6.4 || !stands || this.heat <= 0.5 + this.dice.roll() * 1.33) return false
-		if (range > 1.7 && this.dice.roll() < (this.crowd > 0 ? 0.25 : 0.42) && this.sky(range, to)) this.sheet(to)
-		else this.line()
+		if (range >= this.ways.strikes || !stands || this.heat <= this.draw(this.ways.heat.strikes)) return false
+		const sheet = this.ways.sheet
+		if (range > sheet.from && this.dice.roll() < (this.crowd > 0 ? sheet.crowd : sheet.alone) && this.sky(range, to)) {
+			this.sheet(to)
+		} else {
+			this.line()
+		}
 		return true
 	}
 
@@ -314,7 +330,7 @@ export class TornMind extends Mind {
 	private standsOut(range: number, to: number) {
 		this.me.turnThin(this.mood === MOOD.ring && this.t < this.wait ? this.side : 0)
 		this.me.faceTo(to - this.me.thin * QUARTER)
-		const speed = clamp((range - OUTER - 0.5) * 2, -2, 4)
+		const speed = clamp((range - this.ways.outer - 0.5) * 2, -2, 4)
 		this.go(exactSin(to) * speed, exactCos(to) * speed)
 	}
 
@@ -340,21 +356,16 @@ export class TornMind extends Mind {
 		const s = exactSin(to)
 		const c = exactCos(to)
 		if (this.mood === MOOD.ring) {
-			const ahead = clamp((range - OUTER) * 0.9, -1, 1)
+			const ahead = clamp((range - this.ways.outer) * 0.9, -1, 1)
 			const aside = this.side * Math.sqrt(1 - ahead * ahead * 0.8)
-			this.go((s * ahead + c * aside) * DRIFTS, (c * ahead - s * aside) * DRIFTS)
+			this.go((s * ahead + c * aside) * this.ways.drifts, (c * ahead - s * aside) * this.ways.drifts)
 			this.me.faceTo(to - this.side * QUARTER)
 			if (this.detour.isStuck) this.side = -this.side
 			return
 		}
 		const sway = exactSin(this.me.time * 1.7) * 0.5
-		const speed = comes(range)
+		const speed = this.comes(range)
 		this.go(s * speed + c * sway, c * speed - s * sway)
 		this.me.faceTo(to)
-	}
-
-	override keep(tape: Tape) {
-		super.keep(tape)
-		this.again = tape.flag({on: this.again})
 	}
 }

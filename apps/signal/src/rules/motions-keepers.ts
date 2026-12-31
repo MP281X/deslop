@@ -1,7 +1,7 @@
 // Both sets of keys are in metres from the ground, not scaled human poses. Grip and palm
 // pin the striking and bracing limbs. Blade turns the shoulder assembly or the spine fan.
-import {motion, pose} from './motion.ts'
-import type {KeyShape, WholeKey} from './motion.ts'
+import {Keys, moves, pose} from './motion.ts'
+import type {KeyShape, MoveOptions, WholeKey} from './motion.ts'
 import {COMMON} from './motions.ts'
 
 const BRACE: WholeKey = {
@@ -51,7 +51,7 @@ function strike(name: string, rest: WholeKey, timing: TimingOptions, ...keys: re
 	const end = touch + timing.active
 	const dur = end + timing.opening
 	const [from, to, far] = timing.step ?? [0, 0, 0]
-	return motion(name, {
+	return {
 		armour: [0, dur],
 		bite: [touch, end],
 		dur,
@@ -71,7 +71,7 @@ function strike(name: string, rest: WholeKey, timing: TimingOptions, ...keys: re
 		turn: 18,
 		warn: timing.warn,
 		wear: harm
-	})
+	} satisfies MoveOptions
 }
 
 const rivet = strike(
@@ -208,7 +208,7 @@ const close = strike(
 
 // First the support goes, then the weight it was carrying. Neither of these bodies
 // can drop its "weapon": the iron and the claws stay attached in the final pose.
-const CRUMBLE = motion('die', {
+const CRUMBLE = {
 	dur: 99,
 	even: true,
 	free: 99,
@@ -230,8 +230,8 @@ const CRUMBLE = motion('die', {
 		{t: 99}
 	],
 	lying: true
-})
-const FOLD = motion('die', {
+} satisfies MoveOptions
+const FOLD = {
 	dur: 99,
 	even: true,
 	free: 99,
@@ -245,15 +245,15 @@ const FOLD = motion('die', {
 		{t: 99}
 	],
 	lying: true
-})
+} satisfies MoveOptions
 
 export const SENTINEL_MOVES = {
-	carry: motion('carry', {keys: [BRACE]}),
-	motions: {...COMMON, breakwater, die: CRUMBLE, dieback: {...CRUMBLE, name: 'dieback'}, rip, rivet, sluice, weight},
+	carry: new Keys([BRACE], {even: true}),
+	motions: moves({...COMMON, breakwater, die: CRUMBLE, dieback: CRUMBLE, rip, rivet, sluice, weight}),
 	spent: pose({...BRACE, ...PLANT})
 }
 export const STALKER_MOVES = {
-	carry: motion('carry', {keys: [PROWL]}),
-	motions: {...COMMON, bound, broadside, close, crossing, die: FOLD, dieback: {...FOLD, name: 'dieback'}, nail},
+	carry: new Keys([PROWL], {even: true}),
+	motions: moves({...COMMON, bound, broadside, close, crossing, die: FOLD, dieback: FOLD, nail}),
 	spent: pose({...PROWL, ...COIL})
 }

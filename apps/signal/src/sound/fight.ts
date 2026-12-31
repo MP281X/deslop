@@ -20,14 +20,15 @@ import {VoiceTracker, disconnectNode, rampExpParam, setParam, slewParam, stopSou
 import {Score} from './score.ts'
 import {SoundKind, VARIATIONS} from './synth.ts'
 import {Tears} from './tears.ts'
+import {PLAIN} from './voices.ts'
 import {Weather} from './weather.ts'
 
 import {ROSTER} from '#figure/roster.ts'
 // Runtime Web Audio player for the frozen fight sound engine (lab/sound/kept/4/sound.js).
 import type {Standing} from '#hands/subject.ts'
 import {hand} from '#menu/settings.ts'
-import type {KindName} from '#rules/body.ts'
 import {material} from '#rules/frame.ts'
+import type {KindName} from '#rules/kinds.ts'
 import {clamp, nextDice} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 
@@ -452,6 +453,25 @@ export class FightSound {
 	}
 
 	// What a body says in its own way.
+	// What the edge meets of him.
+	private hits(ev: SoundEventOptions, p: number) {
+		const meets = Predicate.isUndefined(ev.on) ? PLAIN : ROSTER[ev.on].voice
+		const land = pipe(
+			meets.drawn,
+			Option.filter(() => ev.drawn === true),
+			Option.match({onNone: () => meets.land, onSome: Struct.get('land')})
+		)
+		const full = ev.full === true
+		const heavy = p >= 1.5 || Option.isSome(String.match(ev.m ?? '', HEAVY_RE))
+		return Option.match(meets.struck, {
+			onNone: () => {
+				if (full) return this.play(land.full, {at: ev.at, impact: true, p: 1.15, pan: ev.pan})
+				return this.play(heavy ? land.heavy : land.light, {at: ev.at, impact: true, p: heavy ? 1.08 : p, pan: ev.pan})
+			},
+			onSome: kind => this.play(kind, {at: ev.at, impact: true, p, pan: ev.pan})
+		})
+	}
+
 	private says(ev: SoundEventOptions, kind: SoundKind, how: {readonly p: number; readonly rateMul: number}) {
 		const calls = ev.n === 'white' || ev.n === 'red'
 		const p = ev.n === 'step' ? clamp(how.p, 0.45, 1.35) : how.p
@@ -487,22 +507,7 @@ export class FightSound {
 				return this.says(ev, heavy ? 'swing_heavy' : 'swing_light', {p, rateMul})
 			}),
 			Match.when('charge', () => this.play('charge', {at: ev.at, gainMul: 0.9, p: 1, pan: ev.pan})),
-			Match.when('hit', () => {
-				if (ev.on === 'hero') {
-					return this.play('being_hit', {at: ev.at, impact: true, p, pan: ev.pan})
-				}
-				const full = ev.full === true
-				const heavy = !full && (p >= 1.5 || Option.isSome(String.match(m, HEAVY_RE)))
-				const meets = ROSTER[ev.on ?? 'first'].voice
-				const land = pipe(
-					meets.drawn,
-					Option.filter(() => ev.drawn === true),
-					Option.match({onNone: () => meets.land, onSome: Struct.get('land')})
-				)
-				const kind = heavy ? land.heavy : land.light
-				const clothForce = heavy ? 1.08 : p
-				return this.play(full ? land.full : kind, {at: ev.at, impact: true, p: full ? 1.15 : clothForce, pan: ev.pan})
-			}),
+			Match.when('hit', () => this.hits(ev, p)),
 			Match.when('block', () => this.play('block', {at: ev.at, impact: true, p, pan: ev.pan})),
 			Match.when('parry', () =>
 				this.play('parry', {at: ev.at, bypassInk: true, impact: true, p: Number.max(1, p), pan: ev.pan})

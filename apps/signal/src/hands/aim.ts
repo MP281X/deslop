@@ -1,18 +1,14 @@
 // What the hook would take now: the friend, the enemy or the iron ring he looks at, if it can really be thrown there.
 import {Array, Number, Option, pipe} from 'effect'
 
+import {feel} from './feel.ts'
+
 import type {Fighter} from '#rules/fighter.ts'
 import type {Land} from '#rules/land.ts'
 import {clamp, larger} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {ACTORS, RINGS} from '#rules/wire.ts'
 
-// Radians beside the middle of the picture at most, and for a ring, which nobody should see without its sign.
-const WIDE = {one: 0.42, ring: 0.75} as const
-// How much nearer to it another one has to be.
-const KEEP = 0.05
-// Radians his look goes over his head: he stands in the lower half of the picture.
-const OVER = 0.14
 const SLOTS = Array.range(0, Number.decrement(ACTORS))
 
 export type Sighting = {
@@ -49,7 +45,7 @@ export class Aim {
 	}
 
 	private nearest(from: Sighting) {
-		const up = from.pitch + OVER
+		const up = from.pitch + feel.hook.over
 		this.look.put(Math.sin(from.yaw) * Math.cos(up), Math.sin(up), Math.cos(from.yaw) * Math.cos(up))
 		const some = Array.flatMap(SLOTS, slot =>
 			Option.match(this.other(slot), {
@@ -61,7 +57,7 @@ export class Aim {
 		const rings = Array.map(this.land.rings, (ring, nth) => this.score(from, RINGS + nth, ring.at))
 		return pipe(
 			[...some, ...rings, ...Array.map(local, entry => this.score(from, RINGS + entry.nth, entry.ring.at))],
-			Array.filter(one => one.off < (one.who < RINGS ? WIDE.one : WIDE.ring)),
+			Array.filter(one => one.off < (one.who < RINGS ? feel.hook.wide.one : feel.hook.wide.ring)),
 			Array.sortWith(one => one.off, Number.Order),
 			Array.findFirst(
 				one =>
@@ -75,7 +71,7 @@ export class Aim {
 
 	private score(from: Sighting, who: number, at: Vec) {
 		const way = this.way.difference(at, from.eye)
-		const kept = who === this.was ? KEEP : 0
+		const kept = who === this.was ? feel.hook.keep : 0
 		return {at, off: Math.acos(clamp(way.dot(this.look) / larger(way.length(), 1e-6), -1, 1)) - kept, who}
 	}
 }

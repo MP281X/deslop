@@ -12,6 +12,7 @@ import {visibilityLists} from './visibility.ts'
 
 import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
+import {SETTLEMENTS} from '#rules/settlements.ts'
 import type {Site} from '#rules/watershed.ts'
 import {FIELD, PITCH, scatter} from '#rules/watershed.ts'
 import {Step} from '#stage/watch.ts'
@@ -130,9 +131,9 @@ class GuidingWind {
 		const closest = {d: Infinity, x: heroX, z: heroZ}
 		const local = {d: Infinity, key: -1, x: heroX, y: 0, z: heroZ}
 		function survey(site: Site) {
-			const lit = site.kind !== 'shrine' || Array.contains(seals, site.key)
+			const lit = !SETTLEMENTS[site.kind].trial || Array.contains(seals, site.key)
 			const d = Math.hypot(site.x - heroX, site.z - heroZ)
-			if (site.kind === 'shrine') {
+			if (SETTLEMENTS[site.kind].trial) {
 				if (!lit && d < closest.d) {
 					closest.x = site.x
 					closest.z = site.z

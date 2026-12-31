@@ -7,7 +7,7 @@ import type {FightSound} from './fight.ts'
 import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {NAMES} from '#rules/many.ts'
+import {ENEMY_KINDS, NAMES} from '#rules/kinds.ts'
 import {larger} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
 
@@ -16,13 +16,15 @@ const ANSWER = ['block', 'parry', 'die', 'stagger', 'limp', 'through']
 const CRITS = ['crit', 'critend']
 const CALLS = ['white', 'red']
 const VARY = ['cut', 'white', 'red']
+// Whoever has left already sounds like the first of them.
+const UNKNOWN = ENEMY_KINDS[0].name
 
 function kindOf(standing: readonly Standing[], slot: number) {
 	return pipe(
 		standing,
 		Array.findFirst(one => one.body.slot === slot),
 		Option.map(one => one.body.kind.name),
-		Option.getOrElse(Function.constant('first' as const))
+		Option.getOrElse(Function.constant(UNKNOWN))
 	)
 }
 

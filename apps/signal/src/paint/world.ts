@@ -2,79 +2,95 @@
 // cannot close it, nor can a departing fighter leave the world in ink.
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
+import {standingAt} from './effect.ts'
+import type {FightEffect, Picture} from './effect.ts'
 import type {Pen} from './pen.ts'
+import {VALUES, beat} from './values.ts'
 
 import {shiftOf} from '#hands/subject.ts'
-import type {Standing} from '#hands/subject.ts'
 import type {RenderStateOptions} from '#render/engine.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {SIGNS} from '#rules/many.ts'
+import {signOf} from '#rules/kinds.ts'
 import {ease, larger} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
-import {FRIENDS} from '#rules/wire.ts'
 
-const OPEN = [0.1, 0.34, 0.74]
+// A crit of who plays here, or an enemy's red blow against him.
+function tears(event: WireEvent, frame: Picture) {
+	if (event.source === frame.slot) return true
+	if (event.target !== frame.slot) return false
+	return Option.exists(
+		standingAt(frame, event.source),
+		one => one.body.kind.foe && signOf(one.body.kind, event.move) === 'red'
+	)
+}
 
-export class World {
+export class World implements FightEffect {
+	private readonly pen: Pen
 	private start = 0
 	private end = 0
 	private source = -1
 	private target = -1
-	private red = 0
 	private cut: Required<RenderStateOptions>['cut'] = Option.none()
 	private readonly wound = new Vec()
+	private readonly way = new Vec()
+	// Whether it was opened by an enemy's red blow, instead of by who plays here.
+	private red = false
+	constructor(pen: Pen) {
+		this.pen = pen
+	}
 
 	get active() {
 		return this.target >= 0
 	}
 	redFor(slot: number) {
-		return this.active && this.red === 2 && this.source === slot
+		return this.active && this.red && this.source === slot
 	}
-	hear(event: WireEvent, slot: number, wall: number, pen: Pen) {
-		if (event.n === 'critend' && event.source === this.source && event.target === this.target && wall < this.end) {
-			this.end = larger(wall, this.start + 0.3)
-			return
+	hear(event: WireEvent, frame: Picture) {
+		if (frame.calm) return
+		const isOpen = frame.wall < this.end
+		if (event.n === 'critend' && event.source === this.source && event.target === this.target && isOpen) {
+			this.end = larger(frame.wall, this.start + VALUES.world.least)
+		} else if (event.n === 'crit' && !isOpen && tears(event, frame)) {
+			this.start = frame.wall
+			this.end = frame.wall + VALUES.world.holds
+			this.source = event.source
+			this.target = event.target
+			this.red = event.source !== frame.slot
+			this.wound.put(event.x, event.y, event.z)
+			this.cut = Option.some({
+				a: this.pen.angle(this.way.put(event.dx, event.dy, event.dz)),
+				x: event.x,
+				y: event.y,
+				z: event.z
+			})
 		}
-		if (event.n !== 'crit' || wall < this.end) return
-		const mine = event.source === slot
-		if (!mine && !(event.target === slot && event.source >= FRIENDS && SIGNS[event.move] === 'red')) {
-			return
-		}
-		this.start = wall
-		this.end = wall + 1.2
-		this.source = event.source
-		this.target = event.target
-		this.red = mine ? 1 : 2
-		this.wound.put(event.x, event.y, event.z)
-		this.cut = Option.some({a: pen.angle(event.dx, event.dy, event.dz), x: event.x, y: event.y, z: event.z})
 	}
 
-	state(wall: number, slot: number, standing: readonly Standing[]) {
+	state(frame: Picture) {
 		if (this.target < 0) return {}
-		const open = OPEN[Math.floor((wall - this.start) * 24 + 0.001)]
+		const open = VALUES.world.opens[beat(frame.wall - this.start)]
 		if (Predicate.isNotUndefined(open)) {
 			const cut = this.cut
 			this.cut = Option.none()
 			return {cut, flip: true, style: 1 - open}
 		}
-		if (wall < this.end) return {flip: true, style: 0}
-		const u = (wall - this.end) / 0.7
+		if (frame.wall < this.end) return {flip: true, style: 0}
+		const u = (frame.wall - this.end) / VALUES.world.ebbs
 		if (u >= 1) {
 			this.target = -1
 			return {}
 		}
 		pipe(
-			standing,
-			Array.findFirst(one => one.nth === (this.target === slot ? 0 : Number.increment(this.target))),
+			frame.standing,
+			Array.findFirst(one => one.nth === (this.target === frame.slot ? 0 : Number.increment(this.target))),
 			Option.map(one => {
-				this.wound.sum(one.body.rig.pelvis.at, shiftOf(one))
+				this.wound.sum(one.body.rig.pelvis.at, shiftOf(one, this.way))
 			})
 		)
 		const s = 0.91 * (1 - ease(u))
 		return {
 			ebb: {radius: (4 * s) / (1 - s) + 0.02, x: this.wound.x, y: this.wound.y, z: this.wound.z},
 			flip: true,
-
 			style: 1
 		}
 	}

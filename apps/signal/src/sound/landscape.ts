@@ -11,6 +11,7 @@ import {Phrase} from './score.ts'
 import {prng} from './tone.ts'
 
 import type {Standing} from '#hands/subject.ts'
+import {isBoss} from '#rules/encounter.ts'
 
 type Part = Cue | WeatherKind
 type Voice = {
@@ -164,8 +165,8 @@ export class Landscape {
 		const margin = this.boss ? 2 : 0
 		this.boss =
 			!me.body.dead &&
-			Array.some(alive, one => one.body.kind.name === 'doorman') &&
-			Array.some(me.body.land.encounters, ring => !ring.stays && distance(me.at, ring.at) <= ring.radius + margin)
+			Array.some(alive, one => one.body.kind.role === 'boss') &&
+			Array.some(me.body.land.encounters, ring => isBoss(ring) && distance(me.at, ring.at) <= ring.radius + margin)
 		if (Array.some(alive, one => distance(me.at, one.at) < 10 && (one.body.act.on || me.body.act.on))) {
 			this.battleUntil = now + 3
 		}

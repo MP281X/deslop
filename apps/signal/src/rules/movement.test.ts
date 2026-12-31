@@ -2,10 +2,9 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, MutableRef, Number, Option, pipe} from 'effect'
 
-import {ENEMY_KINDS} from './body.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin, exactTan} from './exact.ts'
-import {PAUSE} from './fighter.ts'
 import {Game} from './game.ts'
+import {ENEMY_KINDS, HERO_KIND} from './kinds.ts'
 import {STEP_HEIGHT, ironRing} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, wrap} from './math.ts'
@@ -18,6 +17,8 @@ import {ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './
 import {createTestLand} from '#test/land.ts'
 
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
+// Steps from the start of a dash to the next one's.
+const PAUSE = HERO_KIND.handling.dash.pause * HZ
 
 function flatLand(overrides: Partial<Land> = {}) {
 	return {...createTestLand(), floor: Function.constant(0), ground: Function.constant(0), near: () => [], ...overrides}
@@ -835,7 +836,6 @@ describe('enemy death grounding on 25-degree slopes', () => {
 			},
 			ground: slopeHeight,
 			near: () => [],
-			slick: Function.constFalse,
 			water: () => -Infinity,
 			...overrides
 		} satisfies Land
