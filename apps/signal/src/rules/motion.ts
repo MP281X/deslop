@@ -151,11 +151,10 @@ class Track {
 	}
 }
 
-type Moment = {readonly t: number}
-export type KeyShape = Moment & Partial<PoseShape>
-export type WholeKey = Moment & PoseShape
+export type KeyShape = Partial<PoseShape> & {readonly t: number}
+export type WholeKey = PoseShape & {readonly t: number}
 // The first one is whole, and at the beginning if nothing is said.
-export type KeyShapes = readonly [Partial<Moment> & PoseShape, ...KeyShape[]]
+export type KeyShapes = readonly [Partial<WholeKey> & PoseShape, ...KeyShape[]]
 export type Key = {readonly pose: Pose; readonly t: number}
 
 export type Keyed = readonly [Key, ...Key[]]
@@ -189,7 +188,7 @@ export class Keys {
 	}
 }
 
-export type Quarters = readonly [number, number, number, number]
+type Quarters = readonly [number, number, number, number]
 
 // A foot thrown to a place under the end of the lunge, at a share of the way that is still to come.
 export type StepOptions = {

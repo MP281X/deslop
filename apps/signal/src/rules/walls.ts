@@ -47,8 +47,9 @@ export class Walls {
 		this.land = land
 	}
 
-	protected apartFrom(solid: Solid, margin: number) {
-		return !solid.beside(this.body.place.x, this.body.place.z, margin)
+	// Too far from it to touch it, or over it.
+	protected clearOf(solid: Solid, alt: number) {
+		return !solid.beside(this.body.place.x, this.body.place.z, 0.4) || this.over(solid, alt)
 	}
 
 	// Part of the slope he is on, low enough to step on, or passed over in the air. The slope is taken at the nearest
@@ -165,7 +166,7 @@ export class Walls {
 		return Array.reduce(this.beside, 0, (up, solid) => {
 			const high = solid.y1 - feetY
 			if (!solid.stand || high !== clamp(high, larger(up, height.lowest), height.highest)) return up
-			if (this.apartFrom(solid, 0.58)) return up
+			if (!solid.beside(this.body.place.x, this.body.place.z, 0.58)) return up
 			const way = solid.away(this.body.place.x, this.body.place.z, this.out)
 			return way.d < 0.52 && way.x * x + way.z * z < -0.55 ? high : up
 		})
@@ -188,9 +189,7 @@ export class Walls {
 	// it first.
 	room(from: Vec, x: number, z: number, far: number) {
 		const tight = Array.reduce(this.beside, 0, (most, solid) =>
-			this.apartFrom(solid, 0.4) || this.over(solid, 0)
-				? most
-				: larger(most, BODY_RADIUS - 0.02 - solid.away(from.x, from.z, this.out).d)
+			this.clearOf(solid, 0) ? most : larger(most, BODY_RADIUS - 0.02 - solid.away(from.x, from.z, this.out).d)
 		)
 		this.level = this.body.place.y
 		for (const d of TENTHS) {
@@ -198,9 +197,10 @@ export class Walls {
 			const ax = from.x + x * d
 			const az = from.z + z * d
 			const alt = d > CLOSE ? this.level - this.body.place.y : 0
-			if (!this.roomy(ax, az, alt, d < 0.5 ? smaller(tight, 0.2) : 0)) return d - 0.1
 			const floor = this.body.ground.height(ax, az, this.level)
-			if (!(Math.abs(floor - this.level) < 0.5)) return d - 0.1
+			if (!(Math.abs(floor - this.level) < 0.5) || !this.roomy(ax, az, alt, d < 0.5 ? smaller(tight, 0.2) : 0)) {
+				return d - 0.1
+			}
 			this.level = floor
 		}
 		return far

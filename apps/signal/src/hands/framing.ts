@@ -1,5 +1,6 @@
-import {RAD, feel} from './feel.ts'
+import {feel} from './feel.ts'
 
+import {RAD} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 export function bearing(angle: number) {

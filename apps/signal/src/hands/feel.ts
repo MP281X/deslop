@@ -1,7 +1,5 @@
 // How the controls and the camera feel: every threshold, delay and spring of them, in one place. Each is read where it is
 // used and nowhere copied, so that Dev can change one while somebody plays.
-export const RAD = Math.PI / 180
-
 export const feel = {
 	// Metres, seconds and degrees; a rate is how much of the way is made up for each second.
 	camera: {
