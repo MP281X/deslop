@@ -3,7 +3,7 @@ import {Array, Function, MutableRef, Number, Option, Predicate, Schema, pipe} fr
 import {Mount} from 'effect/ui'
 
 import {focusStop} from './focus.ts'
-import {watch} from './layout.ts'
+import {keepReading, watch} from './layout.ts'
 import {DESTRUCTIVE} from './menu.ts'
 
 // How long a list opened far down waits to be tall enough, about half a second.
@@ -13,17 +13,6 @@ const INPUTS = ['keydown', 'pointerdown', 'touchstart', 'wheel'] as const
 const SCROLL_KEYS = ['ArrowDown', 'ArrowUp', 'End', 'Home', 'PageDown', 'PageUp', 'Tab', ' ', 'j', 'k'] as const
 
 const OPENED = ':scope > [data-row-link][aria-current]'
-
-// Hit the leading gutter just below the edge, without measuring every earlier row on each scroll.
-function topRow(list: HTMLElement) {
-	if (list.scrollTop <= 0) return Option.none()
-	const box = list.getBoundingClientRect()
-	return pipe(
-		list.ownerDocument.elementsFromPoint(box.left + 4, box.top + 2),
-		Array.findFirst(element => element.parentElement === list && element.hasAttribute('data-row-link')),
-		Option.map(at => ({at, under: at.getBoundingClientRect().top - box.top}))
-	)
-}
 
 // On a list's scroller drawn for one key, such as a section: it opens where that key was last left in this tab, also after another page or a reload, remembers each scroll, and keeps its top row where it stood while the list takes a new width.
 export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.String}}, (node: HTMLElement, args) =>
@@ -53,38 +42,36 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			opening.on = waits || (opening.left < top && frames > 0)
 			opening.frame = requestAnimationFrame(() => open(waits ? frames : Number.decrement(frames)))
 		}
-		// `left` is where a new width left the list, which is nobody's scroll.
-		const seat = {left: 0, opened: node.querySelector(OPENED), row: topRow(node), width: node.clientWidth}
+		const reading = keepReading(node, () => {
+			const box = node.getBoundingClientRect()
+			// A restored list under an item cannot be hit until it shows.
+			if (node.checkVisibility({visibilityProperty: true})) {
+				return node.ownerDocument.elementFromPoint(box.left + 4, box.top + 2)?.closest('[data-row-link]') ?? node
+			}
+			for (const row of node.children) {
+				if (row.hasAttribute('data-row-link') && row.getBoundingClientRect().bottom > box.top) return row
+			}
+			return node
+		})
+		const seat = {opened: top === 0 ? undefined : node.querySelector(OPENED)}
 		const resized = new ResizeObserver(() => {
-			// A list drawn under another page opens only once it shows.
-			if (opening.frame === 0 && opening.on && node.checkVisibility()) open(OPENING_FRAMES)
-			// Hidden, it keeps the width it had.
-			if (node.clientWidth === 0 || node.clientWidth === seat.width) return
-			seat.width = node.clientWidth
-			pipe(
-				seat.row,
-				Option.filter(row => row.at.isConnected),
-				Option.map(row =>
-					node.scrollBy(0, row.at.getBoundingClientRect().top - node.getBoundingClientRect().top - row.under)
-				)
-			)
-			// Opening a box narrows its wall, which stands it further down.
+			if (!node.checkVisibility()) return
+			if (opening.frame === 0 && opening.on) open(OPENING_FRAMES)
+			// A direct address or newly opened box brings its row into sight.
 			const opened = node.querySelector(OPENED)
-			if (opened !== seat.opened) opened?.scrollIntoView({block: 'nearest'})
+			if (!node.checkVisibility({visibilityProperty: true})) return
+			if (opened !== seat.opened && !(Predicate.isUndefined(seat.opened) && opening.touched)) {
+				opened?.scrollIntoView({block: 'nearest'})
+			}
 			seat.opened = opened
-			seat.left = node.scrollTop
 		})
 		resized.observe(node)
-		// A live re-sort can change the leading row without scrolling.
+		// A live re-sort changes the leading row without scrolling. A covered list keeps its last visible row.
 		const rows = new MutationObserver(() => {
-			if (node.clientWidth === seat.width && node.scrollTop > 0) seat.row = topRow(node)
+			if (node.checkVisibility({visibilityProperty: true})) reading.remember()
 		})
 		rows.observe(node, {childList: true})
 		function scrolled() {
-			if (node.clientWidth === seat.width && Math.abs(node.scrollTop - seat.left) >= 1) {
-				seat.left = -1
-				seat.row = topRow(node)
-			}
 			// Someone who scrolls first stays where they went.
 			if (opening.touched && node.scrollTop !== opening.left) opening.on = false
 			// As far as a list still too short went is not where it was left.
@@ -96,6 +83,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 		for (const input of INPUTS) document.addEventListener(input, touch, {capture: true, passive: true})
 		return () => {
 			for (const input of INPUTS) document.removeEventListener(input, touch, {capture: true})
+			reading.stop()
 			rows.disconnect()
 			resized.disconnect()
 			cancelAnimationFrame(opening.frame)

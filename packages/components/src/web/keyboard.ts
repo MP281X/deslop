@@ -276,18 +276,35 @@ const FIELD_KEYS: typeof KEYS = {
 		)
 }
 
+// Only a second press in the same spot can be meant for a row that just gave way to another pane.
+const lastRow = MutableRef.make({at: -Infinity, side: '', x: 0, y: 0})
+
+function secondPress(target: Element, event: PointerEvent) {
+	const side = target.closest('nav[aria-label], [data-opened]')?.tagName ?? ''
+	const last = MutableRef.getAndSet(lastRow, {at: event.timeStamp, side, x: event.clientX, y: event.clientY})
+	return (
+		String.isNonEmpty(side) &&
+		String.isNonEmpty(last.side) &&
+		side !== last.side &&
+		event.timeStamp - last.at < 300 &&
+		Math.hypot(event.clientX - last.x, event.clientY - last.y) < 12
+	)
+}
+
 // A press outside an open menu closes it and does nothing else; the button that opened it closes it by itself.
 function onAnyPress(event: PointerEvent) {
 	for (const type of PRESSES) removeEventListener(type, swallow, true)
-	const menus = elements(document, '[popover="auto"]:popover-open')
 	const target = event.target instanceof Element ? event.target : document.body
+	if (event.button !== 0) return
+	const twice = secondPress(target, event)
+	const menus = elements(document, '[popover="auto"]:popover-open')
 	if (
-		event.button !== 0 ||
-		Array.isReadonlyArrayEmpty(menus) ||
-		Array.some(
-			menus,
-			menu => menu.contains(target) || Predicate.isNotNull(target.closest(`[popovertarget="${CSS.escape(menu.id)}"]`))
-		)
+		!twice &&
+		(Array.isReadonlyArrayEmpty(menus) ||
+			Array.some(
+				menus,
+				menu => menu.contains(target) || Predicate.isNotNull(target.closest(`[popovertarget="${CSS.escape(menu.id)}"]`))
+			))
 	) {
 		return
 	}

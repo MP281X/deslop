@@ -213,7 +213,7 @@ function picture(
 	})
 }
 
-// The festival's public page: hero and programme on home, or one section at a time under a sticky header, with no script.
+// The festival's public page: hero and programme on home, or one section at a time under a sticky header, even without script.
 export function FestivalPage(h: WebHost) {
 	const sections = ['festa', ...Array.map(NAMED_SECTIONS, Struct.get('id'))]
 	return h.div.class('page').children(

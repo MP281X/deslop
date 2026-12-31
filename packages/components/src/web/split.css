@@ -278,27 +278,6 @@
 	.ui-split[data-open] > .ui-split-list {
 		visibility: hidden;
 	}
-	/* Catch a double click on the scroller itself, so a wheel or swipe can already move the list. */
-	.ui-split-list::before {
-		content: '';
-		position: absolute;
-		inset: 0;
-		z-index: 1;
-		pointer-events: none;
-		transition: pointer-events 300ms step-end allow-discrete;
-	}
-	.ui-split[data-open] > .ui-split-list::before {
-		pointer-events: auto;
-		transition: none;
-	}
-	.ui-split > .ui-opened {
-		transition: pointer-events 300ms step-end allow-discrete;
-	}
-	@starting-style {
-		.ui-split[data-open] > .ui-opened {
-			pointer-events: none;
-		}
-	}
 	/* The first is only shown open beside the list. */
 	.ui-row[data-shown] {
 		background: none;

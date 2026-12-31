@@ -29,3 +29,5 @@ export const saved = work.pipe(Effect.tapError(() => forget)) // reported
 export const conditionalLog = work.pipe(Effect.tapError(error => Effect.andThen(Effect.logWarning(error ? 'failed' : 'lost'), Scope.close(scope, Exit.void)))) // reported
 export const revoked = work.pipe(Effect.tapError(error => Cache.invalidate(pages, 'a').pipe(Effect.when(() => error === 'Gone'))))
 export const switched = work.pipe(Effect.tapError(error => {switch (error) { case 'Gone': return Cache.invalidate(pages, 'a'); default: return Effect.void }}))
+export const guarded = work.pipe(Effect.tapError(error => { if (error === 'Kept') return Effect.void; return Cache.invalidate(pages, 'a') }))
+export const matched = work.pipe(Effect.tapError(error => Option.match(Option.fromNullable(error), {onNone: () => Effect.void, onSome: () => Cache.invalidate(pages, 'a')})))

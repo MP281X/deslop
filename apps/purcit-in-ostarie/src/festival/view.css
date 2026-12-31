@@ -708,9 +708,6 @@ section section,
 			letter-spacing: -0.03em;
 		}
 		/* The menu covers the page under the header, which keeps its place and takes no focus. */
-		.page:has(.unfolded:target) .bar {
-			touch-action: pinch-zoom;
-		}
 		.page:has(.unfolded:target) nav {
 			display: flex;
 		}
@@ -760,6 +757,11 @@ section section,
 			left: 0;
 			height: 2px;
 		}
+	}
+}
+@media (width < 36rem) {
+	:root:has(.unfolded:target) {
+		touch-action: pinch-zoom;
 	}
 }
 /* A wheel can reach the page through the header. On touch screens Safari needs its root scrollport intact. */

@@ -53,6 +53,42 @@ export function scrollerOf(node: Element): Element {
 		: scrollerOf(node.parentElement)
 }
 
+// Keep the same line across folds. A narrower page can run out of scroll: only a new scroll changes the remembered line.
+export function keepReading(
+	node: HTMLElement,
+	locate = () =>
+		document.elementFromPoint(innerWidth * 0.4, innerHeight / 3)?.closest('li, figure, p, article, section, header') ??
+		node
+) {
+	const viewport = node === document.documentElement ? document : node
+	const place = {at: locate(), left: -1, under: 0, width: node.clientWidth}
+	function offset() {
+		return place.at.getBoundingClientRect().top - (viewport === document ? 0 : node.getBoundingClientRect().top)
+	}
+	function remember() {
+		if (node.clientWidth !== place.width || Math.abs(node.scrollTop - place.left) < 1) return
+		place.left = -1
+		place.at = node.scrollTop > 0 ? locate() : node
+		place.under = offset()
+	}
+	remember()
+	const resize = new ResizeObserver(() => {
+		if (node.clientWidth === 0 || node.clientWidth === place.width) return
+		place.width = node.clientWidth
+		if (place.at !== node && place.at.isConnected) node.scrollBy(0, offset() - place.under)
+		place.left = node.scrollTop
+	})
+	resize.observe(node)
+	viewport.addEventListener('scroll', remember, {passive: true})
+	return {
+		remember,
+		stop: () => {
+			resize.disconnect()
+			viewport.removeEventListener('scroll', remember)
+		}
+	}
+}
+
 // Where an item stands: how far under the edge it scrolls beneath, and how far down its list, from 0 to 1, for when it is no longer drawn.
 export type Standing = {readonly guess: number; readonly under: number}
 

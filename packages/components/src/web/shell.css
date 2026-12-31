@@ -302,7 +302,7 @@
 	position-try-fallbacks: none;
 }
 
-.ui-menu-account > span {
+.ui-menu-account > span:not(.ui-mark) {
 	display: flex;
 	flex-direction: column;
 }

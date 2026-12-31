@@ -199,6 +199,9 @@ body,
 }
 
 /* A job or project, always whole: its name over its line, then what it holds; entries are parted by a hairline. */
+.portfolio-column article:last-child {
+	padding-bottom: 0.25rem;
+}
 .portfolio-column article + article {
 	border-top: 1px solid var(--line);
 }
@@ -272,8 +275,7 @@ body,
 	pointer-events: none;
 	padding: 0 env(safe-area-inset-right) var(--home) env(safe-area-inset-left);
 	border-top: 1px solid var(--line);
-	background: color-mix(in srgb, var(--panel) 95%, transparent);
-	backdrop-filter: blur(8px);
+	background: var(--panel);
 	font-size: 0.75rem;
 	line-height: 1rem;
 	color: var(--muted);
@@ -471,8 +473,7 @@ body,
 	}
 }
 @media screen and (prefers-reduced-transparency: reduce) {
-	.portfolio-column > :is(header, section),
-	.portfolio-page footer {
+	.portfolio-column > :is(header, section) {
 		background: var(--panel);
 		backdrop-filter: none;
 	}

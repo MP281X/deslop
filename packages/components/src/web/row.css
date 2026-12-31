@@ -25,7 +25,7 @@
 	grid-template-columns: subgrid;
 	align-items: center;
 	box-sizing: border-box;
-	/* Two lines of a name fill it, so a row keeps the height it waited at. */
+	/* Short names keep the height the row waited at. */
 	min-height: calc(var(--row) + 1px);
 	padding: 0 var(--gutter);
 	border-bottom: 1px solid transparent;
@@ -33,6 +33,17 @@
 	font: 500 0.875rem/1.25rem var(--font);
 	text-decoration: none;
 	-webkit-tap-highlight-color: transparent;
+}
+
+/* Let the first line set the centre of the mark; further lines grow downwards. */
+.ui-row:has(> .ui-mark + .ui-row-name):not([data-beside]) {
+	align-content: center;
+	padding-block: 8px;
+
+	> .ui-mark {
+		align-self: start;
+		margin-block: calc((1lh - 32px) / 2);
+	}
 }
 
 .ui-row:empty,

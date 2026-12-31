@@ -42,13 +42,26 @@ function eventsOf(context: Context, name: ESTree.Node) {
 	return loop?.type === 'ForOfStatement' ? Array.map(within(context, loop.right), textOf) : []
 }
 
+const CONDITIONAL = matches(/^Effect\.(?:when|unless)$|\.match(?:Effect)?$/u)
+
 // Only releases on the unconditional path count. A branch in a sibling (for example a log message) changes nothing.
 function releases(context: Context, node: ESTree.Node): boolean {
 	if (RELEASE(called(node))) return true
 	if (node.type === 'IfStatement' || node.type === 'ConditionalExpression' || node.type === 'SwitchStatement') {
 		return false
 	}
-	if (called(node) === 'Effect.when' || Array.some(pipeline(node), step => called(step) === 'Effect.when')) return false
+	// Early returns and the arms of a match release only on some failures.
+	if (
+		node.type === 'BlockStatement' &&
+		Array.some(
+			node.body,
+			part =>
+				part.type === 'IfStatement' && Array.some(within(context, part), branch => branch.type === 'ReturnStatement')
+		)
+	) {
+		return false
+	}
+	if (CONDITIONAL(called(node)) || Array.some(pipeline(node), step => CONDITIONAL(called(step)))) return false
 	return Array.some(childNodes(context, node), child => releases(context, child))
 }
 
