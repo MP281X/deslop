@@ -116,7 +116,7 @@ export const feel = {
 			out: 8,
 			rate: 9,
 			shy: 0.12,
-			turns: [0, -30, 30, -58, 58, -82, 82]
+			turns: [0, -30, 30, -58, 58, -82, 82, -105, 105, -130, 130]
 		},
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
 		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall. With a wall
@@ -129,7 +129,7 @@ export const feel = {
 		tall: {back: 0.55, edge: 4, from: 2.6, most: 1.5},
 		// Degrees it looks down on somebody close, and metres from there to where it no longer does. So many more on who goes
 		// low. `keeps` is the share of the picture over its middle he does not leave, however close the eye is to the hero.
-		tilt: {close: 12, far: 9, keeps: 0.26, low: 12, near: 1, rate: 6},
+		tilt: {close: 12, far: 9, keeps: 0.38, low: 12, near: 1, rate: 6},
 		// Points from an enemy's chest-to-head segment within which a tap locks on.
 		touch: 64,
 		turn: 4.4

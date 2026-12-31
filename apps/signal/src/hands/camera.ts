@@ -27,6 +27,8 @@ export class Camera {
 	// 0 to 1: the page fades to ink, and he is drawn through what hides him.
 	ink = 0
 	behind = 0
+	// 0 to 1: he is locked on.
+	shoulder = 0
 
 	private readonly room: Room
 	private readonly start: SpawnPoint
@@ -50,8 +52,7 @@ export class Camera {
 	private shortest = feel.camera.arm.shortest
 	// Seconds since anything last pushed the eye in.
 	private clear = 0
-	// 0 to 1: he is locked on, and there is no room round him.
-	private shoulder = 0
+	// 0 to 1: there is no room round him.
 	private tight = 0
 	// Metres of air over his head.
 	private headroom = feel.camera.roof.room

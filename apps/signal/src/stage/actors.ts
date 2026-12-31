@@ -32,6 +32,8 @@ export type Line = {
 	readonly calm: boolean
 	readonly environment: Environment
 	readonly events: readonly WireEvent[]
+	// 0 to 1: he is locked on to somebody.
+	readonly fights: number
 	readonly now: number
 	readonly session: Option.Option<Friends>
 }
@@ -57,10 +59,12 @@ function across(eye: Spot, hero: Spot, part: {readonly at: Spot; readonly deep: 
 	return Number.max(near, 0.95 * clamp((1.13 * part.size - gap) / 0.42) * clamp(before / 0.4))
 }
 
-// How far he is torn open. A door he swings can cross the view alone. With no room behind him his own back is before the
-// lens, and all there would be to see.
-function opens(eye: Spot, hero: Spot, actor: Standing) {
-	if (actor.nth === 0) return clamp((BACK - Math.hypot(hero.x - eye.x, hero.y + 1.15 - eye.y, hero.z - eye.z)) / 0.8)
+// How far he is torn open. A door he swings can cross the view alone. In a fight with no room behind him his own back is
+// before the lens, and would hide who he fights.
+function opens(eye: Spot, hero: Spot, actor: Standing, fights: number) {
+	if (actor.nth === 0) {
+		return fights * clamp((BACK - Math.hypot(hero.x - eye.x, hero.y + 1.15 - eye.y, hero.z - eye.z)) / 0.8)
+	}
 	// A boss may stand behind him and still hold a paw or a fist before him.
 	const large: number = ROSTER[actor.body.kind.name].size
 	const size = Number.max(large, actor.body.rig.build.k / 1.14)
@@ -112,7 +116,7 @@ export class Actors {
 		const near = Array.filter(standing, one => distanceSq(one.at, eye) < 130 ** 2)
 		const steps = Number.sumAll(Array.map(near, one => this.place(one, distanceSq(one.at, eye), seconds, line)))
 		Option.map(heroOf(near), hero => {
-			this.veilAll(near, eye, hero.at)
+			this.veilAll(near, eye, hero.at, line.fights)
 		})
 		this.sweep(seconds, line)
 		this.paving.hear(line.events, line.now / 1000)
@@ -146,9 +150,9 @@ export class Actors {
 		return steps
 	}
 
-	private veilAll(near: readonly Standing[], eye: Spot, heroAt: Spot) {
+	private veilAll(near: readonly Standing[], eye: Spot, heroAt: Spot, fights: number) {
 		for (const one of near) {
-			const open = opens(eye, heroAt, one)
+			const open = opens(eye, heroAt, one, fights)
 			const far = clamp((Math.sqrt(distanceSq(one.at, eye)) - HORIZON) / 10)
 			Option.map(this.cast.read(one.nth), slot => {
 				if (far > 0) slot.fade(far)
