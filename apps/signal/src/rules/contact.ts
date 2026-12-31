@@ -16,6 +16,8 @@ import {TENTHS} from './walls.ts'
 
 // Metres a step the body gives way to what its limbs touch.
 const GIVE = 0.01
+// Metres a step he slides off what he was past before: a little over four a second.
+const EASE = 0.036
 const HALVES = [0, 0.5, 1] as const
 // Where he looks for a place to stand: ever further off, all round.
 const AROUND = pipe(
@@ -46,6 +48,9 @@ export class Contact extends Steering {
 	bumped = -1
 	dt = 0.008
 	gave = 0
+	// How far he may still be pushed in this step, and where it began.
+	slack = 0
+	private readonly start = new Vec()
 	// The last place that was wide enough, and how long he has been kept from getting back to one.
 	good = false
 	readonly goodAt = new Vec()
@@ -76,6 +81,8 @@ export class Contact extends Steering {
 	// Walls stop only the part of the way that goes into them.
 	block(dt: number) {
 		this.dt = dt
+		this.slack = EASE
+		this.start.set(this.body.place).add(this.body.velocity, -dt)
 		this.touches = []
 		this.look()
 		for (const nth of THRICE) {
@@ -89,13 +96,33 @@ export class Contact extends Steering {
 		if (this.clearOf(solid, this.body.alt)) return
 		const way = solid.away(this.body.place.x, this.body.place.z, this.out)
 		if (way.d >= BODY_RADIUS + 0.015) return
-		if (way.d < BODY_RADIUS) {
-			this.body.place.x += way.x * (BODY_RADIUS - way.d)
-			this.body.place.z += way.z * (BODY_RADIUS - way.d)
-		}
+		if (way.d < BODY_RADIUS && !this.ducks(solid)) this.ease(way.x, way.z, BODY_RADIUS - way.d)
 		this.bang(way.x, way.z)
 		this.halt(way.x, way.z)
 		if (nth === 0) this.lean(way.x, way.z)
+	}
+
+	// What he ran into this step is taken back at once. The rest, once his feet or his head come level with something he
+	// was past before, he slides off.
+	private ease(x: number, z: number, deep: number) {
+		const own = larger(0, -(this.body.velocity.x * x + this.body.velocity.z * z) * this.dt)
+		const by = smaller(deep, own + this.slack)
+		this.slack -= larger(0, by - own)
+		this.body.place.x += x * by
+		this.body.place.z += z * by
+	}
+
+	// The ground leads him up under a rock: there he stops, and is not thrown out from under it.
+	private ducks(solid: Solid) {
+		if (this.body.alt > 0 || solid.y0 < this.body.place.y + 1.5) return false
+		const rail: Vec = this.body.ground.rail
+		const steep = exactHypot(rail.x, rail.z)
+		const up = (this.body.velocity.x * rail.x + this.body.velocity.z * rail.z) / (steep === 0 ? 1 : steep)
+		if (up <= 0) return true
+		this.body.place.x -= (rail.x / steep) * up * this.dt
+		this.body.place.z -= (rail.z / steep) * up * this.dt
+		this.halt(-rail.x / steep, -rail.z / steep)
+		return true
 	}
 
 	private bang(x: number, z: number) {
@@ -149,7 +176,7 @@ export class Contact extends Steering {
 		this.tryOn(dt)
 		if (this.fits()) return
 		if (!this.roomy(this.goodAt.x, this.goodAt.z, larger(0, this.goodAt.y - this.body.place.y))) this.seek()
-		if (!this.escapes(dt)) this.comeBack(dt)
+		if (!this.escapes(dt)) this.comeBack()
 	}
 
 	private get goesOn() {
@@ -157,7 +184,7 @@ export class Contact extends Steering {
 		return exactHypot(this.body.want.x, this.body.want.z) > 0.5
 	}
 
-	// In vain is less than a fifth of what he asks for.
+	// In vain is less than a fifth of what he asks for, and counts before he looks for a way round it.
 	private tryOn(dt: number) {
 		const at: Vec = this.body.place
 		const want: Vec = this.body.want
@@ -170,7 +197,7 @@ export class Contact extends Steering {
 		}
 		const held = exactHypot(this.body.velocity.x, this.body.velocity.z) < exactHypot(want.x, want.z) / 5
 		this.vain = this.goesOn && held ? this.vain + dt : 0
-		if (this.vain <= 0.2) return
+		if (this.vain <= 0.12) return
 		const way = 2 ** (Math.floor((exactAtan2(want.x, want.z) * 4) / Math.PI + 4.5) % 8)
 		if (Math.floor(this.tried / way) % 2 === 0) this.tried += way
 	}
@@ -204,12 +231,14 @@ export class Contact extends Steering {
 		)
 	}
 
-	private comeBack(dt: number) {
+	private comeBack() {
 		const x = this.body.place.x - this.goodAt.x
 		const z = this.body.place.z - this.goodAt.z
 		const length = exactHypot(x, z)
 		if (length < 0.001) return
-		const by = this.body.alt > 0 ? 0.07 : GIVE + exactHypot(this.body.velocity.x, this.body.velocity.z) * dt
+		// What this step brought him further into it, and a little more.
+		const own = ((this.body.place.x - this.start.x) * x + (this.body.place.z - this.start.z) * z) / length
+		const by = this.body.alt > 0 ? this.slack : GIVE + larger(0, own)
 		const share = smaller(1, by / length)
 		this.body.place.x -= x * share
 		this.body.place.z -= z * share
@@ -291,7 +320,7 @@ export class Contact extends Steering {
 		// Slowly, but never deeper than a finger: past that it comes out as fast as it went in. What counts is how far it is
 		// moved in all, not the way there.
 		const along = this.moved.x * nx + this.moved.z * nz
-		const top = 0.045 + exactHypot(this.body.velocity.x, this.body.velocity.z) * this.dt
+		const top = this.slack + exactHypot(this.body.velocity.x, this.body.velocity.z) * this.dt
 		const room = along * along - this.moved.x * this.moved.x - this.moved.z * this.moved.z + top * top
 		const far = larger(0, Math.sqrt(larger(0, room)) - along)
 		const slow = (this.body.act.def.lying ? 0.04 : GIVE) - this.gave
@@ -464,7 +493,7 @@ export class Contact extends Steering {
 	override keep(tape: Tape) {
 		tape.keep(this, 'bumped')
 		// On a rope nothing stops him, so these are the last step's that did.
-		tape.keep(this, 'dt', 'gave', 'moved', 'good', 'pent', 'goodAt', 'tried', 'triedAt', 'left', 'vain')
+		tape.keep(this, 'dt', 'gave', 'moved', 'good', 'pent', 'goodAt', 'slack', 'tried', 'triedAt', 'left', 'vain')
 		super.keep(tape)
 	}
 }

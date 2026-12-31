@@ -25,7 +25,7 @@ import {Sunlight} from './sunlight.ts'
 import type {Look} from './sunlight.ts'
 import {Tear} from './tear.ts'
 
-import {f32} from '#rules/math.ts'
+import {f32, smooth} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
 import {timed} from '#stage/phases.ts'
 import {Step} from '#stage/steps.ts'
@@ -51,6 +51,8 @@ export type RenderStateOptions = {
 	readonly cage?: Float32Array
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
+	// From him to who he is locked to.
+	readonly fight?: readonly [x: number, z: number]
 	readonly flip?: boolean
 	// 1 is paint, 0 ink.
 	readonly style?: number
@@ -59,6 +61,8 @@ export type RenderStateOptions = {
 
 // Who plays here, and how his picture is held.
 export type Hold = {
+	// Metres over the ground.
+	readonly alt: number
 	readonly calm: boolean
 	readonly hero: readonly [x: number, y: number, z: number, cloak: number]
 	readonly punch: number
@@ -248,7 +252,9 @@ export class Engine {
 		frame.screen.set([page.width, page.height])
 		frame.style.set([paint.style ?? 1])
 		frame.hero.set([x, y, z])
+		frame.aloft.set([smooth(options.state.alt, 1.6, 3)])
 		frame.cloak.set([cloak])
+		frame.fight.set(paint.fight ?? [0, 0])
 		frame.cage.set(paint.cage ?? NO_CAGE)
 		frame.brush.set(paint.brush ?? NO_BRUSH)
 		frame.rim.set([zone.rim, zone.hole])

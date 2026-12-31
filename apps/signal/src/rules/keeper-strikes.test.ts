@@ -1,9 +1,9 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array} from 'effect'
+import {Array, Option} from 'effect'
 
 import {exactCos, exactSin} from './exact.ts'
-import {GAP, atFront, keeperStep} from './keeper-strikes.ts'
+import {GAP, atFront, keeperContact, keeperStep} from './keeper-strikes.ts'
 import type {Motion} from './motion.ts'
 import {SENTINEL_MOVES, STALKER_MOVES} from './motions-keepers.ts'
 import {HZ} from './wire.ts'
@@ -22,6 +22,15 @@ it('passes each patch of rock once, outside the visible break', () => {
 			const x = distance * exactSin(yaw + GAP)
 			const z = distance * exactCos(yaw + GAP)
 			assert.isFalse(Array.some(ticks, t => atFront(claws, t / HZ, {x, z}, yaw)))
+		}
+	}
+})
+
+it('warns of a ring until it is where he stands', () => {
+	for (const move of [SENTINEL_MOVES.motions.breakwater, STALKER_MOVES.motions.close]) {
+		for (const distance of [1.01, 2.24, 4.87, 6.99]) {
+			const struck = Array.findFirst(Array.range(0, 240), t => atFront(move, t / HZ, {x: 0, z: distance}, 0))
+			assert.closeTo(keeperContact(move, distance), Option.getOrThrow(struck) / HZ, 0.02)
 		}
 	}
 })

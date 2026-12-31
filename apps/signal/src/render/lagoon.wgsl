@@ -287,7 +287,8 @@ fn bows(w:vec3f,wobble:f32)->vec2f{
   if(head.w==0. || tail.w==0. || span<.0016 || max(head.y,tail.y)>w.y+.03 || head.y<w.y-.45){continue;}
   let boot=bootSegment(w.xz-tail.xz,delta,span);
   let lip=abs(boot.x-(.28-.17*boot.y)+wobble);
-  let pull=smoothstep(.0016,.037,span)*(.24+.76*boot.y);
+  // Two loose strokes from the heel, never closed behind it.
+  let pull=smoothstep(.0016,.037,span)*smoothstep(.12,.7,boot.y+wobble*3.)*smoothstep(.34,.56,noise4(w.xz*2.3).r+.1*boot.y);
   most=max(most,(1.-smoothstep(vec2f(.012,.014),vec2f(.061,.047),vec2f(lip)))*pull);
  }
  return most;
@@ -353,10 +354,11 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
   let radius=length(rel);
   let normal=rel/max(.001,radius);
   let front=dot(normal,push.xy);
-  let lip=radius-.085-age*(.96+.34*push.z+.28*front)+.073*wave.x;
+  let bent=noise4(normal*1.9+step.xy*3.1);
+  let lip=radius-.085-age*(.96+.34*push.z+.28*front)*(.62+.76*bent.r)+.11*wave.x;
   let fade=(1.-smoothstep(.18,.98,age))*min(1.,.34+.5*push.z);
   let broken=smoothstep(-.52,.23,front+.46*sin(12.*normal.y)+wave.y*2.);
-  let strength=fade*(.21+.79*broken);
+  let strength=fade*broken*smoothstep(.36,.56,bent.g);
   let crest=max(1.-smoothstep(.018,.064,abs(lip)),.61*(1.-smoothstep(.008,.04,abs(lip+.1+.23*age))));
   froth=max(froth,crest*strength);
   if(abs(lip)<.12){

@@ -1,6 +1,6 @@
 // Display pigments are packed RGB, just like cloak dyes. Bone signals a
-// neutral mark, vermilion an action or warning, teal water and GPU time.
-export const Ink = {Black: 0x17_13_1b, Bone: 0xfb_f6_ea, Red: 0xe2_43_1e, Teal: 0x2f_8a_84} as const
+// neutral mark, vermilion an action or warning, blood what is left of an enemy, teal water and GPU time.
+export const Ink = {Black: 0x17_13_1b, Blood: 0x9c_2b_1d, Bone: 0xfb_f6_ea, Red: 0xe2_43_1e, Teal: 0x2f_8a_84} as const
 export const INK = `#${Ink.Black.toString(16)}`
 export const WHITE = `#${Ink.Bone.toString(16)}`
 export const RED = `#${Ink.Red.toString(16)}`

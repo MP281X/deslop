@@ -29,9 +29,9 @@ import {FRIENDS, Word} from '#rules/wire.ts'
 
 // Milliseconds a life is drawn on in.
 const DRAW = 100
-// Milliseconds what was lost stays before it shrinks, and shrinks.
-const HOLD = 170
-const SHRINK = 230
+// Milliseconds what was lost stays before it shrinks, longer than from one cut to the next, and shrinks.
+const HOLD = 560
+const SHRINK = 260
 // Milliseconds after which a flick's mark is gone.
 const GONE = 200
 // Points a flick's mark keeps from the edge.
@@ -42,8 +42,9 @@ const WINGS = [
 	{ax: 4.6, ay: -9.5, bx: 17.5, by: 7.5, half: WEIGHT.rule - 0.3, late: 18, lean: 1, seed: 8}
 ] as const
 
-// How far the life stroke sits above the head.
-const ABOVE = new Vec(0, 0.5, 0)
+// Metres the life stroke sits above the top of the head.
+const ABOVE = 0.14
+const UP = new Vec(0, 1, 0)
 
 export type Sheet = {
 	readonly at: number
@@ -52,7 +53,7 @@ export type Sheet = {
 	readonly lens: Lens
 	readonly living: readonly {
 		readonly down: boolean
-		// His cloak's, the second a stroke across it; an enemy's are red.
+		// His cloak's, the second a stroke across it; an enemy's are dark, for bright red is a blow to get out of.
 		readonly dyes: {readonly main: number; readonly trim: number}
 		readonly head: Spot
 		// 0 to 1.
@@ -173,15 +174,19 @@ function lifeBar(one: Living, lens: Lens) {
 	return Option.some({at: {x: spot.x - long / 2, y: spot.y - 6}, half, long})
 }
 
+// Where the chest of whom he is locked to is, behind a rock too: there he has to know it most.
+export function heldOf(standing: readonly Standing[], lock: number) {
+	return pipe(
+		standing,
+		Array.findFirst(one => one.nth === Number.increment(lock) && one.nth > 0 && !one.body.dead),
+		Option.map(one => shiftOf(one).add(one.body.rig.chest.at))
+	)
+}
+
 // His own life, whom he is locked to, and his friends'.
 export function livesOf(standing: readonly Standing[], lock: number) {
 	const foe = Number.increment(lock)
 	return {
-		held: pipe(
-			standing,
-			Array.findFirst(one => one.nth === foe && one.nth > 0),
-			Option.map(one => shiftOf(one).add(one.body.rig.chest.at))
-		),
 		living: pipe(
 			standing,
 			Array.filter(
@@ -194,8 +199,10 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 			Array.sortWith(Struct.get('nth'), Number.Order),
 			Array.map(one => ({
 				down: one.down,
-				dyes: Option.getOrElse(dyesOf(one.colour), () => ({main: Ink.Red, trim: Ink.Red})),
-				head: shiftOf(one).add(one.body.rig.head.at).add(ABOVE),
+				dyes: Option.getOrElse(dyesOf(one.colour), () => ({main: Ink.Blood, trim: Ink.Blood})),
+				head: shiftOf(one)
+					.add(one.body.rig.head.at)
+					.add(UP, one.body.rig.build.head1.y + one.body.rig.build.radii.head + ABOVE),
 				left: one.left,
 				name: one.nth > 0 && one.nth <= FRIENDS ? one.name : '',
 				nth: one.nth,

@@ -13,8 +13,14 @@ import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
 const DEEP = 40
+// Metres from where he went in to where he last stood well, beyond which another bank is nearer.
+const NEAR = 4
+// Metres he walks after that until a thumb still held may take him over a bank again.
+const CAUTIOUS = 4
 const AHEAD = [1, 2, 3, 4] as const
 const BACK = [1, 2, 3, 4, 5] as const
+// The ways along a bank, from the one that turns him least.
+const ALONG = [0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.4, -1.4] as const
 const NUDGES = [0.03, 0.06, 0.09, 0.12, 0.15, 0.18, 0.21, 0.24] as const
 // Where the slope under him is felt.
 const WAYS = [
@@ -27,8 +33,11 @@ const SPOTS = Array.flatMap([0.28, 0.56, 0.85], radius =>
 )
 const CLOCK = Array.makeBy(12, index => (index * Math.PI) / 6)
 // Round a place, ever further out.
-const ROUND = Array.flatMap(Array.range(0, 9), n =>
-	Array.makeBy(16, k => ({x: (0.65 + n * 0.55) * exactCos(k * 0.3927), z: (0.65 + n * 0.55) * exactSin(k * 0.3927)}))
+const ROUND = Array.flatMap(Array.range(0, 19), n =>
+	Array.makeBy(16, k => {
+		const far = 0.65 + n * 0.55 + larger(0, n - 9) ** 2 * 0.25
+		return {x: far * exactCos(k * 0.3927), z: far * exactSin(k * 0.3927)}
+	})
 )
 const LIFTS = Array.range(0, 899)
 
@@ -152,6 +161,11 @@ export class Ground {
 		return floor === -Infinity ? this.body.place.y - DEEP : floor
 	}
 
+	// That place lies inside a face too high to step on.
+	buries(x: number, z: number, y: number) {
+		return this.height(x, z, larger(y, this.body.place.y)) === Infinity
+	}
+
 	private round(x: number, z: number) {
 		return this.height(this.body.place.x + x, this.body.place.z + z, this.body.place.y + 0.5)
 	}
@@ -262,7 +276,13 @@ export class Ground {
 		// Along the slope he can end inside the next wall, too.
 		if (this.floor === Infinity) this.stay()
 		this.guardBank()
+		if (this.wades && this.deep(this.body.place.x, this.body.place.z, this.floor)) this.keepAshore()
 		if (this.floor === -Infinity) this.floor = this.body.place.y + this.body.alt - DEEP
+		this.meetFloor(dt)
+		this.climb(preSpeed)
+	}
+
+	private meetFloor(dt: number) {
 		const up = this.floor - this.body.place.y
 		this.body.place.y = this.floor
 		if (this.body.alt > 0) {
@@ -273,7 +293,43 @@ export class Ground {
 		} else {
 			this.follow(up, dt)
 		}
-		this.climb(preSpeed)
+	}
+
+	// On his feet, or hopping with them still in the water.
+	private get wades() {
+		const at: Vec = this.body.place
+		return this.body.alt <= 0 || at.y + this.body.alt < this.land.water(at.x, at.z) + 0.04
+	}
+
+	// Too deep to stand in, and no edge to fall over.
+	private deep(x: number, z: number, floor: number) {
+		const bed = this.land.water(x, z) - this.feel.wade + 0.02
+		if (floor === -Infinity) return this.was.y < bed + this.feel.drop
+		// Out of it he may always go.
+		return Number.between(floor, {maximum: smaller(bed, this.was.y - 1e-3), minimum: this.was.y - this.feel.drop})
+	}
+
+	// On his feet he goes along deep water, not in: only a leap or a fall takes him there.
+	private keepAshore() {
+		const dx = this.body.place.x - this.was.x
+		const dz = this.body.place.z - this.was.z
+		if (!Array.some(ALONG, turn => this.goesAlong(dx, dz, turn))) this.stay()
+	}
+
+	private goesAlong(dx: number, dz: number, turn: number) {
+		const c = exactCos(turn)
+		const s = exactSin(turn)
+		const x = this.was.x + (dx * c + dz * s) * c
+		const z = this.was.z + (dz * c - dx * s) * c
+		const floor = this.height(x, z, this.was.y + this.body.alt)
+		if (Math.abs(floor - this.was.y) >= this.feel.drop || this.deep(x, z, floor)) return false
+		this.body.place.x = x
+		this.body.place.z = z
+		this.floor = floor
+		const speed: number = this.body.velocity.x
+		this.body.velocity.x = (speed * c + this.body.velocity.z * s) * c
+		this.body.velocity.z = (this.body.velocity.z * c - speed * s) * c
+		return true
 	}
 
 	// Nothing there to stand on: back to where the step began.
@@ -346,8 +402,14 @@ export class Ground {
 		// If a climb outruns the spring, catch up to the fitted plane, not
 		// the next stair. Leave the action's own crouch and bob untouched.
 		const follow = y + this.rise * dt
-		const lag = larger(0, mean - follow - 0.04)
-		this.ride = clamp(follow + lag * (1 - exactExp(-dt * this.feel.catches)) - this.body.place.y, -0.45, 0.45)
+		this.ride = follow - this.body.place.y
+		this.ride += larger(0, mean - follow - 0.04) * (1 - exactExp(-dt * this.feel.catches))
+		// The hill goes down faster than he does: he is in the air, from where his hips are.
+		if (this.ride > 0.45) {
+			this.stepOff(-this.ride)
+			this.ride = 0
+		}
+		this.ride = larger(this.ride, -0.45)
 	}
 
 	// Lying, he lies along the slope and on the edges of the steps.
@@ -362,7 +424,9 @@ export class Ground {
 		this.along += (lies - this.along) * share
 		if (this.body.act.def.lying) this.edge += (this.bump() - this.edge) * share
 		const up = this.body.alt > 0 ? 0 : this.edge * this.along
-		this.body.rig.setGround(larger(y, this.mean) + up, this.rail, this.body.place)
+		// In the air the ground he left is not under him any more: cloth would lie on it, over his head.
+		const under = this.body.alt > 0 ? y : larger(y, this.mean)
+		this.body.rig.setGround(under + up, this.rail, this.body.place)
 		const steep = exactHypot(this.rail.x, this.rail.z)
 		const angle = (exactAtan2(steep, 1) * this.along) / 2
 		if (angle < 0.002) {
@@ -506,17 +570,22 @@ export class Ground {
 		this.ride = 0
 	}
 
-	// A hero may fall as deep as he likes, if there is ground below that he can stand on.
+	// A hero may fall as deep as he likes, if there is ground or water below to end it.
 	private get lands() {
 		const place: Vec = this.body.place
 		const floor = this.land.floor(place.x, place.z, place.y + this.body.alt)
-		return !this.body.kind.foe && floor > -1e5 && floor >= this.land.water(place.x, place.z) - this.feel.wade
+		return !this.body.kind.foe && floor > -1e5
 	}
 
 	// Whether he has gone into the sea, off the edge of the world or into a wall for good, and what brings him back.
 	shore(dt: number) {
 		const body: Body = this.body
 		if (body.dead && body.kind.foe) return
+		// What lies under a rope is no danger to who hangs on it.
+		if (body.act.flies) {
+			this.adrift = 0
+			return
+		}
 		if (body.contact.trapped) {
 			this.returnToLand()
 			return
@@ -530,6 +599,11 @@ export class Ground {
 		} else {
 			this.sink(dt, sea)
 		}
+	}
+
+	// A rope let him go over a place he can stand on: from here on it is that one he comes back to.
+	reach(at: Vec) {
+		if (this.stable(at.x, at.y, at.z)) this.safe.set(at)
 	}
 
 	// Where he stands well, to come back to.
@@ -552,6 +626,9 @@ export class Ground {
 		if (wet) {
 			this.foam.put(body.place.x, sea + 0.07, body.place.z)
 			this.splash = body.time
+			if (exactHypot(body.place.x - this.safe.x, body.place.z - this.safe.z) > NEAR) {
+				this.nearest(body.place.x, sea, body.place.z)
+			}
 		}
 		if (wet || this.adrift >= body.feel.fall.lost) this.returnToLand()
 	}
@@ -578,19 +655,22 @@ export class Ground {
 		return this.body.kind.foe ? this.land.start.foe : this.land.start.hero
 	}
 
+	// Where he went in, the bank is often nearer than where he last stood.
+	private nearest(x: number, y: number, z: number) {
+		for (const by of ROUND) {
+			const floor = this.land.floor(x + by.x, z + by.z, y + 2)
+			if (Math.abs(floor - y) < 2 && this.stable(x + by.x, floor, z + by.z)) {
+				this.safe.put(x + by.x, floor, z + by.z)
+				return true
+			}
+		}
+		return false
+	}
+
 	// A spawn just on the lip, or a deck that has since moved away.
 	private surer() {
 		const safe: Vec = this.safe
-		if (this.stable(safe.x, safe.y, safe.z)) return
-		for (const by of ROUND) {
-			const x = safe.x + by.x
-			const z = safe.z + by.z
-			const y = this.land.floor(x, z, safe.y + 0.6)
-			if (Math.abs(y - safe.y) < 2 && this.stable(x, y, z)) {
-				safe.put(x, y, z)
-				return
-			}
-		}
+		if (this.stable(safe.x, safe.y, safe.z) || this.nearest(safe.x, safe.y, safe.z)) return
 		safe.put(this.start.x, this.start.y, this.start.z)
 	}
 
@@ -601,7 +681,7 @@ export class Ground {
 		return {x: this.safe.x, y: this.safe.y, yaw: this.start.yaw, z: this.safe.z}
 	}
 
-	// Do not walk straight back over the edge on the same held stick.
+	// Do not walk straight back over the edge on the same held stick: go along it.
 	// Release, turn or jump and the guard is gone.
 	private guardBank() {
 		if (this.caution.y <= 0) return
@@ -614,20 +694,16 @@ export class Ground {
 		}
 		const x = place.x + this.caution.x * 1.1
 		const z = place.z + this.caution.z * 1.1
-		if (
-			this.floor < place.y - this.feel.drop ||
-			this.floor <= this.land.water(place.x, place.z) + 0.08 ||
-			this.height(x, z, place.y) <= larger(place.y - 1.1, this.land.water(x, z) + 0.08)
-		) {
-			this.stay()
-		}
+		const ahead = this.height(x, z, place.y)
+		if (this.floor < place.y - this.feel.drop || (ahead <= place.y - 1.1 && !this.deep(x, z, ahead))) this.keepAshore()
+		this.caution.y -= (place.x - this.was.x) * this.caution.x + (place.z - this.was.z) * this.caution.z
 	}
 
 	private retreat() {
 		const want: Vec = this.body.want
 		const speed = exactHypot(want.x, want.z)
 		if (this.body.kind.foe || speed < 0.1) return
-		this.caution.put(want.x / speed, 1, want.z / speed)
+		this.caution.put(want.x / speed, CAUTIOUS, want.z / speed)
 		const from = new Vec().set(this.safe)
 		for (const step of AHEAD) {
 			const x = from.x - this.caution.x * 0.45 * step
@@ -653,6 +729,7 @@ export class Ground {
 		this.body.rollBuffered = false
 		this.body.velocity.put(0, 0, 0)
 		this.body.gain.put(0, 0, 0)
+		this.body.kicked.put(0, 0, 0)
 		if (!this.body.dead) {
 			this.body.act = this.body.idle
 			this.body.feet.mode = 'stand'

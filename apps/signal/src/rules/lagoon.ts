@@ -12,6 +12,15 @@ import {clamp, larger, smaller} from '#rules/math.ts'
 import {makeBox, makePost} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 
+// The stone arch over the start, which the chart leaves out: round bodies side by side, their middle, foot, top and radius.
+const ARCH = [
+	[6.6, 5.2, 2.7, 7.2, 2.3],
+	[5.9, 8.1, 3.3, 7.4, 2],
+	[3.6, 9.6, 3.5, 7.6, 1.8],
+	[1.9, 11.7, -1, 7.8, 1.6],
+	[3.9, 11.6, 2.9, 7.6, 1.2]
+] as const
+
 const N = Schema.Finite
 class Chart extends Schema.Class<Chart, {readonly brand: unique symbol}>('Signal/Chart')({
 	beds: Schema.Array(N),
@@ -112,7 +121,7 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	}
 	const solids = [
 		...pipe(
-			chart.posts,
+			[...chart.posts, ...ARCH],
 			Array.filter(p => !outside(p[0], p[1])),
 			Array.map(post => {
 				const [x, z, y0, y1, r] = post

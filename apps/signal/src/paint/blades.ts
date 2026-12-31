@@ -55,7 +55,7 @@ export class Blades extends WithKit implements FightEffect {
 	private flash(charge: Charge) {
 		const k = beat(charge.full)
 		if (k >= FLASH.long.length) return
-		this.kit.pen.choose(ink(MARK.line, DYE.white), charge.seed, FLASH.lift)
+		this.kit.pen.choose(ink(MARK.line, DYE.amber), charge.seed, FLASH.lift)
 		forRange(0, FLASH.lines, i => {
 			this.kit.pen.direction(0.3 + k * FLASH.turns + (i * Math.PI) / FLASH.lines, this.way)
 			this.way.scale(FLASH.long[k] ?? 0)

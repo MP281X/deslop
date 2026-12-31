@@ -1,6 +1,6 @@
 // The two blows that run over the ground, drawn exactly where they strike: broken water that breaks out from under one
 // boss, and a scratched ring that closes round the other and leaves one way out.
-import {Array, Function, HashSet, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {PerBody} from './effect.ts'
 import type {FightEffect, Kit, Picture} from './effect.ts'
@@ -10,7 +10,7 @@ import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
 import type {Standing} from '#hands/subject.ts'
-import {BREAK, GAP, frontRadius, throughGap} from '#rules/keeper-strikes.ts'
+import {BREAK, GAP, frontRadius, isFront, throughGap} from '#rules/keeper-strikes.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth, wrap} from '#rules/math.ts'
 import type {Motion} from '#rules/motion.ts'
 
@@ -22,7 +22,6 @@ const FRONT = VALUES.front
 const RUNNELS = VALUES.front.runnels
 const SCRATCH = VALUES.front.scratch
 const WAY = VALUES.front.gap
-const MOVES = HashSet.make('breakwater', 'close')
 
 export type Span = {readonly from: number; readonly to: number}
 
@@ -71,7 +70,7 @@ export class Fronts implements FightEffect {
 	draw(frame: Picture) {
 		for (const one of frame.standing) {
 			if (
-				HashSet.has(MOVES, one.body.act.name) &&
+				isFront(one.body.act.def) &&
 				!one.body.dead &&
 				one.body.act.t < one.body.act.def.bite[1] &&
 				one.body.place.distance(this.pen.eye) < FRONT.far

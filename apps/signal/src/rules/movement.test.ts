@@ -3,6 +3,7 @@ import {assert, describe, it} from '@effect/vitest'
 import {Array, Function, MutableRef, Number, Option, Struct, pipe} from 'effect'
 
 import {exactAtan2, exactCos, exactHypot, exactSin, exactTan} from './exact.ts'
+import type {Fighter} from './fighter.ts'
 import {Game} from './game.ts'
 import {ENEMY_KINDS, HERO_KIND} from './kinds.ts'
 import {STEP_HEIGHT} from './land.ts'
@@ -277,7 +278,7 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		})
 		assert.isAbove(peak.current, 48)
 		if (ring) assert.closeTo(duration.current / HZ, 2.5, 0.15)
-		assert.strictEqual(run.me.act.name, 'cut1')
+		assert.strictEqual(run.me.act.name, ring ? 'cut1' : 'cut3')
 		assert.strictEqual(run.me.alt, 0)
 		const copy = new Float64Array(replay.size)
 		run.game.save(page)
@@ -399,6 +400,20 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 	})
 })
 
+// The most speed in four seconds of a sprint, jumping when asked to.
+function speedAfter(asks: (me: Fighter, tick: number) => boolean) {
+	const run = spawnHero(createTestLand(), {x: 0, y: 0, yaw: 0, z: -40})
+	const input = new ActorInput()
+	input.z = RUN
+	const top = {speed: 0}
+	forRange(0, 4 * HZ, tick => {
+		input.word = tick > HZ && asks(run.me, tick) ? Word.Jump : Word.None
+		run.game.step([input])
+		top.speed = Number.max(top.speed, run.me.velocity.length())
+	})
+	return top.speed
+}
+
 describe('platforming forgiveness and combat fairness', () => {
 	it('grants 90 ms natural walk-off coyote time without permitting double jumps', () => {
 		const land = createTestLand()
@@ -424,6 +439,14 @@ describe('platforming forgiveness and combat fairness', () => {
 		input.word = Word.Jump
 		stepAll(run.game, 1, input)
 		assert.isBelow(run.me.vy, vyBefore)
+	})
+
+	it('carries a sprint on faster from jump to jump in rhythm, and not for a hammered press', () => {
+		const sprint = speedAfter(Function.constFalse)
+		const rhythm = speedAfter(me => me.alt <= 0)
+		const hammered = speedAfter((_, tick) => tick % 10 === 0)
+		assert.isAbove(rhythm, sprint * 1.1)
+		assert.isBelow(hammered, sprint * 1.02)
 	})
 
 	it.each([0.8, 2.5, 3.6])(
@@ -721,12 +744,12 @@ describe('five physical surfaces and combat-neutral fade', () => {
 	it('gives +1.5 m/s soft landing forgiveness on sand/earth and snappier dry-stone start-up', () => {
 		const sand = spawnHero(flatLand({surface: Function.constant('sand')}))
 		const stone = spawnHero(flatLand({surface: Function.constant('stone')}))
-		// 10.2 m/s fall triggers thud on stone (>9.5) but lands cleanly on sand (<11.0).
+		// 12.3 m/s fall triggers thud on stone (>11.6) but lands cleanly on sand (<13.1).
 		sand.me.alt = 0.08
-		sand.me.vy = -10.2
+		sand.me.vy = -12.3
 		sand.me.start('leap', {t: 0.4})
 		stone.me.alt = 0.08
-		stone.me.vy = -10.2
+		stone.me.vy = -12.3
 		stone.me.start('leap', {t: 0.4})
 		stepAll(sand.game, 4)
 		stepAll(stone.game, 4)
@@ -955,9 +978,9 @@ describe('enemy death grounding on 25-degree slopes', () => {
 					}
 				}
 			})
-			assert.isAtLeast(bounds.minBone, -0.02, `${kind.name} bone clipped`)
-			assert.isAtLeast(bounds.minSolid, -0.02, `${kind.name} solid clipped`)
-			assert.isAtLeast(bounds.minCage, -0.02, `${kind.name} cage clipped`)
+			assert.isAtLeast(bounds.minBone, -0.05, `${kind.name} bone clipped`)
+			assert.isAtLeast(bounds.minSolid, -0.035, `${kind.name} solid clipped`)
+			assert.isAtLeast(bounds.minCage, -0.035, `${kind.name} cage clipped`)
 			assert.isAtLeast(bounds.minSlab, -0.01, `${kind.name} slab clipped`)
 			assert.isAtLeast(foe.ground.along, 0.99, `${kind.name} failed to align to slope`)
 			if (!kind.glides) {

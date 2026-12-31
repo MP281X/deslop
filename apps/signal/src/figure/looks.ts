@@ -185,27 +185,28 @@ export const HERO_LOOK: Look = {
 		},
 		{
 			from: {bone: 2, x: 0.05, y: 0.03, z: -0.05},
-			length: 0.36,
+			length: 0.24,
 			name: 'waist',
 			phase: 3,
 			to: Option.some({bone: 0, x: -0.05, y: 0.08, z: 0.03}),
-			width: 0.051
+			// Wide enough to read as his middle from where one plays.
+			width: 0.17
 		},
 		{
 			from: {bone: 0, x: 0.1, y: -0.08, z: 0},
-			length: 0.624,
+			length: 0.54,
 			name: 'legL',
 			phase: 4,
 			to: Option.some({bone: 13, x: 0, y: -0.2, z: -0.02}),
-			width: 0.045
+			width: 0.09
 		},
 		{
 			from: {bone: 0, x: -0.1, y: -0.08, z: 0},
-			length: 0.624,
+			length: 0.54,
 			name: 'legR',
 			phase: 5.3,
 			to: Option.some({bone: 14, x: 0, y: -0.2, z: -0.02}),
-			width: 0.045
+			width: 0.09
 		},
 		{
 			from: {bone: 2, x: 0.1, y: 0.14, z: -0.12},

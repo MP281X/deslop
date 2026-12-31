@@ -11,6 +11,8 @@ import {Pose} from './motion.ts'
 import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
+// How steep a weapon is held beside a wall.
+const UPRIGHT = 72 * RAD
 // The blade level ahead, its edge to the ground.
 const DOWN = new Quat().put(Math.SQRT1_2, 0, 0, Math.SQRT1_2)
 
@@ -453,6 +455,8 @@ export class Bearing {
 	private carries(pace: number) {
 		if (this.body.kind.runs) return smooth(pace, 1, 4)
 		if (this.body.kind.foe) return 0.55 * smooth(pace, 2, 3.5)
+		// With nobody to face he stands at ease, the sword low behind him.
+		if (!this.body.locked && !this.body.guarding) return 1
 		return smooth(pace, 2, 3.6) * 0.8 + smooth(pace, 4.6, 6) * 0.2
 	}
 
@@ -467,6 +471,12 @@ export class Bearing {
 		this.wish.blade.y += (pitch - this.wish.blade.y) * share
 	}
 
+	// Along a wall the weapon stands up at his side, out of the stones.
+	private tuck() {
+		if (this.body.act.on || this.body.kind.foe || Array.isReadonlyArrayEmpty(this.body.contact.touches)) return
+		this.wish.blade.y = larger(this.wish.blade.y, UPRIGHT)
+	}
+
 	pose(dt: number) {
 		const pace: number = this.body.feet.pace
 		// How the weapon is carried follows the speed, at the weapon's own pace.
@@ -475,6 +485,7 @@ export class Bearing {
 		this.carry += this.carrySpeed * dt
 		this.source(dt)
 		this.skim(this.body.act)
+		this.tuck()
 		this.follow(dt)
 		const felt = this.body.seen(this.place, this.body.felt.x, this.body.felt.z)
 		const ahead = felt.z / G

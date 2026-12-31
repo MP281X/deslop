@@ -238,7 +238,7 @@ export const STRUCTURES = {
 		drawn: drawn('tree', KIND.pine, ['pine_wood'], {leaf: 'pine_leaf', spread: [0.68, 0.9]}),
 		map: 'conifer'
 	},
-	post: {...ROCK, material: 'iron', sound: 'stone'},
+	post: {...ROCK, hides: false, material: 'iron', sound: 'stone'},
 	rail: {...ROCK, hides: false, map: 'fence', material: 'iron', thin: true, tread: 'none'},
 	stele: {
 		...BUILDING,

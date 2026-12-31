@@ -7,6 +7,32 @@
 @group(0) @binding(4) var corePCF:sampler_comparison;
 
 fn flatFace(w:vec3f)->vec3f{return normalize(cross(dpdy(w),dpdx(w)));}
+// 0 in the open to 1 on the lines from the eye to him and to who he fights, short of them: leaves make way there. Up in a
+// crown so does all of it that is round him on this side, or it would be all there is to see. Who he fights is not alone.
+fn between(w:vec3f)->f32{
+ let me=frame.hero+vec3f(0.,1.05,0.);var on=0.;
+ for(var j=0;j<2;j++){
+  let d=me+vec3f(frame.fight.x,.25,frame.fight.y)*f32(j)-frame.eye;let far=length(d);
+  let t=dot(w-frame.eye,d)/far;let wide=select(.55,frame.aloft*far*.62,j==0);
+  on=max(on,(1.-smoothstep(.7+wide*.7,1.35+wide,length(w-frame.eye-d*t/far)))*(1.-smoothstep(far-.5,far-.1,t)));
+ }
+ return on;
+}
+// How far whoever stands between the eye and him is torn open there: no bigger than he is in the picture.
+fn cutOpen(w:vec3f)->f32{
+ let d=frame.hero+vec3f(0.,1.,0.)-frame.eye;let far=length(d);let ray=w-frame.eye;let t=dot(ray,d)/far;
+ let off=(ray-d*t/far)*far/max(t,.35)*vec3f(1.,.58,1.);
+ // Someone right before the lens goes altogether, but not who stands beside him where it is tight.
+ let close=clamp(far*.48,1.3,2.8);
+ return max(1.-smoothstep(close*.45,close,length(ray)),(1.-smoothstep(.42,.95,length(off)))*(1.-smoothstep(far-.8,far-.3,t)));
+}
+// Its rough edge keeps still beside him, however the other one moves.
+fn tornAway(w:vec3f,most:f32)->bool{
+ let way=cutOpen(w)*most;if(way<.02){return false;}
+ let p=w-frame.eye;let d=frame.hero-frame.eye;let q=p*length(d)/max(.35,length(p))-d;
+ let f=normalize(d.xz+vec2f(1e-4));let s=vec2f(q.x*f.y-q.z*f.x+.4*q.y,q.y);
+ return .7*noise4(s*vec2f(17.,41.)).r+.3*noise4(s*97.).g<1.3*way-.14;
+}
 fn billboardRight(p:vec3f)->vec3f{return normalize(cross(vec3f(0.,1.,0.),frame.eye-p));}
 fn quadUV(j:u32)->vec2f{return vec2f(f32(j%2u),f32(j/2u))*2.-1.;}
 fn formShade(n:vec3f)->f32{return saturate(.48-.69*dot(n,frame.sun)-.16*n.y);}
@@ -180,7 +206,14 @@ fn openSky(w:vec3f,n:vec3f)->f32{
  return mix(shadow,level,smoothstep(5.,8.,d));
 }
 fn sunLift(n:vec3f)->f32{let base=mix(.013,.031,smoothstep(.48,.91,n.y));if(n.y>=.4){return base;}let l=abs((frame.lightVP*vec4f(n,0.)).xyz);return max(base,.821289*(l.x+l.y)-2.72*l.z+.0005);}
-fn sunlight(w:vec3f,n:vec3f)->f32{
+// A shadow's edge is painted by hand: it wavers along the ground it lies on.
+fn wavers(w:vec3f,n:vec3f)->vec3f{
+ let d=distance(w,frame.eye.xyz);if(d>40.){return vec3f(0.);}
+ let by=(noise4(w.xz*2.3+w.y*1.7).xyz-.5)*.2+(noise4(w.xz*8.7-w.y*5.).yzx-.5)*.07;
+ return (by-n*dot(by,n))*(1.-smoothstep(24.,40.,d));
+}
+fn sunlight(p0:vec3f,n:vec3f)->f32{
+ let w=p0+wavers(p0,n);
  let p=coreLightUV(w+n*sunLift(n));
  if(any(abs(p.xy-.5)>vec2f(.5))||p.z<0.||p.z>1.){return openSky(w,n);}
  let shade=textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z);

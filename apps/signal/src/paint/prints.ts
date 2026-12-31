@@ -1,4 +1,4 @@
-import {Array, Effect, Number, Option, Predicate} from 'effect'
+import {Array, Effect, Function, Number, Option, Predicate} from 'effect'
 
 import {WithKit} from './effect.ts'
 import type {FightEffect, Picture} from './effect.ts'
@@ -6,6 +6,7 @@ import type {FightEffect, Picture} from './effect.ts'
 // still needs it when he has left the painted and shadow passes.
 import {DYE, VALUES} from './values.ts'
 
+import {heroOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import {groupOf, layoutOf} from '#render/bindings.ts'
 import {bufferOf} from '#render/buffers.ts'
@@ -15,11 +16,12 @@ import {Held} from '#render/meter.ts'
 import {makeProgram} from '#render/programs.ts'
 import type {Shader} from '#render/shader.ts'
 import type {WireEvent} from '#rules/frame.ts'
+import {larger, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {ENEMIES} from '#rules/wire.ts'
 
 // What strokes.wgsl can do to it, besides its rim.
-const PRINT = {creeps: 2, flash: 5, melts: 3} as const
+const PRINT = {bare: 7, creeps: 2, flash: 5, melts: 3} as const
 const NOWHERE = [0, 0, 0, 0] as const
 // A wound and a rim for each enemy. Each starts at a uniform offset of 256 bytes.
 const PRINTS = 2 * ENEMIES
@@ -51,6 +53,7 @@ export class Prints extends WithKit implements FightEffect {
 	}
 	draw(frame: Picture) {
 		this.list.length = 0
+		if (frame.standing.length > 1) Option.map(heroOf(frame.standing), hero => this.bare(hero))
 		for (const one of frame.standing) {
 			const isSeen = one.body.kind.foe && one.ink < SINK.gone
 			if (isSeen && one.ink > 0) this.sink(one)
@@ -69,9 +72,10 @@ export class Prints extends WithKit implements FightEffect {
 			FLASH.near
 		this.list[this.list.length] = {
 			amount: 0,
-			dark: DYE.ink,
+			// Cut out in black: white is a parry's.
+			dark: DYE.paper,
 			kind: PRINT.flash,
-			light: frame.calm ? DYE.paper : DYE.white,
+			light: DYE.ink,
 			nth: one.nth,
 			pull: [hit.event.x, hit.event.y, hit.event.z, isNear || frame.calm ? FLASH.veil : 0],
 			rim: false,
@@ -79,10 +83,29 @@ export class Prints extends WithKit implements FightEffect {
 			width: FLASH.width
 		}
 	}
+	private bare(one: Standing) {
+		this.list[this.list.length] = {
+			amount: 0,
+			dark: DYE.paper,
+			kind: PRINT.bare,
+			light: DYE.paper,
+			nth: one.nth,
+			pull: NOWHERE,
+			rim: true,
+			seed: 0,
+			width: RIM.bare
+		}
+	}
 	private rim(one: Standing) {
 		const dye: number = this.kit.warnings.of(one.body).dye
 		if (dye === 0 && !this.kit.world.redFor(one.body.slot)) return
-		const warns = dye === DYE.red ? RIM.red : RIM.white
+		// Right before the lens he is torn into shreds, and an edge round each would fill the picture.
+		const far =
+			this.point.put(one.at.x, one.at.y + 1.1, one.at.z).distance(this.kit.pen.eye) /
+			larger(1, one.body.rig.build.k / 1.14)
+		const near = smooth(far, RIM.near.from, RIM.near.to)
+		if (near <= 0) return
+		const warns = (dye === DYE.red ? RIM.red : RIM.white) * near
 		const light = dye === 0 ? DYE.red : dye
 		this.list[this.list.length] = {
 			amount: 0,
@@ -143,12 +166,15 @@ export const makePrints = Effect.fnUntraced(function* (engine: Engine, drawn: Sh
 			words.set(VALUES.dyes[job.light] ?? [], i * 64)
 			words.set(VALUES.dyes[job.dark] ?? [], i * 64 + 4)
 			words.set(job.pull, i * 64 + 8)
-			words.set([job.kind, job.amount, job.seed, job.width], i * 64 + 12)
+			const open = Option.match(engine.cast.read(job.nth), {onNone: Function.constant(0), onSome: slot => slot.open})
+			words.set(
+				[job.kind, job.kind === PRINT.creeps || job.kind === PRINT.melts ? job.amount : open, job.seed, job.width],
+				i * 64 + 12
+			)
 		})
 		device.queue.writeBuffer(buffer, 0, words, 0, Number.decrement(jobs.length) * 64 + 16)
 		Array.forEach(jobs, (job, i) => {
 			Option.map(engine.cast.read(job.nth), slot => {
-				// The solid warning paint must not put a veiled body back across the lens.
 				if (!slot.inView || slot.fading || Predicate.isUndefined(slot.batch)) return
 				pass.setPipeline(job.rim ? rim : flat)
 				pass.setBindGroup(1, uniforms, [i * 256])

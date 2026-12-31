@@ -102,7 +102,7 @@ export class Blow {
 	private meet(act: Act, met: Met) {
 		const weighed = this.weigh(act)
 		const broke = this.on.kind.foe && this.tires(weighed)
-		if (weighed.bears && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
+		if (weighed.bears && !act.last && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
 			return this.bounce(act.def, met, weighed.power)
 		}
 		return this.cut(act, met, {
@@ -114,11 +114,15 @@ export class Blow {
 		})
 	}
 
+	private get isDrawn() {
+		return this.on.rig.build.weapon.claw && this.on.drawn.bare
+	}
+
 	private scaleOf(act: Act) {
 		const on: Fighter = this.on
 		if (
 			on.kind.build === SENTINEL &&
-			act.name === 'fallcut' &&
+			act.def.falls > 0 &&
 			act.launch > 1.3 &&
 			on.open &&
 			(on.act.name === 'weight' || on.act.name === 'rip')
@@ -131,7 +135,7 @@ export class Blow {
 	private weigh(act: Act) {
 		const on: Fighter = this.on
 		const light = !this.by.kind.foe && act.level <= 0.97
-		const drawn = on.rig.build.weapon.claw && on.drawn.bare
+		const drawn = this.isDrawn
 		const cuts = drawn && act.def.chain <= 1
 		const spent = on.act.t > on.act.def.bite[1]
 		const bears = light && !drawn && this.isHardened({spent})
@@ -140,7 +144,7 @@ export class Blow {
 			cuts,
 			drawn,
 			full: act.level > 0.97 && on.steel <= 0,
-			harm: act.def.harm * this.scaleOf(act) * (bears ? on.feel.stagger.borne : 1),
+			harm: act.def.harm * this.scaleOf(act) * (bears && !act.last ? on.feel.stagger.borne : 1),
 			kneels: on.act.knelt,
 			light,
 			loss: act.def.wear * (1 + 0.6 * act.level) + (cuts ? on.feel.stagger.cut : 0),

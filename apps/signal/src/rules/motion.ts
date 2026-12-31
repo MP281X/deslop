@@ -257,8 +257,6 @@ const STILL = {
 	// Between these moments nothing breaks it off.
 	lock: NEVER,
 	loose: 0.5,
-	// So close to the ground that a dash does not save from it, only a leap.
-	low: false,
 	lunge: {far: 0, flat: false, from: 0, to: 0},
 	lying: false,
 	// When another cut may follow.

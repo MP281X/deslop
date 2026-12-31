@@ -105,7 +105,11 @@ export abstract class Body {
 	holdingJump = false
 	readonly idle = NOTHING
 	readonly k: number
+	// Which way the wall looks that he last pushed himself off, and as `y` how often he has, until he stands again.
+	readonly kicked = new Vec()
 	readonly land: Land
+	// An enemy always is, a hero on whom he picked.
+	locked = false
 	leaps = 0
 	ledge = 0
 	lost = 0
@@ -311,14 +315,16 @@ export abstract class Body {
 		this.gust = share
 	}
 
-	// Off the ground, at once: a running jump turns only a little, and water holds it back.
-	jump(x: number, z: number) {
+	// Off the ground, at once: a running jump turns only a little, and water holds it back. One that flows out of the last
+	// goes a little faster.
+	jump(x: number, z: number, gains = 0) {
 		this.sampleEnv()
 		const jump: Handling['jump'] = this.feel.jump
 		const water: Handling['water'] = this.feel.water
 		const cur = exactHypot(this.velocity.x, this.velocity.z)
 		if (exactHypot(x, z) > this.feel.stick.goes) {
-			const speed = larger(cur, jump.least)
+			const more = larger(cur, smaller(jump.flows.most, cur + gains))
+			const speed = smaller(larger(more, jump.least), jump.most)
 			const wish = exactAtan2(x, z)
 			const was = exactAtan2(this.velocity.x, this.velocity.z)
 			const yaw = cur > 0.5 ? was + clamp(wrap(wish - was), -jump.redirect, jump.redirect) : wish
@@ -329,6 +335,30 @@ export abstract class Body {
 		const deep = lerp(water.jumps, water.jumpsLeast, smooth(this.waterDepth, water.jumpsFrom, water.jumpsFull))
 		const crest = clamp(this.ground.rise * jump.crest, 0, jump.crestMost) * env
 		this.leave(jump.rise * (this.waterDepth > water.jumpsFrom ? lerp(1, deep, env) : 1) + crest)
+		this.gain.put(0, 0, 0)
+		this.start('leap', {from: 'jump'})
+		this.tell('jump', this.place, 1)
+	}
+
+	// Something he touches in the air, and has not just come from, that he can push himself off.
+	get kicks() {
+		if (this.kind.foe || this.coyote > 0 || this.alt < this.feel.jump.kicksFrom || this.act.name !== 'leap') {
+			return Option.none()
+		}
+		return Array.findFirst(
+			this.contact.touches,
+			wall => wall.x * this.kicked.x + wall.z * this.kicked.z < this.feel.jump.kicksOther
+		)
+	}
+
+	// Off it, and up again: what he had along it stays.
+	kick(wall: {readonly x: number; readonly z: number}) {
+		const jump: Handling['jump'] = this.feel.jump
+		const into = this.velocity.x * wall.x + this.velocity.z * wall.z
+		this.velocity.x += wall.x * (jump.kicks - into)
+		this.velocity.z += wall.z * (jump.kicks - into)
+		this.kicked.put(wall.x, Number.increment(this.kicked.y), wall.z)
+		this.leave(larger(0, jump.kicksUp - jump.kicksLess * Number.decrement(this.kicked.y)))
 		this.gain.put(0, 0, 0)
 		this.start('leap', {from: 'jump'})
 		this.tell('jump', this.place, 1)
@@ -498,6 +528,16 @@ export abstract class Body {
 		this.pull = !act.on && (turns > 0 || this.whirl > 0) ? lerp(move.against, move.tired, this.tired) : move.pull
 		this.slowness = move.late
 		if (!act.on && this.alt <= 0 && this.envBlend > 0) this.gripOn(fast, wish, turns)
+		if (!act.on && this.alt <= 0) this.sheds(lerp(move.shedsSlow, move.sheds, smooth(wish, 3.5, 6.5)))
+	}
+
+	// Faster than his legs run him, he does not brake for that: what a dash, a rope or a jump gave him wears off.
+	private sheds(by: number) {
+		const fast = exactHypot(this.velocity.x, this.velocity.z)
+		const wish = exactHypot(this.goal.x, this.goal.z)
+		const along = this.velocity.x * this.goal.x + this.velocity.z * this.goal.z
+		if (this.kind.foe || wish <= this.feel.stick.goes || along < 0.5 * fast * wish) return
+		this.goal.scale(larger(1, (fast - by * this.slowness) / wish))
 	}
 
 	// What the ground gives and takes of it.
@@ -578,6 +618,7 @@ export abstract class Body {
 			const leaps = act.name === 'leap'
 			const pull = lerp(this.feel.move.air, this.feel.move.apex, leaps ? this.apex : 0)
 			this.pull = leaps && act.t <= DT ? 0 : pull
+			this.sheds(this.feel.move.shedsAir)
 		} else if (act.winds) {
 			this.pull = this.feel.load.pull
 		} else if (act.roams) {
@@ -625,11 +666,12 @@ export abstract class Body {
 		const lunge: Motion['lunge'] = act.def.lunge
 		const lasts = lunge.to - lunge.from
 		const u = (act.t - lunge.from) / lasts
-		const speed = lunge.flat
+		const bell = lunge.flat
 			? ((lunge.far * act.reach) / lasts / 0.755) *
 				smaller(smaller(1, (act.t - lunge.from) / 0.008 + 0.4), (1 - u) / 0.5 + 0.06)
 			: ((lunge.far * act.reach) / lasts) * (1 - exactCos(2 * Math.PI * u)) * rate
 		const angle = (act.def.snap && this.faces ? this.face : this.yaw) + act.dir
+		const speed = act.def.dash ? larger(bell, this.dashEnds) : bell
 		const deep = act.def.dash ? smooth(this.waterDepth - this.alt, 0, 0.8) : 0
 		const drag = this.feel.dash.wade * deep * this.envBlend
 		this.goal.x += exactSin(angle) * speed * (1 - drag)
@@ -649,14 +691,17 @@ export abstract class Body {
 		}
 	}
 
+	// What a dash hands over to his legs at its end.
+	private get dashEnds() {
+		const dash: Handling['dash'] = this.feel.dash
+		return exactHypot(this.contact.way.x, this.contact.way.z) > 0.3 ? dash.carries : dash.carriesStill
+	}
+
 	private dashOn(act: Act, dt: number) {
 		const dashes = act.def.dash && act.t < act.def.lunge.to
 		this.dash += ((dashes ? 1 : 0) - this.dash) * (1 - exactExp(-dt * 45))
 		if (!act.def.dash || dashes || act.halt) return
 		act.stand()
-		const share = exactHypot(this.contact.way.x, this.contact.way.z) > 0.3 ? 1 : 0
-		this.velocity.x = this.contact.way.x * share
-		this.velocity.z = this.contact.way.z * share
 		this.gain.put(0, 0, 0)
 		this.tellDashEnd()
 	}
@@ -748,7 +793,9 @@ export abstract class Body {
 	}
 
 	private heldBy(foot: Foot, speed: number, dt: number) {
-		const room = larger(0, foot.opens(speed) - 0.03) / dt
+		// On his way he swings round on the ball of it.
+		const swings = this.feet.mode === 'go' ? this.feel.turn.swings : 0
+		const room = larger(swings, larger(0, foot.opens(speed) - 0.03) / dt)
 		if (!foot.down || Math.abs(speed) <= room) return
 		this.yawSpeed *= room / Math.abs(speed)
 		this.twistSpeed *= room / Math.abs(speed)
@@ -792,7 +839,8 @@ export abstract class Body {
 		const jump: Handling['jump'] = this.feel.jump
 		const free = this.act.from !== 'jump' || this.toeCaught
 		const rising = this.holdingJump || this.vy <= jump.shortensTo ? lerp(1, jump.hangs, this.apex) : jump.shortens
-		return fall.gravity * (free ? 1 : rising) + fall.more * smooth(-this.vy, fall.from, fall.to)
+		const falls = lerp(1, fall.falls, smooth(-this.vy, 0, fall.fallsFrom))
+		return fall.gravity * (free ? 1 : rising) * falls + fall.more * smooth(-this.vy, fall.from, fall.to)
 	}
 
 	// Up a wall by his hands, and over its edge.
@@ -867,6 +915,7 @@ export abstract class Body {
 		this.alt = 0
 		this.vy = 0
 		this.coyote = 0
+		this.kicked.put(0, 0, 0)
 		this.toeCaught = false
 		this.bearing.liftSpeed -= smaller(this.feel.fall.dipsMost, speed * this.feel.fall.dips)
 		this.feet.land()
@@ -942,7 +991,7 @@ export abstract class Body {
 		tape.keep(this, 'rooted', 'same', 'slack', 'slowness', 'spin', 'swayX', 'swayZ', 'time', 'leaps', 'ledge')
 		tape.keep(this, 'lost', 'low', 'turned', 'twist', 'twistSpeed', 'vy', 'whirl', 'yaw', 'yawSpeed', 'backs')
 		tape.keep(this, 'guarding', 'dead', 'faces', 'first', 'ready', 'rollBuffered', 'sees', 'toeCaught')
-		tape.keep(this, 'apart', 'felt', 'gain', 'goal', 'place', 'velocity', 'want')
+		tape.keep(this, 'apart', 'felt', 'gain', 'goal', 'kicked', 'place', 'velocity', 'want')
 		tape.keep(this, 'rig', 'ground', 'contact', 'feet', 'bearing', 'blade')
 		if (tape.loads) this.sampleEnv()
 	}

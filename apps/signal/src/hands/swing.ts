@@ -1,5 +1,5 @@
 // How the camera gives as he moves: wider and further back at speed, ahead of him, down as he lands, along a slope. It
-// rests while he is locked on to somebody or a hand turns the view.
+// comes to rest while he is locked on to somebody, and leaves the slope alone while a hand turns the view.
 import {feel} from './feel.ts'
 import type {Framed} from './subject.ts'
 
@@ -23,23 +23,37 @@ export class Swing {
 	// Radians.
 	fov = 0
 	pitch = 0
+	// Metres it is ahead of him on his way up.
+	lift = 0
 
 	private airborne = false
 	private dipSpeed = 0
 	private fall = 0
 
-	rest(hero: Framed) {
+	// Somewhere else at once.
+	cut(hero: Framed) {
 		this.ahead.put(0, 0, 0)
 		this.back = 0
 		this.dip = 0
 		this.fov = 0
+		this.lift = 0
 		this.pitch = 0
 		this.airborne = hero.alt > 0
 		this.dipSpeed = 0
 		this.fall = 0
 	}
 
-	step(hero: Framed, dt: number, options: {readonly calm: boolean}) {
+	rest(hero: Framed, dt: number) {
+		const left = 1 - share(dt, feel.camera.rests)
+		this.ahead.scale(left)
+		this.back *= left
+		this.fov *= left
+		this.lift *= left
+		this.pitch *= left
+		this.land(hero, dt, 0)
+	}
+
+	step(hero: Framed, dt: number, options: {readonly calm: boolean; readonly manual: boolean}) {
 		const motion = options.calm ? feel.camera.calm : 1
 		const speed = Math.hypot(hero.velocity.x, hero.velocity.z)
 		this.widen(hero, speed, dt, motion)
@@ -47,12 +61,13 @@ export class Swing {
 		if (options.calm) {
 			this.ahead.put(0, 0, 0)
 			this.pitch = 0
+			this.lift -= this.lift * share(dt, feel.camera.slope.rate)
 			return
 		}
 		const lead = share(dt, feel.camera.ahead.rate)
 		this.ahead.x += (led(hero.velocity.x) - this.ahead.x) * lead
 		this.ahead.z += (led(hero.velocity.z) - this.ahead.z) * lead
-		this.climb(hero, speed, dt)
+		if (!options.manual) this.climb(hero, speed, dt)
 	}
 
 	private widen(hero: Framed, speed: number, dt: number, motion: number) {
@@ -85,6 +100,11 @@ export class Swing {
 				? clamp((hero.velocity.x * hero.ground.rail.x + hero.velocity.z * hero.ground.rail.z) / speed, -0.6, 0.6)
 				: 0
 		const pitch = -grade * (grade >= 0 ? feel.camera.slope.up : feel.camera.slope.down) * RAD * smooth(speed, 1.5, 5.5)
-		this.pitch += (pitch - this.pitch) * share(dt, feel.camera.slope.rate)
+		// In a long fall it looks for the ground he comes down on.
+		const falls = smooth(-hero.vy, feel.camera.slope.falls.from, feel.camera.slope.falls.to)
+		const down = hero.alt > 0 ? falls * feel.camera.slope.falls.most * RAD : pitch
+		this.pitch += (down - this.pitch) * share(dt, feel.camera.slope.rate)
+		const lift = clamp(grade * speed * feel.camera.height.climbs, 0, 0.45)
+		this.lift += (lift - this.lift) * share(dt, feel.camera.slope.rate)
 	}
 }

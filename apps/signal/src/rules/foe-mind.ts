@@ -1,5 +1,5 @@
 // The mind of an enemy. It sees late, guesses, and remembers what the other likes to do.
-import {Array, Number} from 'effect'
+import {Array, Function, Number, Option} from 'effect'
 
 import type {Act} from './act.ts'
 import {exactCos, exactSin} from './exact.ts'
@@ -243,6 +243,7 @@ export class FoeMind<Move extends string> extends Mind<FoeWays<Move>, Move> {
 		if (this.isDown || this.me.alt > 0 || this.range >= 5) return false
 		if (!Array.some(this.allies, mind => Number.between(mind.spent, {maximum: 0.6, minimum: 0}))) return false
 		if (!this.me.clear()) return false
+		if (this.withAnother()) return true
 		this.me.faceTo(this.to)
 		if (this.range < 4.2 && this.turn) this.attack(this.ways.blows.quick, 0.9)
 		else this.heads(clamp(2 * (this.range - 2.85), 0, 2.4), this.side * 0.42)
@@ -259,6 +260,7 @@ export class FoeMind<Move extends string> extends Mind<FoeWays<Move>, Move> {
 	private fight() {
 		const nth = this.rank()
 		this.grow()
+		if (this.joinsIn()) return
 		this.may = this.turn && !this.isDown
 		if (this.leapsOff(this.ways.shies, 1.1, this.ways.shifts.waits)) return
 		if (this.may && (this.intoSpent() || this.afterDash())) return
@@ -266,12 +268,30 @@ export class FoeMind<Move extends string> extends Mind<FoeWays<Move>, Move> {
 		this.walk(nth)
 	}
 
+	private joinsIn() {
+		return this.range < this.ways.near + 0.8 && !this.isDown && this.me.clear() && this.withAnother()
+	}
+
+	private withAnother() {
+		return Option.match(this.joins(this.ways.blows.quick), {
+			onNone: Function.constFalse,
+			onSome: order => {
+				this.attack(this.ways.blows.quick, order.rate)
+				return true
+			}
+		})
+	}
+
 	private strikes(nth: number) {
 		const reach = this.ways.near + 0.8 + (nth > 0 ? 1.4 : 0)
 		if (!this.turn || this.range >= reach || this.heat <= this.draw(this.ways.heat.strikes)) return false
 		const picks = this.ways.picks
-		if (this.range > picks.from && this.dice.roll() < picks.high) this.attack(this.ways.blows.high)
-		else this.attack(this.dice.roll() < picks.wide ? this.ways.blows.wide : this.ways.blows.quick)
+		// Whoever hops about is met from above.
+		if (this.me.foe.alt > 0.3 || (this.range > picks.from && this.dice.roll() < picks.high)) {
+			this.attack(this.ways.blows.high)
+		} else {
+			this.attack(this.dice.roll() < picks.wide ? this.ways.blows.wide : this.ways.blows.quick)
+		}
 		return true
 	}
 

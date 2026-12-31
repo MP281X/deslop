@@ -7,7 +7,7 @@ import {SENTINEL} from './builds.ts'
 import type {Chronicle} from './events.ts'
 import {exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
-import {atFront} from './keeper-strikes.ts'
+import {atFront, isFront} from './keeper-strikes.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
 import type {Part} from './skeleton.ts'
 import {Cut, Way} from './solid.ts'
@@ -69,9 +69,10 @@ export class Swing {
 
 	step(others: readonly Fighter[]) {
 		const act: Act = this.me.act
-		if (this.me.carved && (act.name === 'breakwater' || act.name === 'close')) {
+		if (isFront(act.def)) {
 			this.me.fast = 0
 			this.front(act, others)
+			if (act.t > act.def.bite[1]) this.me.spares(others)
 			return
 		}
 		this.sweep(act, others)
@@ -93,7 +94,10 @@ export class Swing {
 		if (this.gone > 1e-6) this.along.unit()
 		if (this.me.fast > 0) this.dodges(act, others)
 		this.announce()
-		if (this.me.fast > 0) this.through(act, others)
+		if (this.me.fast > 0) {
+			this.through(act, others)
+			this.clears(act, others)
+		}
 		if (was > 0 && this.me.fast <= 0) this.me.spares(others)
 		this.quake(act, speed)
 		if (act.def.soars.over < Infinity) this.flop(act, others)
@@ -108,19 +112,27 @@ export class Swing {
 			this.chronicle.say('slam', this.me, {along: UP, at: this.me.place, power: this.power})
 		}
 		Array.forEach(others, foe => {
-			if (foe.dead || !foe.firm || foe.awayFrom(act.def) || foe.alt > 0.35 || act.met.has(foe.slot)) return
-			const dx = foe.place.x - this.me.place.x
-			const dz = foe.place.z - this.me.place.z
-			if (
-				!atFront(act.def, act.t, {x: dx, z: dz}, this.me.yaw) ||
-				!this.me.contact.clear(this.me.rig.belly.at, foe.rig.belly.at)
-			) {
-				return
-			}
-			const edge = new Vec(dx, 0, dz).unit()
-			if (act.name === 'close') edge.scale(-1)
-			this.blow.land(this.me, foe, {edge, part: 6, where: new Vec(foe.place.x, foe.place.y + 0.18, foe.place.z)})
+			if (foe.dead || !foe.firm || foe.immune > 0 || act.met.has(foe.slot)) return
+			if (foe.slipped && this.crosses(act, foe, foe.stood)) this.me.missed(foe)
+			else if (this.crosses(act, foe, foe.place)) this.runsInto(act, foe)
 		})
+	}
+
+	private crosses(act: Act, foe: Fighter, at: Vec) {
+		return (
+			atFront(act.def, act.t, {x: at.x - this.me.place.x, z: at.z - this.me.place.z}, this.me.yaw) &&
+			this.me.contact.clear(this.me.rig.belly.at, foe.rig.belly.at)
+		)
+	}
+
+	private runsInto(act: Act, foe: Fighter) {
+		if (foe.awayFrom(act.def) || foe.alt > 0.35) {
+			this.me.missed(foe)
+			return
+		}
+		const edge = new Vec(foe.place.x - this.me.place.x, 0, foe.place.z - this.me.place.z).unit()
+		if (act.name === 'close') edge.scale(-1)
+		this.blow.land(this.me, foe, {edge, part: 6, where: new Vec(foe.place.x, foe.place.y + 0.18, foe.place.z)})
 	}
 
 	// Nothing of a sword cuts in a sheet that falls.
@@ -165,7 +177,11 @@ export class Swing {
 	private fallsOn(act: Act, foe: Fighter) {
 		this.b.put(foe.place.x, foe.place.y + foe.alt, foe.place.z)
 		if (this.isUnder(foe, this.b)) {
-			if (foe.awayFrom(act.def) || !this.isInTheOpen(foe.place)) return
+			if (!this.isInTheOpen(foe.place)) return
+			if (foe.awayFrom(act.def)) {
+				this.me.missed(foe)
+				return
+			}
 			const where = new Vec(foe.place.x, foe.place.y + 1.4, foe.place.z)
 			const edge = this.me.local(new Vec(), 0, 0.3, this.me.tear.lies)
 			edge.y = -0.95
@@ -200,20 +216,25 @@ export class Swing {
 		return Array.some(this.me.contact.close, solid => this.cut.through(solid, from, to))
 	}
 
-	// A dash saved somebody if the real sweep would have landed on him first, in the dash or where he stood before it, with
-	// the other bodies and walls still in the way.
+	// A dash or a jump saved somebody if the real sweep would have landed on him first, in it or where he stood before it,
+	// with the other bodies and walls still in the way.
 	private dodges(act: Act, others: readonly Fighter[]) {
 		for (const foe of others) {
-			if (foe.dashes && foe.awayFrom(act.def)) this.dodge(act, others, foe)
-			if (foe.slipped) {
-				foe.dashed(this.shift)
-				this.dodge(act, others, foe)
-				this.shift.put(0, 0, 0)
-			}
+			if ((foe.dashes || foe.springs) && foe.awayFrom(act.def)) this.dodge(act, others, foe, NOWHERE)
+			if (foe.slipped) this.dodge(act, others, foe, foe.dashed(new Vec()))
 		}
 	}
 
-	private dodge(act: Act, others: readonly Fighter[], foe: Fighter) {
+	// A red blow that goes by under a jump, where he would stand, is over for him: it does not meet him as he lands.
+	private clears(act: Act, others: readonly Fighter[]) {
+		if (act.def.warn !== 'red') return
+		for (const foe of Array.filter(others, one => one.aloft)) {
+			this.dodge(act, others, foe, new Vec(0, -foe.alt, 0))
+		}
+	}
+
+	private dodge(act: Act, others: readonly Fighter[], foe: Fighter, shift: Vec) {
+		this.shift.set(shift)
 		this.probe = foe.slot
 		if (!this.me.evaded.has(foe.slot) && !act.met.has(foe.slot) && this.reaches(foe)) this.through(act, others)
 		this.probe = -1
@@ -241,7 +262,7 @@ export class Swing {
 		const x = this.me.place.x - other.place.x - at.x
 		const z = this.me.place.z - other.place.z - at.z
 		// The waterline is low even when the elbow clips a jumping heel.
-		if (this.me.act.name === 'sluice' && other.alt > 0.35) return false
+		if (this.me.act.name === 'sluice' && this.probe !== other.slot && other.alt > 0.35) return false
 		if (exactHypot(x, z) >= (this.me.carved || other.carved ? 5 : 4)) return false
 		// A fin between them still stops the shoulder, even if the paw has passed its far edge.
 		return !this.me.carved || this.me.contact.clear(this.me.rig.belly.at, other.rig.belly.at)
@@ -321,7 +342,7 @@ export class Swing {
 
 	private meet(foe: Fighter, share: number) {
 		Array.forEach(foe.rig.hurts, (part, index) => {
-			if (this.me.act.def.iron || !foe.tucks(index)) this.meetPart(foe, index, part, share)
+			if (this.me.act.def.iron || this.probe === foe.slot || !foe.tucks(index)) this.meetPart(foe, index, part, share)
 		})
 	}
 

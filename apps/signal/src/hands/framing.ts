@@ -13,6 +13,8 @@ export class Framing {
 	readonly at = new Vec()
 	private readonly direction = new Vec()
 	private readonly delta = new Vec()
+	// Metres from the eye to the middle of the picture, with nothing in the way.
+	arm = feel.camera.arm.length
 	aspect = 0
 	yaw = 0
 	pitch = 0

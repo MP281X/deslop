@@ -14,6 +14,8 @@ const TWICE = [0, 1] as const
 // How thick the edge and the hands are for what stands there.
 const THIN = 0.008
 const HANDS = 0.045
+// How far a blade in a face of earth is turned up at a time.
+const BURIED = 0.08
 const ROUNDS = Array.range(0, 13)
 
 function over(way: Vec, dt: number) {
@@ -788,8 +790,10 @@ export class Blade {
 		const tip = this.other.sum(this.held, this.line, this.size.to)
 		const skims = this.body.act.def.skim.high > 0
 		const y = tip.y - (skims ? this.body.ground.beneath(tip.x, tip.z) : this.body.ground.under(tip.x, tip.z))
-		if (y >= 0.035) return met.any
-		const need = (0.035 - y) / this.size.to
+		// In a face of earth it comes up beside him, out of there, unless a blow is on its way.
+		const buried = !this.body.act.on && !this.body.kind.foe && this.body.ground.buries(tip.x, tip.z, tip.y)
+		if (y >= 0.035 && !buried) return met.any
+		const need = buried ? BURIED : (0.035 - y) / this.size.to
 		this.across.cross(this.line, UP)
 		const length = larger(0.2, this.across.dot(this.across))
 		this.spin.add(this.across, (need / length / dt) * 0.5)
