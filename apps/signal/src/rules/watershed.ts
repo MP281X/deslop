@@ -303,7 +303,8 @@ function linkPass(map: Watershed, site: Site, other: Site) {
 }
 
 type Exit = {readonly gate: ReturnType<typeof gatesOf>[number]; readonly site: Site}
-// From a gate into the court of a site through the middle of its nearest side, unless a river stands too high on the way.
+// From a gate into the court of a site through the middle of its nearest side, unless a river stands too high on the way
+// or another road is in it.
 function approach(map: Watershed, way: Exit) {
 	const free = {x: way.gate.at.x + way.gate.out.x * 15, y: way.gate.at.y, z: way.gate.at.z + way.gate.out.z * 15}
 	const dx = free.x - way.site.x
@@ -325,8 +326,9 @@ function approach(map: Watershed, way: Exit) {
 	return Array.every(
 		legs,
 		leg =>
-			Math.abs(survey(leg.x, leg.z, map.seed).axis) > 9 ||
-			map.raw(Math.floor(leg.x / PITCH), Math.floor(leg.z / PITCH)).water < leg.y + 0.6
+			(Math.abs(survey(leg.x, leg.z, map.seed).axis) > 9 ||
+				map.raw(Math.floor(leg.x / PITCH), Math.floor(leg.z / PITCH)).water < leg.y + 0.6) &&
+			!map.isCrossed(leg)
 	)
 		? Option.some({gate: way.gate, legs, site: way.site})
 		: Option.none()
@@ -428,7 +430,16 @@ export class Watershed {
 			],
 			leg => Math.abs(leg.x + leg.dx * 0.5 - x) < 36 && Math.abs(leg.z + leg.dz * 0.5 - z) < 36
 		)
-	});
+	})
+	// Whether a way out of a town would run into a pass high above it or deep below.
+	isCrossed(leg: Leg) {
+		const at = {x: leg.x + leg.dx * 0.5, z: leg.z + leg.dz * 0.5}
+		const passes = Array.flatMap(squares(at, DISTRICT, DISTRICT), one => this.passes.of(one[0], one[1]))
+		return Array.some([0, 0.25, 0.5, 0.75], t => {
+			const road = roadProfile(passes, leg.x + leg.dx * t, leg.z + leg.dz * t)
+			return road.d < 25 && Math.abs(road.deck - leg.y - leg.dy * t) > 3
+		})
+	}
 	private *leaving(i: number, j: number) {
 		for (const work of this.exits.of(i, j)) yield* finish(work)
 	}

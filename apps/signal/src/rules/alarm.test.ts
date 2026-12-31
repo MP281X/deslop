@@ -6,7 +6,8 @@ import {HEARD} from './alarm.ts'
 import {Country} from './country.ts'
 import {exactHypot} from './exact.ts'
 import {Game} from './game.ts'
-import {forRange, smaller} from './math.ts'
+import {forRange, lerp, smaller} from './math.ts'
+import type {Flat} from './math.ts'
 import {FRIENDS, HZ, makeInputs} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
@@ -18,6 +19,10 @@ const ASKED = makeInputs()
 function meetLookout() {
 	const country = new Country(Function.constant(1))
 	const land = country.land(createTestLand())
+	// The ground so many fortieths of the way from one to the other.
+	function bed(from: Flat, to: Flat, k: number) {
+		return country.map.read(lerp(from.x, to.x, k / 40), lerp(from.z, to.z, k / 40), 'bed')
+	}
 	const [post, patrol] = pipe(
 		CELLS,
 		Array.map(cell => country.field(cell.i, cell.j).fight),
@@ -28,7 +33,15 @@ function meetLookout() {
 		Array.findFirst(fight =>
 			pipe(
 				country.patrols(fight.at, HEARD),
-				Array.findFirst(one => exactHypot(one.at.x - fight.at.x, one.at.z - fight.at.z) > 60),
+				Array.findFirst(
+					one =>
+						exactHypot(one.at.x - fight.at.x, one.at.z - fight.at.z) > 60 &&
+						// Nor may a wall stand between them.
+						Array.every(
+							Array.range(0, 39),
+							k => Math.abs(bed(fight.at, one.at, Number.increment(k)) - bed(fight.at, one.at, k)) < 1.5
+						)
+				),
 				Option.map(one => Tuple.make(fight, one))
 			)
 		),

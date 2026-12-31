@@ -3,7 +3,7 @@
 import {Number} from 'effect'
 
 import {clamp, ease, larger, lerp, smooth} from './math.ts'
-import {noise} from './survey.ts'
+import {jutAt, noise} from './survey.ts'
 import type {Soil} from './survey.ts'
 
 // Land rises this much between two falls, and the river this much at each.
@@ -46,7 +46,8 @@ export function shelfAt(
 	const far = smooth(spot.valley, 5, 13)
 	const ragged = far * (noise(spot.x, spot.z, 21, seed + 71) * 5.5 + noise(spot.x, spot.z, 7.3, seed + 72) * 2.2)
 	const step = stepAt(spot.continent, spot.valley, spot.grade)
-	const metres = step.metres + ragged
+	const jut = 2.2 * jutAt(spot.x, spot.z, seed)
+	const metres = step.metres + ragged + far * jut
 	// Half the wall stands back on a ledge where the bed between is soft.
 	const ledge = smooth(noise(spot.x, spot.z, 46, seed + 73), -0.1, 0.25) * far
 	const split = lerp(cliff(metres, HEAD), cliff(metres + 4.2, HEAD * 0.52) + cliff(metres - 4.2, HEAD * 0.48), ledge)
@@ -55,7 +56,7 @@ export function shelfAt(
 	const back = smooth(spot.valley, 17, 30)
 	const table = noise(spot.x, spot.z, 97, seed + 75) + noise(spot.x, spot.z, 24, seed + 76) * 0.13
 	const land =
-		back * (cliff((table - 0.12) * 62, 13) + cliff((table - 0.42) * 62, 16)) +
+		back * (cliff((table - 0.12) * 62 + jut, 13) + cliff((table - 0.42) * 62 + jut, 16)) +
 		step.below * HEAD +
 		split +
 		2.6 +

@@ -10,7 +10,7 @@ import {larger, lerp, smaller, smooth} from './math.ts'
 import type {Flat} from './math.ts'
 import {floorAt} from './rootvault.ts'
 import {shelfAt, spills, streamAt} from './splitwater.ts'
-import {noise, PITCH, STRETCH, survey} from './survey.ts'
+import {jutAt, noise, PITCH, STRETCH, survey} from './survey.ts'
 
 // The point of a valley's stream beside a place, and the way the stream runs there; none where a fall could not stand.
 function midstream(u: number, v: number, seed: number) {
@@ -164,7 +164,7 @@ export function sample(i: number, j: number, seed: number, round: Round) {
 	// interpolation stretches every flat cap back into a single smooth ramp.
 	const bedrock = (flank + p.a * 0.044 - p.b * 0.032 + knoll * 2) / 7.6
 	const fraction = bedrock - Math.floor(bedrock)
-	const step = smooth(fraction, 0.39, 0.61) - fraction
+	const step = smooth(fraction + 0.16 * jutAt(x, z, seed), 0.39, 0.61) - fraction
 	const apron = smooth(flank - stream, 2.4, 8.5)
 	const exposed =
 		(1 - climate.root) *

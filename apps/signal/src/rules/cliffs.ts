@@ -264,7 +264,8 @@ export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 				}
 			)
 		)
-		if (Predicate.isUndefined(found)) return
+		// Blocks work loose here and there. Everywhere else the bank itself shows its beds.
+		if (Predicate.isUndefined(found) || noise(found.x, found.z, 52, land.seed + 821) + 0.5 * (turn - 0.5) < 0) return
 		const face = found
 		const height = smaller(15, face.rise * 0.89 + 1.25)
 		const reach = smaller(face.room * 0.85, smaller(3.35, 1.8 + face.rise * 0.16))
@@ -291,7 +292,7 @@ export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 		// smooth shoulder. Keep the cap keyed into the same foundation.
 		const scale = Option.getOrUndefined(
 			Array.findFirst([1, 0.64, 0.4], size =>
-				layer('buttress', [foot, split], [(5 + turn) * size, reach * 0.72 * size], [0, 0])
+				layer('buttress', [foot, split], [(5 + turn) * size, reach * 0.72 * size], [-0.8, 0])
 			)
 		)
 		if (Predicate.isUndefined(scale)) return
@@ -299,14 +300,9 @@ export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 			'strata',
 			[foot + height * 0.23, split + 0.08],
 			[(3.6 + seed) * scale, reach * 0.64 * scale],
-			[0.82 * scale, (turn * 2.9 - 1.45) * scale]
+			[-0.1, (turn * 2.9 - 1.45) * scale]
 		)
-		layer(
-			'cantilever',
-			[split - 0.12, cap],
-			[(5 + seed) * scale, reach * scale],
-			[0.62 * scale, (seed - 0.5) * 1.3 * scale]
-		)
+		layer('cantilever', [split - 0.12, cap], [(5 + seed) * scale, reach * scale], [-0.35, (seed - 0.5) * 1.3 * scale])
 		const toe = new Vec(face.x, 0, face.z).add(face.out, 2.45 * smaller(1, face.room * 0.26))
 		const base = land.read(toe.x, toe.z, 'bed')
 		if (base > face.p.water + 0.4 && base < Number.decrement(split)) {
