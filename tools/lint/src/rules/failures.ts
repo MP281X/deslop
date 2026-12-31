@@ -1,4 +1,4 @@
-import {Array, Predicate} from 'effect'
+import {Array, Predicate, pipe} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
@@ -42,24 +42,25 @@ function eventsOf(context: Context, name: ESTree.Node) {
 	return loop?.type === 'ForOfStatement' ? Array.map(within(context, loop.right), textOf) : []
 }
 
-const CONDITIONAL = matches(/^Effect\.(?:when|unless)$|\.match(?:Effect)?$/u)
+const CONDITIONAL = matches(/^Effect\.(?:when|unless|if)$|^Match\.|\.match(?:Effect)?$/u)
+
+function returnsEarly(context: Context, part: ESTree.Node) {
+	return part.type === 'IfStatement' && Array.some(within(context, part), branch => branch.type === 'ReturnStatement')
+}
 
 // Only releases on the unconditional path count. A branch in a sibling (for example a log message) changes nothing.
 function releases(context: Context, node: ESTree.Node): boolean {
 	if (RELEASE(called(node))) return true
+	if (node.type === 'LogicalExpression') return releases(context, node.left)
 	if (node.type === 'IfStatement' || node.type === 'ConditionalExpression' || node.type === 'SwitchStatement') {
 		return false
 	}
-	// Early returns and the arms of a match release only on some failures.
-	if (
-		node.type === 'BlockStatement' &&
-		Array.some(
+	if (node.type === 'BlockStatement') {
+		return pipe(
 			node.body,
-			part =>
-				part.type === 'IfStatement' && Array.some(within(context, part), branch => branch.type === 'ReturnStatement')
+			Array.takeWhile(part => !returnsEarly(context, part)),
+			Array.some(part => releases(context, part))
 		)
-	) {
-		return false
 	}
 	if (CONDITIONAL(called(node)) || Array.some(pipeline(node), step => CONDITIONAL(called(step)))) return false
 	return Array.some(childNodes(context, node), child => releases(context, child))
@@ -73,7 +74,11 @@ export const cleanupOnExit = rule([
 		selector: 'CallExpression[callee.object.name="Effect"][callee.property.name="tapError"] > .arguments:last-child',
 		when: (handler, context) => {
 			const action = resolve(context, handler)
-			return releases(context, resolve(context, returned(action) ?? action))
+			const body = resolve(context, returned(action) ?? action)
+			return releases(
+				context,
+				body.type === 'CallExpression' ? (returned(resolve(context, body.callee)) ?? body) : body
+			)
 		}
 	}
 ])

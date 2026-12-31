@@ -31,3 +31,6 @@ export const revoked = work.pipe(Effect.tapError(error => Cache.invalidate(pages
 export const switched = work.pipe(Effect.tapError(error => {switch (error) { case 'Gone': return Cache.invalidate(pages, 'a'); default: return Effect.void }}))
 export const guarded = work.pipe(Effect.tapError(error => { if (error === 'Kept') return Effect.void; return Cache.invalidate(pages, 'a') }))
 export const matched = work.pipe(Effect.tapError(error => Option.match(Option.fromNullable(error), {onNone: () => Effect.void, onSome: () => Cache.invalidate(pages, 'a')})))
+export const called = work.pipe(Effect.tapError(() => close())) // reported
+export const chosen = work.pipe(Effect.tapError(error => Effect.if(error === 'Gone', {onTrue: () => Cache.invalidate(pages, 'a'), onFalse: () => Effect.void})))
+export const short = work.pipe(Effect.tapError(error => error && Cache.invalidate(pages, 'a')))

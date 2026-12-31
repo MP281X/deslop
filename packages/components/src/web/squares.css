@@ -45,6 +45,16 @@
 			--inset: 8px;
 
 			column-gap: 12px;
+
+			&:not([data-wide]) {
+				--head: 57px;
+
+				padding-top: 8px;
+				> .ui-mark {
+					align-self: start;
+					margin-top: -8px;
+				}
+			}
 		}
 		&[data-wide] {
 			grid-column: span 2;

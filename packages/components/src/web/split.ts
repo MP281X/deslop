@@ -1,11 +1,12 @@
 import './system.css'
 
-import {Effect, Option} from 'effect'
+import {Effect, Option, Predicate} from 'effect'
 
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
+import {focusStop} from './focus.ts'
 import {isCovered} from './layout.ts'
 import {LEAVE} from './menu.ts'
 import {ListPlace} from './place.ts'
@@ -46,8 +47,7 @@ const HoldOpened = Mount.make('DeslopHoldOpened', {}, (node: HTMLElement) => {
 				opened.querySelector<HTMLElement>(rowOf(node)) ??
 				document.querySelector<HTMLElement>(rowOf(opened)) ??
 				document.querySelector<HTMLElement>(rowOf(node))
-			row?.focus({preventScroll: true})
-			row?.scrollIntoView({block: 'nearest'})
+			if (Predicate.isNotNull(row)) focusStop(row)
 		})
 	})
 })

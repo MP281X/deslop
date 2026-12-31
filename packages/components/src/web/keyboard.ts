@@ -1,5 +1,6 @@
 import {Array, Effect, Layer, MutableRef, Number, Option, Order, Predicate, Record, String, pipe} from 'effect'
 
+import {focusStop} from './focus.ts'
 import {hasModifier, isCovered, isPlainClick, scrollerOf, tileToward} from './layout.ts'
 import {LEAVE, PRESSES, swallow} from './menu.ts'
 
@@ -44,18 +45,12 @@ function rowsOf(pane: HTMLElement) {
 }
 
 // Where the keyboard starts on the list: the open row, else the first.
-function homeRow(pane: HTMLElement) {
-	const rows = rowsOf(pane)
+function homeRow(rows: readonly HTMLElement[]) {
 	return pipe(
 		rows,
 		Array.findFirst(row => row.matches('[aria-current="true"]')),
 		Option.orElse(() => Array.head(rows))
 	)
-}
-
-function focusRow(row: HTMLElement) {
-	row.focus({preventScroll: true})
-	row.scrollIntoView({block: 'nearest'})
 }
 
 // An address as the page keeps it: its path and its search in any order.
@@ -101,7 +96,7 @@ function settleBack() {
 				const [place, edges] = [row.getBoundingClientRect(), scrollerOf(row).getBoundingClientRect()]
 				// Still in sight, even cut by an edge, it leaves the page where it stands.
 				if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
-				else focusRow(row)
+				else focusStop(row)
 			})
 		})
 	}
@@ -115,7 +110,7 @@ function stepRow(event: KeyboardEvent) {
 		pipe(
 			MutableRef.get(returning),
 			Option.flatMap(left => linkAt(left)),
-			Option.map(focusRow)
+			Option.map(focusStop)
 		)
 	}
 	return pipe(
@@ -126,7 +121,7 @@ function stepRow(event: KeyboardEvent) {
 				rows,
 				Array.findFirstIndex(row => row.contains(document.activeElement)),
 				Option.match({
-					onNone: () => Option.flatMap(step, () => homeRow(list)),
+					onNone: () => Option.flatMap(step, () => homeRow(rows)),
 					onSome: index =>
 						String.startsWith(event.key, 'Arrow') && rows[index]?.matches(BESIDE) === true
 							? Option.flatMap(tileToward(event.key, index, rows), at => Array.get(rows, at))
@@ -136,12 +131,12 @@ function stepRow(event: KeyboardEvent) {
 				})
 			)
 		}),
-		Option.map(focusRow)
+		Option.map(focusStop)
 	)
 }
 
 function firstRow() {
-	return Option.flatMap(first(document, LIST), homeRow)
+	return pipe(first(document, LIST), Option.map(rowsOf), Option.flatMap(homeRow))
 }
 
 // The list scrolls by pages, or whole, while nothing has the focus: a browser scrolls only what has it, which on a page just opened is nothing.
@@ -280,10 +275,10 @@ const KEYS: Readonly<Record<string, (event: KeyboardEvent) => Option.Option<void
 
 // What each key does in the search: ↓ goes to what it found, Enter opens the first of it, and Escape in an empty one goes back to where it came from; a browser clears one with text by itself.
 const FIELD_KEYS: typeof KEYS = {
-	ArrowDown: () => Option.map(firstRow(), focusRow),
+	ArrowDown: () => Option.map(firstRow(), focusStop),
 	Enter: () =>
 		Option.map(firstRow(), row => {
-			focusRow(row)
+			focusStop(row)
 			row.click()
 		}),
 	Escape: () =>
@@ -294,39 +289,60 @@ const FIELD_KEYS: typeof KEYS = {
 		)
 }
 
-// Only a second press in the same spot can be meant for a row that just gave way to another pane.
-const lastRow = MutableRef.make({at: -Infinity, side: '', x: 0, y: 0})
+const lastRow = MutableRef.make({at: -Infinity, blocked: false, href: '', side: '', width: 0, x: 0, y: 0})
 
-function secondPress(target: Element, event: PointerEvent) {
-	const side = target.closest('nav[aria-label], [data-opened]')?.tagName ?? ''
-	const last = MutableRef.getAndSet(lastRow, {at: event.timeStamp, side, x: event.clientX, y: event.clientY})
+function sameSpot(event: MouseEvent, point: {readonly x: number; readonly y: number}) {
+	return Math.hypot(event.clientX - point.x, event.clientY - point.y) < 12
+}
+
+function rowHref(event: MouseEvent) {
+	return event.target instanceof Element ? (event.target.closest<HTMLAnchorElement>(ROW)?.href ?? '') : ''
+}
+
+function outsideMenu(target: Element) {
+	const menus = elements(document, '[popover="auto"]:popover-open')
 	return (
+		Array.isReadonlyArrayNonEmpty(menus) &&
+		Array.every(
+			menus,
+			menu => !menu.contains(target) && Predicate.isNull(target.closest(`[popovertarget="${CSS.escape(menu.id)}"]`))
+		)
+	)
+}
+
+// A press outside an open menu only closes it. A double press must not go through to the other pane.
+function onAnyPress(event: PointerEvent) {
+	const target = event.target instanceof Element ? event.target : document.body
+	const side = target.closest('nav[aria-label], [data-opened]')?.tagName ?? ''
+	const last = MutableRef.get(lastRow)
+	const twice =
 		String.isNonEmpty(side) &&
 		String.isNonEmpty(last.side) &&
 		side !== last.side &&
 		event.timeStamp - last.at < 300 &&
-		Math.hypot(event.clientX - last.x, event.clientY - last.y) < 12
-	)
+		sameSpot(event, last)
+	MutableRef.set(lastRow, {
+		at: event.timeStamp,
+		blocked: event.button === 0 && (twice || outsideMenu(target)),
+		href: rowHref(event),
+		side,
+		width: innerWidth,
+		x: event.clientX,
+		y: event.clientY
+	})
 }
 
-// A press outside an open menu closes it and does nothing else; the button that opened it closes it by itself.
-function onAnyPress(event: PointerEvent) {
-	for (const type of PRESSES) removeEventListener(type, swallow, true)
-	const target = event.target instanceof Element ? event.target : document.body
-	if (event.button !== 0) return
-	const twice = secondPress(target, event)
-	const menus = elements(document, '[popover="auto"]:popover-open')
-	if (
-		!twice &&
-		(Array.isReadonlyArrayEmpty(menus) ||
-			Array.some(
-				menus,
-				menu => menu.contains(target) || Predicate.isNotNull(target.closest(`[popovertarget="${CSS.escape(menu.id)}"]`))
-			))
-	) {
+// A fold can move another row under a held finger. Touch browsers hit-test the synthetic click again, even with pointer capture.
+function finishPress(event: MouseEvent) {
+	const press = MutableRef.get(lastRow)
+	if (press.blocked) {
+		swallow(event)
 		return
 	}
-	for (const type of PRESSES) addEventListener(type, swallow, {capture: true, once: true})
+	if (event.detail === 0 || !isPlainClick(event) || press.width === innerWidth || String.isEmpty(press.href)) return
+	if (rowHref(event) === press.href) return
+	swallow(event)
+	if (event.type === 'click' && sameSpot(event, press)) Option.map(linkAt(new URL(press.href)), row => row.click())
 }
 
 // App keys come first: a key a screen already took, such as its own Escape, is not taken again.
@@ -358,6 +374,7 @@ export function layerKeyboard(root: HTMLElement) {
 				MutableRef.set(installed, false)
 			})
 			addEventListener('pointerdown', onAnyPress, {capture: true, signal})
+			for (const type of PRESSES) addEventListener(type, finishPress, {capture: true, signal})
 			addEventListener('keydown', onKeyDown, {signal})
 			root.addEventListener('focusin', onFocusIn, {signal})
 			root.addEventListener('mousedown', onClear, {signal})

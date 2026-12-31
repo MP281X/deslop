@@ -66,10 +66,13 @@ export function keepReading(
 		return place.at.getBoundingClientRect().top - (viewport === document ? 0 : node.getBoundingClientRect().top)
 	}
 	function remember() {
-		if (node.clientWidth !== place.width || Math.abs(node.scrollTop - place.left) < 1) return
+		if (node.clientWidth !== place.width) return
 		place.left = -1
 		place.at = node.scrollTop > 0 ? locate() : node
 		place.under = offset()
+	}
+	function scrolled() {
+		if (Math.abs(node.scrollTop - place.left) >= 1) remember()
 	}
 	remember()
 	const resize = new ResizeObserver(() => {
@@ -79,12 +82,12 @@ export function keepReading(
 		place.left = node.scrollTop
 	})
 	resize.observe(node)
-	viewport.addEventListener('scroll', remember, {passive: true})
+	viewport.addEventListener('scroll', scrolled, {passive: true})
 	return {
 		remember,
 		stop: () => {
 			resize.disconnect()
-			viewport.removeEventListener('scroll', remember)
+			viewport.removeEventListener('scroll', scrolled)
 		}
 	}
 }

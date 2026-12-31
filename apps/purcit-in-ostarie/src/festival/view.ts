@@ -56,10 +56,16 @@ const MENU = [
 	{art: '50% 0', name: 'Specialità norcine friulane e degustazioni'}
 ] as const
 
-// The AVIF exports for a landscape frame and each portrait crop, in pixels.
-const WIDE = {height: '360', large: '1200', shape: 'wide', width: '640'}
-const TALL = {height: '852', large: '860', shape: 'tall', width: '480'}
-const PORTRAIT = {height: '720', large: '960', shape: 'tall', width: '540'}
+// The three gallery widths follow the page breakpoints; the exports beside them are in pixels.
+function sizes(desktop: number, tablet: number, phone: number) {
+	return `(min-width: 80rem) ${desktop}rem, (min-width: 40rem) ${tablet}vw, ${phone}vw`
+}
+
+const DISH = {height: '360', large: '800', sizes: sizes(24, 31, 22), width: '360'}
+const LEAD = {large: '1200', shape: 'lead', sizes: sizes(40, 50, 100), width: '640'}
+const TALL = {height: '852', large: '860', shape: 'tall', sizes: sizes(20, 25, 50), width: '480'}
+const WIDE = {...LEAD, height: '360', shape: 'wide'}
+const PORTRAIT = {...TALL, height: '720', large: '960', width: '540'}
 
 // Past festival photos: each ships a phone and a large-screen AVIF, with focal points that keep faces and vehicles whole.
 const PHOTOS = [
@@ -68,9 +74,7 @@ const PHOTOS = [
 		file: 'taglio-nastro',
 		focus: '50% 24%',
 		height: '426',
-		large: '1200',
-		shape: 'lead',
-		width: '640'
+		...LEAD
 	},
 	{alt: 'Motocicletta d’epoca rossa e nera al raduno storico', file: 'moto-storica', focus: '50% 56%', ...TALL},
 	{alt: 'Due volontari sorridenti dietro il bancone della cucina', file: 'volontari-cucina', focus: '50% 26%', ...TALL},
@@ -95,9 +99,7 @@ const PHOTOS = [
 		file: 'amici-festa',
 		focus: '50% 34%',
 		height: '480',
-		large: '1200',
-		shape: 'lead',
-		width: '640'
+		...LEAD
 	}
 ] as const
 
@@ -289,19 +291,7 @@ export function FestivalPage(h: WebHost) {
 				.children(
 					h.h2.attr('id', 'menu-title').children('Menù'),
 					h.ul.children(
-						...Array.map(DISHES, dish =>
-							dishRow(
-								h,
-								dish.name,
-								picture(h, {
-									...dish,
-									height: '360',
-									large: '800',
-									sizes: '(min-width: 80rem) 24rem, (min-width: 40rem) 31vw, 22vw',
-									width: '360'
-								})
-							)
-						),
+						...Array.map(DISHES, dish => dishRow(h, dish.name, picture(h, {...dish, ...DISH}))),
 						...Array.map(MENU, dish =>
 							dishRow(
 								h,
@@ -335,21 +325,7 @@ export function FestivalPage(h: WebHost) {
 					h.h2.attr('id', 'foto-title').children('Foto'),
 					h.div
 						.class('wall')
-						.children(
-							...Array.map(PHOTOS, photo =>
-								h.figure
-									.class(`frame ${photo.shape}`)
-									.children(
-										picture(h, {
-											...photo,
-											sizes:
-												photo.shape === 'tall'
-													? '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw'
-													: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw'
-										})
-									)
-							)
-						)
+						.children(...Array.map(PHOTOS, photo => h.figure.class(`frame ${photo.shape}`).children(picture(h, photo))))
 				)
 		)
 	)

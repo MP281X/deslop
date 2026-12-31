@@ -54,9 +54,7 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 			return node
 		})
 		const seat = {opened: top === 0 ? undefined : node.querySelector(OPENED)}
-		const resized = new ResizeObserver(() => {
-			if (!node.checkVisibility()) return
-			if (opening.frame === 0 && opening.on) open(OPENING_FRAMES)
+		function showRow() {
 			// A direct address or newly opened box brings its row into sight.
 			const opened = node.querySelector(OPENED)
 			if (!node.checkVisibility({visibilityProperty: true})) return
@@ -64,13 +62,21 @@ export const ListPlace = Mount.makeStream('SplitListPlace', {args: {key: Schema.
 				opened?.scrollIntoView({block: 'nearest'})
 			}
 			seat.opened = opened
+		}
+		const resized = new ResizeObserver(() => {
+			if (!node.checkVisibility()) return
+			if (opening.frame === 0 && opening.on) open(OPENING_FRAMES)
+			showRow()
 		})
 		resized.observe(node)
 		// A live re-sort changes the leading row without scrolling. A covered list keeps its last visible row.
-		const rows = new MutationObserver(() => {
-			if (node.checkVisibility({visibilityProperty: true})) reading.remember()
+		const rows = new MutationObserver(changes => {
+			if (!Array.some(changes, change => change.target === node || change.type === 'attributes')) return
+			if (!node.checkVisibility({visibilityProperty: true})) return
+			showRow()
+			reading.remember()
 		})
-		rows.observe(node, {childList: true})
+		rows.observe(node, {attributeFilter: ['aria-current'], childList: true, subtree: true})
 		function scrolled() {
 			// Someone who scrolls first stays where they went.
 			if (opening.touched && node.scrollTop !== opening.left) opening.on = false
