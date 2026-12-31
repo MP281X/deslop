@@ -66,14 +66,13 @@ export class Environment {
 	}
 
 	step(
-		time: number,
 		focus: Focus,
 		standing: readonly Standing[],
 		events: readonly WireEvent[],
-		options: {readonly calm: boolean; readonly resumed: boolean; readonly wind?: number}
+		options: {readonly calm: boolean; readonly resumed: boolean; readonly time: number; readonly wind?: number}
 	) {
-		this.reset = options.resumed || time - this.time > 0.5 || Math.hypot(focus.x - this.x, focus.z - this.z) > 2
-		this.time = time
+		this.reset = options.resumed || options.time - this.time > 0.5 || Math.hypot(focus.x - this.x, focus.z - this.z) > 2
+		this.time = options.time
 		this.x = focus.x
 		this.z = focus.z
 		if (this.reset || options.calm !== this.calm) {
@@ -86,7 +85,7 @@ export class Environment {
 		}
 		if (this.calm) return
 		forRange(0, 64, i => {
-			const t = time + (i - 32) / RATE
+			const t = options.time + (i - 32) / RATE
 			const front = 0.5 + 0.5 * Math.sin(t * 2.37 + 0.87 * Math.sin(t * 1.31))
 			this.run.front[i] =
 				(options.wind ?? 1) * ((0.18 + 0.82 * gustAt(t)) * (0.12 + front * front) + 0.08 * Math.sin(t * 6.7))
@@ -108,13 +107,17 @@ export class Environment {
 			const tip: Standing['body']['blade']['tip'] = body.blade.tip
 			if (tip.y < body.land.water(tip.x, tip.z)) {
 				this.lastSweep.set(body, this.time)
-				this.plant(body, tip, this.time, 1.3 + body.fast, body.blade.tipSpeed)
+				this.plant(body, tip, {power: 1.3 + body.fast, time: this.time, velocity: body.blade.tipSpeed})
 				return
 			}
 		}
 		if (!body.act.def.dash || body.alt >= body.waterDepth) return
 		this.lastSweep.set(body, this.time)
-		this.plant(body, {x: body.place.x, y: body.place.y + body.alt, z: body.place.z}, this.time, 1.45, body.velocity)
+		this.plant(
+			body,
+			{x: body.place.x, y: body.place.y + body.alt, z: body.place.z},
+			{power: 1.45, time: this.time, velocity: body.velocity}
+		)
 	}
 
 	private cut(body: Standing['body'], event: WireEvent, time: number) {
@@ -126,7 +129,7 @@ export class Environment {
 		const y = low ? event.y : body.place.y + body.alt
 		if (y >= body.land.water(x, z)) return
 		this.lastSweep.set(body, time)
-		this.plant(body, {x, y, z}, time, event.n === 'heavy' ? 2.4 : 1.75, {x: event.dx, z: event.dz})
+		this.plant(body, {x, y, z}, {power: event.n === 'heavy' ? 2.4 : 1.75, time, velocity: {x: event.dx, z: event.dz}})
 	}
 
 	private contact(event: WireEvent, focus: Focus, standing: readonly Standing[]) {
@@ -150,7 +153,7 @@ export class Environment {
 						event.y < body.land.water(event.x, event.z)
 							? tread.splash(event.power, Math.hypot(body.velocity.x, body.velocity.z))
 							: clamp(event.power, tread.least, 1.8)
-					this.plant(body, event, time, power, body.velocity)
+					this.plant(body, event, {power, time, velocity: body.velocity})
 				}
 			})
 		)
@@ -159,17 +162,15 @@ export class Environment {
 	private plant(
 		body: Standing['body'],
 		at: {readonly x: number; readonly y: number; readonly z: number},
-		time: number,
-		power: number,
-		velocity: {readonly x: number; readonly z: number}
+		push: {readonly power: number; readonly time: number; readonly velocity: {readonly x: number; readonly z: number}}
 	) {
 		const water = body.land.water(at.x, at.z)
 		const depth = water - at.y
-		if (depth > 0) this.wet.set(body, time)
-		const wet = time - (this.wet.get(body) ?? -Infinity) < 2
-		const speed = Math.hypot(velocity.x, velocity.z)
-		const dx = speed > 0.3 ? velocity.x / speed : Math.sin(body.yaw)
-		const dz = speed > 0.3 ? velocity.z / speed : Math.cos(body.yaw)
+		if (depth > 0) this.wet.set(body, push.time)
+		const wet = push.time - (this.wet.get(body) ?? -Infinity) < 2
+		const speed = Math.hypot(push.velocity.x, push.velocity.z)
+		const dx = speed > 0.3 ? push.velocity.x / speed : Math.sin(body.yaw)
+		const dz = speed > 0.3 ? push.velocity.z / speed : Math.cos(body.yaw)
 		this.run.heels.copyWithin(STEP.words, 0)
 		this.run.surface.copyWithin(1, 0)
 		this.run.surface[0] = water
@@ -177,10 +178,10 @@ export class Environment {
 			at.x,
 			at.z,
 			at.y,
-			time,
+			push.time,
 			dx,
 			dz,
-			depth > 0 ? power * (0.72 + 0.65 * clamp(depth / 0.65)) : power,
+			depth > 0 ? push.power * (0.72 + 0.65 * clamp(depth / 0.65)) : push.power,
 			wet ? 1 : 0
 		])
 	}
