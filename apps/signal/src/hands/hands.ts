@@ -88,10 +88,10 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 				code: chalkCode,
 				corners: 4,
 				name: 'chalk',
+				onto: 'label',
 				parts: [4, 4],
 				room: 96,
 				shared: 4,
-				solid: false,
 				step: 'instance'
 			}),
 			cord: makeBrush({
@@ -99,10 +99,10 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 				code: ink + cordCode,
 				corners: 1,
 				name: 'cord',
+				onto: 'rope',
 				parts: [3, 1, 4],
 				room: 24_576,
 				shared: 16,
-				solid: true,
 				step: 'vertex'
 			}),
 			stroke: makeBrush({
@@ -110,10 +110,10 @@ export const makeBrushes = Effect.fn('Hands.makeBrushes')(function* (device: GPU
 				code: ink + strokeCode,
 				corners: 26,
 				name: 'stroke',
+				onto: 'label',
 				parts: [4, 4, 4, 4],
 				room: STROKE_ROOM,
 				shared: 4,
-				solid: false,
 				step: 'instance'
 			})
 		},

@@ -12,6 +12,7 @@ import {STAIN, VALUES, beat} from './values.ts'
 import common from '#render/common.wgsl?raw'
 import type {Engine} from '#render/engine.ts'
 import type {Terrain} from '#render/faces.ts'
+import {packed} from '#render/programs.ts'
 import {Shader} from '#render/shader.ts'
 import {forRange, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -148,19 +149,9 @@ export class Ground implements FightEffect {
 export const makeGround = Effect.fnUntraced(function* (engine: Engine, marks: Ground) {
 	const queue: GPUQueue = engine.device.queue
 	const layer = yield* makeLayer(engine, {
-		blend: {alpha: {dstFactor: 'one', srcFactor: 'zero'}, color: {dstFactor: 'src-alpha', srcFactor: 'one'}},
 		drawn: new Shader(engine.device, 'Street marks', common + ground),
-		fragment: 'pressed',
 		indices: marks.indices,
-		label: 'Street marks',
-		layout: {
-			arrayStride: 20,
-			attributes: [
-				{format: 'float32x3', offset: 0, shaderLocation: 0},
-				{format: 'float32x2', offset: 12, shaderLocation: 1}
-			]
-		},
-		vertex: 'decal',
+		program: {buffers: [packed([3, 2])], fragment: 'pressed', onto: 'pressed', vertex: 'decal'},
 		vertices: marks.press.vertices,
 		words: marks.words
 	})
