@@ -95,6 +95,15 @@ function shareTile(share: {readonly id: string}) {
 	return TileId.make(`share:${share.id}`)
 }
 
+// The note the open share has become, by the id it keeps.
+export function landed(model: Model) {
+	return pipe(
+		notesOf(model.notes),
+		Array.findFirst(note => Option.contains(model.route.search.tile, shareTile(note))),
+		Option.map(note => TileId.make(note.id))
+	)
+}
+
 // The tile an action is about.
 export function actedTile(action: Action) {
 	return Action.match(action, {

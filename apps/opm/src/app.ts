@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Equal, Function, HashMap, Option, Predicate, Record, Struct, pipe} from 'effect'
+import {Array, Equal, Function, Option, Predicate, Record, Struct, pipe} from 'effect'
 
 import {Command, Component, Router} from 'effect/ui'
 
@@ -172,14 +172,14 @@ const Screen = Component.define({
 			const moved = followed($.model, place.route)
 			if (Option.isSome(moved)) return $.evolve({...place, reader: moved})
 			if (Equal.equals(previous, target)) return $.evolve(place)
-			return $.set({
+			const model = opened({
 				...newRenderer(askAgain($.model, lost => Equal.equals(lost.chapter, target))),
 				...place,
-				manifests: HashMap.empty(),
 				reader: readerFor(place.route),
 				// The web measures each reader as it opens; the iPhone knows its screen's size at any time.
 				readerSize: $.model.native ? $.model.readerSize : ReaderSize.make({})
-			}).viewTransition([Predicate.isUndefined(previous) ? 'design-detail-in' : 'design-page'])
+			})
+			return $.set(model).viewTransition([Predicate.isUndefined(previous) ? 'design-detail-in' : 'design-page'])
 		},
 		Progress: ($, next) => rearranged($, $.set(opened({...$.model, progress: next.result}))),
 		ReaderLayout: ($, next) => {

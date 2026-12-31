@@ -234,8 +234,7 @@ function turnTo(model: Model, reading: NonNullable<ReturnType<typeof chapterView
 			})
 		})
 	)
-	// A chapter that leaves the strip again is asked for afresh, as its art or place may have changed since.
-	return opened(Option.isSome(left) ? {...turned, manifests: HashMap.empty()} : turned)
+	return opened(turned)
 }
 
 // The pager is told to come back to the turn shown, where a reflow or a stray rest moved it.

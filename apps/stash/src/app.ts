@@ -32,6 +32,7 @@ import {
 	kindOf,
 	kindSearch,
 	kindsOf,
+	landed,
 	nearOf,
 	noteOf,
 	shownOf,
@@ -52,6 +53,12 @@ function close($: Step) {
 
 function open($: Step, tile: TileId) {
 	return $.run(openItem($.model.route, isTileOpen, {tile: Option.some(tile)}))
+}
+
+// The open save under another address, in place of the one there.
+function renamed($: Step, tile: TileId) {
+	const route = WallRoute.Home({search: {...$.model.route.search, tile: Option.some(tile)}})
+	return $.evolve({last: Option.some(tile), route}).run(Command.asNoop(Router.replace(WallRoute, route)))
 }
 
 // The wall of another kind; the browser's Back goes to the one before. Under an open save it stays, so closing that goes back to it.
@@ -209,7 +216,10 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 		Act: ($, input) => act($, input.action),
 		Answered: ($, input) => {
 			const action = input.action
-			const next = changed($, answered($.model, input))
+			const next = changed(
+				$,
+				answered($.model, input, item => isAwaited($.model.notes, item))
+			)
 			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
 			if (isDelete(action)) return settleShares(next)
 			// A drop Stash already kept opens the save it found.
@@ -218,11 +228,14 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 				Option.filter(id => Action.isAnyOf(['Capture'])(action) && id !== action.id),
 				Option.match({
 					onNone: () => next,
-					onSome: id =>
-						open(
-							next.evolve({shown: Array.filter(next.model.shown, item => !Equal.equals(item.action, action))}),
-							TileId.make(id)
-						)
+					onSome: id => {
+						const step = next.evolve({
+							shown: Array.filter(next.model.shown, item => !Equal.equals(item.action, action))
+						})
+						return Option.contains($.model.route.search.tile, actedTile(action))
+							? renamed(step, TileId.make(id))
+							: open(step, TileId.make(id))
+					}
 				})
 			)
 		},
@@ -248,10 +261,12 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 						EVERYTHING.id
 					),
 		Notes: ($, input) => {
-			const next = changed($, {
+			const step = changed($, {
 				notes: input.result,
 				shown: caughtUp($.model, action => isAwaited(input.result, action))
 			})
+			// A share opened on its way is a note once Stash has it.
+			const next = Option.match(landed(step.model), {onNone: () => step, onSome: tile => renamed(step, tile)})
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
 			return AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
 				? settleShares(next.evolve({lost: []}))
@@ -262,7 +277,15 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 		Page: ($, input) =>
 			AsyncResult.isInitial(input.result) && Record.has($.model.pages, input.id)
 				? $
-				: $.evolve({pages: Record.set($.model.pages, input.id, input.result)}),
+				: $.evolve({
+						// Only what the viewer can turn to is held.
+						pages: pipe(
+							windowOf(shownOf($.model, $.props.now), $.model),
+							Array.flatMap(save => Option.toArray(noteOf(save))),
+							ids => Struct.pick($.model.pages, ids),
+							Record.set(input.id, input.result)
+						)
+					}),
 		PictureFailed: ($, input) => $.evolve({lost: Array.append($.model.lost, input.key)}),
 		Place: ($, place) => $.evolve({...place, last: Option.orElse(place.route.search.tile, () => $.model.last)}),
 		Refused: ($, input) => $.evolve({refused: Option.getOrElse(input.refused, () => $.model.refused)}),

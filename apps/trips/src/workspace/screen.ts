@@ -175,9 +175,14 @@ function changed($: Step, now: DateTime.Utc, model: Partial<Model>, options: {re
 	})
 }
 
+// Whether the server's own board has a ride, also one shown as deleted.
+function isListed(board: Model['board'], id: RideId) {
+	return Option.exists(AsyncResult.value(board), found => hasRide(found.rides, id))
+}
+
 // A board read, with the rides that came in and the ones deleted here that it no longer has. The ride that stands large is chosen anew where rides came or went, the first live answer replaced a saved copy, or the person is back.
 function withBoard($: Step, now: DateTime.Utc, board: Model['board']) {
-	const shown = caughtUp($.model, id => Option.exists(AsyncResult.value(board), found => hasRide(found.rides, id)))
+	const shown = caughtUp($.model, id => isListed(board, id))
 	const both = Option.all({after: idsOf({...$.model, board, shown}), before: idsOf($.model)})
 	const came = Array.flatMap(Option.toArray(both), rides => Array.difference(rides.after, rides.before))
 	const isSame =
@@ -245,7 +250,13 @@ function remove($: Step, now: DateTime.Utc, id: RideId) {
 export const update = {
 	Act: ($, message) => remove($, $.props.now, message.action),
 	// One that failed stands again, as any ride that comes.
-	Answered: ($, message) => changed($, $.props.now, answered($.model, message), {anew: Option.isSome(message.failure)}),
+	Answered: ($, message) =>
+		changed(
+			$,
+			$.props.now,
+			answered($.model, message, id => isListed($.model.board, id)),
+			{anew: Option.isSome(message.failure)}
+		),
 	ArrivedSeen: $ => $.evolve({arrived: []}),
 	Ask: ($, message) => $.evolve({asking: Option.some(message.action), failure: Option.none()}),
 	Back: $ => backTo($, listOf($.model, $.props.now)),
@@ -314,5 +325,5 @@ export const update = {
 	SavedDocuments: ($, message) =>
 		changed($, $.props.now, {savedDocuments: Option.some(HashSet.fromIterable(message.ids))}, {anew: false}),
 	Select: ($, message) => showTicket($, Option.some(message.id)),
-	WalletAnswered: ($, message) => $.evolve({failure: message.failure})
+	WalletAnswered: ($, message) => $.evolve({failure: Option.orElse(message.failure, () => $.model.failure)})
 } satisfies NonNullable<Parameters<typeof definition.make>[0]['update']>

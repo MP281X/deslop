@@ -21,9 +21,9 @@ import type {ChapterIdentity, CubariSeries, Series} from './contract.ts'
 
 const MANGA_RELEASE =
 	/<a\b(?=[^>]*\sdata-chapter-group=["']chapters["'])(?=[^>]*\shref=["'](?<link>(?:https:\/\/mangaberri\.com)?\/read\/one-punch-man\/\d+)["'])[^>]*>\s*<strong>\s*Chapter\s+(?<number>\d+(?:\.\d+)?)\s*<\/strong>\s*<span>[^<]*?·\s*(?<date>[A-Z][a-z]{2} \d{1,2}, \d{4})/gu
-// A card is its chapter's link and the first date after it, whatever words and tags the site puts around them.
+// A card is its chapter's link and the first date after it in the same article, whatever words and tags the site puts around them.
 const WEBCOMIC_RELEASE =
-	/<a\b[^>]*\shref=["'](?<link>\/read\/(?<number>\d+(?:\.\d+)?))["'][^>]*>(?:(?!<\/article>)[\s\S])*?<time\b[^>]*\sdate[Tt]ime=["'](?<date>[^"']+)["']/gu
+	/<a\b[^>]*\shref=["'](?<link>\/read\/(?<number>\d+(?:\.\d+)?))["'][^>]*>(?:(?!<\/?article\b)[\s\S])*?<time\b[^>]*\sdate[Tt]ime=["'](?<date>[^"']+)["']/gu
 
 const MANGA_PAGE = /<img\b[^>]*\sdata-page-image(?=[\s=/>])[^>]*>/gu
 const WEBCOMIC_CHUNK =

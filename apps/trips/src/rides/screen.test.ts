@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Cause, DateTime, Option, Schema, Struct} from 'effect'
+import {Array, Cause, DateTime, Function, Option, Schema, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
@@ -90,6 +90,10 @@ it('leaves out a ride deleted here and its tickets at once, and shows it again w
 	const left = Option.getOrThrow(boardOf(asked))
 	assert.deepStrictEqual(Array.map(left.rides, Struct.get('id')), [stays])
 	assert.deepStrictEqual(Array.map(left.documents, Struct.get('rideId')), [stays])
-	const refused = answered(asked, {action: gone, failure: Option.some(Failure.make({cause: 'No.'}))})
+	const refused = answered(
+		asked,
+		{action: gone, failure: Option.some(Failure.make({cause: 'No.'}))},
+		Function.constTrue
+	)
 	assert.strictEqual(Option.getOrThrow(boardOf({...asked, ...refused})), board)
 })

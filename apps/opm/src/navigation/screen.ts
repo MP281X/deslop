@@ -168,9 +168,8 @@ export function chapterParts(p: Parts, model: Model, now: DateTimeUtcFromFiniteM
 		renderer: model.renderer,
 		// The server keeps answering for a number it has no pages for, so one that arrives opens by itself.
 		routeMissing:
-			PaneRead.is('Ready')(shelf.read) &&
-			(OpmRoute.isAnyOf(['NotFound'])(model.route) ||
-				(Option.exists(model.reader, state => Option.isNone(state.page)) && Array.some(manifest, isMissing))),
+			(PaneRead.is('Ready')(shelf.read) && OpmRoute.isAnyOf(['NotFound'])(model.route)) ||
+			(Option.exists(model.reader, state => Option.isNone(state.page)) && Array.some(manifest, isMissing)),
 		// What a list row answers to.
 		row: rowPartsOf(p, model.library),
 		searchInput: hear(p, (query: string) => Option.some(Message.Search({query}))),

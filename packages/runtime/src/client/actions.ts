@@ -30,8 +30,8 @@ export function actionFields<A>(action: Schema.Codec<A, unknown>) {
 		// Waits for its question to be answered.
 		asking: Schema.Option(action),
 		failure: Schema.Option(Failure),
-		// Shown as done: under way, or answered but not in what the server last said.
-		shown: Schema.Array(Schema.Struct({action, answered: Schema.Boolean})),
+		// Shown as done: under way, or answered but not in what the server last said. `heard` is whether the server spoke since it was asked.
+		shown: Schema.Array(Schema.Struct({action, answered: Schema.Boolean, heard: Schema.Boolean})),
 		writes: Writes
 	}
 }
@@ -39,7 +39,7 @@ export function actionFields<A>(action: Schema.Codec<A, unknown>) {
 export type Actions<A> = {
 	readonly asking: Option.Option<A>
 	readonly failure: Option.Option<Failure>
-	readonly shown: readonly {readonly action: A; readonly answered: boolean}[]
+	readonly shown: readonly {readonly action: A; readonly answered: boolean; readonly heard: boolean}[]
 	readonly writes: Writes
 }
 
@@ -66,18 +66,22 @@ export function begun<A>(model: Actions<A>, action: A) {
 	return {
 		asking: Option.none<A>(),
 		failure: Option.none<Failure>(),
-		shown: Array.append(model.shown, {action, answered: false})
+		shown: Array.append(model.shown, {action, answered: false, heard: false})
 	}
 }
 
-// One that failed is no longer shown as done, so what it changed stands again beside the reason.
-export function answered<A>(model: Actions<A>, answer: {readonly action: A; readonly failure: Option.Option<Failure>}) {
+// One that failed is no longer shown as done, so what it changed stands again beside the reason. Neither is one the server spoke of before it answered, unless `awaited` still misses it there.
+export function answered<A>(
+	model: Actions<A>,
+	answer: {readonly action: A; readonly failure: Option.Option<Failure>},
+	awaited: (action: NoInfer<A>) => boolean
+) {
 	const failed = Option.isSome(answer.failure)
 	return {
 		failure: Option.orElse(answer.failure, () => model.failure),
 		shown: Array.flatMap(model.shown, item => {
 			if (!Equal.equals(item.action, answer.action)) return [item]
-			return failed ? [] : [{...item, answered: true}]
+			return failed || (item.heard && !awaited(item.action)) ? [] : [{...item, answered: true}]
 		}),
 		writes: Writes.make({
 			count: Number.increment(model.writes.count),
@@ -88,7 +92,7 @@ export function answered<A>(model: Actions<A>, answer: {readonly action: A; read
 
 // Once the server speaks again, an answered action is in what it says, unless `awaited` still misses it there.
 export function caughtUp<A>(model: Pick<Actions<A>, 'shown'>, awaited: (action: A) => boolean) {
-	return Array.filter(model.shown, item => !item.answered || awaited(item.action))
+	return Array.flatMap(model.shown, item => (item.answered && !awaited(item.action) ? [] : [{...item, heard: true}]))
 }
 
 export function isShownDone<A>(model: Pick<Actions<A>, 'shown'>, is: (action: A) => boolean) {
