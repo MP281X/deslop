@@ -9,7 +9,7 @@ import {Errand, finish} from './errand.ts'
 import {exactHypot} from './exact.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from './math.ts'
-import type {Spot} from './math.ts'
+import type {Flat, Spot} from './math.ts'
 import {fallsAt, sample} from './relief.ts'
 import type {SettlementName} from './settlements.ts'
 import {Shelf, squares} from './shelf.ts'
@@ -344,51 +344,8 @@ function* opened(map: Watershed, ways: readonly Exit[]) {
 	return Option.none()
 }
 
-// The ways out of one settlement: from the ends of its lowest streets to the nearest sites on the roads.
 const byCost = Order.mapInput(Number.Order, (one: {readonly cost: number}) => one.cost)
 type Home = {readonly i: number; readonly j: number; readonly town: Town}
-function* leave(map: Watershed, home: Home, wards: Town['places'][number]) {
-	for (const k of Array.range(0, 15)) {
-		map.districts.of(4 * home.i + (k % 4), 4 * home.j + Math.floor(k / 4))
-		yield
-	}
-	const ways = pipe(
-		Array.range(0, 15),
-		Array.map(k => map.districts.of(4 * home.i + (k % 4), 4 * home.j + Math.floor(k / 4))),
-		Array.filter(Predicate.isNotUndefined),
-		sites =>
-			Array.cartesianWith(gatesOf(home.town, wards), sites, (gate, site) => {
-				const dx = site.x - gate.at.x
-				const dz = site.z - gate.at.z
-				const run = exactHypot(dx, dz)
-				const ahead = (dx * gate.out.x + dz * gate.out.z) / run
-				const climb = Math.abs(site.y - gate.at.y)
-				return {
-					cost: ahead > -0.2 && climb < run * 0.22 && run < 230 ? run * (1.3 - 0.3 * ahead) + climb * 1.5 : Infinity,
-					gate,
-					site
-				}
-			}),
-		Array.filter(way => way.cost < Infinity),
-		Array.sort(byCost)
-	)
-	const first = yield* opened(map, ways)
-	return pipe(
-		[
-			first,
-			yield* opened(
-				map,
-				Array.filter(
-					ways,
-					way => wards.length > 2 && Option.exists(first, one => way.gate !== one.gate && way.site !== one.site)
-				)
-			)
-		],
-		Array.getSomes,
-		Array.flatMap(Struct.get('legs'))
-	)
-}
-
 // Metres to the nearest border of a district in one direction.
 function inset(value: number) {
 	const within = value - Math.floor(value / DISTRICT) * DISTRICT
@@ -414,7 +371,7 @@ export class Watershed {
 			pipe(
 				Option.fromUndefinedOr(this.townAt((i + 0.5) * REALM, (j + 0.5) * REALM)),
 				Option.toArray,
-				Array.flatMap(town => Array.map(town.places, wards => new Errand(leave(this, {i, j, town}, wards))))
+				Array.flatMap(town => Array.map(town.places, wards => new Errand(this.leave({i, j, town}, wards))))
 			),
 		128
 	)
@@ -443,21 +400,72 @@ export class Watershed {
 	private *leaving(i: number, j: number) {
 		for (const work of this.exits.of(i, j)) yield* finish(work)
 	}
-	// The roads of a field a piece at a time: the realms they may wind through, the courts they join, then each of them.
-	*lay(i: number, j: number) {
-		if (this.roads.has(i, j)) return
-		const at = {x: i * FIELD + 20, z: j * FIELD + 20}
-		for (const one of squares(at, REALM / 2, REALM)) {
+	// The ways out of one settlement: from the ends of its lowest streets to the nearest sites on the roads.
+	private *leave(home: Home, wards: Town['places'][number]) {
+		// None of its ways may run into a pass.
+		yield* this.join({x: (home.i + 0.5) * REALM, z: (home.j + 0.5) * REALM}, 2.9 * DISTRICT)
+		const ways = pipe(
+			Array.range(0, 15),
+			Array.map(k => this.districts.of(4 * home.i + (k % 4), 4 * home.j + Math.floor(k / 4))),
+			Array.filter(Predicate.isNotUndefined),
+			sites =>
+				Array.cartesianWith(gatesOf(home.town, wards), sites, (gate, site) => {
+					const dx = site.x - gate.at.x
+					const dz = site.z - gate.at.z
+					const run = exactHypot(dx, dz)
+					const ahead = (dx * gate.out.x + dz * gate.out.z) / run
+					const climb = Math.abs(site.y - gate.at.y)
+					return {
+						cost: ahead > -0.2 && climb < run * 0.22 && run < 230 ? run * (1.3 - 0.3 * ahead) + climb * 1.5 : Infinity,
+						gate,
+						site
+					}
+				}),
+			Array.filter(way => way.cost < Infinity),
+			Array.sort(byCost)
+		)
+		const first = yield* opened(this, ways)
+		return pipe(
+			[
+				first,
+				yield* opened(
+					this,
+					Array.filter(
+						ways,
+						way => wards.length > 2 && Option.exists(first, one => way.gate !== one.gate && way.site !== one.site)
+					)
+				)
+			],
+			Array.getSomes,
+			Array.flatMap(Struct.get('legs'))
+		)
+	}
+	// The passes within `r` metres a piece at a time: the realms they may wind through, the courts they join, then each.
+	*join(at: Flat, r: number) {
+		for (const one of squares(at, r + DISTRICT, REALM)) {
 			yield* finish(this.realm((one[0] + 0.5) * REALM, (one[1] + 0.5) * REALM))
 		}
-		for (const one of squares(at, 2 * DISTRICT, DISTRICT)) {
-			this.districts.of(one[0], one[1])
-			yield
-		}
-		for (const one of squares(at, DISTRICT, DISTRICT)) {
+		for (const one of squares(at, r + DISTRICT, DISTRICT)) yield* this.seek(one[0], one[1])
+		for (const one of squares(at, r, DISTRICT)) {
 			this.passes.of(one[0], one[1])
 			yield
 		}
+	}
+	// The first look at a corner of slate wears its gullies out, so no two corners in one piece.
+	private *seek(i: number, j: number) {
+		if (this.districts.has(i, j)) return
+		for (const k of Array.range(0, 15)) {
+			this.raw(((i * 4 + (k % 4)) * FIELD + 20) / PITCH, ((j * 4 + Math.floor(k / 4)) * FIELD + 20) / PITCH)
+			yield
+		}
+		this.districts.of(i, j)
+		yield
+	}
+	// The roads of a field a piece at a time.
+	*lay(i: number, j: number) {
+		if (this.roads.has(i, j)) return
+		const at = {x: i * FIELD + 20, z: j * FIELD + 20}
+		yield* this.join(at, DISTRICT)
 		for (const one of squares(at, FIELD, REALM)) yield* this.leaving(one[0], one[1])
 		this.roads.of(i, j)
 	}
