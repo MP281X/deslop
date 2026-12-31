@@ -280,12 +280,14 @@ export class Hook {
 		this.out = false
 		this.pulls = this.comes(who)
 		this.vault = who < RINGS && Option.exists(this.other(who), one => one.kind.build === SENTINEL)
-		if (this.vault) this.set(this.passage, this.goal)
 		this.hold(who)
 		this.fighter.ready = false
 		const from = this.here()
 		this.fighter.tell('hook', from.put(from.x, from.y + 1.4, from.z), 1)
 		if (!this.pulls) {
+			// A ring does not move, nor does a planted shoulder: the way that was free as he threw is still free when the
+			// hook bites.
+			if (who >= RINGS || this.vault) this.sets(from, this.passage.bend, this.goal)
 			this.fighter.start('haul')
 			if (this.fighter.alt > 0) this.lift()
 		} else if (this.fighter.alt <= 0) {
@@ -385,7 +387,7 @@ export class Hook {
 		this.out = true
 		this.speed = 0
 		this.at.set(by.rig.arms[0].hand.at)
-		this.set(passage, to)
+		this.sets(passage.from, passage.bend, to)
 		this.fighter.airdash = false
 		this.limp = this.fighter.dead || this.fighter.act.def.lying
 		if (this.limp) {
@@ -397,9 +399,9 @@ export class Hook {
 		this.fighter.alt = larger(this.fighter.alt, 0.001)
 	}
 
-	private set(passage: Passage, to: Vec) {
-		this.course.from.set(passage.from)
-		this.course.bend.set(passage.bend)
+	private sets(from: Vec, bend: Vec, to: Vec) {
+		this.course.from.set(from)
+		this.course.bend.set(bend)
 		this.course.to.set(to)
 		this.course.measure()
 	}
@@ -502,14 +504,15 @@ export class Hook {
 
 	// Off the ground, if the way that was shown is still free.
 	private lift() {
-		if (!this.vault && !this.reaches(this.who, ROPE.slack)) {
+		if (!this.fixed && !this.reaches(this.who, ROPE.slack)) {
 			this.slip()
 			if (this.fighter.alt > 0) this.fighter.start('leap', {t: 0.3})
 			else this.fighter.stop()
 			return
 		}
 		this.out = true
-		if (!this.vault) this.set(this.passage, this.goal)
+		if (this.fixed) this.sets(this.here(), this.course.bend, this.course.to)
+		else this.sets(this.passage.from, this.passage.bend, this.goal)
 		const way = this.spot.difference(this.course.bend, this.course.from).unit()
 		const v: Vec = this.fighter.velocity
 		this.speed = clamp(v.x * way.x + this.fighter.vy * way.y + v.z * way.z, 0, this.zip(this.course.all))
@@ -561,6 +564,8 @@ export class Hook {
 
 	// Follow the rope out over the lip, with at most the same redirect as a running jump.
 	private flow(options: {readonly launch: boolean}) {
+		// Let go early he has not been there.
+		if (this.left <= 0) this.fighter.ground.reach(this.course.to)
 		const hook: Handling['hook'] = this.fighter.feel.hook
 		const jump: Handling['jump'] = this.fighter.feel.jump
 		const run: Handling['run'] = this.fighter.feel.run
@@ -577,13 +582,12 @@ export class Hook {
 		v.z = exactCos(heading) * carry
 	}
 
-	private carry(options: {readonly launch: boolean}) {
-		const fighter: Fighter = this.fighter
-		const hook: Handling['hook'] = fighter.feel.hook
-		if (this.vault) fighter.velocity.put(0, 0, 0)
+	private slows(options: {readonly launch: boolean}) {
+		const last: number = this.fighter.feel.hook.last
+		if (this.vault) this.fighter.velocity.put(0, 0, 0)
 		else if (this.fixed) this.flow(options)
-		else if (Option.isSome(this.hauled)) fighter.velocity.put(0, 0, 0)
-		else fighter.velocity.scale(hook.last / larger(hook.last, this.flat))
+		else if (Option.isSome(this.hauled)) this.fighter.velocity.put(0, 0, 0)
+		else this.fighter.velocity.scale(last / larger(last, this.flat))
 	}
 
 	private arrive() {
@@ -591,9 +595,10 @@ export class Hook {
 		const hook: Handling['hook'] = fighter.feel.hook
 		const launch = this.fixed && (this.coastTime > 0 || fighter.alt > 0.4)
 		const opens = this.by >= 0 && fighter.kind.foe
-		this.carry({launch})
+		this.slows({launch})
 		fighter.gain.put(0, 0, 0)
 		fighter.contact.trust(fighter.place)
+		fighter.kicked.put(0, 0, 0)
 		// Leave haul before releasing the rope, or the leap would be refused as a pending throw.
 		if (launch) {
 			fighter.leave(this.vault ? 1.4 : fighter.feel.jump.rise * hook.vault, 0.05)

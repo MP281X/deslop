@@ -85,7 +85,8 @@ fn highPoint(i:Plot,isWater:bool)->CountryVertex{
 
 fn shadowAt(w:vec3f,n:vec3f)->f32{
  if(distance(w,frame.eye)>52.){return 0.;}
- return 1.-sunlight(w,n);
+ // A wall the light only grazes lies in its own shade, instead of in rows of teeth where the shadow map gives out.
+ return 1.-sunlight(w,n)*select(1.,smoothstep(.01,.13,dot(n,frame.sun)),abs(n.y)<.4);
 }
 fn daylightAt(w:vec3f,n:vec3f)->f32{
  return 1.-max(saturate(.49-dot(n,frame.sun)*.72),shadowAt(w,n)*.72);
@@ -111,8 +112,8 @@ fn hewn(w:vec3f,n:vec3f,m:f32,shade:f32,width:f32)->Sheet{
   let dx=length(fwidth(p));
   if(dx<.16){
    let b=abs(fract(seam.x+.31*smoothN(p*.74)+.056*sin(bed*4.))-.5);
-   let groove=(1.-smoothstep(.0,.015+dx*1.42,a))*smoothstep(.38,.72,paperNoise(p*vec2f(1.7,4.)));
-   let split=(1.-smoothstep(.0,.006+dx*.53,b))*smoothstep(.37,.63,smoothN(p*1.73));
+   let groove=(1.-smoothstep(.007,.017+dx*1.42,a))*smoothstep(.38,.62,paperNoise(p*vec2f(.7,2.3)));
+   let split=(1.-smoothstep(.002,.006+dx*.53,b))*smoothstep(.37,.63,smoothN(p*1.73));
    let chip=mix(.13+.45*smoothstep(.35,.76,smoothN(.57*p)),.82,rock);
    detail=max(detail,max(groove,split)*chip*(1.-smoothstep(.036,.16,dx)));
   }
@@ -230,7 +231,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  let torn=.1*(mass.a-.5)+.05*(paperNoise(w.xz*1.3+w.y)-.5);
  let snow=climate*smoothstep(.705,.735,select(n.y,face.y,family==0.||ground)+torn);
  let blown=select(vec2f(0.),drifts(w.xz,d)*snow*smoothstep(.8,.93,face.y),snow>.05&&d<240.);
- let detail=max(max(ink,.8*plate.y)*(1.-.84*snow),.7*blown.y);
+ let detail=max(max(ink,.8*plate.y)*(1.-snow),.7*blown.y);
  let dark=smoothstep(.28,.81,shade);
  var dye=mix(vec3f(.83,.757,.625),vec3f(.35,.44,.555),dark);
  if(slate){
@@ -370,11 +371,12 @@ fn cataract(w:vec3f,depth:f32,froth:f32,time:f32)->Sheet{
     let r=length(delta);
     let push=run.heels[k].push;
     let facing=dot(delta,push.xy)/max(r,.001);
-    let front=r-.09-age*(.93+.32*push.z+.28*facing)+ripple.g*.072+(broken.g-.5)*.043;
+    let bent=noise4(delta/max(r,.001)*1.9+heel.xy*3.1);
+    let front=r-.09-age*(.93+.32*push.z+.28*facing)*(.62+.76*bent.r)+ripple.g*.11+(broken.g-.5)*.07;
     let ring=1.-smoothstep(.016,.061,abs(front));
     let ring2=(1.-smoothstep(.006,.036,abs(r-.04-age*.62+ripple.r*.06)))*.55;
     let fade=(1.-smoothstep(.15,1.3,age))*saturate(.64+.46*run.heels[k].push.z);
-    let brokenArc=.42+.58*smoothstep(.04,.59,broken.b+.28*ripple.r);
+    let brokenArc=smoothstep(.36,.6,.7*bent.g+.3*broken.b+.28*ripple.r);
     let splash=(1.-smoothstep(.03,.31,age))*(1.-smoothstep(.06,.32,r))*broken.g;
     wake=max(wake,max(max(ring,ring2)*brokenArc,splash)*fade);
     wakeEdge=max(wakeEdge,(1.-smoothstep(.003,.019,abs(front+.048)))*brokenArc*fade);
@@ -383,7 +385,8 @@ fn cataract(w:vec3f,depth:f32,froth:f32,time:f32)->Sheet{
  }
  let wet=smoothstep(0.,.16,depth*(.72+.65*pool.g));
  froth=max(max(froth,glint*.81),max(shore,wake))*smoothstep(.0,.034,depth);
- let ink=max(curl*.42*wet,max(shore*.19,wakeEdge*.72))*(1.-wake);
+ // On paper what he stirs up is drawn itself, not only its edge.
+ let ink=select(max(curl*.42*wet,max(shore*.19,wakeEdge*.72))*(1.-wake),max(wake,wakeEdge),frame.style==0.);
  let n=mix(normalize(i.n),vec3f(0.,.6,0.),wet);
  return dyed(sketch(w,n,froth,RIVER,ink,.06),vec4f(wet,smoothstep(.06,1.08,depth),pool.r,1.-daylightAt(w,n)));
 }
@@ -462,12 +465,21 @@ fn propNormal(v:Vertex,inst:PropInst)->vec3f{
  return normalize(vec3f(c*n.x-sn*n.z,n.y,sn*n.x+c*n.z));
 }
 
+// Leaves right before the lens bend out of the line from it to him. Their shadows stay.
+fn parted(w:vec3f)->vec3f{
+ let d=frame.hero+vec3f(0.,1.05,0.)-frame.eye;let far=max(length(d),.1);
+ let t=dot(w-frame.eye,d)/far;let off=w-frame.eye-d*t/far;let l=length(off);
+ if(l>=1.45 || t>far || t<-2.){return w;}
+ return w+off*((1.45-l)/max(l,.05))*.9*(1.-smoothstep(.45*far,.9*far,t))*smoothstep(-2.,-.6,t);
+}
+
 @vertex fn propDepth(v:Vertex,inst:PropInst)->@invariant @builtin(position) vec4f{
  return frame.viewProj*vec4f(propTransform(v,inst,false),1.);
 }
 
 fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
- let w=propTransform(v,inst,isLeaf);
+ var w=propTransform(v,inst,isLeaf);
+ if(isLeaf){w=parted(w);}
  return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,kind,vec2f(inst.scaleSeed.w,f32(v.p.w)));
 }
 
@@ -507,7 +519,15 @@ fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
 // travelling leaves, cloth, heroes or water can ever catch the reclaim fire.
 // What the kit's masks ask for that is no plain material.
 const SHINGLE=20.;const PLASTER=21.;const WINDOW=22.;const BRAZIER=23.;const RUNE=24.;const FIRE=25.;const CORE=26.;const FLAGS=27.;
+fn isWood(kind:f32)->bool{return kind>=OAK&&kind<=BIRCH;}
+// Wood between the lens and the fight is torn open along the strokes of a dry brush.
+fn opens(w:vec3f)->bool{
+ let way=max(between(w),1.-smoothstep(.5,1.3,distance(w,frame.eye)));
+ let q=vec2f(w.x+.51*w.z,w.y-.36*w.x-.63*w.z);
+ return way>.01&&.7*noise4(q*vec2f(2.1,5.3)).r+.3*noise4(q*11.).g<1.25*way-.12;
+}
 @fragment fn propPaint(i:PropVertex)->Sheet{
+ if(isWood(i.kind)&&opens(i.w)){discard;}
  var sheet=propSurface(i);
  let tag=round(i.extra.y);
  if(i.kind>=ARCADE&&i.kind<=VIGIL&&(tag<=MOSSY||tag==RUNE)){
@@ -693,7 +713,7 @@ fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
  let pressure=leaf.g+.73*sprays.r+.39*sprays.b+.49*dab.a;
  let edge=abs(dot(n,normalize(frame.eye-w)));
  let range=distance(w,frame.eye);
- if(range<.64||pressure+.92*edge<1.465){discard;}
+ if(range<.9||pressure+.92*edge<1.465+1.9*between(w)){discard;}
  let plane=normalize(mix(n,face,.24));
  let marks=floor(5.*(leaf.r+.69*sprays.g-.38*dab.a))/5.-.54;
  let shade=saturate(.21+.71*(1.-daylightAt(w,plane))+.74*marks-.14*plane.y);
@@ -953,16 +973,17 @@ fn hash22(p:vec2f)->vec2f{
  let time=frame.time*frame.guide.w;
  let pulse=fract(.21*time+.46);
  let phase=select(.47,pulse,frame.guide.w>.5);
+ // The strands set out ahead of him: none crosses him or comes from where he stands.
  let front=phase*1.52-.26;
  let t=clamp(front+select((u-.5)*.49-lane*.09,(u-.5)*.021+.29*sin(lane*13.),leaf),0.,1.);
- let dist=t*frame.guide.z;
+ let dist=select(3.4+t*(frame.guide.z-3.4),t*frame.guide.z,leaf);
  let dir=frame.guide.xy;
  let side=vec2f(-dir.y,dir.x);
  let tilt=lane*5.2+time*3.;
  let turn=t*6.1+lane*.64-time*1.24;
  let curve=sin(turn)*(.37+t*.72)+select(.84+.35*lane,1.21*sin(lane*3.94),leaf);
  let edge=sin(3.14159*u)*corner.y*smoothstep(0.,.09,t)*(1.-smoothstep(.85,1.,t));
- let width=edge*select(.019+.008*sin(u*15.+lane),.071,leaf);
+ let width=edge*select((.013+.009*sin(u*15.+lane))*smoothstep(.3,.52,noise4(vec2f(u*23.+lane*7.,time*.05)).r),.071,leaf);
  let p=frame.hero.xz+dist*dir+side*(curve+width*sin(tilt));
  let level=dist/4.25;
  let k=min(3u,u32(level));

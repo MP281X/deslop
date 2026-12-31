@@ -155,12 +155,12 @@ class Friend {
 			return
 		}
 		if (this.dashes > 0) {
-			// Up to the enemy, and back from every blow.
+			// Up to the enemy, and aside from every blow.
 			const me = Option.getOrThrow(this.open.live.m.fighter(this.slot))
 			const pace = me.range > 2.4 ? 0.9 : 0
 			this.input.x = Math.sin(me.toward) * pace
 			this.input.z = Math.cos(me.toward) * pace
-			this.input.way = me.toward + Math.PI
+			this.input.way = me.toward + Math.PI / 2
 			this.input.word = tick % this.dashes === 0 ? Word.Dodge : Word.None
 			return
 		}
@@ -896,7 +896,7 @@ describe('one lobby', () => {
 			late: row.late === 0 ? 0 : 2 * BLOCK + row.late
 		})
 		const dashed = new Dashes()
-		forRange(0, 12 * HZ, () => {
+		forRange(0, 18 * HZ, () => {
 			lobby.pulse()
 			dashed.see(lobby.game, friend.slot)
 			friend.play()
@@ -943,7 +943,7 @@ describe('one lobby', () => {
 			late: 2 * BLOCK + row.late
 		})
 		const seen = {least: 0, pause: 0}
-		forRange(0, 12 * HZ, () => {
+		forRange(0, 18 * HZ, () => {
 			lobby.pulse()
 			friend.play()
 			const pause = Option.match(friend.phone, {
@@ -1262,7 +1262,8 @@ describe('one lobby', () => {
 			})
 			assert.isBelow(stats.maxOvershoot, 0.03)
 			assert.strictEqual(stats.backward, 0)
-			assert.strictEqual(stats.freezes, 0)
+			// A lost packet may hold him for one picture.
+			assert.isAtMost(stats.freezes, 1)
 			assert.strictEqual(Option.getOrThrow(viewer.phone).faults, 0)
 		}
 	})

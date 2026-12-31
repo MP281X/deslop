@@ -284,7 +284,7 @@ export const VALUES = {
 		},
 		splash: {falls: 0.144, lift: 0.5},
 		// On the glass of the one who is struck.
-		torn: {calm: 0.5, wear: [0, 0, 0.3, 0.3], width: [0.3, 0.24, 0.15, 0.07]},
+		torn: {calm: 0.5, wear: [0.16, 0.24, 0.36, 0.5], width: [0.17, 0.14, 0.09, 0.04]},
 		wall: {opens: 0.75, power: {from: 0.8, to: 1.5}, sparks: 5}
 	},
 	// The light in the Doorman's head.
@@ -385,7 +385,8 @@ export const VALUES = {
 	prints: {
 		flash: {lasts: 0.035, near: 3, veil: 0.5, width: 0.03},
 		// Of its rim, in pixels: once it struck in red and the world is torn open for it, and while it warns.
-		rim: {ink: 3.4, red: 5.4, white: 4.6},
+		// Near are the metres from the lens over which it comes.
+		rim: {bare: 9, ink: 3.4, near: {from: 1.8, to: 3}, red: 5.4, white: 5.4},
 		// It creeps over him first, then he melts.
 		sink: {creeps: 0.42, gone: 0.985, melts: 0.98, width: 0.02}
 	},
@@ -496,12 +497,12 @@ export const VALUES = {
 	},
 	// Behind an edge while it cuts.
 	sweep: {
-		fade: [0, 0.22, 0.57, 0.85],
+		fade: [0.12, 0.62],
 		foe: {lasts: 0.085, lift: 0.3},
-		hero: {lasts: 0.115, lift: 0.45},
+		hero: {lasts: 0.1, lift: 0.45},
 		// How far back a blow looks for its track.
 		reads: 0.115,
-		width: {heavy: 0.21, light: 0.135, strong: 0.135}
+		width: {heavy: 0.2, light: 0.115, strong: 0.15}
 	},
 	// Prints of a boss's feet, and what a claw or a leap leaves behind it.
 	tracks: {
@@ -509,8 +510,9 @@ export const VALUES = {
 		beats: BEATS,
 		claw: {apart: 0.055, long: 0.11, width: 0.014},
 		far: 24,
-		lasts: 3.4,
+		lasts: 9,
 		lift: 0.08,
+		many: 64,
 		// Dragged, a print is so much longer and its claws are too.
 		rake: {fore: 4.2, hind: 3.2},
 		up: 0.02,
@@ -518,6 +520,8 @@ export const VALUES = {
 	},
 	// Hood, mantle and boots of a hero who dashes or flies.
 	trail: {
+		// How dry the brush is from the start: it splits into hairs.
+		dry: 0.36,
 		eats: [0.3, 0.62, 0.86],
 		flies: 4,
 		gap: {each: 0.05, first: 0.34},
@@ -525,20 +529,22 @@ export const VALUES = {
 		lift: {edge: -0.3, paint: -0.27},
 		lines: [
 			{bone: 4, dark: DYE.ownDark, high: 1.7, light: DYE.own, long: 1.9, offset: 0.02, width: 0.05},
-			{bone: 2, dark: DYE.own, high: 1.38, light: DYE.paper, long: 1.5, offset: 0, width: 0.062},
-			{bone: 15, dark: DYE.shade, high: 0.12, light: DYE.paper, long: 1.7, offset: 0.02, width: 0.032},
+			{bone: 2, dark: DYE.ink, high: 1.38, light: DYE.own, long: 1.5, offset: 0, width: 0.062},
+			{bone: 15, dark: DYE.ink, high: 0.12, light: DYE.shade, long: 1.7, offset: 0.02, width: 0.032},
 			{bone: 16, dark: DYE.ownDark, high: 0.12, light: DYE.own, long: 1.25, offset: 0.05, width: 0.032}
 		],
 		pixels: {edge: 3.5, paint: 17},
 		// Metres a second at which it has its own size, and by how much it differs from that at most.
 		speed: 9,
-		stretch: {from: 0.6, to: 3.4},
+		stretch: {from: 0.6, to: 1.5},
 		wear: {edge: 0.08, paint: 0.13}
 	},
 	// White closes round the jaws, red opens into teeth.
 	warning: {
 		// Whatever strikes besides the edge itself, by the move.
 		also: ALSO,
+		// Dark behind it, so that it stands out on paper and snow too: how much wider than the sign.
+		back: {long: 1.12, wide: 1.9},
 		// Shade where a weight comes down: ahead of him and beside him, and half its width.
 		falls: {ahead: 2.25, aside: -0.18, lift: 0.1, move: 'weight', size: 0.85, starts: 0.12, wear: 0.8},
 		from: 0.55,
@@ -552,10 +558,21 @@ export const VALUES = {
 		shake: 0.03,
 		shortest: 0.08,
 		to: {from: 0.45, to: 1.04},
-		white: {ring: {from: 0.62, to: 0.2}, ringWidth: {from: 0.03, to: 0.052}, tip: 0.72, width: 0.096}
+		white: {
+			// Two strokes of a hand round the tip, no circle: where each begins, how far it goes, how it opens or closes in.
+			jaws: [
+				{from: 0.35, round: 2.7, wide: {from: 0.84, to: 1.2}},
+				{from: 3.75, round: 1.7, wide: {from: 1.12, to: 0.9}}
+			],
+			ring: {from: 0.62, to: 0.2},
+			ringWidth: {from: 0.036, to: 0.062},
+			tip: 0.72,
+			width: 0.096
+		}
 	},
 	// The world torn open by a blow that tells.
-	world: {ebbs: 0.7, holds: 1.2, least: 0.3, opens: [0.1, 0.34, 0.74]}
+	// The whole of it only once in `rests` seconds, for a boss or a death; else the ink tears open round the wound.
+	world: {ebbs: 0.7, holds: 1.2, least: 0.3, near: 2.6, opens: [0.1, 0.34, 0.74], rests: 60}
 }
 
 // A part of a boss that strikes too: the other fist, the fan on its back, the ring on its shoulder.

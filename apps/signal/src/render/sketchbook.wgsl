@@ -31,13 +31,19 @@ fn drops(uv:vec2f,t:f32,lean:f32,density:f32)->f32{
 
 // Impacts belong to a patch of ground, not the glass. One cycle per
 // cell with a quiet interval between the fading ring and the next drop.
-fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
- let q=xz*1.55;
+fn impacts(xz:vec2f,t:f32,rain:f32,soft:bool)->f32{
+ let q=xz*2.1;
  let seed=textureLoad(coreNoise,vec2i(floor(q))&vec2i(511),0);
  let age=fract(t*1.52+seed.x);
- let r=length(fract(q)-(.28+seed.yz*.44));
- return (1.-smoothstep(.008,.04,abs(r-.03-age*.38)))*
-  (1.-smoothstep(.08,.58,age))*smoothstep(seed.w,seed.w+.1,rain*1.1);
+ let away=fract(q)-(.28+seed.yz*.44);
+ let r=length(away);
+ let falls=smoothstep(seed.w,seed.w+.1,rain*1.1);
+ // Grass and earth swallow it: a fleck and no more.
+ if(soft){return (1.-smoothstep(.012,.05,r))*step(age,.14)*falls*.7;}
+ // Two or three strokes that never close, and none of them round.
+ let turn=noise4(away/max(.001,r)*1.7+seed.xy*40.);
+ return (1.-smoothstep(.008,.034,abs(r-.02-age*.24*(.7+.7*turn.r))))*
+  smoothstep(.44,.58,turn.g)*(1.-smoothstep(.08,.5,age))*falls;
 }
 
 // Project across the dominant plane. Oblique axes keep each family of
@@ -52,26 +58,46 @@ fn cutLine(x:f32,width:f32)->f32{
  return (1.-smoothstep(width-aa,width+aa,abs(fract(x)-.5)))*(1.-smoothstep(.26,.65,dx));
 }
 fn hatch(uv:vec2f,shade:f32,grain:f32)->f32{
- let drag=.044*sin(dot(uv,vec2f(6.,16.)))+.019*sin(uv.x*53.)+.07*grain;
- let first=cutLine(dot(uv,vec2f(.927,.673))*23.+drag,.062+.075*shade);
- let second=cutLine(dot(uv,vec2f(-.58,1.))*26.+drag,.098);
- return max(first*smoothstep(.42,.51,shade),second*smoothstep(.61,.69,shade));
+ // One hand, pulled one way: it bends with the ground, lifts off and starts again, and goes over the dark twice.
+ let sway=noise4(uv*1.9);
+ let drag=.62*(sway.r-.5)+.31*sin(dot(uv,vec2f(1.7,3.9)))+.12*grain;
+ let once=dot(uv,vec2f(.927,.673))*21.+drag*2.4;
+ let again=dot(uv,vec2f(.80,.86))*17.+drag*1.7+.4;
+ let along=dot(uv,vec2f(-.673,.927));
+ let lifts=smoothstep(.34,.52,noise4(vec2f(along*3.1,floor(once)*7.37)).g+.34*(shade-.42));
+ let halts=smoothstep(.36,.54,noise4(vec2f(along*2.3+9.,floor(again)*5.91)).b+.3*(shade-.61));
+ let first=cutLine(once,.05+.12*shade*(.55+.9*sway.g));
+ let second=cutLine(again,.06+.09*sway.b);
+ return max(first*lifts*smoothstep(.42,.51,shade),second*halts*smoothstep(.61,.69,shade));
 }
-fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,point:vec3f,up:f32)->f32{
+// What the wind draws on snow: long strokes that lift off and start again, close together in the lee of a drift. They lie
+// still in the world, so that a distance can be judged on an empty field.
+fn windInk(p:vec2f)->f32{
+ let along=dot(p,vec2f(.84,.54));let across=dot(p,vec2f(-.54,.84));
+ let bend=noise4(p*.19)-.5;
+ let row=across*.83+1.7*bend.r+.34*(noise4(p*.83).b-.5)+.13*(noise4(p*2.9).a-.5);let lee=across*2.9+3.1*bend.r;
+ let long=noise4(vec2f(along*2.3,floor(row)*7.91)).g;
+ let short=noise4(vec2f(along*.74,floor(lee)*5.37)).r;
+ let drift=smoothstep(.55,.67,noise4(p*.16+31.).b);
+ return max(cutLine(row,.008*smoothstep(.56,.76,long))*smoothstep(.58,.62,long),cutLine(lee,.026*smoothstep(.45,.75,short))*smoothstep(.47,.54,short)*drift);
+}
+fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,broad:vec4f,point:vec3f,up:f32)->f32{
  let level=log2(clamp(d*.43,.125,1.))+log2(clamp(d*.168,1.,32.));
  let uv=q*exp2(-floor(level));
  // Leave pockets of paper between the leaves, and separate the dark
  // underside of the timber bridge from the cliff behind it.
  let leaf=m==NEEDLE||m==LEAF;
  let lift=select(select(0.,.109,m==WETROCK||m==TIMBER),.19,leaf);
- let tone=shade+.13*grit.b+.08*grit.r-lift;
+ // Stone is a few rough lines and whole shapes of shade: its tone changes by the hand, never by the grain.
+ let rock=(m>=ASHLAR&&m<=WETROCK)||m==CRAG;
+ let tone=select(shade+.13*grit.b+.08*grit.r,shade+.19*broad.b+.03*grit.r,rock)-lift;
  // Crossfade marks instead of rescaling their phase as the eye moves.
  var density=hatch(uv,tone,grit.g);
  if(fract(level)>.56){density=mix(density,hatch(uv*.5,tone,grit.g),smoothstep(.56,1.,fract(level)));}
  let core=select(.919,.784,leaf);
- density=max(density,smoothstep(core-.018,core+.018,tone+.063*grit.a));
+ density=max(density,select(smoothstep(core-.018,core+.018,tone+.063*grit.a),smoothstep(.99,1.03,tone+.34*broad.a+.035*grit.a),rock));
  if(m>=TURF&&m<=GRASS){
-  density*=smoothstep(-.02,.16,grit.r);
+  density*=select(smoothstep(-.02,.16,grit.r),1.,rock);
   // Strata break sloped banks, never a horizontal meadow or court.
   let terrace=cutLine(point.y*1.27+.056*grit.g,.037)*step(.15,grit.g)*(1.-smoothstep(.72,.93,abs(up)));
   density=max(density,terrace);
@@ -128,7 +154,8 @@ fn glance(sheet:Sheet,w:vec3f)->vec3f{
  let paint=pigmentOf(Dab(m,sheet.detail.r,n.y,.8*grain.r,grain),unpack4x8unorm(sheet.dye),w);
  return gouache(paint.rgb,1.-paint.a,w)+sheet.colour.rgb;
 }
-const EMBER=vec3f(201.,56.,34.)/255.;
+// No red: that is only ever a blow to get out of.
+const EMBER=vec3f(217.,154.,58.)/255.;
 @fragment fn impression(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.pos.xy);
  let p=i.uv;
@@ -178,13 +205,14 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   if(here<1.||reclaims){
    var amount=pen;
    if(water){
-    amount=max(rippleInk(pt.xz,time,d),select(0.,.72,m==KOI));
+    amount=max(rippleInk(pt.xz,time,d),select(smoothstep(.42,.6,info.b),.72,m==KOI));
    }else if(m==FALLS){
     amount=smoothstep(.37,.68,info.b);
    }else{
-    amount=max(amount,engraving(q,m,d,sh,dry,pt,normal.y));
+    amount=max(amount,engraving(q,m,d,sh,dry,broad,pt,normal.y));
+    if(m==CRAG){amount=max(amount,windInk(pt.xz)*smoothstep(.5,.8,colour.r));}
    }
-   let black=smoothstep(.22,.62,amount);
+   let black=smoothstep(.3,.54,amount);
    drawing=mix(PAPER,GRAPHITE,black);
    if(m==FLAME){drawing=EMBER;}
    if(m==ACCENT&&colour.a>.5){drawing=mix(colour.rgb,GRAPHITE,black);}
@@ -236,6 +264,20 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    }
   }
  }
+ // Rain falls in both looks: pale over the wash, dark on the paper.
+ let rain=frame.rain;
+ var wetness=0.;
+ if(rain>0.&&frame.moves>0.){
+  let lean=.13+.30*frame.gale*dot(frame.wind,normalize(transpose(frame.viewProj)[0].xz));
+  let at=i.pos.xy/frame.screen.y;
+  let streak=drops(at,time,lean,rain)+.62*drops(at*1.65+9.,time*1.27,lean,rain);
+  var splash=0.;
+  if(!sky&&d<19.&&normal.y>.54){
+   splash=impacts(pt.xz,time,rain,m==TURF||m==SAND||m==GRASS||m==NEEDLE||m==LEAF||m==PETAL)*(1.-smoothstep(8.,19.,d));
+  }
+  wetness=saturate(.64*streak+.94*splash);
+  drawing=mix(drawing,GRAPHITE,.72*wetness);
+ }
  if(hidden){
   let cloak=select(vec3f(.92,.19,.075),ownerColour(u32(frame.cloak)),frame.cloak>0.);
   wash=cloak*.86+vec3f(.055,.032,.018);
@@ -246,7 +288,6 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  let bloom=textureSampleLevel(glow,edgeSampler,p,0.);
  let warmth=mix(vec3f(1.,.936,.638),vec3f(1.,.579,.227),sunset);
  let fog=frame.fog;
- let rain=frame.rain;
  let light=min(frame.key,vec3f(1.));
  if(!sky){
   let bank=noise4(pt.xz*.053).r;
@@ -260,16 +301,7 @@ const EMBER=vec3f(201.,56.,34.)/255.;
  picture+=bloom.rgb*.17;
  if(rain>0.){
   picture*=mix(vec3f(1.),vec3f(.72,.80,.88),rain);
-  if(frame.moves>0.){
-   let lean=.13+.30*frame.gale*dot(frame.wind,normalize(transpose(frame.viewProj)[0].xz));
-   let uv=i.pos.xy/frame.screen.y;
-   let streak=drops(uv,time,lean,rain)+.62*drops(uv*1.65+9.,time*1.27,lean,rain);
-   var splash=0.;
-   if(!sky&&d<19.&&normal.y>.54){
-    splash=impacts(pt.xz,time,rain)*(1.-smoothstep(8.,19.,d));
-   }
-   picture=mix(picture,light,saturate(.64*streak+.94*splash));
-  }
+  picture=mix(picture,light*vec3f(.86,.92,.95),.8*wetness);
  }
  return vec4f(stitchAt(picture,drawing),1.);
 }

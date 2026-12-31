@@ -1,6 +1,6 @@
 // One picture after another, from the first wait for a seat until the graphics end. Each asks the hands, steps the fight,
 // follows with the camera and the sound, and is drawn from what stands there then.
-import {Array, Effect, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Predicate, Schema, String, Tuple, pipe} from 'effect'
 import type {MutableRef} from 'effect'
 
 import type {HttpClient} from 'effect/http'
@@ -274,8 +274,9 @@ export class Pictures {
 			? Array.filter(this.unseen.events, event => Array.contains(LASTING, event.n))
 			: this.unseen.events
 		const slot = Option.match(moment.player, {onNone: Function.constant(0), onSome: one => one.me.slot})
+		const hero = heroOf(moment.standing)
 		const cloak = pipe(
-			heroOf(moment.standing),
+			hero,
 			Option.flatMap(one => dyesOf(one.colour)),
 			Option.getOrUndefined
 		)
@@ -284,6 +285,7 @@ export class Pictures {
 			picture: () => this.figures(moment, cam, {events, slot}),
 			sky: moment.focus.sky,
 			state: {
+				alt: Option.match(hero, {onNone: Function.constant(0), onSome: one => one.body.alt}),
 				calm: this.on.calm.matches,
 				hero: [moment.focus.x, moment.focus.y, moment.focus.z, cloak?.main ?? 0],
 				punch: this.accent.punch(events, slot, moment.now),
@@ -345,7 +347,15 @@ export class Pictures {
 		this.on.watch.picture.mark(Step.Effects)
 		this.shown = {ink: 1 - (colour.style ?? 1), standing}
 		return {
-			colour: {...colour, cage: this.on.world.actors.cage, ...this.on.door.look},
+			colour: {
+				...colour,
+				cage: this.on.world.actors.cage,
+				fight: Option.match(this.on.world.camera.track.lock, {
+					onNone: () => Tuple.make(0, 0),
+					onSome: foe => Tuple.make(foe.place.x - moment.focus.x, foe.place.z - moment.focus.z)
+				}),
+				...this.on.door.look
+			},
 			glass: (pass: GPURenderPassEncoder, view: Float32Array<ArrayBuffer>) => {
 				this.on.door.shapes(this.on.world.hands.edges, view)
 				this.on.world.hands.draw(pass, this.on.world.brushes, view, {

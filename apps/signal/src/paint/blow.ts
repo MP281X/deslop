@@ -163,7 +163,7 @@ export class BlowPen {
 			const wide = (SPARKS.width[k] ?? 0) * larger(1, how.scale * 0.8)
 			this.pen.choose(ink(MARK.line, DYE.ink), seed + i * 0.17, SPARKS.lift)
 			this.pen.dart(this.spot, this.dir, wide * SPARKS.rim, SPARKS.tip)
-			this.pen.choose(ink(MARK.line, i % 3 === 0 ? DYE.amber : DYE.white), seed + i * 0.17, SPARKS.lift + 0.03)
+			this.pen.choose(ink(MARK.line, i % 3 === 0 ? DYE.paper : DYE.amber), seed + i * 0.17, SPARKS.lift + 0.03)
 			this.pen.dart(this.spot, this.dir, wide, SPARKS.tip)
 		})
 	}
@@ -201,20 +201,26 @@ export class BlowPen {
 		})
 	}
 	private torn(blow: Blow, share: number) {
-		if (blow.k >= TORN.width.length || !this.pen.room(18, 48)) return
-		// On the glass.
-		this.pen.choose(ink(MARK.brush, DYE.ink, DYE.wine), blow.seed, -9)
+		if (blow.k >= TORN.width.length || !this.pen.room(34, 96)) return
+		// On the glass: one rough wet stroke, deeper here than there.
+		this.pen.choose(ink(MARK.brush, DYE.ink), blow.seed, -9)
 		this.pen.fade(TORN.wear[blow.k] ?? 0)
-		forRange(0, 9, i => {
-			const angle = blow.angle + Math.PI + (i - 4) * 0.2
+		const deep = (TORN.width[blow.k] ?? 0) * share
+		forRange(0, 17, i => {
+			const t = (i - 8) / 8
+			const angle = blow.angle + Math.PI + t * 0.8
 			const x = Math.cos(angle)
 			const y = Math.sin(angle)
 			const m = 1 / larger(Math.abs(x), Math.abs(y))
-			const h = (TORN.width[blow.k] ?? 0) * share * (1 - ((i - 4) / 4.6) ** 2)
+			// A hand presses unevenly along its stroke.
+			const h =
+				deep *
+				(0.85 + 0.3 * Math.sin(t * 5.3 + blow.seed * 40) + 0.16 * Math.sin(t * 11.7 + blow.seed * 90)) *
+				(1 - (t * 0.87) ** 2)
 			this.spot.put(x * m * 1.02, y * m * 1.02, 0)
-			const j = this.pen.corner(this.spot, i * 0.3, -0.6, 0)
+			const j = this.pen.corner(this.spot, i * 0.15, -0.6, 0)
 			this.spot.put(x * (m - h), y * (m - h * 0.7), 0)
-			this.pen.corner(this.spot, i * 0.3, 1, 0)
+			this.pen.corner(this.spot, i * 0.15, 1, 0)
 			if (i > 0) this.pen.join(j)
 		})
 	}

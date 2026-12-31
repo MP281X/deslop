@@ -6,24 +6,43 @@ export const feel = {
 		// Metres he is led by when he moves: a share of his speed, at most this far.
 		ahead: {most: 0.38, rate: 4.2, share: 0.045},
 		// Behind him with nothing in the way, and how near a wall may push the eye.
-		arm: {length: 5.5, shortest: 2.45},
+		// Between walls that leave less, or under a roof, it may come this near, and at a wall right behind him nearer still.
+		// There it is metres higher and looks degrees further down.
+		arm: {least: 0.25, length: 5.5, over: 1, shortest: 2.45, tight: 1.25, tilt: 32},
 		// How much of the springs reduced motion leaves.
 		calm: 0.2,
-		// The eye comes in at once and goes out again only after a while in the clear.
-		clear: {in: 12, out: 2.7, wait: 0.3},
+		// The eye comes in at once and goes out again only after a while in the clear: metres a second at most, and from
+		// behind something that hides him.
+		clear: {hidden: 60, in: 12, most: 7, out: 2.7, wait: 0.3},
 		// He lands: how hard a fall pushes the eye down, and how far it goes.
 		dip: {drag: 22, hardest: 3.6, high: 0.08, low: -0.22, share: 0.34, softest: 0.45, spring: 160},
+		// How fast a fall gets faster, as far as the eye looks ahead.
+		falls: 24,
+		// Seconds ahead of him it makes room.
+		foresees: 0.45,
 		// Standing, and how much wider it gets when he runs, dashes and flies.
 		fov: {dash: 5, flies: 9, in: 11, out: 6.5, rest: 56, runs: 3.5},
 		// Above his feet, and how fast that follows him up and down.
-		height: {above: 1.28, most: 0.55, rate: 14},
+		// A climb is looked up ahead of: seconds of it.
+		height: {above: 1.28, climbs: 0.22, most: 0.55, rate: 14},
+		// Metres the ground may lift the lens before that comes nearer instead, from how many over it it slows down, and how
+		// fast it sinks back.
+		lens: {high: 2.2, sinks: 3, soft: 0.8},
 		// The first picture stands nearer to him and beside his shoulder until he has walked away from the start.
 		// Its pitch is in radians.
 		opening: {aside: 0.235, closer: 1.56, from: 0.4, pitch: -0.027, to: 5.5},
-		pitch: {down: 40, rest: 11, up: -14},
+		// `keeps` is the share of the picture under its middle he does not sink below. If he would, it looks `after` him so
+		// fast, and `most` so far down.
+		pitch: {after: 18, down: 40, keeps: 0.36, most: 62, rest: 11, up: -14},
 		// Metres it falls back when he runs and flies.
 		pull: {flies: 0.55, rate: 5, runs: 0.35},
-		slope: {down: 6.5, rate: 3.5, up: 5.5},
+		// How fast all of that wears off once he is locked on.
+		rests: 7,
+		// Metres from his head to a roof that is near, and how fast the eye gets used to a tight place, to a wall it would be
+		// in, and to the open.
+		roof: {in: 3, out: 1.2, room: 2.8, wall: 12},
+		// Degrees it looks along a slope, and down in a fall between two speeds.
+		slope: {down: 6.5, falls: {from: 9, most: 18, to: 16}, rate: 3.5, up: 5.5},
 		// Speeds between which he counts as running.
 		speed: {from: 4.8, to: 8.9},
 		// Radians a point turns the view, and how much of that up and down.
@@ -68,19 +87,50 @@ export const feel = {
 		wide: {one: 0.42, ring: 0.75}
 	},
 	lock: {
-		// He is let go once he was behind a wall for this many seconds.
+		// The share of the picture, from its middle to its side, that neither of them leaves, and how fast it looks round.
+		both: {rate: 9, share: 0.7},
+		// From how near a blow from outside the picture is told on its margin.
+		danger: 7,
+		// Somebody further off, or not after him, is let go once he was behind a wall for this many seconds.
 		hidden: 0.5,
+		// Metres within which who is after him keeps the lock behind a trunk, and gets it when the one before has fallen: so
+		// many seconds later.
+		near: 7,
+		passes: 0.5,
 		// Seconds until the view follows at full speed.
 		ramp: 0.1,
 		// Metres.
 		range: 14,
 		// How fast it does, and at most, in radians a second.
-		rate: 16,
-		// Degrees it looks down on somebody close, and metres from there to where it no longer does.
-		tilt: {close: 16, far: 9, near: 1, rate: 9},
+		rate: 13,
+		// With less than the least metres behind him for a moment, or one of the two outside the picture, the view goes round
+		// him by those of these degrees from where it is best, if that is enough better, and back once there are more
+		// metres. It is a little shy of going far.
+		round: {
+			after: 0.05,
+			back: 4.6,
+			better: 0.3,
+			least: 3.4,
+			out: 8,
+			rate: 9,
+			shy: 0.12,
+			turns: [0, -30, 30, -58, 58, -82, 82]
+		},
+		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
+		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall. With a wall
+		// right behind him it goes so many times further round him.
+		shoulder: {lasts: 1.6, narrow: 2.2, rate: 5, tight: 1.3, turns: 7, wide: 1.8},
+		// Degrees he may stand off the line to who he fights before the view follows, and from which it does so fully.
+		still: {from: 0.3, to: 3.5},
+		// Somebody tall: degrees his life stroke stays off the edge of the picture, metres the eye goes back for each he is
+		// taller, from which height on, and at most.
+		tall: {back: 0.55, edge: 4, from: 2.6, most: 1.5},
+		// Degrees it looks down on somebody close, and metres from there to where it no longer does. So many more on who goes
+		// low. `keeps` is the share of the picture over its middle he does not leave, however close the eye is to the hero.
+		tilt: {close: 12, far: 9, keeps: 0.26, low: 12, near: 1, rate: 6},
 		// Points from an enemy's chest-to-head segment within which a tap locks on.
 		touch: 64,
-		turn: 7
+		turn: 4.4
 	},
 	mouse: {
 		// Points of the view for each of the mouse, and past which a move is the system's own jump.

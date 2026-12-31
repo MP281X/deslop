@@ -33,6 +33,8 @@ export class World implements FightEffect {
 	private cut: Required<RenderStateOptions>['cut'] = Option.none()
 	private readonly wound = new Vec()
 	private readonly way = new Vec()
+	private last = -Infinity
+	private whole = false
 	// Whether it was opened by an enemy's red blow, instead of by who plays here.
 	private red = false
 	constructor(pen: Pen) {
@@ -45,31 +47,40 @@ export class World implements FightEffect {
 	redFor(slot: number) {
 		return this.active && this.red && this.source === slot
 	}
+	// It decides something, and the last such moment is long past.
+	private isRare(event: WireEvent, frame: Picture) {
+		return (
+			frame.wall - this.last > VALUES.world.rests &&
+			Option.exists(standingAt(frame, event.target), one => one.body.kind.role === 'boss' || one.body.dead)
+		)
+	}
+	private open(event: WireEvent, frame: Picture) {
+		this.whole = this.isRare(event, frame)
+		if (this.whole) this.last = frame.wall
+		this.start = frame.wall
+		this.end = frame.wall + (this.whole ? VALUES.world.holds : 0)
+		this.source = event.source
+		this.target = event.target
+		this.red = event.source !== frame.slot
+		this.wound.put(event.x, event.y, event.z)
+		this.cut = this.whole
+			? Option.some({a: this.pen.angle(this.way.put(event.dx, event.dy, event.dz)), x: event.x, y: event.y, z: event.z})
+			: Option.none()
+	}
 	hear(event: WireEvent, frame: Picture) {
 		if (frame.calm) return
 		const isOpen = frame.wall < this.end
 		if (event.n === 'critend' && event.source === this.source && event.target === this.target && isOpen) {
 			this.end = larger(frame.wall, this.start + VALUES.world.least)
 		} else if (event.n === 'crit' && !isOpen && tears(event, frame)) {
-			this.start = frame.wall
-			this.end = frame.wall + VALUES.world.holds
-			this.source = event.source
-			this.target = event.target
-			this.red = event.source !== frame.slot
-			this.wound.put(event.x, event.y, event.z)
-			this.cut = Option.some({
-				a: this.pen.angle(this.way.put(event.dx, event.dy, event.dz)),
-				x: event.x,
-				y: event.y,
-				z: event.z
-			})
+			this.open(event, frame)
 		}
 	}
 
 	state(frame: Picture) {
 		if (this.target < 0) return {}
 		const open = VALUES.world.opens[beat(frame.wall - this.start)]
-		if (Predicate.isNotUndefined(open)) {
+		if (this.whole && Predicate.isNotUndefined(open)) {
 			const cut = this.cut
 			this.cut = Option.none()
 			return {cut, flip: true, style: 1 - open}
@@ -87,7 +98,7 @@ export class World implements FightEffect {
 				this.wound.sum(one.body.rig.pelvis.at, shiftOf(one, this.way))
 			})
 		)
-		const s = 0.91 * (1 - ease(u))
+		const s = (this.whole ? 0.91 : VALUES.world.near / (4 + VALUES.world.near)) * (1 - ease(u))
 		return {
 			ebb: {radius: (4 * s) / (1 - s) + 0.02, x: this.wound.x, y: this.wound.y, z: this.wound.z},
 			flip: true,

@@ -22,7 +22,7 @@ import {Vec} from './vector.ts'
 import {DT, HZ} from './wire.ts'
 
 // Seconds a fallen enemy lies before it goes into the ink.
-const LIES = 2.5
+const LIES = 1.1
 
 function partOf(part: number) {
 	if (part === 3) return 'head'
@@ -114,8 +114,7 @@ export class Fighter extends Body {
 	// Which of the others a dash saved from this blow.
 	readonly evaded = new Slots()
 
-	// Hero: locked on his foe, else the way he wants to strike; whether the thumb rests; whose blow the loaded one is.
-	locked: boolean
+	// Hero: the way he wants to strike without a lock; whether the thumb rests; whose blow the loaded one is.
 	wish = 0
 	rests = false
 	aimed = false
@@ -196,13 +195,17 @@ export class Fighter extends Body {
 	impact(speed: number) {
 		if (speed <= this.feel.fall.hurts) return false
 		const fraction = clamp((speed - this.feel.fall.hurts) / this.feel.fall.kills)
-		const roll = this.rollBuffered ? lerp(this.feel.fall.rollHurts, 1, smooth(speed, 40, 52)) : 1
-		this.spend(this.full * fraction * roll)
+		this.spend(this.full * fraction * this.unbroken(speed))
 		if (this.hp > 0) return false
 		this.dead = true
 		this.start('die')
 		this.chronicle.say('die', this, {power: 1})
 		return true
+	}
+	// The share of a fall that neither his blade nor a dash takes.
+	private unbroken(speed: number) {
+		if (this.act.def.falls > 0) return lerp(this.feel.fall.bladeHurts, 1, smooth(speed, 50, 58))
+		return this.rollBuffered ? lerp(this.feel.fall.rollHurts, 1, smooth(speed, 40, 52)) : 1
 	}
 
 	get inCombat() {
@@ -368,7 +371,7 @@ export class Fighter extends Body {
 		const near = this.aim()
 		if (this.kind.foe) return
 		const cut: Handling['cut'] = this.feel.cut
-		if (name === 'fallcut') {
+		if (this.act.def.falls > 0) {
 			this.act.launch = this.alt
 		} else if (this.act.def.chain > 0) {
 			this.act.reach = near ? clamp(this.ahead - cut.meets, cut.least, cut.most) : cut.free
@@ -671,6 +674,8 @@ export class Fighter extends Body {
 
 	private motionOf(name: string, blow: Struck) {
 		if (name === 'die') {
+			// An enemy whom a light cut ends goes down on his knees, whichever side it came from.
+			if (this.kind.foe && blow.power <= this.feel.stagger.flings.from) return 'die'
 			return blow.dir.x * exactSin(this.yaw) + blow.dir.z * exactCos(this.yaw) < 0.2 ? 'dieback' : 'die'
 		}
 		if (name !== 'stagger') return name
@@ -731,13 +736,39 @@ export class Fighter extends Body {
 		if (name !== 'hurt' && name !== 'fall') {
 			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2})
 		}
+		this.checked()
+		const hard = power * (this.dead && was.lies ? 0.2 : 1)
+		this.bend(name, blow, hard)
+		this.pushed(as, blow, hard)
+		if (!was.lies) this.flung(blow)
+		if (name === 'stagger') this.reel()
+	}
+
+	// The blow meets his own speed too.
+	private checked() {
+		const speed = exactHypot(this.velocity.x, this.velocity.z)
+		if (speed > this.feel.hitPush.keeps) this.velocity.scale(this.feel.hitPush.keeps / speed)
+	}
+
+	private pushed(as: string, blow: Struck, power: number) {
+		const push: Handling['hitPush'] = this.feel.hitPush
+		this.thrust(blow.dir, power * (push.gives * (as === 'hurt' ? 1 : push.throws)), -blow.side, blow.height)
+	}
+
+	private reel() {
 		const thrust: Handling['hitPush'] = this.feel.hitPush
-		const damp = this.dead && was.lies ? 0.2 : 1
-		this.bend(name, blow, power * damp)
-		this.thrust(blow.dir, power * damp * (thrust.gives * (as === 'hurt' ? 1 : thrust.throws)), -blow.side, blow.height)
-		if (name !== 'stagger') return
 		this.bearing.leanSpeed.x += this.act.hit.z * thrust.reels
 		this.bearing.leanSpeed.z -= this.act.hit.x * thrust.reels
+	}
+
+	// A light cut lets him sink where he stands, a heavy one takes him off his feet. A boss is too heavy for that.
+	private flung(blow: Struck) {
+		if (!this.dead || !this.kind.foe || this.carved) return
+		const flings: Handling['stagger']['flings'] = this.feel.stagger.flings
+		const share = smooth(blow.power, flings.from, flings.to)
+		if (share <= 0) return
+		this.velocity.add(blow.dir, flings.far * share)
+		this.leave(flings.up * share)
 	}
 
 	// How his body gives way to it.

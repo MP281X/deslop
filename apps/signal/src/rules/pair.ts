@@ -15,6 +15,8 @@ import {FRIENDS} from './wire.ts'
 const FRIENDLY = 1
 // Metres within which their bodies may touch.
 const NEAR = 3.3
+// Metres each is moved out of the other at most in one step: a dash into somebody comes out of him over a few.
+const EASED = 0.12
 
 // A standing friend does not go along for the ride. If both have
 // stopped in the same place, let them find their footing together.
@@ -58,6 +60,8 @@ export class Pair {
 	private readonly a = new Vec()
 	private readonly b = new Vec()
 	private deep = 0
+	// Metres they were moved apart in this step.
+	private moved = 0
 	private readonly nearest = new Nearest()
 	private readonly tread = new Tread()
 	private x = 0
@@ -87,6 +91,7 @@ export class Pair {
 
 	// Whoever comes nearer stops there of its own, and what is too near gives way.
 	give() {
+		this.moved = 0
 		const x = this.q.place.x - this.p.place.x
 		const z = this.q.place.z - this.p.place.z
 		const far = exactHypot(x, z)
@@ -142,6 +147,12 @@ export class Pair {
 		if (this.treads(nth)) return true
 		this.deepest()
 		if (this.deep <= 0.001) return false
+		const by = exactHypot(this.x, this.z)
+		const eased = smaller(by, EASED - this.moved)
+		if (eased <= 0) return false
+		this.moved += eased
+		this.x *= eased / by
+		this.z *= eased / by
 		const share = this.share(nth)
 		this.p.shove(this.x * share, this.z * share, 1)
 		this.q.shove(-this.x * (1 - share), -this.z * (1 - share), 1)

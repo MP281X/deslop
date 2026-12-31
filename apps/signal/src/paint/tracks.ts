@@ -1,4 +1,6 @@
-import {Number, Option, Predicate} from 'effect'
+// What feet leave on a boss's ground: prints that show which way everybody went, the rakes of its claws before it runs, and
+// where both hind feet dug in for a leap.
+import {Array, Number, Option, Predicate} from 'effect'
 
 import {PerBody, Recent, standingAt} from './effect.ts'
 import type {FightEffect, Kit, Picture} from './effect.ts'
@@ -37,7 +39,7 @@ class Watch {
 
 export class Tracks implements FightEffect {
 	private readonly kit: Kit
-	private readonly prints = new Recent(16, () => new Track())
+	private readonly prints = new Recent(TRACKS.many, () => new Track())
 	private readonly watches = new PerBody(() => new Watch())
 	private readonly from = new Vec()
 	constructor(kit: Kit) {
@@ -45,7 +47,7 @@ export class Tracks implements FightEffect {
 	}
 
 	hear(event: WireEvent, frame: Picture) {
-		if (event.n !== 'step') return
+		if (event.n !== 'step' || !Array.some(frame.standing, one => one.body.carved)) return
 		Option.map(standingAt(frame, event.source), one => {
 			this.lay(one, this.from.put(event.x, event.y, event.z), 1, frame.wall)
 		})
@@ -100,17 +102,26 @@ export class Tracks implements FightEffect {
 		}
 	}
 	private print(track: Track, share: number) {
-		this.kit.pen.choose(ink(MARK.brush, DYE.ink, DYE.shade), track.seed, TRACKS.lift)
+		this.kit.pen.choose(ink(MARK.brush, DYE.ink), track.seed, TRACKS.lift)
 		this.kit.pen.fade(within(TRACKS.wear, share * share))
-		// Dragged, only the track.sole.claws reach the ground.
-		if (track.drag === 1) {
-			this.stroke(track, {aside: 0, from: -track.sole.long, to: track.sole.long, width: track.sole.wide})
+		// Dragged, only the claws reach the ground. A boot leaves its ball and its heel, and the wind closes both.
+		const left = 1 - 0.7 * share
+		if (track.drag === 1 && track.sole.claws === 0) {
+			this.stroke(track, {aside: 0, from: -track.sole.long * 0.25, to: track.sole.long, width: track.sole.wide * left})
+			this.stroke(track, {
+				aside: 0,
+				from: -track.sole.long,
+				to: -track.sole.long * 0.45,
+				width: track.sole.wide * 0.8 * left
+			})
+		} else if (track.drag === 1) {
+			this.stroke(track, {aside: 0, from: -track.sole.long, to: track.sole.long, width: track.sole.wide * left})
 		}
 		const claw = TRACKS.claw
 		forRange(0, track.sole.claws, nth => {
 			const aside = (nth - Number.decrement(track.sole.claws) / 2) * claw.apart
 			const from = track.drag === 1 ? track.sole.long * 1.15 : track.sole.long
-			this.stroke(track, {aside, from, to: from + claw.long * track.drag, width: claw.width})
+			this.stroke(track, {aside, from, to: from + claw.long * track.drag, width: claw.width * left})
 		})
 	}
 	private stroke(

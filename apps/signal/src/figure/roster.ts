@@ -116,7 +116,13 @@ export const ROSTER: {readonly [Name in typeof EnemyName.Type]: Enemy<Name>} & {
 		voice: HALF_VOICE,
 		words: ['HALF', 'DRAWN']
 	},
-	hero: {...BARE, look: HERO_LOOK, span: Option.some({from: 0.25, to: 1.42}), voice: HERO_VOICE},
+	hero: {
+		...BARE,
+		look: HERO_LOOK,
+		span: Option.some({from: 0.25, to: 1.42}),
+		track: Option.some({claws: 0, long: 0.13, wide: 0.05}),
+		voice: HERO_VOICE
+	},
 	sentinel: {
 		...BARE,
 		drips: true,

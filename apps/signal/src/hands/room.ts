@@ -1,8 +1,10 @@
 // Test only along the line chosen by the player.
 import {Array, Number} from 'effect'
 
+import {feel} from './feel.ts'
+
 import type {Land} from '#rules/land.ts'
-import {clamp, larger, smaller} from '#rules/math.ts'
+import {clamp, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {Cut, Way} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
@@ -13,16 +15,27 @@ const SAMPLES = Array.range(1, 14)
 const WAY = new Way()
 const CUT = new Cut()
 
-// A handrail or a lamp hides nobody.
 export function large(wall: Solid) {
+	// A rock may stand as a post, and be metres thick.
+	if (wall.radius > 0) return wall.radius > (structureOf(wall).hides ? 0.3 : 0.8)
 	if (!structureOf(wall).hides) return false
-	if (wall.radius > 0) return wall.radius > 0.3
-
 	return (
 		(wall.half.x > 0.3 && wall.half.y > 0.3) ||
 		(wall.half.y > 0.3 && wall.half.z > 0.3) ||
 		(wall.half.x > 0.3 && wall.half.z > 0.3)
 	)
+}
+
+// A trunk is thicker in the picture than in the way, and nothing can be seen through one before the lens.
+function isTrunk(wall: Solid) {
+	return structureOf(wall).sort === 'tree' && wall.radius > 0.15
+}
+
+// The lens slows down before it lies on the ground.
+function cushion(gap: number) {
+	const soft: number = feel.camera.lens.soft
+	if (gap <= -soft) return 0
+	return gap >= soft ? gap : (gap + soft) ** 2 / (4 * soft)
 }
 
 function apart(wall: Solid, at: Vec) {
@@ -104,10 +117,11 @@ export class Room {
 	private readonly end = new Vec()
 	private readonly ray = new Ray()
 	private readonly around: Around
-	private readonly land: Land
+	readonly land: Land
 
 	close: readonly Solid[] = []
 	readonly at = new Vec()
+	private readonly from = new Vec()
 	constructor(land: Land) {
 		this.land = land
 		this.around = new Around(land)
@@ -116,21 +130,28 @@ export class Room {
 	private readonly sample = new Vec()
 	stop = 1
 	private groundLimit = 1
+	// Metres the ground lifts the lens, and the seconds of this picture.
+	private lifted = 0
+	// How high it was.
+	private high = 0
+	private passed = 0
 	shortest = 0
 
 	// The arm brushes past a corner before its centre line meets it. Probe
 	// outward along the arm, so sideways movement takes up the slack too.
 	private brush(wall: Solid, delta: Vec, ceiling: number) {
-		const away = apart(wall, this.at)
+		const away = apart(wall, this.from)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
-		if (CUT.through(wall, this.at, this.end)) this.stop = smaller(this.stop, larger(0, CUT.from - 0.045))
+		if (!isTrunk(wall) && CUT.through(wall, this.from, this.end)) {
+			this.stop = smaller(this.stop, larger(0, CUT.from - 0.045))
+		}
 		const limit = {value: smaller(this.stop, ceiling)}
 		const radius = smaller(away, 1.8)
 		for (const i of SAMPLES) {
 			const t = i / 14
 			if (t > limit.value + 0.08) break
-			const point = this.sample.sum(this.at, delta, t)
+			const point = this.sample.sum(this.from, delta, t)
 			// A horizontal street under the arm cannot push it in sideways.
 			const d = larger(apart(wall, point), (point.y - wall.y1) * 1.6)
 			limit.value = smaller(limit.value, t + (1 - t) * clamp((d - pad) / (radius - pad)))
@@ -157,40 +178,120 @@ export class Room {
 		return ground.reach
 	}
 
-	// A low orbit can outrun the spring on a hill. Let the lens ride
-	// just above the slope without turning it. At a cliff, find the
-	// last safe point instead of lifting the player out of the picture.
-	settle(out: Vec, delta: Vec, desired: number, length: number) {
-		const arm = smaller(desired, length * this.groundLimit + 0.65)
+	// A low orbit can outrun the spring on a hill, and over a lip he falls out from under the arm: the lens rides on the
+	// ground without turning, and sinks back. Only where that takes it too high is the last safe point nearer to him.
+	settle(out: Vec, delta: Vec, arm: number, length: number) {
+		this.high = out.y
 		const eye = out.sum(this.at, delta, arm / length)
-		if (arm === length) return arm
-		const gap = this.land.ground(eye.x, eye.z) + CLEARANCE - eye.y
-		if (gap <= 0.47) {
+		const gap = larger(cushion(this.over(eye)), this.lifted - feel.camera.lens.sinks * this.passed)
+		if (gap <= feel.camera.lens.high) {
+			this.lifted = gap
 			eye.y += larger(0, gap)
 			return arm
 		}
 		const span = {hi: arm, lo: 0}
 		while (span.hi - span.lo > 0.01) {
 			const x = (span.lo + span.hi) * 0.5
-			eye.sum(this.at, delta, x / length)
-			if (this.land.ground(eye.x, eye.z) + CLEARANCE > eye.y + smaller(0.47, 0.27 * x)) span.hi = x
+			if (this.over(eye.sum(this.at, delta, x / length)) > smaller(feel.camera.lens.high, 0.27 * x)) span.hi = x
 			else span.lo = x
 		}
-		eye.sum(this.at, delta, span.lo / length)
-		eye.y = larger(eye.y, this.land.ground(eye.x, eye.z) + CLEARANCE)
+		this.lifted = larger(0, this.over(eye.sum(this.at, delta, span.lo / length)))
+		eye.y += this.lifted
 		return span.lo
 	}
-	// How much of the arm fits, from 0 to 1.
-	reach(delta: Vec, dt: number, length: number) {
-		this.close = this.around.take(this.at, 10, dt)
-		const end = this.end.sum(this.at, delta)
-		this.ray.set(this.at, end, 1.8)
 
-		const limit = {value: this.dips(this.at, end)}
-		this.groundLimit = this.stop
-		this.shortest = larger(1.65, length * this.groundLimit)
+	// How far the ground, and a little room over it, comes up over the lens. So does a rock it was above.
+	private over(eye: Vec) {
+		return (
+			CLEARANCE -
+			eye.y +
+			Array.reduce(this.close, this.land.ground(eye.x, eye.z), (top, wall) =>
+				this.tops(wall, eye) ? larger(top, wall.y1) : top
+			)
+		)
+	}
+
+	private tops(wall: Solid, eye: Vec) {
+		// A roof it was above, before he went under it, is none of these.
+		return (
+			wall.y1 < smaller(this.high, eye.y + feel.camera.lens.high) &&
+			large(wall) &&
+			wall.beside(eye.x, eye.z, 0) &&
+			wall.covers(eye.x, eye.z)
+		)
+	}
+
+	// How much of the arm fits, from 0 to 1, here and where he will be in a moment: over a lip the ground would cut it off
+	// from one picture to the next.
+	reach(delta: Vec, next: Vec, dt: number) {
+		this.passed = dt
+		this.close = this.around.take(this.at, 10, dt)
+		this.fits(this.before(next), delta)
+		const soon = this.stop
+		const later = this.groundLimit
+		const now = this.fits(this.at, delta)
+		// High on a lip it goes on to the edge and sinks behind him.
+		const least = lerp(1.65, 0.4, smooth(this.lifted, 0.2, 0.7))
+		const earth = smaller(later, this.groundLimit)
+		this.shortest = larger(least, delta.length() * (this.lifted > 0.2 ? smaller(earth, now) : earth))
+		return smaller(soon, now)
+	}
+
+	// Whether the earth itself comes between the eye and a point.
+	buries(point: Vec, eye: Vec) {
+		return (
+			this.groundLimit < 1 &&
+			Array.some(SAMPLES, i => {
+				const at = this.sample.between(point, eye, i / 14)
+				return this.land.ground(at.x, at.z) > at.y
+			})
+		)
+	}
+
+	// Metres of air over his head, at most so many. A crown over him is no roof.
+	headroom(head: Vec, most: number) {
+		return Array.reduce(this.close, most, (free, wall) =>
+			large(wall) &&
+			structureOf(wall).sort !== 'tree' &&
+			wall.y0 > head.y &&
+			wall.beside(head.x, head.z, 0) &&
+			wall.covers(head.x, head.z)
+				? smaller(free, wall.y0 - head.y)
+				: free
+		)
+	}
+
+	// How much of an arm is free of walls and earth, from 0 to 1.
+	clear(delta: Vec) {
+		const end = this.end.sum(this.at, delta)
+		// What stops the arm he has is not to be forgotten for this.
+		const stop = this.stop
+		this.dips(this.at, end)
+		const earth = this.stop
+		this.stop = stop
+		return Array.reduce(this.close, earth, (free, wall) =>
+			large(wall) && CUT.through(wall, this.at, end) ? smaller(free, CUT.from) : free
+		)
+	}
+
+	// He gets no further than the next wall.
+	private before(next: Vec) {
+		const free = {value: 1}
 		for (const wall of this.close) {
-			if (this.ray.touches(wall) && large(wall)) {
+			if (large(wall) && CUT.through(wall, this.at, next)) free.value = smaller(free.value, CUT.from)
+		}
+		return next.between(this.at, next, larger(0, free.value - 0.1))
+	}
+
+	private fits(from: Vec, delta: Vec) {
+		this.from.set(from)
+		const end = this.end.sum(from, delta)
+		this.ray.set(from, end, 1.8)
+
+		const limit = {value: this.dips(from, end)}
+		this.groundLimit = this.stop
+		for (const wall of this.close) {
+			if (this.ray.touches(wall) && (large(wall) || isTrunk(wall))) {
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
 			}
 		}

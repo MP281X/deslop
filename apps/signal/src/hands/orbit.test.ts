@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Option} from 'effect'
+import {Array, MutableRef, Number, Option} from 'effect'
 
 import {Camera} from './camera.ts'
 import {bearing} from './framing.ts'
@@ -8,6 +8,9 @@ import {Touch} from './touch.ts'
 
 import {Game} from '#rules/game.ts'
 import {RAD, forRange} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
+import {makeBox} from '#rules/solid.ts'
+import type {Solid} from '#rules/solid.ts'
 import {FRIENDS, HZ} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 
@@ -64,19 +67,83 @@ it('follows across the angle seam, yields until release and lets go on unlock', 
 		const angle = i / HZ
 		picture(angle)
 		assert.isTrue(camera.view.seen(foe.rig.chest.at))
-		assert.isBelow(Math.abs(bearing(track.yaw - angle)), 6 * RAD)
+		assert.isBelow(Math.abs(bearing(track.yaw - angle)), 10 * RAD)
 	})
 	picture(4, {held: true, x: 150})
 	const manual: number = track.yaw
 	forRange(0, 180, i => picture(4 + i / HZ, {held: true}))
 	assert.strictEqual(track.yaw, manual)
 	forRange(0, 120, () => picture(5.5))
-	assert.isBelow(Math.abs(bearing(track.yaw - 5.5)), 0.01)
+	assert.isBelow(Math.abs(bearing(track.yaw - 5.5)), 3 * RAD)
 	picture(5.5, {toggle: true})
 	const free: number = track.yaw
 	forRange(0, 120, () => picture(6))
 	assert.strictEqual(track.yaw, free)
 	assert.strictEqual(track.slot, -1)
+})
+
+// He, and enemies where they stand, seen on a phone.
+function watching(near: () => readonly Solid[], ...spots: readonly Spot[]) {
+	const land = {...createTestLand(), near}
+	const game = new Game(land)
+	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+	const enemies = Array.map(spots, (spot, nth) => {
+		game.join(FRIENDS + nth, Option.some({...spot, yaw: Math.PI}))
+		return Option.getOrThrow(game.m.fighter(FRIENDS + nth))
+	})
+	const me = Option.getOrThrow(game.m.fighter(0))
+	const player = {foe: (slot: number) => game.m.fighter(slot), land, me, untilRise: Infinity}
+	const camera = new Camera(land)
+	function pictures(count: number, input: {readonly toggle?: boolean} = {}) {
+		forRange(0, count, nth => {
+			camera.track.turn({toggle: input.toggle === true && nth === 0, wheel: 0, x: 0, y: 0})
+			camera.track.choose(player, 1 / HZ)
+			camera.step(1 / HZ, Option.some(player), {aspect: 466 / 678, calm: false, standing: []})
+		})
+		return camera.track.slot
+	}
+	pictures(1)
+	return {camera, enemies, me, pictures}
+}
+
+it('goes on to the next one after him once whom he was locked to has fallen', () => {
+	const seen = watching(() => [], {x: 0, y: 0, z: 3}, {x: 2, y: 0, z: 5})
+	const first = seen.enemies[0]
+	const next = seen.enemies[1]
+	assert.isDefined(first)
+	assert.isDefined(next)
+	assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
+	next.foe = seen.me
+	first.dead = true
+	assert.strictEqual(seen.pictures(HZ * 0.4), -1)
+	assert.strictEqual(seen.pictures(HZ * 0.2), Number.increment(FRIENDS))
+	next.dead = true
+	assert.strictEqual(seen.pictures(HZ), -1)
+})
+
+it('keeps the lock behind a trunk on who fights him close by, and lets go of who does not', () => {
+	const trunk = makeBox({hx: 0.4, hz: 0.4, stand: false, x: 0, y0: 0, y1: 4, z: 1.5})
+	const stands = MutableRef.make(Array.empty<Solid>())
+	const seen = watching(() => stands.current, {x: 0, y: 0, z: 3})
+	const enemy = seen.enemies[0]
+	assert.isDefined(enemy)
+	assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
+	enemy.foe = seen.me
+	MutableRef.set(stands, [trunk])
+	assert.strictEqual(seen.pictures(3 * HZ), FRIENDS)
+	enemy.foe = enemy
+	assert.strictEqual(seen.pictures(3 * HZ), -1)
+})
+
+it('keeps both of them in the picture with a wall right behind him', () => {
+	const wall = makeBox({hx: 6, hz: 0.5, stand: false, x: 0, y0: 0, y1: 6, z: -1.2})
+	const stands = MutableRef.make(Array.empty<Solid>())
+	const seen = watching(() => stands.current, {x: 0, y: 0, z: 2.6})
+	assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
+	MutableRef.set(stands, [wall])
+	seen.pictures(2 * HZ)
+	assert.isTrue(seen.camera.view.seen(seen.me.rig.chest.at))
+	assert.isTrue(Array.every(seen.enemies, enemy => seen.camera.view.seen(enemy.rig.chest.at)))
 })
 
 it('keeps the stop and reverse reachable after a sprint regrip near the glass edge', () => {

@@ -174,10 +174,10 @@ export class Trails extends WithKit implements FightEffect {
 				const from = lerp(smaller(far + 0.25, spec.long * trail.stretch + gap), gap, eaten.share)
 				const seed = trail.seed + nth * 0.13
 				this.kit.pen.choose(ink(MARK.line, DYE.ink), seed, VALUES.trail.lift.edge)
-				this.kit.pen.fade(eaten.step * VALUES.trail.wear.edge)
+				this.kit.pen.fade(TRAIL.dry + eaten.step * VALUES.trail.wear.edge)
 				this.stroke(trail, line, spec, {from, rim: VALUES.trail.pixels.edge, to: gap})
 				this.kit.pen.choose(ink(MARK.brush, spec.light, spec.dark), seed, VALUES.trail.lift.paint)
-				this.kit.pen.fade(eaten.step * VALUES.trail.wear.paint)
+				this.kit.pen.fade(TRAIL.dry + eaten.step * VALUES.trail.wear.paint)
 				this.stroke(trail, line, spec, {from, rim: 0, to: gap})
 			})
 		})

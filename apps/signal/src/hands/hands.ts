@@ -6,7 +6,7 @@ import {makeBrush} from './brush.ts'
 import type {Brush} from './brush.ts'
 import {chalkSheet, Signs} from './chalk.ts'
 import chalkCode from './chalk.wgsl?raw'
-import {company} from './company.ts'
+import {company, dangers} from './company.ts'
 import {Cord, CordStrokes} from './cord.ts'
 import type {Held} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
@@ -14,7 +14,7 @@ import {feel} from './feel.ts'
 import {Grab, visible} from './grab.ts'
 import {Input} from './input.ts'
 import {Lens} from './lens.ts'
-import {Marks, livesOf} from './marks.ts'
+import {Marks, heldOf, livesOf} from './marks.ts'
 import {Press} from './presses.ts'
 import type {Change} from './presses.ts'
 import strokeCode from './stroke.wgsl?raw'
@@ -302,6 +302,7 @@ export class Hands {
 			this.input.controls.ran(player.me.hurry)
 			this.grab.see(player.me, this.aimOf(player), {
 				eye: scene.eye.at,
+				lock: scene.lock,
 				pitch: scene.eye.pitch,
 				shows: (point, options) => visible(lens, point, {...options, quiet: how.quiet}),
 				yaw: scene.eye.yaw
@@ -309,10 +310,11 @@ export class Hands {
 			this.strokes.chalk.put(this.grab.button(player.me, how), scene.at)
 			this.marks.see(player.me, scene.at)
 		})
-		const sheet = {...how, ...livesOf(scene.visible, scene.lock), lens}
+		const sheet = {...how, ...livesOf(scene.visible, scene.lock), held: heldOf(scene.standing, scene.lock), lens}
 		this.marks.write(sheet)
 		company(this.strokes.marks, lens, scene.standing)
 		const key = Option.flatMap(scene.player, player => {
+			dangers(this.strokes.marks, lens, {me: player.me, standing: scene.standing})
 			const sign = this.grab.sign(player.me, {lens, strokes: this.strokes.marks})
 			this.marks.dash(player.me, sheet)
 			this.marks.foam(player.me, lens, scene.eye.at)

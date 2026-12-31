@@ -18,6 +18,17 @@ const BEAT: Readonly<Record<string, number>> = {broadside: 0.075, nail: 0.05, ri
 export const BREAK = 0.46
 export const GAP = 1.14
 
+// It runs over the ground, instead of an edge through the air.
+export function isFront(move: Motion) {
+	return move.name === 'breakwater' || move.name === 'close'
+}
+
+// The leading edge takes seven or eight tenths to cross the floor; every point stays
+// dangerous for twelve ticks. The claw opening is fixed on the animal's left.
+function crossing(move: Motion) {
+	return move.bite[1] - move.touch - 0.1
+}
+
 export function keeperStep(move: Motion, range: number) {
 	const far: number = move.lunge.far
 	return far === 0 || move.name === 'crossing' ? 1 : clamp((range - (DISTANCE[move.name] ?? 0)) / far, -1, 1)
@@ -25,18 +36,20 @@ export function keeperStep(move: Motion, range: number) {
 
 // Close each tell on the passing edge. Offsets measured against a standing
 // target in the sweep; the tell never decides whether the attack connects.
+// A front is told until it is at whoever stands that far away, not until it sets out.
 export function keeperContact(move: Motion, range: number) {
+	if (isFront(move)) {
+		const inward = move.name === 'close'
+		return move.touch + clamp(inward ? 1 - range / 7 : range / 8) * crossing(move)
+	}
 	const delay = DELAYS[move.name]
 	if (Predicate.isUndefined(delay)) return move.touch + (BEAT[move.name] ?? 0)
 	return move.touch + clamp((range - delay[0]) * delay[1], 0, delay[2])
 }
 
-// The leading edge takes seven or eight tenths to cross the floor; every point stays
-// dangerous for twelve ticks. The claw opening is fixed on the animal's left.
 export function frontRadius(move: Motion, time: number) {
 	const inward = move.name === 'close'
-	const span = move.bite[1] - move.touch - 0.1
-	const progress = (time - move.touch) / span
+	const progress = (time - move.touch) / crossing(move)
 	return inward ? 7 * (1 - progress) : 8 * progress
 }
 

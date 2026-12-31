@@ -38,6 +38,9 @@ export class Pilot {
 	// The thumb that parries is still down.
 	up = false
 	charging = false
+	// Seconds he stands, up to one, and how often he asked for a jump since he left the ground.
+	stood = 1
+	taps = 0
 	// Until when the next cut has to wait.
 	cutAt = LONG_AGO
 	// Only between input and movement in the same tick; the pending press itself is on tape.
@@ -116,6 +119,7 @@ export class Pilot {
 		this.attack = Word.None
 		this.me.holdingJump = word === Word.Jump
 		this.up = word === Word.Parry
+		if (landing) this.taps += 1
 		if (word === Word.Jump && this.me.hook.fixed) {
 			this.me.hook.queueLaunch()
 			this.defend = Word.None
@@ -171,6 +175,7 @@ export class Pilot {
 	private canDefendAir(word: number) {
 		// Natural walk-off coyote window allows one takeoff jump without granting double jumps.
 		if (word === Word.Jump && this.me.coyote > 0 && this.me.act.name === 'leap') return true
+		if (word === Word.Jump && Option.isSome(this.me.kicks)) return true
 		// Once falling hard, buffer the dodge for touchdown instead of braking in mid-air.
 		if (word === Word.Dodge && this.me.vy < -this.me.feel.dash.tooFast) return false
 		return word === Word.Dodge && !this.me.airdash
@@ -182,13 +187,13 @@ export class Pilot {
 		if (act.name === 'thud' && word === Word.Dodge && this.me.rollBuffered) return true
 		if (act.name === 'parry' && word === Word.Parry) return act.t + act.held >= this.me.feel.parry.again
 		if (act.struck) return this.me.slow <= 0.03
-		// Jumping out of a completed dash lunge never drops past the buffer near a non-attacking locked enemy.
-		if (act.def.dash && word === Word.Jump) return act.t >= larger(act.def.lock[1], act.def.lunge.to)
+		// A jump out of the end of a dash takes its speed along.
+		if (act.def.dash && word === Word.Jump) return act.t >= act.def.lock[1]
 		return this.unlocked(act)
 	}
 
 	private unlocked(act: Act) {
-		return act.t < act.def.lock[0] || act.t >= act.def.lock[1] + (act.def.cuts ? 0 : this.late(act))
+		return act.t < act.def.lock[0] || act.t >= act.def.lock[1] + this.late(act)
 	}
 
 	private canDefend(word: number) {
@@ -233,6 +238,13 @@ export class Pilot {
 		return false
 	}
 
+	// The speed it gives him to go out of the last jump into the next in time, at a run.
+	private get flows() {
+		const flows: Handling['jump']['flows'] = this.me.feel.jump.flows
+		if (this.me.hurry === 0 || this.taps > 1 || this.stood >= flows.within) return 0
+		return this.me.foe.dead || this.me.range > this.me.feel.run.alone ? flows.gains : 0
+	}
+
 	private guard(word: number, now: number) {
 		this.defend = Word.None
 		this.me.rollBuffered = false
@@ -240,7 +252,15 @@ export class Pilot {
 		if (word === Word.Jump) {
 			if (this.me.locked) this.me.faceTo(this.me.toward)
 			else this.me.faces = false
-			this.me.jump(this.input.x, this.input.z)
+			Option.match(this.me.kicks, {
+				onNone: () => {
+					this.me.jump(this.input.x, this.input.z, this.flows)
+					this.taps = 0
+				},
+				onSome: wall => {
+					this.me.kick(wall)
+				}
+			})
 		} else if (word === Word.Dodge) {
 			this.dodge(now)
 		} else {
@@ -374,12 +394,28 @@ export class Pilot {
 		// time in flight, but never cancel a vault, dodge or hit reaction.
 		if (this.hauling && !this.me.hook.closing && (!this.me.act.on || this.me.act.name === 'tug') && this.me.alt === 0) {
 			if (this.me.act.name === 'tug') this.me.stop()
-			if (this.attack !== Word.None) this.strike(now)
+			if (this.attack !== Word.None) this.cleave(now)
 			else if (this.charging) this.load()
 		}
 	}
 
+	// Before an enemy the pull goes into the blow: it is the last of a row.
+	private cleave(now: number) {
+		if (this.attack === Word.Cut && this.me.range < this.me.feel.cut.meets + this.me.feel.cut.most) {
+			this.me.chain = 2
+			this.me.chainAt = now
+		}
+		this.strike(now)
+	}
+
+	private counts() {
+		if (this.me.alt > 0) this.stood = 0
+		else if (this.stood < 1) this.stood += DT
+		if (this.stood >= this.me.feel.jump.flows.within) this.taps = 0
+	}
+
 	step(now: number) {
+		this.counts()
 		this.hauling = this.me.hook.closing
 		if (this.me.dead) {
 			this.me.want.put(0, 0, 0)
@@ -459,6 +495,6 @@ export class Pilot {
 	keep(tape: Tape) {
 		tape.keep(this, 'attack', 'attackAt', 'attackFrom', 'charging', 'cutAt', 'defend', 'defendUntil', 'regrip')
 		this.me.holdingJump = tape.flag({on: this.me.holdingJump})
-		tape.keep(this, 'up', 'way', 'input')
+		tape.keep(this, 'stood', 'taps', 'up', 'way', 'input')
 	}
 }

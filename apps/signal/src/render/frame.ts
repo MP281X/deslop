@@ -17,6 +17,8 @@ const NEAR = 0.18
 export const FRAME = shared('Frame', {
 	// Colour of the far air.
 	air: 'vec3f',
+	// 0 to 1: he is up where the crowns of trees are.
+	aloft: 'f32',
 	// The last places of soles and blade that press the grass, x y z and how hard.
 	brush: ['vec4f', 12],
 	// The light in the nearest cage: place and strength, then its turn.
@@ -27,6 +29,8 @@ export const FRAME = shared('Frame', {
 	ebb: 'vec4f',
 	eye: 'vec3f',
 	feet: ['vec4f', ACTORS * 2],
+	// From him to who he is locked to.
+	fight: 'vec2f',
 	flameY: 'f32',
 	fog: 'f32',
 	footCount: 'f32',

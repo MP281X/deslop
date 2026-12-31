@@ -1,15 +1,22 @@
-// Two quick strokes on the margin, in the same dyes as the cloak.
-import {Array, Option, Predicate, Result} from 'effect'
+// Two quick strokes on the margin: of a friend in the same dyes as his cloak, of a blow that comes from outside the
+// picture in the colour of its warning.
+import {Array, Option, Predicate, Result, String} from 'effect'
 
+import {feel} from './feel.ts'
 import type {Lens} from './lens.ts'
 import type {Dot, Strokes} from './strokes.ts'
 import {shiftOf} from './subject.ts'
 import type {Standing} from './subject.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
-import {clamp, larger} from '#rules/math.ts'
+import {Ink} from '#menu/ink.ts'
+import type {Fighter} from '#rules/fighter.ts'
+import {clamp, larger, lerp} from '#rules/math.ts'
 import type {Spot} from '#rules/math.ts'
 import {FRIENDS} from '#rules/wire.ts'
+
+// How much a blow draws on the margin: from far shares of it, at its landing all.
+const COMES = {from: 0.45, long: 34, most: 5.2, wide: 17}
 
 function point(strokes: Strokes, at: Dot, direction: Dot, one: Standing) {
 	const dyes = Option.getOrUndefined(dyesOf(one.colour))
@@ -81,4 +88,61 @@ export function company(strokes: Strokes, lens: Lens, standing: readonly Standin
 		return {...from, at}
 	})
 	for (const from of placed) point(strokes, from.at, from.way, from.one)
+}
+
+function warn(
+	strokes: Strokes,
+	from: {readonly at: Dot; readonly way: Dot},
+	look: {readonly ink: number; readonly seed: number; readonly share: number}
+) {
+	const long = COMES.long * look.share
+	const wide = COMES.wide * look.share
+	for (const side of [-1, 1]) {
+		const tail = {
+			x: from.at.x - from.way.x * long - side * from.way.y * wide,
+			y: from.at.y - from.way.y * long + side * from.way.x * wide
+		}
+		strokes.add({
+			alpha: 1,
+			by: {
+				x: (tail.x + from.at.x) / 2 - side * from.way.y * wide * 0.3,
+				y: (tail.y + from.at.y) / 2 + side * from.way.x * wide * 0.3
+			},
+			end: 1,
+			from: tail,
+			half: COMES.most * look.share * (side === 1 ? 1 : 0.78),
+			ink: look.ink,
+			rim: 1.4,
+			seed: look.seed + side,
+			start: 0,
+			tear: 1,
+			to: from.at
+		})
+	}
+}
+
+// A blow at him from somebody the picture does not show. The strokes grow until it lands.
+export function dangers(
+	strokes: Strokes,
+	lens: Lens,
+	scene: {readonly me: Fighter; readonly standing: readonly Standing[]}
+) {
+	for (const one of scene.standing) {
+		const act: Fighter['act'] = one.body.act
+		const chest = shiftOf(one).add(one.body.rig.chest.at)
+		if (
+			one.nth > FRIENDS &&
+			String.isNonEmpty(act.def.warn) &&
+			act.t < act.def.bite[1] &&
+			!act.met.has(scene.me.slot) &&
+			one.body.means(scene.me, feel.lock.danger) &&
+			!lens.holds(chest)
+		) {
+			warn(strokes, crossing(lens, chest), {
+				ink: act.def.warn === 'red' ? Ink.Red : Ink.Bone,
+				seed: one.nth,
+				share: lerp(COMES.from, 1, clamp(act.t / act.def.bite[0]))
+			})
+		}
+	}
 }

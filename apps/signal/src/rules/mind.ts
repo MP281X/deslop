@@ -16,6 +16,10 @@ import {DT, HZ} from './wire.ts'
 
 // Seconds a second swordsman leaves after the first blade passes.
 const DELAY = 0.24
+// Seconds it breathes at most once the way is free: mostly it steps right in, sometimes it lets him wait.
+const BREATH = 1.7
+// How often two of a kind strike in the same moment, so that one answer meets both.
+const PAIR = 0.3
 // Whoever flies at it is heard sooner than who falls on it, and it stays more often.
 const FALLS = {later: 1, stays: 0}
 const FLIES = {later: 0.6, stays: 0.3}
@@ -184,6 +188,9 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 	again = false
 	// Whether it has tried to call the others since it saw somebody: once, however that went.
 	called = false
+	// Somebody else had his turn, and until when it breathes after that.
+	queues = false
+	breathes = 0
 	// The others who are after the same one in this step, and how many there were when it last ranked them.
 	protected allies: readonly Mind[] = []
 	crowd = 0
@@ -259,6 +266,30 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 	// Whether it may go for him where he stands, so many metres up or down at most.
 	protected mayStrike(level: number) {
 		return this.turn && !this.isDown && Math.abs(this.me.foe.place.y - this.me.place.y) < level
+	}
+
+	// Several on one do not all strike together: the next only when the first has gone through, after a breath of its own
+	// that nobody can count along with.
+	private queue() {
+		if (Array.some(this.allies, mind => mind.busyFor(this))) {
+			this.queues = true
+			return false
+		}
+		if (this.queues) this.breathes = this.me.time + BREATH * this.dice.roll() ** 2
+		this.queues = false
+		return this.me.time >= this.breathes
+	}
+
+	// One of its own kind has raised that blow a step ago, and nobody else is at it: now and then it strikes with him.
+	protected joins(move: string) {
+		const first = Array.filter(this.allies, mind => mind.busyFor(this))
+		const other = first[0]
+		if (first.length !== 1 || Predicate.isUndefined(other) || other.me.kind !== this.me.kind) {
+			return Option.none<Order>()
+		}
+		const order: Order = other.order
+		const since = this.table.chronicle.tick - order.start
+		return Option.liftPredicate(order, one => one.active && one.move === move && since === 1 && this.dice.roll() < PAIR)
 	}
 
 	// How many of them are nearer: whoever is not the first waits further out, at a side of its own.
@@ -454,7 +485,7 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 		this.range = this.me.range
 		this.to = this.me.toward
 		this.allies = Array.filter(this.table.minds, mind => mind !== this && !mind.me.dead && mind.me.foe === this.me.foe)
-		this.turn = !Array.some(this.allies, mind => mind.busyFor(this))
+		this.turn = this.queue()
 		this.think()
 	}
 
@@ -587,6 +618,21 @@ export abstract class Mind<Own extends Ways = Ways, Move extends string = string
 		const motions = this.me.foe.kind.motions
 		this.was = motions[this.me.word(tape, this.was.name)] ?? NOTHING
 		this.answer = motions[this.me.word(tape, this.answer.name)] ?? NOTHING
-		tape.keep(this, 'answerIn', 'crowd', 'habit', 'heat', 'load', 'seen', 'side', 't', 'wait', 'again', 'wary')
+		tape.keep(
+			this,
+			'answerIn',
+			'crowd',
+			'habit',
+			'heat',
+			'load',
+			'seen',
+			'side',
+			't',
+			'wait',
+			'again',
+			'queues',
+			'breathes',
+			'wary'
+		)
 	}
 }

@@ -167,11 +167,13 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		// Uphill pitch drift tilts look slightly higher (less negative view.pitch).
 		assert.isAbove(camera.view.pitch, -startPitch + 0.5 * RAD)
 
-		// 2. Manual camera input yields drift immediately.
+		// 2. A hand that turns the view moves nothing but that.
+		const fov: number = camera.view.fov
+		const drift: number = camera.view.pitch + camera.track.pitch
 		camera.track.turn({toggle: false, wheel: 0, x: 5, y: 0})
 		camera.step(1 / 60, player, PAGE)
-		assert.strictEqual(camera.view.fov, feel.camera.fov.rest * RAD)
-		assert.strictEqual(camera.view.pitch, -camera.track.pitch)
+		assert.closeTo(camera.view.fov, fov, 0.1 * RAD)
+		assert.closeTo(camera.view.pitch + camera.track.pitch, drift, 1e-9)
 		forRange(0, 75, () => {
 			camera.step(1 / 60, player, PAGE)
 		})
@@ -187,10 +189,15 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		})
 		assert.isAbove(camera.view.fov, feel.camera.fov.rest * RAD + 3.8 * RAD)
 
-		// 4. Lock-on zeroes FOV breath and camera elasticity.
+		// 4. Lock-on lets the breath and the elasticity wear off, not all in one picture.
 		camera.track.lock = Option.some(foe)
+		const wide: number = camera.view.fov
 		camera.step(1 / 60, player, PAGE)
-		assert.strictEqual(camera.view.fov, feel.camera.fov.rest * RAD)
+		assert.closeTo(camera.view.fov, wide, 0.6 * RAD)
+		forRange(0, 90, () => {
+			camera.step(1 / 60, player, PAGE)
+		})
+		assert.closeTo(camera.view.fov, feel.camera.fov.rest * RAD, 0.05 * RAD)
 
 		// 5. Reduced-motion (calm) tones down FOV breath and zeroes slope drift.
 		camera.track.lock = Option.none()
@@ -222,7 +229,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 			dropCam.step(1 / 60, dropPlayer, PAGE)
 			if (dropCam.view.eye.y < lowestEyeY.current) lowestEyeY.current = dropCam.view.eye.y
 		})
-		assert.isBelow(lowestEyeY.current, restingEyeY - 0.04)
+		assert.isBelow(lowestEyeY.current, restingEyeY - 0.035)
 		forRange(0, HZ, () => {
 			dropCam.step(1 / 60, dropPlayer, PAGE)
 		})

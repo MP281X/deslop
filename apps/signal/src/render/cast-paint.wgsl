@@ -31,7 +31,7 @@ fn projection()->mat4x4f{
   let side=select(1.,.58,cloth==3u);
   lit=dye*side;mid=(dye*vec3f(.81,.8,.82))*side;dark=(dye*.34+vec3f(.016,.017,.05))*side;
  }
- return Seen(projection()*vec4f(p,1.),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
+ return Seen(projection()*vec4f(p,1.),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally)|select(0u,0x40000000u,bones[row+6u].w>0.),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
 }
 struct Tone{lit:vec3f,mid:vec3f,dark:vec3f}
 // The light itself: three flat blues with ragged borders that climb, bright where one looks into the middle.
@@ -105,9 +105,13 @@ fn painted(i:Seen,a:vec4f)->vec4f{
  let hollow=m==3u||m==12u||m==18u;
  let shadow=1.-smoothstep(.11,.58,dot(c,vec3f(.24,.62,.14)));
  let pool=lamplight(i.w,n);
- let graphite=(1.-saturate(pool))*saturate(shade*.79+select(.0,.42,hollow)+.34*shadow+.21*(1.-abs(dot(n,v))));
+ let full=saturate(shade*.79+select(.0,.42,hollow)+.34*shadow+.21*(1.-abs(dot(n,v))));
+ // A dark animal is paper on top and solid black below, never grey: he is white and red before the one and a gap in the other.
+ let graphite=(1.-saturate(pool))*select(full,.2+.8*max(smoothstep(.24,.46,shade+.3*tone),smoothstep(.02,.3,.3*tone-n.y)),(i.k.x&0x40000000u)!=0u);
  let pigment=c*.96+vec3f(.044,.018,.009)+(cageLight(i.w,n)+gold*pool)*(t.mid*.85+.03);
- return vec4f(pigment,graphite);
+ // By night the sky draws a broken pale edge along whoever would melt into the grass.
+ let moon=smoothstep(.35,.8,frame.night)*(1.-saturate(pool))*smoothstep(.52,.70,1.-abs(dot(n,v))+.22*n.y+grit.r*.30+tone*.3);
+ return vec4f(pigment+vec3f(.17,.21,.27)*moon,graphite);
 }
 // Keep actual cloth dyes in both media. The coverage of the mask,
 // gauntlets and each crease still comes from the original posed mesh.
@@ -172,13 +176,13 @@ fn fire(i:Pane)->vec3f{
  let colour=painted(i,a);
  // Lift pigment continuously as another player crosses the sightline.
  // Only a fully hidden figure leaves the depth buffer.
- if(i.fade>=1.){discard;}
+ if(i.fade>=1.||(i.fade<0.&&tornAway(i.w,-i.fade))){discard;}
  let m=i.k.x&255u;
  let cloak=m==2u||m==9u;
  // Only clean cloak dye stays accented in Ink; the ragged hem and stains stay monochrome.
  let rim=((i.k.x>>8u)&255u)==1u;
  let clean=select((1.-smoothstep(.44,.56,a.a))*(1.-smoothstep(.15,.45,a.b)),0.,rim);
- let dye=mix(colour,vec4f(PAPER,0.),i.fade);
+ let dye=mix(colour,vec4f(PAPER,0.),max(0.,i.fade));
  return castSheet(i.w,normalize(i.n),dye,cloak,clean);
 }
 @fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i,textureSample(art,artSampler,i.uv)).rgb,1.);}
@@ -189,6 +193,7 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[creaseRow+b*3u],p),dot(bone
  let b=bb&63u;
  if(bb>63u&&bones[creaseRow+60u].y<.9){return blank();}
  let A=turn(b,vec4f(s,1.));let B=turn(b,vec4f(e,1.));let L=frame.eye-(A+B)*.5;
+ if(cutOpen((A+B)*.5)*-bones[creaseRow+TONES+1u].w>.45){return blank();}
  let f1=dot(turn(b,vec4f(n1,0.)),L)>0.;let f2=dot(turn(b,vec4f(n2,0.)),L)>0.;
  if(!f1&&!f2){return blank();}
  return sweep(A,B,fract(q.x),q.y*select(.66,.93,f1!=f2),ix%4u,.41);

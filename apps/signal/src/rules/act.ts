@@ -135,6 +135,11 @@ export class Act {
 		this.before = this.t
 	}
 
+	// The last cut of the chain: whoever stands through the others does not stand through this one.
+	get last() {
+		return this.def.chain === 3
+	}
+
 	// Its edge has not yet come to where it cuts.
 	get early() {
 		return this.def.power > 0 && this.t < (this.def.falls > 0 ? 0 : this.def.bite[0])

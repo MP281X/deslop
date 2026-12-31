@@ -113,7 +113,7 @@ export class Spray implements FightEffect {
 		this.way.scale(1 - 0.6 * old).add(DOWNWIND, 2 * drift)
 		this.way.y = rises - 2 * GRAIN.falls * kick.age
 		this.pen.choose(
-			seed < kick.snow ? ink(MARK.line, DYE.white) : ink(MARK.brush, DYE.shade, DYE.paper),
+			seed < kick.snow ? ink(MARK.line, DYE.paper) : ink(MARK.brush, DYE.shade, DYE.paper),
 			seed,
 			GRAIN.lift
 		)
