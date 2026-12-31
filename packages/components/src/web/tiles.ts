@@ -470,7 +470,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				clearSlides()
 				MutableHashMap.remove(shifts, state.columns)
 				scrollerOf(node).scrollTop = 0
-			} else if (node.dataset['foot'] !== '0' && !holding() && node.clientWidth === state.drawnAt) {
+			} else if (
+				node.dataset['foot'] !== '0' &&
+				node.dataset['columns'] === `${state.columns}` &&
+				node.clientWidth === state.drawnAt
+			) {
 				// One that came or went moves the others, each its own way: the page goes along with the middle one of those in view, so that together they move least.
 				// Compare the new unshifted columns with what was visible, so their shared movement goes into scroll rather than accumulating in each offset.
 				preserve(inView(), {live: true})
