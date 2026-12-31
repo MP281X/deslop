@@ -3,7 +3,7 @@ import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import type {Pieces, Tile} from './pieces.ts'
 import type {Staging} from './props.ts'
-import {CELLS, MEADOW, ROOT, SIDE} from './terrain.ts'
+import {CELLS, MEADOW, REACHES, ROOT, SIDE} from './terrain.ts'
 
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
 import {FIELD, PITCH} from '#rules/watershed.ts'
@@ -193,6 +193,7 @@ export class Survey {
 		if (!seen) return
 		tile.distance = d
 		tile.corners = cornersAt(d)
+		tile.count = Number.sumAll(Array.filter(tile.mesh.roots, (_, i) => d < (REACHES[i] ?? 0)))
 		this.drawn[this.drawn.length] = tile
 		if (tile.mesh.waterCount > 0) this.rivers[this.rivers.length] = tile
 		if (d < MEADOW) this.meadow[this.meadow.length] = tile
