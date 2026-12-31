@@ -25,6 +25,8 @@ const FRAMES = 15
 const CROWDED = 96
 // Most departing players remembered at once.
 const KEPT = 64
+// Pieces of land a pulse surveys for each player: faster than anybody runs into new country.
+const PIECES = 3
 // Lease in ticks after the last line goes away.
 const LEASE = 20 * HZ
 // Longer gone, somebody arrives anew.
@@ -575,7 +577,22 @@ export class Lobby {
 			const step = Number.increment(this.game.m.tick)
 			if (step <= this.clock) this.step(step)
 		})
+		this.scout()
 		if (this.clock % BLOCK === 0) this.flush()
+	}
+
+	// The land ahead of everybody who plays is surveyed in small pieces, never at the step that first treads on it.
+	private scout() {
+		const playing = Array.getSomes(
+			Array.map(this.seats, (_seat, slot) => (this.game.m.on[slot] === 1 ? this.game.m.fighter(slot) : Option.none()))
+		)
+		Option.map(this.game.land.country, country => {
+			for (const one of playing) {
+				forRange(0, PIECES, () => {
+					country.scout(one.place.x, one.place.z)
+				})
+			}
+		})
 	}
 
 	private syncSeals() {

@@ -1,0 +1,58 @@
+// What the land is read from: hashed noise, one coarse survey of drainage, and the lattice everything is keyed by.
+// Integer mixing and polynomial interpolation keep hosts and WebKit in agreement.
+import {Number} from 'effect'
+
+import {ease, larger, lerp} from './math.ts'
+
+export const WORLD_SEED = 1655
+export const PITCH = 0.8
+export const FIELD = 40
+export const DISTRICT = 4 * FIELD
+
+export function basin(x: number, z: number) {
+	return larger(Math.abs(x), Math.abs(z)) <= 20
+}
+
+export function scatter(x: number, z: number, seed: number) {
+	// oxlint-disable-next-line eslint/no-bitwise -- Avalanche the two signed cell coordinates before scaling to [0,1).
+	const a = Math.imul(x, 0x1f_12_3b_b5) ^ Math.imul(z, 0x5f_35_64_95) ^ Math.imul(seed, 0x6d_2b_79_f5)
+	// oxlint-disable-next-line eslint/no-bitwise -- Integer avalanche.
+	const b = Math.imul(a ^ (a >>> 16), 0x7f_eb_35_2d)
+	// oxlint-disable-next-line eslint/no-bitwise -- Integer avalanche.
+	const c = Math.imul(b ^ (b >>> 15), 0x84_6c_a6_8b)
+	// oxlint-disable-next-line eslint/no-bitwise -- Interpret the result as unsigned.
+	return ((c ^ (c >>> 16)) >>> 0) / 4_294_967_296
+}
+
+export function noise(x: number, z: number, scale: number, key: number) {
+	const u = x / scale
+	const v = z / scale
+	const i = Math.floor(u)
+	const j = Math.floor(v)
+	const a = ease(u - i)
+	const b = ease(v - j)
+	const right = Number.increment(i)
+	const next = Number.increment(j)
+	return Number.decrement(
+		lerp(
+			lerp(scatter(i, j, key), scatter(right, j, key), a),
+			lerp(scatter(i, next, key), scatter(right, next, key), a),
+			b
+		) * 2
+	)
+}
+
+// Keep the coarse drainage survey separate from the rock detail. A fall
+// needs a real channel, high ground on both banks and a downhill run.
+export function survey(x: number, z: number, seed: number) {
+	const u = x + noise(x, z, 107, seed) * 24 + noise(x, z, 35, seed + 7) * 4
+	const v = z + noise(z, x, 94, seed + 2) * 19
+	const a = u * 0.8 - v * 0.6
+	const b = v * 0.8 + u * 0.6
+	const continent = noise(a, b, 313, seed + 3) * 47 + noise(u, v, 137, seed + 4) * 13 + 23
+	return {a, axis: (noise(a, b, 89, seed + 10) + noise(u, v, 31, seed + 11) * 0.086) * 62, b, continent, u, v}
+}
+
+export function fieldKey(i: number, j: number) {
+	return (i + 33_554_432) * 67_108_864 + j + 33_554_432 + 2
+}

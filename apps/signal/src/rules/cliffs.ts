@@ -9,9 +9,10 @@ import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
 import {forRange, larger, smaller} from './math.ts'
 import {Cut, Solid, Way} from './solid.ts'
+import {FIELD, noise, PITCH, scatter} from './survey.ts'
 import {Vec} from './vector.ts'
 import type {Leg, Watershed} from './watershed.ts'
-import {distanceToRoad, FIELD, noise, PITCH, scatter} from './watershed.ts'
+import {distanceToRoad} from './watershed.ts'
 
 export const BEDS = Schema.Literals(['buttress', 'strata', 'cantilever', 'talus'])
 type Bed = typeof BEDS.Type

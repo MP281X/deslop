@@ -2,65 +2,20 @@
 // Integer mixing and polynomial interpolation keep hosts and WebKit in agreement.
 import {Array, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
-import {exactHypot} from './exact.ts'
 import {climateAt} from './climate.ts'
+import {Errand} from './errand.ts'
+import {exactHypot} from './exact.ts'
+import {REALM} from './growth.ts'
 import type {SpawnPoint} from './land.ts'
-import {clamp, ease, forRange, larger, lerp, smaller, smooth} from './math.ts'
-import {REALM, covers, quarter, shape} from './quarter.ts'
-import type {Quarter} from './quarter.ts'
+import {clamp, forRange, larger, lerp, smaller, smooth} from './math.ts'
+import {floorAt} from './rootvault.ts'
 import {shelfAt, streamAt} from './splitwater.ts'
+import {PITCH, FIELD, DISTRICT, scatter, noise, survey, fieldKey} from './survey.ts'
+import {gatesOf, outside, settle, shape} from './town.ts'
 import {Vec} from './vector.ts'
 
-export const WORLD_SEED = 1655
-export const PITCH = 0.8
-export const FIELD = 40
-export const DISTRICT = 4 * FIELD
 const REACH = 3 * FIELD
-export function basin(x: number, z: number) {
-	return larger(Math.abs(x), Math.abs(z)) <= 20
-}
-
-export function scatter(x: number, z: number, seed: number) {
-	// oxlint-disable-next-line eslint/no-bitwise -- Avalanche the two signed cell coordinates before scaling to [0,1).
-	const a = Math.imul(x, 0x1f_12_3b_b5) ^ Math.imul(z, 0x5f_35_64_95) ^ Math.imul(seed, 0x6d_2b_79_f5)
-	// oxlint-disable-next-line eslint/no-bitwise -- Integer avalanche.
-	const b = Math.imul(a ^ (a >>> 16), 0x7f_eb_35_2d)
-	// oxlint-disable-next-line eslint/no-bitwise -- Integer avalanche.
-	const c = Math.imul(b ^ (b >>> 15), 0x84_6c_a6_8b)
-	// oxlint-disable-next-line eslint/no-bitwise -- Interpret the result as unsigned.
-	return ((c ^ (c >>> 16)) >>> 0) / 4_294_967_296
-}
-
-export function noise(x: number, z: number, scale: number, key: number) {
-	const u = x / scale
-	const v = z / scale
-	const i = Math.floor(u)
-	const j = Math.floor(v)
-	const a = ease(u - i)
-	const b = ease(v - j)
-	const right = Number.increment(i)
-	const next = Number.increment(j)
-	return Number.decrement(
-		lerp(
-			lerp(scatter(i, j, key), scatter(right, j, key), a),
-			lerp(scatter(i, next, key), scatter(right, next, key), a),
-			b
-		) * 2
-	)
-}
-
 export type Shore = (x: number, z: number) => number
-
-// Keep the coarse drainage survey separate from the rock detail. A fall
-// needs a real channel, high ground on both banks and a downhill run.
-export function survey(x: number, z: number, seed: number) {
-	const u = x + noise(x, z, 107, seed) * 24 + noise(x, z, 35, seed + 7) * 4
-	const v = z + noise(z, x, 94, seed + 2) * 19
-	const a = u * 0.8 - v * 0.6
-	const b = v * 0.8 + u * 0.6
-	const continent = noise(a, b, 313, seed + 3) * 47 + noise(u, v, 137, seed + 4) * 13 + 23
-	return {a, axis: (noise(a, b, 89, seed + 10) + noise(u, v, 31, seed + 11) * 0.086) * 62, b, continent, u, v}
-}
 
 function gorge(i: number, j: number, seed: number) {
 	return {
@@ -189,11 +144,10 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	// the gullies and accumulates in a broad ramp at the foot of the wall.
 	const channel = 1 - smooth(gully, 0.015, 0.28)
 	const eroded = summit - channel * (3 + 8 * rib) * smooth(crag, 0.02, 0.48)
-	const bench =
-		climate.split > 0
-			? shelfAt({continent: p.continent, grade: slope, grit, valley: Math.abs(p.axis), x, z}, seed)
-			: 0
-	const relief = lerp(eroded, bench, climate.split)
+	const place = {continent: p.continent, grade: slope, grit, valley: Math.abs(p.axis), x, z}
+	const bench = climate.split > 0 ? shelfAt(place, seed) : 0
+	const wood = climate.root > 0 ? floorAt(place, seed) : 0
+	const relief = lerp(lerp(eroded, bench, climate.split), wood, climate.root)
 	const shoreward = smooth(p.continent, -4, 8)
 	const low = lerp(relief, floor, shoreward)
 	const wall = smooth(valley, width + 1.55 + 2.42 * larger(rimRock, gorgeWall), width + 27 + knoll * 7 - 10 * reach)
@@ -204,7 +158,8 @@ function sample(i: number, j: number, seed: number, shore: Shore, site: ReturnTy
 	const fraction = bedrock - Math.floor(bedrock)
 	const step = smooth(fraction, 0.39, 0.61) - fraction
 	const apron = smooth(flank - stream, 2.4, 8.5)
-	const exposed = larger(smooth(crag, 0.045, 0.36), smooth(relief - low, 9, 36) * (1 - smooth(wall, 0.78, 1)))
+	const exposed =
+		(1 - climate.root) * larger(smooth(crag, 0.045, 0.36), smooth(relief - low, 9, 36) * (1 - smooth(wall, 0.78, 1)))
 	const height = flank + 7.6 * step * apron * exposed * (1 - reach) * (0.97 - 0.31 * channel)
 	const join = smooth(rim, 24, 78)
 	const meadow = 1.1 + 0.055 * (rim - 20) + knoll * 0.7 + grit * 0.28
@@ -223,10 +178,6 @@ export type Site = {
 	readonly x: number
 	readonly y: number
 	readonly z: number
-}
-
-export function fieldKey(i: number, j: number) {
-	return (i + 33_554_432) * 67_108_864 + j + 33_554_432 + 2
 }
 
 type Ground = (x: number, z: number) => {readonly bed: number; readonly water: number}
@@ -284,67 +235,86 @@ function surveySite(i: number, j: number, seed: number, read: Ground, reserved: 
 }
 
 export type Waypoint = {readonly x: number; readonly y: number; readonly z: number}
-export type Leg = Waypoint & {readonly dx: number; readonly dy: number; readonly dz: number; readonly length2: number}
+export type Leg = Waypoint & {
+	readonly dx: number
+	readonly dy: number
+	readonly dz: number
+	readonly gate: boolean
+	readonly length2: number
+}
+// How far the nearest way is and how high it runs there. Where two meet, one eases over into the other.
 function roadProfile(legs: readonly Leg[], x: number, z: number) {
-	const best = {d: 100, y: 0}
+	const best = {d: 100, gate: false, y: 0}
+	const sum = {all: 0, y: 0}
 	for (const leg of legs) {
 		const a = x - leg.x
 		const b = z - leg.z
 		const t = clamp((a * leg.dx + b * leg.dz) / leg.length2)
 		const d = (a - leg.dx * t) ** 2 + (b - leg.dz * t) ** 2
+		if (d < 100) {
+			const weight = 1 / (d + 0.8) ** 2
+			sum.all += weight
+			sum.y += weight * (leg.y + leg.dy * t)
+		}
 		if (d < best.d) {
 			best.d = d
-			best.y = leg.y + leg.dy * t
+			best.gate = leg.gate
 		}
 	}
+	if (sum.all > 0) best.y = sum.y / sum.all
 	return best
 }
 export function distanceToRoad(legs: readonly Leg[], x: number, z: number) {
 	return Math.sqrt(roadProfile(legs, x, z).d)
 }
 
-const OPEN_PASS = {east: true, high: Infinity, low: -Infinity}
-function linkPass(map: Watershed, site: Site, other: Site) {
-	const legs = Array.empty<Leg>()
-	function split(a: Waypoint, b: Waypoint, gates = OPEN_PASS) {
-		const dx = b.x - a.x
-		const dz = b.z - a.z
-		const length = exactHypot(dx, dz)
-		if (length <= 19.2) {
-			legs[legs.length] = {dx, dy: b.y - a.y, dz, length2: length * length, x: a.x, y: a.y, z: a.z}
-			return
-		}
-		const h = (a.y + b.y) * 0.5
-		const shoulder = larger(0, length * 0.155 - Math.abs(a.y - b.y) * 0.5)
-		const best = {cost: Infinity, x: 0, y: h, z: 0}
-		const wander = scatter(Math.floor(a.x), Math.floor(b.z), map.seed) - 0.5
-		forRange(-2, 3, k => {
-			const turn = k * smaller(0.083, 9 / length)
-			const xx = a.x + dx * 0.5 - dz * turn
-			const x = gates.east ? clamp(xx, gates.low, gates.high) : xx
-			const zz = a.z + dz * 0.5 + dx * turn
-			const z = gates.east ? zz : clamp(zz, gates.low, gates.high)
-			const point = map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
-			const y: number = point.bed
-			const fall = map.gorgeAt(x, z)
-			const cost =
-				12 * (Predicate.isUndefined(fall) ? 0 : larger(0, 20 - exactHypot(x - fall.x, z - fall.z))) +
-				Math.abs(y - h) +
-				12 * larger(0, point.water + 0.25 - y) +
-				Math.abs(k - wander * 1.45) * 0.55
-			if (cost < best.cost) {
-				best.cost = cost
-				best.x = x
-				best.y = clamp(larger(y, point.water + 0.08), h - shoulder, h + shoulder)
-				best.z = z
-			}
-		})
-		split(a, best, gates)
-		split(best, b, gates)
-	}
+function legOf(a: Waypoint, b: Waypoint) {
+	const dx = b.x - a.x
+	const dz = b.z - a.z
+	return {dx, dy: b.y - a.y, dz, gate: false, length2: dx * dx + dz * dz, x: a.x, y: a.y, z: a.z} satisfies Leg
+}
 
-	// Exit by the nearest gate, not necessarily the district border:
-	// a diagonal pass must not double back through its own terrace.
+// The bends of a way between two points: every stretch gives way sideways to where the land lies best.
+const OPEN_PASS = {east: true, high: Infinity, low: -Infinity}
+function wind(map: Watershed, a: Waypoint, b: Waypoint, gates = OPEN_PASS): readonly Leg[] {
+	const dx = b.x - a.x
+	const dz = b.z - a.z
+	const length = exactHypot(dx, dz)
+	if (length <= 19.2) return [legOf(a, b)]
+	const h = (a.y + b.y) * 0.5
+	const shoulder = larger(0, length * 0.155 - Math.abs(a.y - b.y) * 0.5)
+	const best = {cost: Infinity, x: 0, y: h, z: 0}
+	const wander = scatter(Math.floor(a.x), Math.floor(b.z), map.seed) - 0.5
+	forRange(-2, 3, k => {
+		const turn = k * smaller(0.083, 9 / length)
+		const xx = a.x + dx * 0.5 - dz * turn
+		const x = gates.east ? clamp(xx, gates.low, gates.high) : xx
+		const zz = a.z + dz * 0.5 + dx * turn
+		const z = gates.east ? zz : clamp(zz, gates.low, gates.high)
+		const point = map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
+		const y: number = point.bed
+		const fall = map.gorgeAt(x, z)
+		const cost =
+			12 * (Predicate.isUndefined(fall) ? 0 : larger(0, 20 - exactHypot(x - fall.x, z - fall.z))) +
+			Math.abs(y - h) +
+			12 * larger(0, point.water + 0.25 - y) +
+			(map.reserved(x, z, 12) ? 60 : 0) +
+			// By the river nothing can be cut: cross where it runs level with the way.
+			(Math.abs(survey(x, z, map.seed).axis) < 14 ? 4 * larger(0, Math.abs(y - h) - shoulder) : 0) +
+			Math.abs(k - wander * 1.45) * 0.55
+		if (cost < best.cost) {
+			best.cost = cost
+			best.x = x
+			best.y = clamp(larger(y, point.water + 0.08), h - shoulder, h + shoulder)
+			best.z = z
+		}
+	})
+	return [...wind(map, a, best, gates), ...wind(map, best, b, gates)]
+}
+
+// Exit by the nearest gate, not necessarily the district border:
+// a diagonal pass must not double back through its own terrace.
+function linkPass(map: Watershed, site: Site, other: Site) {
 	const dx = other.x - site.x
 	const dz = other.z - site.z
 	const east = Math.abs(dx) >= Math.abs(dz)
@@ -353,13 +323,67 @@ function linkPass(map: Watershed, site: Site, other: Site) {
 	const v = east ? 0 : Math.sign(dz) * run
 	const start = {x: site.x + u, y: site.y, z: site.z + v}
 	const end = {x: other.x - u, y: other.y, z: other.z - v}
-	if (Math.abs(site.y - other.y) > exactHypot(end.x - start.x, end.z - start.z) * 0.48) return legs
-	split(site, start)
+	if (Math.abs(site.y - other.y) > exactHypot(end.x - start.x, end.z - start.z) * 0.48) return []
 	const a = east ? start.x : start.z
 	const b = east ? end.x : end.z
-	split(start, end, {east, high: larger(a, b), low: smaller(a, b)})
-	split(end, other)
-	return legs
+	return [
+		legOf(site, start),
+		...wind(map, start, end, {east, high: larger(a, b), low: smaller(a, b)}),
+		legOf(end, other)
+	]
+}
+
+// The ways out of the settlements of a realm: from the ends of their lowest streets to the nearest sites on the roads.
+const byCost = Order.mapInput(Number.Order, (one: {readonly cost: number}) => one.cost)
+function leave(map: Watershed, i: number, j: number) {
+	const town = map.townAt((i + 0.5) * REALM, (j + 0.5) * REALM)
+	if (Predicate.isUndefined(town)) return []
+	const sites = pipe(
+		Array.range(0, 15),
+		Array.map(k => map.district(4 * i + (k % 4), 4 * j + Math.floor(k / 4))),
+		Array.filter(Predicate.isNotUndefined)
+	)
+	return Array.flatMap(town.places, wards => {
+		const ways = pipe(
+			gatesOf(town, wards),
+			Array.flatMap(gate =>
+				Array.map(sites, site => {
+					const dx = site.x - gate.at.x
+					const dz = site.z - gate.at.z
+					const run = exactHypot(dx, dz)
+					const ahead = (dx * gate.out.x + dz * gate.out.z) / run
+					const climb = Math.abs(site.y - gate.at.y)
+					return {
+						cost: ahead > -0.2 && climb < run * 0.22 && run < 230 ? run * (1.3 - 0.3 * ahead) + climb * 1.5 : Infinity,
+						gate,
+						site
+					}
+				})
+			),
+			Array.filter(way => way.cost < Infinity),
+			Array.sort(byCost)
+		)
+		const first = Array.take(ways, 1)
+		const second = Array.findFirst(ways, way =>
+			Array.every(first, one => wards.length > 2 && way.gate !== one.gate && way.site !== one.site)
+		)
+		return Array.flatMap([...first, ...Option.toArray(second)], way => {
+			const free = {x: way.gate.at.x + way.gate.out.x * 15, y: way.gate.at.y, z: way.gate.at.z + way.gate.out.z * 15}
+			// Into the court through the middle of its nearest side.
+			const dx = free.x - way.site.x
+			const dz = free.z - way.site.z
+			const east = Math.abs(dx) >= Math.abs(dz)
+			const court = {
+				x: way.site.x + (east ? Math.sign(dx) * 19.2 : 0),
+				y: way.site.y,
+				z: way.site.z + (east ? 0 : Math.sign(dz) * 19.2)
+			}
+			return Array.map([legOf(way.gate.at, free), ...wind(map, free, court), legOf(court, way.site)], leg => ({
+				...leg,
+				gate: true
+			}))
+		})
+	})
 }
 
 // Each pass belongs to its western or northern end. Bend around steep
@@ -391,20 +415,35 @@ class Roads {
 		this.links[key] = {i, j, legs}
 		return legs
 	}
+	private readonly exits: {readonly i: number; readonly j: number; readonly legs: readonly Leg[]}[] = []
+	// The ways out of the towns of a realm.
+	private out(i: number, j: number) {
+		const key = ((i * 11 + j) % 128) + 128
+		const known = this.exits[key]
+		if (known?.i === i && known.j === j) return known.legs
+		const legs = leave(this.map, i, j)
+		this.exits[key] = {i, j, legs}
+		return legs
+	}
 	field(i: number, j: number) {
 		const key = ((i * 43 + j) % 2048) + 2048
 		const section = this.sections[key]
 		if (section?.i === i && section.j === j) return section.legs
 		const a = Math.floor(i / 4)
 		const b = Math.floor(j / 4)
-		const legs = Array.flatMap(Array.range(Number.decrement(a), Number.increment(a)), u =>
-			Array.flatMap(Array.range(Number.decrement(b), Number.increment(b)), v =>
-				Array.filter(
-					this.from(u, v),
-					leg =>
-						Math.abs(leg.x + leg.dx * 0.5 - i * FIELD - 20) < 36 && Math.abs(leg.z + leg.dz * 0.5 - j * FIELD - 20) < 36
+		const legs = Array.filter(
+			[
+				...Array.flatMap(Array.range(Number.decrement(a), Number.increment(a)), u =>
+					Array.flatMap(Array.range(Number.decrement(b), Number.increment(b)), v => this.from(u, v))
+				),
+				...Array.flatMap(Array.range(Math.floor(Number.decrement(i) / 16), Math.floor(Number.increment(i) / 16)), u =>
+					Array.flatMap(Array.range(Math.floor(Number.decrement(j) / 16), Math.floor(Number.increment(j) / 16)), v =>
+						this.out(u, v)
+					)
 				)
-			)
+			],
+			leg =>
+				Math.abs(leg.x + leg.dx * 0.5 - i * FIELD - 20) < 36 && Math.abs(leg.z + leg.dz * 0.5 - j * FIELD - 20) < 36
 		)
 		this.sections[key] = {i, j, legs}
 		return legs
@@ -419,23 +458,40 @@ export class Watershed {
 		const key = ((i * 37 + j) % 512) + 512
 		const known = this.districts[key]
 		if (known?.i === i && known.j === j) return known.site
-		const site = surveySite(i, j, this.seed, (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH)), (x, z, m) => this.reserved(x, z, m))
+		const site = surveySite(
+			i,
+			j,
+			this.seed,
+			(x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH)),
+			(x, z, m) => this.reserved(x, z, m)
+		)
 		this.districts[key] = {i, j, site}
 		return site
 	}
-	private readonly realms = new Map<number, Quarter | undefined>()
-	quarterAt(x: number, z: number) {
+	private readonly realms: {
+		readonly i: number
+		readonly j: number
+		readonly work: ReturnType<Watershed['settling']>
+	}[] = []
+	private settling(i: number, j: number) {
+		return new Errand(settle(i, j, this.seed, (u, v) => this.raw(Math.floor(u / PITCH), Math.floor(v / PITCH))))
+	}
+	realm(x: number, z: number) {
 		const i = Math.floor(x / REALM)
 		const j = Math.floor(z / REALM)
-		const key = fieldKey(i, j)
-		if (this.realms.has(key)) return this.realms.get(key)
-		const fresh = quarter(i, j, this.seed, (u, v) => this.raw(Math.floor(u / PITCH), Math.floor(v / PITCH)).bed)
-		this.realms.set(key, fresh)
-		return fresh
+		const key = ((i * 11 + j) % 128) + 128
+		const known = this.realms[key]
+		if (known?.i === i && known.j === j) return known.work
+		const work = this.settling(i, j)
+		this.realms[key] = {i, j, work}
+		return work
+	}
+	townAt(x: number, z: number) {
+		return Option.getOrUndefined(this.realm(x, z).value)
 	}
 	reserved(x: number, z: number, margin: number) {
-		const place = this.quarterAt(x, z)
-		return place ? covers(place, x, z, margin) : false
+		const place = this.townAt(x, z)
+		return Predicate.isNotUndefined(place) && outside(place, x, z) < margin
 	}
 	raw(i: number, j: number) {
 		return sample(i, j, this.seed, this.shore, this.gorgeAt(i * PITCH, j * PITCH))
@@ -476,7 +532,10 @@ export class Watershed {
 		const z = j * FIELD + 20
 		const site = this.district(Math.floor(i / 4), Math.floor(j / 4))
 		const at =
-			site?.key === fieldKey(i, j) || this.reserved(x, z, 12) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)
+			site?.key === fieldKey(i, j) ||
+			this.reserved(x, z, 12) ||
+			larger(Math.abs(x), Math.abs(z)) < 40 ||
+			!this.gap(i, j)
 				? Option.none<Waypoint>()
 				: Array.findFirst(Array.range(0, 20), k => {
 						const radius = k < 5 ? 4 : 10
@@ -522,12 +581,12 @@ export class Watershed {
 		const station = this.station(Math.floor(x / FIELD), Math.floor(z / FIELD))
 		if (Predicate.isNotUndefined(station)) {
 			const r = exactHypot(x - station.x, z - station.z)
-			if (r < 9) {
+			if (r < 12) {
 				// Fade fill on the bank, not at a binary wet/dry boundary.
 				// Cap the cut too: a lookout must not shear a mountain in half.
 				const freeboard = larger(0, node.bed - node.water - 0.12)
 				const lift = clamp(station.y - node.bed, -smaller(freeboard, 4), smaller(freeboard, 4))
-				return node.bed + lift * (1 - smooth(r, 4.9, 9))
+				return node.bed + lift * (1 - smooth(r, 7, 12))
 			}
 		}
 		return node.bed
@@ -545,13 +604,25 @@ export class Watershed {
 		const z = j * PITCH
 		// Grade the actual bed through the pass, leaving the plunge and
 		// Lagoon shore alone. Shallow stone fords, never elevated decks.
-		const place = this.quarterAt(x, z)
-		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0 && !this.reserved(x, z, 5)) {
-			fresh.bed = this.gradeStation(x, z, fresh)
+		const place = this.townAt(x, z)
+		if (Predicate.isNotUndefined(place)) {
+			const shaped = shape(place, x, z, {axis: survey(x, z, this.seed).axis, bed: fresh.bed, water: fresh.water})
+			fresh.bed = shaped.bed
+			fresh.water = shaped.water
+		}
+		const away = Predicate.isUndefined(place) ? 100 : outside(place, x, z)
+		const open = smooth(away, 0.4, 15)
+		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0 && open > 0) {
+			if (open === 1) fresh.bed = this.gradeStation(x, z, fresh)
 			const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
 			if (road.d < 25) {
-				const height = larger(fresh.water - 0.06, road.y)
-				fresh.bed = lerp(height, fresh.bed, smooth(Math.sqrt(road.d), 1.85, 5))
+				// A road passes a town at a distance, unless it leads into it.
+				const kept = road.gate ? smooth(away, 0.4, 2) : smooth(away, 2, 9)
+				// A ford keeps to the river's level. Away from it the way climbs a shelf in a cutting of its own.
+				const inland = Math.abs(survey(x, z, this.seed).axis) > 9
+				const height = inland ? road.y : larger(fresh.water - 0.06, road.y)
+				fresh.bed = lerp(height, fresh.bed, 1 - kept * (1 - smooth(Math.sqrt(road.d), 1.85, 5)))
+				if (inland) fresh.water = smaller(fresh.water, Number.decrement(fresh.bed))
 			}
 		}
 		const site = this.district(Math.floor(x / DISTRICT), Math.floor(z / DISTRICT))
@@ -559,7 +630,6 @@ export class Watershed {
 			const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
 			if (radius < 20) fresh.bed = lerp(site.y, fresh.bed, smooth(radius, 14, 20))
 		}
-		if (place) shape(place, x, z, fresh, survey(x, z, this.seed).axis)
 		this.samples[key] = fresh
 		return fresh
 	}

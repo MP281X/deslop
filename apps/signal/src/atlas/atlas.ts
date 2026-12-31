@@ -15,7 +15,7 @@ import {canvasOf} from '#menu/pen.ts'
 import {hand} from '#menu/settings.ts'
 import type {Country} from '#rules/country.ts'
 import {clamp, forRange, smaller, larger} from '#rules/math.ts'
-import {FIELD} from '#rules/watershed.ts'
+import {FIELD} from '#rules/survey.ts'
 import {FRIENDS} from '#rules/wire.ts'
 import {Workshop} from '#stretch/workshop.ts'
 

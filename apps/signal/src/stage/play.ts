@@ -801,6 +801,13 @@ export const playGame = Effect.fnUntraced(function* (options: PlayOptions) {
 				)
 			)
 			options.watch.mark(Step.Menu)
+			// A millisecond of every frame goes to the land ahead, so that no step ever waits for it.
+			Option.map(lagoon.land.country, country => {
+				const until = Number.increment(performance.now())
+				const ahead = {more: true}
+				while (ahead.more) ahead.more = country.scout(focus.x, focus.z) && performance.now() < until
+			})
+			options.watch.mark(Step.Land)
 
 			rafId.current = requestAnimationFrame(stepFrame)
 			options.watch.end()

@@ -5,7 +5,7 @@ import type {Request} from './trail.ts'
 
 import {readLagoon} from '#rules/lagoon.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
-import {FIELD, scatter} from '#rules/watershed.ts'
+import {FIELD, scatter} from '#rules/survey.ts'
 import {serving} from '#stretch/serving.ts'
 
 const ready = Deferred.makeUnsafe<Effect.Success<ReturnType<typeof readLagoon>>>()

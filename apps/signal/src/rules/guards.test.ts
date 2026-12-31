@@ -12,7 +12,7 @@ import type {Land} from './land.ts'
 import {forRange} from './math.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
-import {FIELD, fieldKey} from './watershed.ts'
+import {FIELD, fieldKey} from './survey.ts'
 import type {Site} from './watershed.ts'
 import {ACTORS, ActorInput, ENEMIES, FRIENDS, RINGS, Word, gestureOfLock, isGesture, makeInputs} from './wire.ts'
 

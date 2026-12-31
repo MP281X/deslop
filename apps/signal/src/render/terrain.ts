@@ -6,7 +6,8 @@ import {stageField} from './props.ts'
 import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
-import {distanceToRoad, FIELD, PITCH, scatter} from '#rules/watershed.ts'
+import {FIELD, PITCH, scatter} from '#rules/survey.ts'
+import {distanceToRoad} from '#rules/watershed.ts'
 
 const PLOT = 16
 const GRID = 26 * 26

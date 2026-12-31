@@ -4,7 +4,7 @@ import type {Ear} from './fight.ts'
 
 import type {Land} from '#rules/land.ts'
 import {clamp, forRange, larger, smooth} from '#rules/math.ts'
-import {basin, FIELD, PITCH} from '#rules/watershed.ts'
+import {basin, FIELD, PITCH} from '#rules/survey.ts'
 
 export type Point = {readonly x: number; readonly y: number; readonly z: number}
 export function distance(a: Point, b: Point) {

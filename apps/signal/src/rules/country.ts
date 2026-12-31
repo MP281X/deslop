@@ -1,19 +1,27 @@
-import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 
 import {cliffRing, escarpment} from './cliffs.ts'
+import {elderOf} from './elders.ts'
+import {Errand, finish} from './errand.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+import {REALM} from './growth.ts'
 import {FIELD_RINGS, STEP_HEIGHT, gripOn} from './land.ts'
 import type {Encounter, IronRing, Land, SpawnPoint} from './land.ts'
+import type {Stamp} from './mason.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
 import {LOW_BEND, RING_SEARCH, shoulderOf} from './passage.ts'
-import type {Stamp} from './mason.ts'
-import {holding} from './quarter.ts'
+import {perches} from './perches.ts'
+import {placeAt, ROOM} from './places.ts'
+import {watchOf} from './posts.ts'
 import {buildings, courses} from './sites.ts'
 import type {Solid} from './solid.ts'
 import {Cut, makeBox, makePost} from './solid.ts'
+import {basin, DISTRICT, FIELD, fieldKey, PITCH, scatter, WORLD_SEED} from './survey.ts'
+import {holding, wardsAt} from './town.ts'
 import {Vec} from './vector.ts'
+import type {Site as Ward} from './ward.ts'
 import type {Site} from './watershed.ts'
-import {basin, distanceToRoad, DISTRICT, FIELD, fieldKey, scatter, Watershed, WORLD_SEED} from './watershed.ts'
+import {distanceToRoad, Watershed} from './watershed.ts'
 
 const AXES = [
 	[-1, 0],
@@ -33,7 +41,7 @@ type Field = {
 	readonly rings: readonly IronRing[]
 	readonly roads: ReturnType<Watershed['roads']['field']>
 	readonly site: ReturnType<Watershed['district']>
-	readonly stamps?: readonly Stamp[]
+	readonly stamps: readonly Stamp[]
 	readonly walls: readonly Solid[]
 }
 function clear(land: Watershed, x: number, z: number, r: number) {
@@ -375,6 +383,7 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			rings: Array.getSomes(Array.map(features, Struct.get('ring'))),
 			roads,
 			site: court,
+			stamps: Array.empty<Stamp>(),
 			walls
 		}
 	}
@@ -423,14 +432,38 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			})
 		)
 	}
-	const post = watchpost(land, roads, i, j, seed, (u, v, r) => freeOf(span, u, v, r))
-	const fight = Option.map(post, Struct.get('fight'))
+	const place = Option.flatMap(Option.fromUndefinedOr(land.station(i, j)), at =>
+		freeOf(span, at.x, at.z, ROOM) ? placeAt(land, {i, j, roads}, at) : Option.none()
+	)
+	// A lone stone and its guard where nothing larger fits.
+	const post = Option.isSome(place)
+		? Option.none()
+		: watchpost(land, roads, i, j, seed, (u, v, r) => freeOf(span, u, v, r))
+	const fight = pipe(
+		place,
+		Option.map(one => ({
+			at: one.guard,
+			kind: Math.floor(scatter(i, j, land.seed + 4) * 4),
+			radius: 14,
+			sand: false,
+			stays: true
+		})),
+		Option.orElse(() => Option.map(post, Struct.get('fight')))
+	)
 	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
+	const elder = elderOf(land, i, j, roads, place)
+	// Rock and wood keep clear of whatever is built or grown there.
+	function open(u: number, v: number, r: number) {
+		return !(
+			Option.exists(elder, tree => exactHypot(tree.x - u, tree.z - v) < r + 6.5) ||
+			Option.exists(place, one => exactHypot(one.x - u, one.z - v) < r + ROOM) ||
+			Option.exists(fight, f => exactHypot(f.at.x - u, f.at.z - v) < r + 3.2)
+		)
+	}
 	const cliffs = escarpment(land, {
 		i,
 		j,
-		reserved: (u, v, r) =>
-			land.reserved(u, v, r + 0.6) || !freeOf(placed, u, v, r) || Option.exists(fight, f => exactHypot(f.at.x - u, f.at.z - v) < r + 3.2),
+		reserved: (u, v, r) => land.reserved(u, v, r + 0.6) || !freeOf(placed, u, v, r) || !open(u, v, r),
 		roads
 	})
 	forRange(0, 36, k => {
@@ -441,7 +474,7 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			land.reserved(u, v, 2.4) ||
 			!freeOf(placed, u, v, 2.1) ||
 			!freeOf(cliffs, u, v, 1.4) ||
-			Option.exists(fight, f => (u - f.at.x) ** 2 + (v - f.at.z) ** 2 < 27)
+			!open(u, v, 2)
 		) {
 			return
 		}
@@ -449,20 +482,30 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 			placed[placed.length] = item
 		})
 	})
-	const town = land.quarterAt(x + 1, z + 1)
-	const held = town ? holding(town, i, j) : undefined
-	const walls = [...(held?.solids ?? []), ...Array.flatMap(placed, courses), ...Array.map(cliffs, Struct.get('solid'))]
+	const town = Option.fromUndefinedOr(land.townAt(x + 20, z + 20))
+	const held = Option.map(town, one => holding(one, i, j))
+	const walls = [
+		...Option.match(held, {onNone: () => Array.empty<Solid>(), onSome: one => one.solids}),
+		...Array.flatMap(Option.toArray(elder), Struct.get('solids')),
+		...Array.flatMap(Option.toArray(place), Struct.get('solids')),
+		...Array.flatMap(placed, courses),
+		...Array.map(cliffs, Struct.get('solid'))
+	]
 	return {
-		stamps: held?.stamps ?? [],
 		cliffs,
 		features: placed,
-		fight,
+		fight: Option.orElse(fight, () => Option.flatMap(town, one => watchOf(one, i, j))),
 		i,
 		j,
 		ledge: Array.isReadonlyArrayNonEmpty(rings) ? Option.none<IronRing>() : cliffRing(land, cliffs, walls),
 		rings,
 		roads,
 		site: undefined,
+		stamps: [
+			...Option.match(held, {onNone: () => Array.empty<Stamp>(), onSome: one => one.stamps}),
+			...Array.map(Option.toArray(elder), Struct.get('stamp')),
+			...Array.flatMap(Option.toArray(place), Struct.get('stamps'))
+		],
 		walls
 	}
 }
@@ -472,37 +515,40 @@ function field(land: Watershed, i: number, j: number, roads: Field['roads']) {
 function holds(map: Watershed, cell: Field) {
 	if (Array.isReadonlyArrayNonEmpty(cell.rings)) return cell.rings
 	const targets = Array.take(
-		Array.getSomes([
-			Array.findFirst(cell.walls, wall => {
-				if (wall.name !== 'ruin' && wall.name !== 'tower' && wall.name !== 'arcade') return Option.none()
-				const x: number = wall.centre.x
-				const z: number = wall.centre.z
-				if (
-					wall.y1 < Number.increment(map.read(x, z, 'bed')) ||
-					Array.some(cell.walls, other => other.y1 > wall.y1 && other.covers(x, z))
-				) {
-					return Option.none()
-				}
-				const out = wall.axes[2]
-				return Option.some({at: gripOn(wall, out), out, to: new Vec(x, wall.y1, z)})
-			}),
-			cell.ledge,
-			// A dry lip with a level landing and at least three metres of relief.
-			Array.findFirst([10, 20, 30], dx => {
-				const x = cell.i * FIELD + dx
-				const z = cell.j * FIELD + 20
-				const y = map.read(x, z, 'bed')
-				return Array.findFirst(AXES, pair => {
-					const [u, v] = pair
-					if (map.read(x + u * 6, z + v * 6, 'bed') >= y - 3 || !clear(map, x, z, 1) || basin(x, z)) {
+		[
+			...perches(cell.walls),
+			...Array.getSomes([
+				Array.findFirst(cell.walls, wall => {
+					if (wall.name !== 'ruin' && wall.name !== 'tower' && wall.name !== 'arcade') return Option.none()
+					const x: number = wall.centre.x
+					const z: number = wall.centre.z
+					if (
+						wall.y1 < Number.increment(map.read(x, z, 'bed')) ||
+						Array.some(cell.walls, other => other.y1 > wall.y1 && other.covers(x, z))
+					) {
 						return Option.none()
 					}
-					const out = new Vec(u, 0, v)
-					const lip = new Vec(x + u, map.read(x + u, z + v, 'bed'), z + v)
-					return Option.some({at: gripOn(lip, out), out, to: new Vec(x, y, z)})
+					const out = wall.axes[2]
+					return Option.some({at: gripOn(wall, out), out, to: new Vec(x, wall.y1, z)})
+				}),
+				cell.ledge,
+				// A dry lip with a level landing and at least three metres of relief.
+				Array.findFirst([10, 20, 30], dx => {
+					const x = cell.i * FIELD + dx
+					const z = cell.j * FIELD + 20
+					const y = map.read(x, z, 'bed')
+					return Array.findFirst(AXES, pair => {
+						const [u, v] = pair
+						if (map.read(x + u * 6, z + v * 6, 'bed') >= y - 3 || !clear(map, x, z, 1) || basin(x, z)) {
+							return Option.none()
+						}
+						const out = new Vec(u, 0, v)
+						const lip = new Vec(x + u, map.read(x + u, z + v, 'bed'), z + v)
+						return Option.some({at: gripOn(lip, out), out, to: new Vec(x, y, z)})
+					})
 				})
-			})
-		]),
+			])
+		],
 		2
 	)
 	const trees = pipe(
@@ -535,6 +581,19 @@ function fieldPlace(i: number, j: number) {
 	return ((Math.imul(i, 37) + j) % 1024) + 1024
 }
 
+// Cells in the order somebody in the middle one reaches them.
+function outward(reach: number) {
+	return pipe(
+		Array.range(-reach, reach),
+		Array.flatMap(i => Array.map(Array.range(-reach, reach), j => ({far: i * i + j * j, i, j}))),
+		Array.sortBy(Order.mapInput(Order.Number, cell => cell.far))
+	)
+}
+// Holds are looked for a rope's length away: the fields one step beyond that come first.
+const FIELDS_AHEAD = outward(Math.ceil((RING_SEARCH + FIELD) / FIELD))
+const REALMS_AHEAD = outward(2)
+const CELLS = Number.round(FIELD / PITCH, 0)
+
 export class Country {
 	readonly map: Watershed
 
@@ -549,6 +608,48 @@ export class Country {
 		const fresh = {...cell, holds: holds(this.map, cell)}
 		this.fields[fieldPlace(i, j)] = fresh
 		return fresh
+	}
+	private scouting = Option.none<Errand<void>>()
+	// One small piece of the land ahead of somebody. Says whether there is more to do.
+	scout(x: number, z: number) {
+		if (Option.exists(this.scouting, errand => errand.step())) return true
+		this.scouting = Option.orElse(this.nextField(x, z), () => this.nextRealm(x, z))
+		return Option.isSome(this.scouting)
+	}
+	private nextField(x: number, z: number) {
+		const a = Math.floor(x / FIELD)
+		const b = Math.floor(z / FIELD)
+		return pipe(
+			FIELDS_AHEAD,
+			Array.findFirst(cell => Predicate.isUndefined(this.surveyed(a + cell.i, b + cell.j))),
+			Option.map(cell => new Errand(this.approach(a + cell.i, b + cell.j)))
+		)
+	}
+	private nextRealm(x: number, z: number) {
+		return Array.findFirst(REALMS_AHEAD, cell => {
+			const realm = this.map.realm(x + cell.i * REALM, z + cell.j * REALM)
+			return realm.step() ? Option.some(new Errand(finish(realm))) : Option.none()
+		})
+	}
+	private *approach(i: number, j: number) {
+		const realm = this.map.realm((i + 0.5) * FIELD, (j + 0.5) * FIELD)
+		yield* finish(realm)
+		for (const site of Option.match(realm.value, {
+			onNone: () => Array.empty<Ward>(),
+			onSome: town => wardsAt(town, i, j)
+		})) {
+			yield* finish(site.work)
+		}
+		this.map.roads.field(i, j)
+		yield
+		// Its own lattice and the margin that slopes are read over.
+		for (const row of Array.range(-3, CELLS + 3)) {
+			forRange(-3, CELLS + 4, k => {
+				this.map.node(i * CELLS + k, j * CELLS + row)
+			})
+			yield
+		}
+		this.field(i, j)
 	}
 	// Only what somebody has already been near. Asking surveys nothing.
 	surveyed(i: number, j: number) {

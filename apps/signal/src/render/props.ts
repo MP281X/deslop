@@ -1,12 +1,13 @@
-import {Array, Number, Option, Order, Predicate, Record, Struct, pipe} from 'effect'
+import {Array, HashSet, Number, Option, Order, Predicate, Record, Struct, pipe} from 'effect'
 
 import type {Extent} from './bounds.ts'
 import {boundStamps} from './bounds.ts'
 
 import {BEDS} from '#rules/cliffs.ts'
 import type {Country, Feature} from '#rules/country.ts'
-import {smaller, smooth} from '#rules/math.ts'
 import {PARTS} from '#rules/mason.ts'
+import type {PartName} from '#rules/mason.ts'
+import {smaller, smooth} from '#rules/math.ts'
 import {KIT} from '#rules/sites.ts'
 
 function scenery(order: number, mesh: string, leaf = '') {
@@ -30,13 +31,58 @@ const ORDERED = pipe(Record.keys(SCENERY), Array.sortBy(Order.mapInput(Order.Num
 export function wardMesh(part: string) {
 	return `ward_${part}`
 }
+// What grows on a part is drawn with it.
+const LEAVES: Partial<Record<PartName, string>> = {
+	bent_pine_wood: wardMesh('bent_pine_leaf'),
+	giant: wardMesh('giant_crown'),
+	giant_b: wardMesh('giant_b_crown')
+}
 const MASONRY = [
-	...Array.map([...KIT.literals, ...BEDS.literals], (mesh, k) => ({kind: 8 + k, mesh})),
-	...Array.map(PARTS.literals, part => ({kind: 9, mesh: wardMesh(part)}))
+	...Array.map([...KIT.literals, ...BEDS.literals], (mesh, k) => ({kind: 8 + k, leaf: '', mesh})),
+	...Array.map(PARTS.literals, part => ({
+		kind: part === 'bent_pine_wood' ? 4 : 9,
+		leaf: LEAVES[part] ?? '',
+		mesh: wardMesh(part)
+	}))
 ]
 // Things inside a room are lost behind its walls long before the walls are.
-const INDOORS = new Set(
-	Array.map(['hearth', 'millstone', 'table', 'shelf', 'barrels', 'loom', 'bed', 'anvil', 'sacks', 'steps'], wardMesh)
+const INDOORS = HashSet.fromIterable(
+	Array.map(
+		[
+			'altar_niche',
+			'anvil',
+			'barrels',
+			'bed',
+			'bench',
+			'bookcase',
+			'candles',
+			'cauldron',
+			'cloths',
+			'counter',
+			'cradle',
+			'crates',
+			'cupboard',
+			'desk',
+			'gear',
+			'hearth',
+			'herbs',
+			'lamp',
+			'lattice',
+			'loaves',
+			'loom',
+			'millstone',
+			'partition',
+			'rack',
+			'rug',
+			'sacks',
+			'shelf',
+			'steps',
+			'table',
+			'tapestry',
+			'vats'
+		],
+		wardMesh
+	)
 )
 
 // One contiguous run per material per field, in the same order as the draw buckets.
@@ -48,7 +94,7 @@ class Stamp {
 }
 export function propBuckets<A>(make: () => A) {
 	const buckets = Record.map(SCENERY, make)
-	const masonry = Array.map(MASONRY, p => ({...p, bucket: make(), casts: true, far: '', leaf: ''}))
+	const masonry = Array.map(MASONRY, p => ({...p, bucket: make(), casts: true, far: ''}))
 	const rest = Array.map(ORDERED, key => ({...SCENERY[key], bucket: buckets[key], kind: 0}))
 	return {all: [...masonry, ...rest], buckets, masonry}
 }
@@ -196,8 +242,9 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 		])
 	}
 	for (const piece of field.cliffs) masonryOf(piece, 0)
-	for (const stamp of field.stamps ?? []) {
-		Option.getOrUndefined(Record.get(parts, wardMesh(stamp.part)))?.bucket.add([...stamp.at, 9, ...stamp.size, stamp.seed, ...stamp.turn, 0, 1])
+	for (const stamp of field.stamps) {
+		const part = Option.getOrUndefined(Record.get(parts, wardMesh(stamp.part)))
+		part?.bucket.add([...stamp.at, part.kind, ...stamp.size, stamp.seed, ...stamp.turn, 0, part.kind === 4 ? 0 : 1])
 	}
 	for (const item of field.features) {
 		if (Predicate.isNotUndefined(field.site) || item.solid.name === 'stele') masonryOf(item, 1)
@@ -209,7 +256,8 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 			const box = bounds[index]
 			if (Predicate.isUndefined(box) || Array.isArrayEmpty(part.bucket.words)) return []
 			const district = !site && part.mesh === 'stele' ? 145 : Infinity
-			const ground = INDOORS.has(part.mesh) ? 44 : part.mesh === 'strata' || part.mesh === 'talus' ? 52 : district
+			const outdoors = part.mesh === 'strata' || part.mesh === 'talus' ? 52 : district
+			const ground = HashSet.has(INDOORS, part.mesh) ? 44 : outdoors
 			return [
 				{
 					index,

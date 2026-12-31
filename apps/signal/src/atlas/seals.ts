@@ -9,7 +9,7 @@ import {canvasOf} from '#menu/pen.ts'
 import type {Pen} from '#menu/pen.ts'
 import type {Country} from '#rules/country.ts'
 import {forRange} from '#rules/math.ts'
-import {FIELD} from '#rules/watershed.ts'
+import {FIELD} from '#rules/survey.ts'
 
 const SEPIA = '#463329'
 
