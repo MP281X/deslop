@@ -41,6 +41,15 @@ class Sign {
 		this.move = NAMES[event.move] ?? ''
 	}
 	step(body: Fighter, dt: number) {
+		// A friend can join halfway through the wind-up. Use the same clock as
+		// the moving front, even after a late packet or a missed picture.
+		if (body.carved) {
+			this.lasts = larger(VALUES.warning.shortest, body.act.contact)
+			this.left = body.act.contact - body.act.t
+			this.dye = body.act.def.warn === 'red' ? DYE.red : DYE.white
+			if (!body.act.sign || body.dead || this.left < -VALUES.warning.over) this.dye = 0
+			return
+		}
 		this.left -= dt
 		if (this.left < -VALUES.warning.over || body.dead || body.act.name !== this.move) this.dye = 0
 	}
@@ -73,7 +82,7 @@ export class Warnings implements FightEffect {
 		Option.map(standingAt(frame, event.source), one => {
 			const sign = this.of(one.body)
 			if (event.n === 'parry') sign.dye = 0
-			else sign.begin(event)
+			else if (!one.body.carved) sign.begin(event)
 		})
 	}
 	draw(frame: Picture) {
