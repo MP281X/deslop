@@ -84,17 +84,16 @@ export class Door {
 		if (this.asked) return
 		this.asked = true
 		this.on.run(
-			Effect.ignoreCause(
-				Effect.gen({self: this}, function* () {
-					const [pages, shapes] = yield* Effect.all(
-						[Effect.promise(() => import('#dev/pages.ts')), Effect.promise(() => import('#dev/shapes.ts'))],
-						{concurrency: 'unbounded'}
-					)
+			Effect.all(
+				{pages: Effect.promise(() => import('#dev/pages.ts')), shapes: Effect.promise(() => import('#dev/shapes.ts'))},
+				{concurrency: 'unbounded'}
+			).pipe(
+				Effect.map(loaded => {
 					if (Predicate.isUndefined(this.admin) || Option.isSome(this.drawn)) return
-					this.drawn = Option.some(new shapes.Shapes())
-					this.on.world.sheet.attach(new pages.DevTab(this))
+					this.drawn = Option.some(new loaded.shapes.Shapes())
+					this.on.world.sheet.attach(new loaded.pages.DevTab(this))
 				}),
-				{log: 'Warn', message: 'Admin Dev tab failed to load'}
+				Effect.ignoreCause({log: 'Warn', message: 'Admin Dev tab failed to load'})
 			)
 		)
 	}

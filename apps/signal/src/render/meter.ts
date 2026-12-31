@@ -41,7 +41,7 @@ const COUNTS = Array.map(Record.keys(Count), name => String.toLowerCase(String.r
 const RARE: readonly number[] = [Count.TilesEvicted, Count.TilesGenerated]
 const NOTHING = new Float64Array(COUNTS.length)
 
-type Texels = {readonly format: GPUTextureFormat; readonly height: number; readonly width: number}
+export type Texels = {readonly format: GPUTextureFormat; readonly height: number; readonly width: number}
 
 // Texels in one row of a block of its format.
 export function blockOf(format: GPUTextureFormat) {
