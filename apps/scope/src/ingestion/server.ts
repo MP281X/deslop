@@ -8,10 +8,8 @@ import {
 	Layer,
 	Option,
 	Predicate,
-	Ref,
 	Struct,
-	SynchronizedRef,
-	pipe
+	SynchronizedRef
 } from 'effect'
 
 import {SqlClient} from 'effect/sql'
@@ -21,12 +19,11 @@ import {everySoOften} from '@deslop/runtime/server/rounds'
 import {Origin} from './contract.ts'
 import type {LogsWire, TracesWire} from './contract.ts'
 import {logsOf, spansOf} from './otlp.ts'
-import {releaseOf, sample} from './sampling.ts'
+import {rescue, sample} from './sampling.ts'
 import type {Step, Trace} from './sampling.ts'
 import {encodeIds, ingestionStore} from './storage.ts'
 
 import {TelemetryError} from '#telemetry/contract.ts'
-import type {Watched} from '#telemetry/incidents.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // Scope's live pages stay under 4 GiB: past it the oldest traces go first, and before any those only strangers wrote to, so no flood of theirs costs history.
@@ -42,8 +39,6 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		const store = ingestionStore(sql)
 		const telemetry = yield* Telemetry
 		const window = yield* SynchronizedRef.make<readonly Trace[]>([])
-		// The releases heard from since Scope started.
-		const releases = yield* Ref.make(HashSet.empty<string>())
 
 		// Whether anything could go. What strangers send only takes room from strangers.
 		const makeRoom = Effect.fnUntraced(function* (origin: Origin) {
@@ -94,11 +89,10 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// How it came out.
 		const save = Effect.fnUntraced(function* (
 			saved: readonly Step[],
-			watched: Watched,
 			sent: {readonly at: DateTime.Utc; readonly origin: Origin}
 		) {
 			const groups = Array.groupBy(saved, Struct.get('origin'))
-			const seen = {failed: false, passed: false}
+			const seen: {moved: boolean; passed: readonly number[]} = {moved: false, passed: []}
 			for (const origin of Origin.literals) {
 				const group = groups[origin]
 				const changed = yield* Predicate.isUndefined(group)
@@ -112,8 +106,8 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				// A stranger's word changes nothing about how a run of ours went.
 				if (origin === 'identified' && Array.isReadonlyArrayNonEmpty(changed)) {
 					const ids = yield* encodeIds(Array.dedupe(Array.map(changed, Struct.get('trace'))))
-					const judged = yield* telemetry.judge(ids, watched.steps)
-					seen.failed = judged.failed
+					const judged = yield* telemetry.judge(ids)
+					seen.moved = judged.moved
 					seen.passed = judged.passed
 				}
 			}
@@ -129,27 +123,26 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		) {
 			const stored = yield* store.kept(Array.dedupe(Array.map(records, record => record.span.traceId)))
 			const watched = yield* telemetry.watched
+			// Said before any of it is dropped: that a newer release runs at all says what failed may be fixed.
+			const released =
+				origin === 'identified' && (yield* telemetry.hear(Array.map(records, Struct.get('span')), watched.steps))
 			const result = sample(previous, records, origin, {
-				releases: yield* Ref.get(releases),
 				stored: HashSet.fromIterable(Array.map(stored, Struct.get('id'))),
 				watched: watched.routes
 			})
-			if (Array.isReadonlyArrayNonEmpty(result.saved)) {
-				const seen = yield* save(result.saved, watched, {at: receivedAt, origin})
-				const running = pipe(
-					result.saved,
-					Array.filter(step => step.origin === 'identified'),
-					Array.map(releaseOf),
-					HashSet.fromIterable
-				)
-				const released = yield* Ref.modify(releases, known => [
-					!HashSet.isSubset(running, known),
-					HashSet.union(known, running)
-				])
-				if (seen.failed) yield* telemetry.failing
-				else if (seen.passed || released) yield* telemetry.passing
+			const sent = {at: receivedAt, origin}
+			const work = {held: result.next, news: released, saved: result.saved}
+			// What moves an incident can make quiet runs still held count, and those can move it again.
+			while (Array.isReadonlyArrayNonEmpty(work.saved)) {
+				const seen = yield* save(work.saved, sent)
+				work.news ||= seen.moved || Array.isReadonlyArrayNonEmpty(Array.intersection(seen.passed, watched.steps))
+				if (!seen.moved) break
+				const found = rescue(work.held, (yield* telemetry.watchAnew).routes)
+				work.held = found.next
+				work.saved = found.saved
 			}
-			return result.next
+			if (work.news) yield* telemetry.tell
+			return work.held
 		})
 
 		return {

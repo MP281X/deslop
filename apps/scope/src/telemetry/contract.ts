@@ -140,6 +140,8 @@ export class StrangeTrace extends Model.Class<StrangeTrace>('StrangeTrace')({tra
 export class FailedStep extends Model.Class<FailedStep>('FailedStep')({
 	id: Schema.Int,
 	name: Schema.String,
+	// The time since which its passes are noted, without a gap; none for one that kept no route failing.
+	noted: Model.FieldOption(DateTimeUtcFromFiniteMillis),
 	runtime: StoredResource.fields.runtime,
 	sender: ServiceName,
 	service: ServiceName,
@@ -151,9 +153,9 @@ export class FailedStep extends Model.Class<FailedStep>('FailedStep')({
 
 // A run that failed, at the step where it broke, in this build of the step's sender.
 export class StoredFailure extends Model.Class<StoredFailure>('StoredFailure')({
+	at: DateTimeUtcFromFiniteMillis,
 	build: Schema.Int,
 	error: Model.FieldOption(Schema.String),
-	start: DateTimeUtcFromFiniteMillis,
 	step: Schema.Int,
 	trace: Schema.Int,
 	version: Model.FieldOption(ReleaseVersion)
@@ -161,14 +163,24 @@ export class StoredFailure extends Model.Class<StoredFailure>('StoredFailure')({
 	static readonly table = 'failures'
 }
 
-// A run that went through a step again while nothing had shown its failures solved.
+// A run that came through such a step, since the time that one is noted from.
 export class StoredPass extends Model.Class<StoredPass>('StoredPass')({
+	at: DateTimeUtcFromFiniteMillis,
 	build: Schema.Int,
-	start: DateTimeUtcFromFiniteMillis,
 	step: Schema.Int,
 	trace: Schema.Int
 }) {
 	static readonly table = 'passes'
+}
+
+// When a build of a sender was last at work, though nothing it did may be kept.
+export class HeardBuild extends Model.Class<HeardBuild>('HeardBuild')({
+	at: DateTimeUtcFromFiniteMillis,
+	build: Schema.Int,
+	runtime: StoredResource.fields.runtime,
+	service: ServiceName
+}) {
+	static readonly table = 'builds'
 }
 
 const Durations = Schema.fromJsonString(Schema.Array(Schema.Finite))

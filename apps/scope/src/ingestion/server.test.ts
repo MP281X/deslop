@@ -382,7 +382,7 @@ it.layer(layer)(test =>
 				'identified'
 			)
 			const tree = yield* telemetry.readTimeline(id)
-			assert.strictEqual(DateTime.toEpochMillis(tree.start), 3_600_000)
+			assert.strictEqual(DateTime.toEpochMillis(tree.start), 3_596_000)
 			assert.deepStrictEqual(Array.map(tree.spans, Struct.get('duration')), [Duration.seconds(4)])
 		})
 	)

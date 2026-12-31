@@ -235,24 +235,23 @@ export class Telemetry extends Context.Service<Telemetry>()('@deslop/scope/telem
 		})
 		const quarters = yield* quarterReads(sql, {app, operationTrace, settledAt})
 		const incidents = incidentReads(sql)
-		// Every export asks which steps are watched, and only a failure adds one; a minute is soon enough to let one go.
+		// Every export asks which steps are watched, and only what moves an incident adds one; a minute is soon enough to let one go.
 		const [watched, forgetWatched] = yield* Effect.cachedInvalidateWithTTL(incidents.watched, exit =>
 			Exit.isSuccess(exit) ? '1 minute' : 0
 		)
 		const news = yield* PubSub.sliding<void>(1)
-		const tell = PubSub.publish(news, undefined)
 		return {
 			...diagnosticReads(sql),
 			// The last day and week, which every app's health is read from.
 			day: quarters.day,
-			// Something failed, which starts to be watched.
-			failing: Effect.andThen(forgetWatched, tell),
-			...Struct.pick(incidents, ['forget', 'incidents', 'judge']),
+			...Struct.pick(incidents, ['forget', 'hear', 'incidents', 'judge']),
 			// What the last exports brought, for whoever shows how the apps stand; the ones who save exports say so.
 			news,
-			// Something watched passed, or a release was heard from for the first time.
-			passing: tell,
 			readOperations,
+			// Something failed, something watched passed, or a newer release was heard at work.
+			tell: PubSub.publish(news, undefined),
+			// After an incident moved.
+			watchAnew: Effect.andThen(forgetWatched, watched),
 			watched,
 			week: quarters.week
 		}

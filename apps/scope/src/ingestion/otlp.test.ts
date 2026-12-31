@@ -5,7 +5,7 @@ import {Array, DateTime, HashSet, Option, Schema, String, Struct} from 'effect'
 import {LogsWire, TracesWire} from './contract.ts'
 import type {Origin} from './contract.ts'
 import {logsOf, spansOf as recordsOf} from './otlp.ts'
-import {releaseOf, sample as sampled} from './sampling.ts'
+import {rescue, sample as sampled} from './sampling.ts'
 
 const RECEIVED = DateTime.makeUnsafe(3_600_000)
 
@@ -13,11 +13,9 @@ function sample(
 	previous: Parameters<typeof sampled>[0],
 	records: Parameters<typeof sampled>[1],
 	origin: Origin,
-	watched = HashSet.empty<string>()
+	watched: Parameters<typeof sampled>[3]['watched'] = {}
 ) {
-	// Every release here has been heard from before.
-	const releases = HashSet.fromIterable(Array.map(records, record => releaseOf({...record, origin})))
-	return sampled(previous, records, origin, {releases, stored: HashSet.empty(), watched})
+	return sampled(previous, records, origin, {stored: HashSet.empty(), watched})
 }
 
 function spansOf(...args: Parameters<typeof recordsOf>) {
@@ -201,9 +199,8 @@ it('filters idle server work without treating streams as slow or handled client 
 			String.slice(step.span.traceId, -1)
 		)
 	}
-	// The quiet start beside a failed one says how often it fails.
-	assert.deepStrictEqual(kept('stash-server'), ['1', '2', '4', '5', '6', '7', '8', '9', 'a'])
-	assert.deepStrictEqual(kept('scope-server'), ['1', '2', '6', '7', '8', '9'])
+	assert.deepStrictEqual(kept('stash-server'), ['1', '2', '4', '5', '7', '8', '9', 'a'])
+	assert.deepStrictEqual(kept('scope-server'), ['1', '2', '7', '8', '9'])
 })
 
 it('separates server decisions from the screen and follows a round across services in either order', () => {
@@ -228,29 +225,32 @@ it('separates server decisions from the screen and follows a round across servic
 	)
 })
 
-it('keeps every run of a route that failed, however quiet, and no other', () => {
-	const round = {attributes: [{key: 'server.round', value: {boolValue: true}}]}
+it('keeps the runs that count for a route that failed, however quiet, and no other', () => {
+	const round = {attributes: [{key: 'server.round', value: {boolValue: true}}], name: 'Notes.sync'}
 	const records = recordsOf(
 		exported('stash-server', [
-			span({...round, name: 'Notes.sync'}),
-			span({...round, name: 'Notes.clean', traceId: 'abcdef1234567890abcdef1234567890'})
+			span(round),
+			span({...round, endTimeUnixNano: '2000000000', startTimeUnixNano: '2000000000', traceId: String.repeat('b', 32)}),
+			span({...round, name: 'Notes.clean', traceId: String.repeat('c', 32)})
 		]),
 		RECEIVED
 	)
-	const watched = HashSet.make('stash-server:unknown:Notes.sync')
+	const watched = {'stash-server:unknown:Notes.sync': 1000}
+	const first = sample([], records, 'identified', watched)
 	assert.deepStrictEqual(
-		Array.map(sample([], records, 'identified', watched).saved, step => step.span.name),
-		['Notes.sync']
+		Array.map(first.saved, step => step.span.traceId),
+		[records[0]?.span.traceId]
 	)
+	// A later failure has more of them count.
+	const later = rescue(first.next, {'stash-server:unknown:Notes.sync': 2000})
+	assert.deepStrictEqual(
+		Array.map(later.saved, step => step.span.traceId),
+		[String.repeat('b', 32)]
+	)
+	assert.lengthOf(later.next, 1)
 })
 
-it('keeps the first run of a release nobody heard from, however quiet, unless a stranger sent it', () => {
-	const records = recordsOf(exported('stash-server', [span({name: 'Server.start'})]), RECEIVED)
-	const known = {releases: HashSet.empty<string>(), stored: HashSet.empty(), watched: HashSet.empty<string>()}
-	assert.lengthOf(sampled([], records, 'identified', known).saved, 1)
-	assert.isEmpty(sampled([], records, 'anonymous', known).saved)
+it('drops the quiet end of a line held open', () => {
+	const records = recordsOf(exported('stash-server', [span({name: 'HeldOpen.line'})]), RECEIVED)
 	assert.isEmpty(sample([], records, 'identified').saved)
-	assert.isEmpty(
-		sample([], recordsOf(exported('stash-server', [span({name: 'HeldOpen.line'})]), RECEIVED), 'identified').saved
-	)
 })

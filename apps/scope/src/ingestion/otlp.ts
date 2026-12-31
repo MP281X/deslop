@@ -58,7 +58,7 @@ function millisOf(nanos: Duration.Duration) {
 	return Duration.toMillis(Duration.micros(Duration.toNanosUnsafe(nanos) / 1000n))
 }
 
-// Dates what one sender exported together. Nothing can have happened after it arrived, so a clock that runs more than a minute fast is set back by as much, and all it dated stays as far apart.
+// Dates what one sender exported together, by the last moment each record tells of. Nothing can have happened after it arrived, so a clock that runs more than a minute fast is set back by as much, and all it dated stays as far apart.
 function instantsOf(dated: readonly Duration.Duration[], receivedAt: DateTime.Utc) {
 	const ahead =
 		Array.reduce(dated, 0, (latest, nanos) => Number.max(latest, millisOf(nanos))) - DateTime.toEpochMillis(receivedAt)
@@ -114,7 +114,10 @@ export function spansOf(payload: TracesWire, receivedAt: DateTime.Utc) {
 			// All spans in the group share one sender, regardless of instrumentation scope.
 			const sender = senderOf(group.resource)
 			const spans = Array.flatMap(group.scopeSpans, scope => Array.getSomes(scope.spans))
-			const instantOf = instantsOf(Array.map(spans, Struct.get('startTimeUnixNano')), receivedAt)
+			const instantOf = instantsOf(
+				Array.map(spans, span => Duration.max(span.startTimeUnixNano, span.endTimeUnixNano)),
+				receivedAt
+			)
 			return Array.map(spans, span => {
 				// Which session asked is no one's to read later.
 				const attributes = Record.remove(attributesOf(span.attributes), 'mcp.session.id')

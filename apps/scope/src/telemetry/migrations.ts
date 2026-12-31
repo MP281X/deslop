@@ -1,6 +1,10 @@
-import {Effect} from 'effect'
+import {Array, DateTime, Effect, Schema, Struct} from 'effect'
 
 import {SqlClient} from 'effect/sql'
+
+import {RowIds} from './contract.ts'
+import {incidentReads} from './incidents.ts'
+import {buildOf} from './senders.ts'
 
 export const migrations = {
 	'0023_baseline': Effect.gen(function* () {
@@ -173,6 +177,7 @@ export const migrations = {
 				step TEXT NOT NULL,
 				sender TEXT NOT NULL,
 				side TEXT NOT NULL,
+				noted REAL,
 				UNIQUE (service, runtime, name, step, sender, side)
 			) STRICT
 		`
@@ -180,24 +185,33 @@ export const migrations = {
 			CREATE TABLE failures (
 				trace INTEGER PRIMARY KEY NOT NULL,
 				step INTEGER NOT NULL,
-				start REAL NOT NULL,
+				at REAL NOT NULL,
 				build INTEGER NOT NULL,
 				version TEXT,
 				error TEXT
 			) STRICT
 		`
-		yield* sql`CREATE INDEX failures_by_step ON failures (step, start)`
-		yield* sql`CREATE INDEX failures_by_start ON failures (start, step)`
+		yield* sql`CREATE INDEX failures_by_step ON failures (step, at)`
+		yield* sql`CREATE INDEX failures_by_time ON failures (at, step)`
 		yield* sql`
 			CREATE TABLE passes (
 				step INTEGER NOT NULL,
 				trace INTEGER NOT NULL,
-				start REAL NOT NULL,
+				at REAL NOT NULL,
 				build INTEGER NOT NULL,
 				PRIMARY KEY (step, trace)
 			) STRICT, WITHOUT ROWID
 		`
 		yield* sql`CREATE INDEX passes_by_trace ON passes (trace)`
+		yield* sql`
+			CREATE TABLE builds (
+				service TEXT NOT NULL,
+				runtime TEXT NOT NULL,
+				build INTEGER NOT NULL,
+				at REAL NOT NULL,
+				PRIMARY KEY (service, runtime, build)
+			) STRICT, WITHOUT ROWID
+		`
 		// Each operation's runs by quarter of an hour, and the quarters to count again.
 		yield* sql`
 			CREATE TABLE quarters (
@@ -232,58 +246,23 @@ export const migrations = {
 			)
 		`
 
-		// What the last week shows is carried over: its failures, and what passed since at the steps of a route that failed often enough to be told of.
-		const build = sql`CAST(iif(actor.version LIKE '0.1.%', substr(actor.version, 5), ifnull(actor.version, 0)) AS INTEGER)`
-		// Only what Gateway knows the sender of tells how a run went: named by its root, or by its first known step where that is a stranger's or never came.
-		const root = sql`root.id = coalesce(
-			(SELECT id FROM spans WHERE trace = t.id AND span = t.root AND parent IS NULL AND identified),
-			(SELECT top.id FROM spans AS top WHERE top.trace = t.id AND top.identified AND NOT EXISTS (
-				SELECT 1 FROM spans AS above WHERE above.trace = t.id AND above.span = top.parent AND above.identified
-			) ORDER BY top.parent IS NOT NULL, top.start, top.id LIMIT 1)
-		)`
+		// What the last week shows is carried over, judged as an export is: each run that failed, whenever it began, and what passed since.
 		yield* sql`
-			CREATE TEMP TABLE carried AS
-			SELECT t.id AS trace, f.start + f.duration AS start, r.service, r.runtime, root.name, f.name AS step, actor.service AS sender,
-				actor.runtime AS side, ${build} AS build, actor.version, coalesce(f.error, f.exception) AS error
-			FROM traces t CROSS JOIN spans root ON ${root}
-			CROSS JOIN resources r ON r.id = root.resource
-			CROSS JOIN spans f ON f.id = (
-				SELECT leaf.id FROM spans AS leaf WHERE leaf.trace = t.id AND leaf.status = 1 AND leaf.identified AND NOT EXISTS (
-					SELECT 1 FROM spans AS child WHERE child.trace = t.id AND child.parent = leaf.span AND child.status = 1 AND child.identified
-				) ORDER BY leaf.start, leaf.id LIMIT 1
-			)
-			CROSS JOIN resources actor ON actor.id = f.resource
-			WHERE t.broken IS NOT NULL AND t.start >= (unixepoch() - 8 * 86400) * 1000
-			AND root.duration IS NOT NULL AND root.name NOT LIKE '% (no route)'
+			INSERT INTO builds (service, runtime, build, at)
+			SELECT service, runtime, build, max(at) FROM (
+				SELECT service, runtime, ${buildOf(sql, sql`version`)} AS build,
+					(SELECT max(ended) FROM (
+						SELECT start + duration AS ended FROM spans WHERE resource = resources.id AND identified ORDER BY start DESC LIMIT 20
+					)) AS at
+				FROM resources WHERE version IS NOT NULL
+			) WHERE at IS NOT NULL GROUP BY service, runtime, build
 		`
-		yield* sql`
-			INSERT INTO steps (service, runtime, name, step, sender, side)
-			SELECT DISTINCT service, runtime, name, step, sender, side FROM carried
+		const from = DateTime.toEpochMillis(DateTime.subtract(yield* DateTime.now, {days: 8}))
+		const failed = yield* sql`
+			SELECT DISTINCT trace AS id FROM spans INDEXED BY spans_by_trace_failure
+			WHERE status = 1 AND identified AND start + duration >= ${from}
 		`
-		yield* sql`
-			INSERT INTO failures (trace, step, start, build, version, error)
-			SELECT trace, steps.id, start, build, version, error
-			FROM carried JOIN steps USING (service, runtime, name, step, sender, side)
-		`
-		yield* sql`DROP TABLE carried`
-		yield* sql`
-			INSERT INTO passes (step, trace, start, build)
-			SELECT failed.id, t.id, root.start, max(${build})
-			FROM (
-				SELECT * FROM (
-					SELECT steps.*, min(failures.start) AS since,
-						sum(count(*)) OVER (PARTITION BY service, runtime, name) AS times
-					FROM steps JOIN failures ON failures.step = steps.id GROUP BY steps.id
-				) WHERE times >= 3
-			) AS failed
-			CROSS JOIN spans p INDEXED BY spans_by_name ON p.name = failed.step AND p.start >= failed.since
-			CROSS JOIN traces t ON t.id = p.trace
-			CROSS JOIN spans root ON ${root} AND root.name = failed.name AND root.duration IS NOT NULL
-			CROSS JOIN resources r ON r.id = root.resource AND r.service = failed.service AND r.runtime = failed.runtime
-			CROSS JOIN resources actor ON actor.id = p.resource AND actor.service = failed.sender AND actor.runtime = failed.side
-			WHERE p.identified AND p.duration IS NOT NULL
-			GROUP BY failed.id, t.id HAVING max(p.status = 0) AND NOT max(p.status = 1)
-		`
+		yield* incidentReads(sql).judge(yield* Schema.encodeUnknownEffect(RowIds)(Array.map(failed, Struct.get('id'))))
 		yield* sql`
 			INSERT INTO stale_quarters (quarter)
 			SELECT DISTINCT CAST(start / 900000 AS INTEGER) FROM traces
