@@ -1,6 +1,6 @@
 // One pressure front moving through the Lagoon. Sample it along the wind,
 // not once per plant or per fighter. The land's shaders read the same strip.
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Function, Number, Option, Predicate, Record, pipe} from 'effect'
 
 import {shared} from './words.ts'
 
@@ -12,6 +12,15 @@ import {HZ} from '#rules/wire.ts'
 
 const RATE = 6
 const COUNT = 8
+
+// How hard each way to tread presses dry ground at least, and how far it throws water.
+const TREADS: Readonly<Record<string, Tread>> = {
+	jump: {least: 1, splash: Function.constant(1.5)},
+	land: {least: 1, splash: power => clamp(1.25 + power, 1.55, 2.7)},
+	step: {least: 0.25, splash: (_, speed) => clamp(0.42 + speed * 0.115, 0.42, 1.36)}
+}
+const HEARD = ['cut', 'heavy', ...Record.keys(TREADS)]
+type Tread = {readonly least: number; readonly splash: (power: number, speed: number) => number}
 
 // Where a foot or a blade met the ground: x z y and when, then which way, how hard and whether it is wet.
 export const STEP = shared('Step', {at: 'vec4f', push: 'vec4f'})
@@ -121,8 +130,7 @@ export class Environment {
 	}
 
 	private contact(event: WireEvent, focus: Focus, standing: readonly Standing[]) {
-		const slash = event.n === 'cut' || event.n === 'heavy'
-		if (!slash && event.n !== 'step' && event.n !== 'land' && event.n !== 'jump') return
+		if (!Array.contains(HEARD, event.n)) return
 		const struck = event.tick / HZ
 		const age = focus.seconds - struck
 		if (struck <= this.since || age > 0.25 || Math.hypot(event.x - focus.x, event.z - focus.z) > 10) return
@@ -130,16 +138,22 @@ export class Environment {
 		const one = Option.getOrUndefined(Array.findFirst(standing, item => item.body.slot === event.source))
 		if (Predicate.isUndefined(one) || one.body.kind.glides) return
 		const body: Standing['body'] = one.body
-		if (slash) {
-			this.cut(body, event, time)
-			return
-		}
-		const speed = Math.hypot(body.velocity.x, body.velocity.z)
-		const impact = event.n === 'jump' ? 1.5 : clamp(1.25 + event.power, 1.55, 2.7)
-		const power = event.n === 'step' ? clamp(0.42 + speed * 0.115, 0.42, 1.36) : impact
-		const dry = clamp(event.power, event.n === 'step' ? 0.25 : 1, 1.8)
-		const impulse = event.y < body.land.water(event.x, event.z) ? power : dry
-		this.plant(body, event, time, impulse, body.velocity)
+		pipe(
+			TREADS,
+			Record.get(event.n),
+			Option.match({
+				onNone: () => {
+					this.cut(body, event, time)
+				},
+				onSome: tread => {
+					const power =
+						event.y < body.land.water(event.x, event.z)
+							? tread.splash(event.power, Math.hypot(body.velocity.x, body.velocity.z))
+							: clamp(event.power, tread.least, 1.8)
+					this.plant(body, event, time, power, body.velocity)
+				}
+			})
+		)
 	}
 
 	private plant(

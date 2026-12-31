@@ -21,8 +21,8 @@ import type {Effects} from '#paint/effects.ts'
 import {Accent} from '#render/accent.ts'
 import type {CameraTuple, Engine, RenderStateOptions} from '#render/engine.ts'
 import {hourOf} from '#render/hour.ts'
-import type {openLagoon} from '#render/lagoon.ts'
 import {Count} from '#render/meter.ts'
+import type {openScenery} from '#render/scenery.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Vec} from '#rules/vector.ts'
 import {CLEAR} from '#rules/weather.ts'
@@ -45,7 +45,7 @@ export type PicturesOptions = {
 	readonly canvas: Canvas
 	readonly door: Door
 	readonly engine: Engine
-	readonly lagoon: Effect.Success<ReturnType<typeof openLagoon>>
+	readonly lagoon: Effect.Success<ReturnType<typeof openScenery>>
 	// The first whole picture is there.
 	readonly lifts: () => void
 	readonly opening: OpeningScreen
@@ -81,7 +81,7 @@ export class Pictures {
 	private readonly calm: PicturesOptions['calm']
 	private readonly canvas: PicturesOptions['canvas']
 	private readonly door: PicturesOptions['door']
-	private readonly engine: PicturesOptions['engine']
+	private readonly engine: Engine
 	private readonly lagoon: PicturesOptions['lagoon']
 	private readonly lifts: PicturesOptions['lifts']
 	private readonly opening: PicturesOptions['opening']
@@ -284,9 +284,8 @@ export class Pictures {
 			Option.flatMap(one => dyesOf(one.colour)),
 			Option.getOrUndefined
 		)
-		const drawn = this.engine.draw({
+		const drawn = this.engine.draw(this.lagoon.scenery, {
 			cam,
-			landmark: this.lagoon.landmark,
 			picture: () => this.figures(moment, cam, {events, slot}),
 			sky: moment.focus.sky,
 			state: {

@@ -1,7 +1,7 @@
 import type {Option} from 'effect'
 import {Array, Effect, Exit, Function, Number, Predicate, Record, Schema, pipe} from 'effect'
 
-import {forRange, larger, smaller, u32} from '#rules/math.ts'
+import {forRange, larger, u32} from '#rules/math.ts'
 
 const STAGING_SLOTS = 2
 // In the order they are encoded. The impression also carries the fight's strokes and what lies over the picture.
@@ -68,21 +68,24 @@ export function decodeChipBatch(words: Uint32Array, masks: Uint32Array, count: n
 
 	forRange(0, count, pic => {
 		const mask = u32(masks, pic)
-		const base = pic * QUERIES_PER_PICTURE
-		const bounds = {end: -Infinity, start: Infinity}
-		for (const name of GPU_PASSES) {
-			const pass = PASS_ORDER[name]
-			if (hasBit(mask, pass)) {
-				const q = base + pass * 2
-				const begin = timestampMs(words, q)
-				const end = timestampMs(words, Number.increment(q))
-				passes[name][pic] = larger(0, end - begin)
-				bounds.start = begin > 0 ? smaller(bounds.start, begin) : bounds.start
-				bounds.end = end > 0 ? larger(bounds.end, end) : bounds.end
-			}
+		const spans = pipe(
+			GPU_PASSES,
+			Array.filter(name => hasBit(mask, PASS_ORDER[name])),
+			Array.map(name => {
+				const q = pic * QUERIES_PER_PICTURE + PASS_ORDER[name] * 2
+				return {begin: timestampMs(words, q), end: timestampMs(words, Number.increment(q)), name}
+			})
+		)
+		for (const one of spans) passes[one.name][pic] = larger(0, one.end - one.begin)
+		// A mark of zero was never written.
+		const marks = pipe(
+			spans,
+			Array.flatMap(one => [one.begin, one.end]),
+			Array.filter(Number.isGreaterThan(0))
+		)
+		if (Array.isArrayNonEmpty(marks)) {
+			frame.set([Array.min(marks, Number.Order), Array.max(marks, Number.Order)], pic * 2)
 		}
-		frame[pic * 2] = bounds.start < Infinity ? bounds.start : 0
-		frame[Number.increment(pic * 2)] = bounds.end > -Infinity ? bounds.end : 0
 	})
 
 	return {count, epoch, frame, passes}
@@ -171,11 +174,5 @@ export class ChipClock {
 				Effect.map(Exit.getSuccess)
 			)
 		)
-	}
-
-	destroy() {
-		this.marks.destroy()
-		this.resolved.destroy()
-		for (const copy of this.copies) copy.destroy()
 	}
 }

@@ -1,13 +1,16 @@
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Number} from 'effect'
 
 import type {Extent} from './bounds.ts'
 import {stageField} from './props.ts'
 
-import type {Country} from '#rules/country.ts'
+import type {Country, Feature} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
 import {distanceToRoad, FIELD, PITCH, scatter} from '#rules/watershed.ts'
 
+// The words of one corner of a tile, in the order of `Plot` in the shader: where it is, its slope and what covers it, the
+// heights of the coarser tile and its water, and how its neighbours lie.
+const AT = {bed: 1, coarseBed: 8, coarseWater: 9, dx: 4, dz: 5, snow: 7, verge: 15, water: 10} as const
 const PLOT = 16
 const GRID = 26 * 26
 export const CELLS = 25
@@ -41,116 +44,157 @@ export function triangleOrder() {
 
 	return indices
 }
+
+// Not on the duplicate east and south edges.
+function inside(k: number) {
+	return k % 26 < CELLS && k < GRID - 26
+}
+
 // Cache sparse roots with the tile. The same lattice survives all
-// three resolutions; exclude the duplicate east and south edges.
-function crownAt(values: Float32Array, k: number, i: number, j: number, world: number) {
-	if (i % ROOT !== 0 || j % ROOT !== 0 || k % 26 === CELLS || k >= GRID - 26) return Option.none<readonly number[]>()
-	const seed = scatter(i, j, world)
-	if (seed >= 0.052) return Option.none<readonly number[]>()
-	const at = k * PLOT
-	const dx = f32(values, at + 4)
-	const dz = f32(values, at + 5)
-	const bed = f32(values, Number.increment(at))
-	if (
-		f32(values, at + 15) <= -0.46 ||
-		bed <= f32(values, at + 10) + 0.48 ||
-		f32(values, at + 7) >= 0.39 ||
-		Math.hypot(dx, dz) >= 0.79
-	) {
-		return Option.none<readonly number[]>()
-	}
+// three resolutions.
+function rooted(k: number, i: number, j: number) {
+	return i % ROOT === 0 && j % ROOT === 0 && inside(k)
+}
+
+// On dry, gentle ground without snow, off the roads and decks.
+function bears(values: Float32Array, at: number) {
+	return (
+		f32(values, at + AT.verge) > -0.46 &&
+		f32(values, at + AT.bed) > f32(values, at + AT.water) + 0.48 &&
+		f32(values, at + AT.snow) < 0.39 &&
+		Math.hypot(f32(values, at + AT.dx), f32(values, at + AT.dz)) < 0.79
+	)
+}
+
+function crownAt(values: Float32Array, at: number, i: number, j: number, seed: number) {
 	const size = scatter(j, i, 721)
 	const spire = seed < 0.009
 	const height = (spire ? 5.3 : 2.7) * (0.68 + 0.86 * size)
-	return Option.some([
+	return [
 		i * PITCH,
-		bed,
+		f32(values, at + AT.bed),
 		j * PITCH,
 		spire ? 8 : 9,
 		height * (spire ? 0.124 : 0.36),
 		height,
 		height * (spire ? 0.114 : 0.32),
 		size,
-		dx,
-		dz,
+		f32(values, at + AT.dx),
+		f32(values, at + AT.dz),
 		seed * 109,
 		0
-	])
+	]
 }
 
-function elevation(country: Country, values: Float32Array, x: number, z: number, step: number) {
-	const way = new Way()
-	const state = {crowns: Array.empty<number>(), foam: Array.empty<number>(), wet: false}
-	// A field spans two fine tiles. Keep grass out of the arch approach.
-	const field = step <= 2 ? country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)) : undefined
-	const decks = step === 1 ? Array.filter(field?.features ?? [], f => f.solid.name === 'causeway') : []
-	forRange(0, GRID, k => {
-		const i = x + (k % 26) * step
-		const j = z + Math.floor(k / 26) * step
-		const a = step === ROOT ? 0 : i - step * 2 * Math.floor(i / (step * 2))
-		const b = step === ROOT ? 0 : j - step * 2 * Math.floor(j / (step * 2))
-		const point = country.map.node(i, j)
-		const lo = country.map.node(i - a, j - b)
-		const hi = country.map.node(i + a, j + b)
-		const h = (lo.bed + hi.bed) * 0.5
-		const w = (lo.water + hi.water) * 0.5
-		if (point.bed <= point.water || h <= w) state.wet = true
-		const west = country.map.node(i - step, j)
-		const east = country.map.node(i + step, j)
-		const north = country.map.node(i, j - step)
-		const south = country.map.node(i, j + step)
-		const span = 2 * step * PITCH
-		const dx = (west.bed - east.bed) / span
-		const dz = (north.bed - south.bed) / span
-		const wx = (west.water - east.water) / span
-		const wz = (north.water - south.water) / span
+// The land under one tile.
+class Ground {
+	private readonly country: Country
+	private readonly decks: readonly Feature[]
+	private readonly roads: Parameters<typeof distanceToRoad>[0]
+	private readonly step: number
+	private readonly way = new Way()
+	private readonly x: number
+	private readonly z: number
+
+	constructor(country: Country, x: number, z: number, step: number) {
+		// A field spans two fine tiles. Keep grass out of the arch approach.
+		const field =
+			step <= 2 ? country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)) : undefined
+		this.country = country
+		this.decks = step === 1 ? Array.filter(field?.features ?? [], f => f.solid.name === 'causeway') : []
+		this.roads = field?.roads ?? []
+		this.step = step
+		this.x = x
+		this.z = z
+	}
+
+	// Under 0 what keeps grass away: a deck above it, or a road and how near its middle is.
+	verge(u: number, v: number, options: {readonly dry: boolean}) {
+		const x = u + PITCH * 0.5
+		const z = v + PITCH * 0.5
+		if (Array.some(this.decks, f => f.solid.beside(x, z, 0.43) && f.solid.away(x, z, this.way).d < 0.43)) return -1
+		return options.dry ? -2 * larger(0, 1 - distanceToRoad(this.roads, u, v) / 2.8) : 0
+	}
+
+	// How it and its water fall here, by the four neighbours.
+	lie(i: number, j: number) {
+		const point = this.country.map.node(i, j)
+		const west = this.country.map.node(i - this.step, j)
+		const east = this.country.map.node(i + this.step, j)
+		const north = this.country.map.node(i, j - this.step)
+		const south = this.country.map.node(i, j + this.step)
+		const span = 2 * this.step * PITCH
 		// A concave break in the water profile marks the foot, not the crest.
 		const plunge = larger(larger(west.water, east.water), larger(north.water, south.water)) - point.water
 		const ahead = point.water - smaller(smaller(west.water, east.water), smaller(north.water, south.water))
 		const impact =
 			point.fall * smooth(plunge / (span * 0.5), 0.13, 1.12) * (1 - smooth(ahead / (span * 0.5), 0.05, 0.72))
-		const u = i * PITCH
-		const v = j * PITCH
-		if (impact > 0.58 && point.water > point.bed + 0.08 && step <= 2 && k % 26 < CELLS && k < GRID - 26) {
-			const at = state.foam.length
-			state.foam[at] = u
-			state.foam[Number.increment(at)] = point.water
-			state.foam[at + 2] = v
-			state.foam[at + 3] = scatter(i, j, country.map.seed)
+		return {
+			dx: (west.bed - east.bed) / span,
+			dz: (north.bed - south.bed) / span,
+			east: east.bed - point.bed,
+			fall: point.fall * Math.hypot((west.water - east.water) / span, (north.water - south.water) / span),
+			foams: this.step <= 2 && impact > 0.58 && point.water > point.bed + 0.08,
+			impact,
+			south: south.bed - point.bed
 		}
-		const trail = Predicate.isUndefined(field) ? 0 : larger(0, 1 - distanceToRoad(field.roads, u, v) / 2.8)
-		const verge = trail > 0 && point.bed > point.water ? -trail * 2 : impact
-		const covered = Array.some(decks, f => {
-			const cx = u + PITCH * 0.5
-			const cz = v + PITCH * 0.5
-			return f.solid.beside(cx, cz, 0.43) && f.solid.away(cx, cz, way).d < 0.43
+	}
+
+	// The same place on the lattice one tier coarser.
+	private coarse(i: number, j: number) {
+		if (this.step === ROOT) return this.country.map.node(i, j)
+		const pair = this.step * 2
+		const a = i - pair * Math.floor(i / pair)
+		const b = j - pair * Math.floor(j / pair)
+		const lo = this.country.map.node(i - a, j - b)
+		const hi = this.country.map.node(i + a, j + b)
+		return {bed: (lo.bed + hi.bed) * 0.5, water: (lo.water + hi.water) * 0.5}
+	}
+
+	// Writes every plot of the tile. Returns what grows and foams on it.
+	rise(values: Float32Array) {
+		const state = {crowns: Array.empty<readonly number[]>(), foam: Array.empty<readonly number[]>(), wet: false}
+		forRange(0, GRID, k => {
+			const i = this.x + (k % 26) * this.step
+			const j = this.z + Math.floor(k / 26) * this.step
+			const point = this.country.map.node(i, j)
+			const coarse = this.coarse(i, j)
+			if (point.bed <= point.water || coarse.bed <= coarse.water) state.wet = true
+			const lie = this.lie(i, j)
+			const u = i * PITCH
+			const v = j * PITCH
+			const verge = this.verge(u, v, {dry: point.bed > point.water})
+			if (lie.foams && inside(k)) {
+				state.foam[state.foam.length] = [u, point.water, v, scatter(i, j, this.country.map.seed)]
+			}
+			values.set(
+				[
+					u,
+					point.bed,
+					v,
+					this.step * SIDE,
+					lie.dx,
+					lie.dz,
+					point.grove,
+					point.snow,
+					coarse.bed,
+					coarse.water,
+					point.water,
+					lie.fall,
+					lie.east,
+					lie.south,
+					this.country.map.node(i + this.step, j + this.step).bed - point.bed,
+					verge < 0 ? verge : lie.impact
+				],
+				k * PLOT
+			)
+			const seed = scatter(i, j, this.country.map.seed)
+			if (seed < 0.052 && rooted(k, i, j) && bears(values, k * PLOT)) {
+				state.crowns[state.crowns.length] = crownAt(values, k * PLOT, i, j, seed)
+			}
 		})
-		values.set(
-			[
-				u,
-				point.bed,
-				v,
-				step * SIDE,
-				dx,
-				dz,
-				point.grove,
-				point.snow,
-				h,
-				w,
-				point.water,
-				point.fall * Math.hypot(wx, wz),
-				east.bed - point.bed,
-				south.bed - point.bed,
-				country.map.node(i + step, j + step).bed - point.bed,
-				covered ? -1 : verge
-			],
-			k * PLOT
-		)
-		Option.map(crownAt(values, k, i, j, country.map.seed), crown => {
-			for (const word of crown) state.crowns[state.crowns.length] = word
-		})
-	})
-	return state
+		return state
+	}
 }
 
 // A triangle stays dry only when every corner stays dry at both resolutions.
@@ -158,11 +202,14 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 	if (request.step === 0) return {key: request.key, props: stageField(country, request.x, request.z, bounds)}
 	const bytes = new ArrayBuffer(TILE_BYTES)
 	const values = new Float32Array(bytes, 0, GRID * PLOT)
-	const surface = elevation(country, values, request.x, request.z, request.step)
+	const surface = new Ground(country, request.x, request.z, request.step).rise(values)
 	const water = new Uint16Array(bytes, VERTICES)
 	function wet(k: number) {
 		const at = (indices[k] ?? 0) * PLOT
-		return f32(values, at + 10) >= f32(values, Number.increment(at)) || f32(values, at + 9) >= f32(values, at + 8)
+		return (
+			f32(values, at + AT.water) >= f32(values, at + AT.bed) ||
+			f32(values, at + AT.coarseWater) >= f32(values, at + AT.coarseBed)
+		)
 	}
 	const state = {count: 0}
 	if (surface.wet) {
@@ -181,14 +228,20 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 	const grass = {n: 0}
 	forRange(0, GRID - 26, k => {
 		const i = k * PLOT
-		if (k % 26 === 25 || f32(values, i + 15) < Math.fround(-0.46) || f32(values, i + 7) >= Math.fround(0.42)) return
+		if (
+			k % 26 === 25 ||
+			f32(values, i + AT.verge) < Math.fround(-0.46) ||
+			f32(values, i + AT.snow) >= Math.fround(0.42)
+		) {
+			return
+		}
 		const a = request.x + (k % 26) * request.step
 		const b = request.z + Math.floor(k / 26) * request.step
 		const mid = a % 2 === 0 && b % 2 === 0 ? 114 : 54
 		const reach = a % 4 === 0 && b % 4 === 0 ? MEADOW : mid
 		const j: number = grass.n
 		roots[j] = f32(values, i)
-		roots[Number.increment(j)] = f32(values, Number.increment(i))
+		roots[Number.increment(j)] = f32(values, i + AT.bed)
 		roots[j + 2] = f32(values, i + 2)
 		roots[j + 3] = k
 		roots[j + 4] = reach
@@ -196,8 +249,8 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 	})
 	return {
 		bytes,
-		crowns: Float32Array.from(surface.crowns),
-		foam: surface.foam,
+		crowns: Float32Array.from(Array.flatten(surface.crowns)),
+		foam: Array.flatten(surface.foam),
 		key: request.key,
 		roots: roots.subarray(0, grass.n),
 		waterCount: state.count

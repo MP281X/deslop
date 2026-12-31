@@ -25,7 +25,7 @@ import type {AdminAction} from '#lobby/contract.ts'
 import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
-import {openLagoon} from '#render/lagoon.ts'
+import {openScenery} from '#render/scenery.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
 import type {Manner} from '#rules/mind.ts'
@@ -184,16 +184,14 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		},
 		watch
 	})
-	yield* Effect.addFinalizer(() => Effect.sync(() => engine.destroy()))
 	yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
 
 	watch.opens('land')
 	options.opening.progress(0.68)
 	const started = performance.now()
-	const lagoon = yield* openLagoon(engine, () => {
+	const lagoon = yield* openScenery(engine, () => {
 		Deferred.doneUnsafe(lost, Effect.die('Terrain worker failed'))
 	})
-	yield* Effect.addFinalizer(() => Effect.sync(() => lagoon.landmark.destroy()))
 	watch.unpacked('lagoon', performance.now() - started)
 	options.onLand(() => lagoon.land)
 	yield* Effect.gen(function* () {
