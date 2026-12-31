@@ -57,7 +57,8 @@ fn cutLine(x:f32,width:f32)->f32{
  let aa=clamp(.42*dx,.012,.09);
  return (1.-smoothstep(width-aa,width+aa,abs(fract(x)-.5)))*(1.-smoothstep(.26,.65,dx));
 }
-fn hatch(uv:vec2f,shade:f32,grain:f32)->f32{
+// `foot` is what the ground left on it: there the hand goes over it once more, across.
+fn hatch(uv:vec2f,shade:f32,grain:f32,foot:f32)->f32{
  // One hand, pulled one way: it bends with the ground, lifts off and starts again, and goes over the dark twice.
  let sway=noise4(uv*1.9);
  let drag=.62*(sway.r-.5)+.31*sin(dot(uv,vec2f(1.7,3.9)))+.12*grain;
@@ -68,9 +69,10 @@ fn hatch(uv:vec2f,shade:f32,grain:f32)->f32{
  let halts=smoothstep(.36,.54,noise4(vec2f(along*2.3+9.,floor(again)*5.91)).b+.3*(shade-.61));
  let first=cutLine(once,.05+.12*shade*(.55+.9*sway.g));
  let second=cutLine(again,.06+.09*sway.b);
- return max(first*lifts*smoothstep(.42,.51,shade),second*halts*smoothstep(.61,.69,shade));
+ let across=cutLine(dot(uv,vec2f(.69,-.72))*18.+drag*1.9,.05+.13*foot*(.5+sway.r));
+ return max(max(first*lifts*smoothstep(.42,.51,shade),second*halts*smoothstep(.61,.69,shade)),across*smoothstep(.1,.4,foot));
 }
-fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,broad:vec4f,point:vec3f,up:f32)->f32{
+fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,broad:vec4f,point:vec3f,up:f32,foot:f32)->f32{
  let level=log2(clamp(d*.43,.125,1.))+log2(clamp(d*.168,1.,32.));
  let uv=q*exp2(-floor(level));
  // Leave pockets of paper between the leaves, and separate the dark
@@ -81,8 +83,8 @@ fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,broad:vec4f,point:vec3f,up
  let rock=(m>=ASHLAR&&m<=WETROCK)||m==DYED;
  let tone=select(shade+.13*grit.b+.08*grit.r,shade+.19*broad.b+.03*grit.r,rock)-lift;
  // Crossfade marks instead of rescaling their phase as the eye moves.
- var density=hatch(uv,tone,grit.g);
- if(fract(level)>.56){density=mix(density,hatch(uv*.5,tone,grit.g),smoothstep(.56,1.,fract(level)));}
+ var density=hatch(uv,tone,grit.g,foot);
+ if(fract(level)>.56){density=mix(density,hatch(uv*.5,tone,grit.g,foot),smoothstep(.56,1.,fract(level)));}
  let core=select(.919,.784,leaf);
  density=max(density,select(smoothstep(core-.018,core+.018,tone+.063*grit.a),smoothstep(.99,1.03,tone+.34*broad.a+.035*grit.a),rock));
  if(m>=TURF&&m<=GRASS){
@@ -103,7 +105,13 @@ fn rippleInk(p:vec2f,t:f32,d:f32)->f32{
 
 // What a surface is mixed from, and how much of its shade it keeps.
 struct Dab { m:f32, shade:f32, up:f32, tone:f32, grain:vec4f }
+// How much the ground left on it, by `rooted`. Where a material mixes its own dye this is not told apart.
+fn footOf(m:f32,held:f32)->f32{return select(held,0.,m==TURF||m==RIVER||m>=SHALLOWS);}
 fn pigmentOf(i:Dab,dye:vec4f,at:vec3f)->vec4f{
+ let own=ownPigment(i,dye,at);
+ return vec4f(mix(own.rgb,dye.rgb*(1.+.34*i.tone),footOf(i.m,dye.a)),own.a);
+}
+fn ownPigment(i:Dab,dye:vec4f,at:vec3f)->vec4f{
  let look=frame.look;
  let m=i.m;
  let tone=i.tone;
@@ -198,7 +206,7 @@ const EMBER=vec3f(217.,154.,58.)/255.;
    }else if(m==FALLS){
     amount=smoothstep(.37,.68,info.b);
    }else{
-    amount=max(amount,engraving(q,m,d,sh,dry,broad,pt,normal.y));
+    amount=max(amount,engraving(q,m,d,sh,dry,broad,pt,normal.y,footOf(m,colour.a)));
    }
    let black=smoothstep(.3,.54,amount);
    drawing=mix(PAPER,GRAPHITE,black);

@@ -26,6 +26,7 @@ import type {Programs} from './programs.ts'
 import {wardMesh} from './props.ts'
 import {Shader} from './shader.ts'
 import sketchbook from './sketchbook.wgsl?raw'
+import {Soil} from './soil.ts'
 import {numbers} from './words.ts'
 
 import groveParcel from '#bin/grove.bin?url'
@@ -51,7 +52,7 @@ export type SceneryParts = {
 }
 
 // What the land reads beside the picture's own numbers.
-function airOf(parts: SceneryParts) {
+function airOf(parts: SceneryParts, soil: Soil) {
 	const device: GPUDevice = parts.engine.device
 	const buffer = bufferOf(device, Held.Other, GPUBufferUsage.UNIFORM, AIR.words * 4)
 	return {
@@ -61,7 +62,8 @@ function airOf(parts: SceneryParts) {
 			buffer,
 			parts.plates.strokes,
 			device.createSampler({magFilter: 'linear', minFilter: 'linear', mipmapFilter: 'linear'}),
-			parts.plates.clouds
+			parts.plates.clouds,
+			soil.map
 		])
 	}
 }
@@ -71,6 +73,7 @@ export class Scenery {
 	private readonly authored: Cove
 	readonly environment: Environment
 	readonly land: Land
+	private readonly soil: Soil
 	private readonly programs: Programs
 	private readonly queue: GPUQueue
 	private readonly air: ReturnType<typeof airOf>
@@ -82,13 +85,22 @@ export class Scenery {
 		this.paper = parts.paper
 		this.programs = parts.programs
 		this.queue = parts.engine.device.queue
-		this.air = airOf(parts)
+		this.soil = new Soil(parts.engine.device)
+		this.air = airOf(parts, this.soil)
 	}
 
 	// The way the wind goes in this picture, and how large it is.
 	begin(page: Page) {
 		this.land.props.pyramid.fit(page.depth)
 		this.queue.writeBuffer(this.air.buffer, 0, this.environment.words)
+	}
+
+	// Once the picture's numbers are told: before anything that stands on the land.
+	ground(passes: Passes, group: GPUBindGroup) {
+		this.soil.lay(passes, pass => {
+			pass.setBindGroup(0, group)
+			this.land.soil(pass, this.programs)
+		})
 	}
 
 	shade(pass: GPURenderPassEncoder) {

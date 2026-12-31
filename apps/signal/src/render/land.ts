@@ -202,6 +202,14 @@ export class Land {
 		}
 	}
 
+	soil(pass: GPURenderPassEncoder, programs: Programs) {
+		pass.setPipeline(programs.soil)
+		this.tiles(
+			pass,
+			Array.filter(this.survey.terrain, tile => tile.distance < 110)
+		)
+	}
+
 	growth(pass: GPURenderPassEncoder, programs: Programs) {
 		if (this.guide.visible) {
 			pass.setPipeline(programs.guide)

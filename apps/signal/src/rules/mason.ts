@@ -136,6 +136,8 @@ const Paving = Schema.Literals(['boards', 'flags', 'slab'])
 
 export type Stamp = {
 	readonly at: readonly [x: number, y: number, z: number]
+	// Weather reaches it, even when it is a thing for a room.
+	readonly outdoors: boolean
 	readonly part: PartName
 	readonly seed: number
 	readonly size: readonly [width: number, height: number, depth: number]
@@ -190,6 +192,8 @@ export class Mason {
 	private throws = 0
 	private readonly key: readonly [number, number, number]
 	readonly style: Style
+	// Whether what it sets down stands in the open.
+	readonly outdoors: boolean = false
 	constructor(frame: Frame, key: readonly [number, number, number], style: Style = 'split') {
 		this.frame = frame
 		this.key = key
@@ -208,6 +212,7 @@ export class Mason {
 		const frame = this.frame
 		this.stamps[this.stamps.length] = {
 			at: [frame.east(at.u, at.v), at.y, frame.south(at.u, at.v)],
+			outdoors: this.outdoors,
 			part: INSTEAD[this.style][part] ?? part,
 			seed: this.roll(),
 			size,

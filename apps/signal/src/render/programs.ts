@@ -75,6 +75,8 @@ function printed(target: Partial<GPUColorTargetState> = {}) {
 }
 // Onto what a program draws, and how it lies over what is there. `glass` is the format of the picture itself.
 const ONTO = {
+	// The land from above, where nothing hides anything.
+	above: {compare: 'always', targets: () => [{format: 'rgba16float' as const}], writes: false},
 	// Only where something hides it: a mark on what is in front.
 	behind: {
 		compare: 'greater',
@@ -129,14 +131,13 @@ export const makeProgram = Effect.fn('Programs.makeProgram')(function* (
 	const fragment = Predicate.isUndefined(program.fragment)
 		? {}
 		: {fragment: {...bench.shader.stage(program.fragment), targets: onto.targets(bench.glass.format)}}
+	const depth = program.onto === 'shade' ? 'depth16unorm' : bench.glass.depthFormat
 	return yield* Effect.promise(() =>
 		bench.device.createRenderPipelineAsync({
 			...fragment,
-			depthStencil: {
-				depthCompare: onto.compare,
-				depthWriteEnabled: onto.writes,
-				format: program.onto === 'shade' ? 'depth16unorm' : bench.glass.depthFormat
-			},
+			...(program.onto !== 'above' && {
+				depthStencil: {depthCompare: onto.compare, depthWriteEnabled: onto.writes, format: depth}
+			}),
 			label: program.vertex,
 			layout: bench.device.createPipelineLayout({bindGroupLayouts}),
 			primitive: {cullMode: program.cullMode ?? 'none', topology: program.topology ?? 'triangle-list'},
@@ -172,6 +173,7 @@ const PROGRAMS = {
 	rockSeed: {buffers: [MESH], fragment: 'depthOnly', onto: 'seed', vertex: 'scene'},
 	seed: {buffers: [MESH, STAMP], fragment: 'depthOnly', onto: 'seed', vertex: 'propDepth'},
 	sky: {buffers: [], fragment: 'daylight', onto: 'paint', vertex: 'domeVertex'},
+	soil: {buffers: [PLOT], fragment: 'soilCover', onto: 'above', vertex: 'soil'},
 	solid: {buffers: [MESH, STAMP], fragment: 'propPaint', onto: 'paint', vertex: 'propSolid'},
 	solidShade: {buffers: [MESH, STAMP], onto: 'shade', vertex: 'propSolidShade'},
 	streamer: {buffers: [STAMP], fragment: 'vermilion', onto: 'paint', vertex: 'streamer'},
@@ -180,8 +182,9 @@ const PROGRAMS = {
 
 export const buildPrograms = Effect.fn('World.buildPrograms')(function* (engine: Engine, shader: Shader) {
 	const device: GPUDevice = engine.device
-	// The authored ground, the air around him, the plates of strokes and how they are read, and the clouds.
-	const plates = layoutOf(device, ['picture', 'numbers', 'picture', 'sampler', 'picture'])
+	// The authored ground, the air around him, the plates of strokes and how they are read, the clouds, and the land from
+	// above.
+	const plates = layoutOf(device, ['picture', 'numbers', 'picture', 'sampler', 'picture', 'picture'])
 	const plots = layoutOf(device, ['rows'])
 	const scene = [engine.frameLayout, plates]
 	// A blade finds its root in the tile it grows on.
@@ -190,6 +193,7 @@ export const buildPrograms = Effect.fn('World.buildPrograms')(function* (engine:
 	const bench = {device, glass: engine.glass, shader}
 	const land = Record.map(PROGRAMS, (program: ProgramOptions, name) => {
 		if (name === 'blade') return makeProgram(bench, program, meadow)
+		if (name === 'soil') return makeProgram(bench, program, [engine.shadowLayout])
 		return makeProgram(bench, program, program.onto === 'shade' ? sun : scene)
 	})
 	const culling = yield* Effect.forkScoped(buildCulling(device))
