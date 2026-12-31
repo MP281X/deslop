@@ -68,8 +68,6 @@ export type Land = {
 	readonly start: LandStart
 	// Physical ground material underfoot.
 	readonly surface: (x: number, z: number, y: number) => SurfaceKind
-	readonly sweep: (at: Vec, alt: number) => void
-	readonly tick: (tick: number) => void
 	// The height of the water there, minus infinity where there is none.
 	readonly water: (x: number, z: number) => number
 	// Deterministic wind gust intensity (0..1) on the shared weather clock.

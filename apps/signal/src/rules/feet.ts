@@ -6,16 +6,12 @@ import type {Body} from './body.ts'
 import {exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {Foot} from './foot.ts'
 import {bySpeed} from './gait.ts'
-import type {Curve} from './gait.ts'
 import type {Handling} from './handling.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 
 const G = 9.81
-// Seconds a stride, and the share of it on the ground, by speed.
-const STRIDE: Curve = [0.95, 0.78, 0.64, 0.58, 0.53, 0.47, 0.44]
-const DUTY: Curve = [0.64, 0.58, 0.46, 0.36, 0.29, 0.24, 0.19]
 const MODES = ['stand', 'go', 'act']
 const RAD = Math.PI / 180
 
@@ -88,8 +84,8 @@ export class Feet {
 	// Water makes a hero's steps longer.
 	private get wades() {
 		const water: Handling['water'] = this.body.feel.water
-		const deep = smooth(this.body.waterDepth, 0.04, 0.65)
-		return this.body.waterDepth > 0.04 ? 1 + lerp(water.stride, water.strideMost, deep) * this.body.envBlend : 1
+		const deep = smooth(this.body.waterDepth, water.from, water.full)
+		return this.body.waterDepth > water.from ? 1 + lerp(water.stride, water.strideMost, deep) * this.body.envBlend : 1
 	}
 
 	// One step of the gait: how fast it goes, whether he stands, goes or follows a move, and then each foot's own way.
@@ -104,7 +100,7 @@ export class Feet {
 		this.face(act, {still})
 		if (this.floats(act)) {
 			this.mode = 'act'
-			this.gone *= exactExp(-dt * 13)
+			this.gone *= exactExp(-dt * this.body.feel.gait.ends)
 			this.floating = true
 			return
 		}
@@ -125,14 +121,14 @@ export class Feet {
 	private beat(act: Act, pace: number, gone: number, dt: number) {
 		const limp: number = this.body.rig.build.limp
 		this.stride =
-			bySpeed(pace, STRIDE) *
+			bySpeed(pace, this.body.feel.gait.stride) *
 			Math.sqrt(this.body.k) *
 			(this.body.act.on && !act.on ? 0.85 : 1) *
 			(1 + limp * 0.4) *
 			this.wades
-		this.duty = bySpeed(pace, DUTY)
+		this.duty = bySpeed(pace, this.body.feel.gait.duty)
 		const goes = this.mode === 'go'
-		this.gone += ((goes ? gone : 0) - this.gone) * (1 - exactExp(-dt * 13))
+		this.gone += ((goes ? gone : 0) - this.gone) * (1 - exactExp(-dt * this.body.feel.gait.ends))
 		if (goes || this.gone > 0.02) {
 			// Who limps takes one long beat and one short.
 			this.phase = (this.phase + (dt / this.stride) * (1 - limp * exactCos(2 * Math.PI * (this.phase - 0.29)))) % 1
@@ -192,7 +188,7 @@ export class Feet {
 				: this.right
 		const up = this.left.down ? this.right : this.left
 		const air = this.left.down && this.right.down ? behind : up
-		const duty = bySpeed(pace, DUTY)
+		const duty = bySpeed(pace, this.body.feel.gait.duty)
 		this.phase = (duty + (air.down ? 0 : air.share) * (1 - duty) + air.index * 0.5) % 1
 		this.mode = 'go'
 		for (const foot of this.pair) foot.stride = (this.phase + foot.index * 0.5) % 1
