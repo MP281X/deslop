@@ -28,6 +28,14 @@ function holds(hero: Fighter, enemy: Fighter) {
 	return there(hero, enemy) || (enemy.dead && enemy.carved && enemy.ink < 0.95 && !hero.dead)
 }
 
+// Once sighted, he stays with the boss through a pass behind stone, and with anybody who fights him from close by: a trunk
+// between them would leave him without a lock when the blow comes. A lock still cannot be acquired through a fin, or kept
+// after it leaves.
+function hunts(hero: Fighter, held: Fighter) {
+	if (held.carved) return held.foe.slot >= 0
+	return held.foe === hero && range(hero, held) < feel.lock.near
+}
+
 export class Tracking {
 	private readonly sight: Sight
 	private readonly view: Framing
@@ -152,7 +160,7 @@ export class Tracking {
 		const held = this.lock
 		if (Option.exists(held, enemy => this.toggle || !this.stays(player, enemy, dt))) {
 			this.lock = Option.none()
-			this.passes = !this.toggle && Option.exists(held, enemy => enemy.dead) ? feel.lock.passes.after : 0
+			this.passes = !this.toggle && Option.exists(held, enemy => enemy.dead) ? feel.lock.passes : 0
 		} else if (this.toggle || (Option.isSome(held) && this.cycle !== 0)) {
 			this.next(player, held, Function.constTrue)
 		} else if (this.passes > 0) {
@@ -164,11 +172,7 @@ export class Tracking {
 	private pass(player: Player, dt: number) {
 		this.passes = this.manual ? 0 : this.passes - dt
 		if (this.manual || this.passes > 0) return
-		this.next(
-			player,
-			Option.none(),
-			enemy => enemy.foe === player.me && range(player.me, enemy) < feel.lock.passes.near
-		)
+		this.next(player, Option.none(), enemy => enemy.foe === player.me && range(player.me, enemy) < feel.lock.near)
 	}
 
 	// A tap on whom he is locked to lets go of him, on anybody else it locks on.
@@ -227,9 +231,7 @@ export class Tracking {
 	}
 
 	private stays(player: Player, held: Fighter, dt: number) {
-		// Once sighted, stay with the boss through a pass behind stone.
-		// A lock still cannot be acquired through a fin, or kept after it leaves.
-		const hunt = held.carved && held.foe.slot >= 0
+		const hunt = hunts(player.me, held)
 		this.hid = !hunt && (this.sight.between(player.me, held) || this.sight.wall) ? this.hid + dt : 0
 		return (
 			Option.exists(player.foe(held.slot), foe => foe === held) &&

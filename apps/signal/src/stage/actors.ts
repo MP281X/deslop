@@ -38,7 +38,7 @@ type Dressed = {readonly body: Body; readonly drapes: Drapes; fade: number; mark
 
 // Let the local silhouette show through a body crossing the lens. Project
 // its middle onto the finite eye-to-chest segment, not the infinite sight line.
-function across(eye: Spot, hero: Spot, part: {readonly at: Spot; readonly size: number}) {
+function across(eye: Spot, hero: Spot, part: {readonly at: Spot; readonly deep: number; readonly size: number}) {
 	const dx = hero.x - eye.x
 	const dy = hero.y + 1.15 - eye.y
 	const dz = hero.z - eye.z
@@ -49,18 +49,25 @@ function across(eye: Spot, hero: Spot, part: {readonly at: Spot; readonly size: 
 	// A shoulder or sword can already cross the near plane while its centre is behind it.
 	const near = clamp((2.3 * part.size - Math.hypot(x, y, z)) / 0.9)
 	const t = (x * dx + y * dy + z * dz) / Number.max(0.01, length * length)
-	if (t < -0.2 || t >= 1) return near
+	const before = (1 - t) * length + part.deep
+	if (t < -0.2 || before <= 0) return near
 	const gap = Math.hypot(x - dx * t, (y - dy * t) * 0.55, z - dz * t)
-	return Number.max(near, 0.95 * clamp((1.13 * part.size - gap) / 0.42) * clamp(((1 - t) * length) / 0.4))
+	return Number.max(near, 0.95 * clamp((1.13 * part.size - gap) / 0.42) * clamp(before / 0.4))
 }
 
 // How far he is torn open. A door he swings can cross the view alone.
 function opens(eye: Spot, hero: Spot, actor: Standing) {
 	if (actor.nth === 0) return 0
-	const size = Number.max(1, actor.body.rig.build.k / 1.14)
-	const body = across(eye, hero, {at: {x: actor.at.x, y: actor.at.y + 1.1 * size, z: actor.at.z}, size})
+	// A boss may stand behind him and still hold a paw or a fist before him.
+	const large: number = ROSTER[actor.body.kind.name].size
+	const size = Number.max(large, actor.body.rig.build.k / 1.14)
+	const body = across(eye, hero, {
+		at: {x: actor.at.x, y: actor.at.y + 1.1 * size, z: actor.at.z},
+		deep: 2 * Number.decrement(large),
+		size
+	})
 	if (!actor.body.rig.build.weapon.gate) return body
-	return Number.max(body, across(eye, hero, {at: shiftOf(actor).add(actor.body.rig.weapon.at), size: 1.2}))
+	return Number.max(body, across(eye, hero, {at: shiftOf(actor).add(actor.body.rig.weapon.at), deep: 0, size: 1.2}))
 }
 
 export class Actors {

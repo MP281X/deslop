@@ -261,15 +261,9 @@ export class Room {
 		)
 	}
 
-	// How much of an arm is free of walls and earth that far round him, from 0 to 1.
-	clear(delta: Vec, turn: number) {
-		const cos = Math.cos(turn)
-		const sin = Math.sin(turn)
-		const end = this.end.put(
-			this.at.x + delta.x * cos + delta.z * sin,
-			this.at.y + delta.y,
-			this.at.z + delta.z * cos - delta.x * sin
-		)
+	// How much of an arm is free of walls and earth, from 0 to 1.
+	clear(delta: Vec) {
+		const end = this.end.sum(this.at, delta)
 		// What stops the arm he has is not to be forgotten for this.
 		const stop = this.stop
 		this.dips(this.at, end)

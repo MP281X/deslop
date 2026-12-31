@@ -23,7 +23,7 @@ fn cutOpen(w:vec3f)->f32{
  let d=frame.hero+vec3f(0.,1.,0.)-frame.eye;let far=length(d);let ray=w-frame.eye;let t=dot(ray,d)/far;
  let off=(ray-d*t/far)*far/max(t,.35)*vec3f(1.,.58,1.);
  // Someone right before the lens goes altogether, but not who stands beside him where it is tight.
- let close=clamp(far*.42,1.3,2.3);
+ let close=clamp(far*.48,1.3,2.8);
  return max(1.-smoothstep(close*.45,close,length(ray)),(1.-smoothstep(.42,.95,length(off)))*(1.-smoothstep(far-.8,far-.3,t)));
 }
 // Its rough edge keeps still beside him, however the other one moves.

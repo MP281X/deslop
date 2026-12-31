@@ -87,21 +87,35 @@ export const feel = {
 		wide: {one: 0.42, ring: 0.75}
 	},
 	lock: {
+		// The share of the picture, from its middle to its side, that neither of them leaves, and how fast it looks round.
+		both: {rate: 9, share: 0.7},
 		// From how near a blow from outside the picture is told on its margin.
 		danger: 7,
-		// He is let go once he was behind a wall for this many seconds.
+		// Somebody further off, or not after him, is let go once he was behind a wall for this many seconds.
 		hidden: 0.5,
-		// Whom he was locked to has fallen: so many seconds later he locks on to another who is after him, that near.
-		passes: {after: 0.5, near: 7},
+		// Metres within which who is after him keeps the lock behind a trunk, and gets it when the one before has fallen: so
+		// many seconds later.
+		near: 7,
+		passes: 0.5,
 		// Seconds until the view follows at full speed.
 		ramp: 0.1,
 		// Metres.
 		range: 14,
 		// How fast it does, and at most, in radians a second.
 		rate: 13,
-		// With less than the least metres behind him for a moment the view goes round him by the first of these degrees that
-		// leaves as much, and back once there are more.
-		round: {after: 0.05, back: 4.6, least: 3.4, out: 8, rate: 9, turns: [0, -30, 30, -58, 58, -82, 82]},
+		// With less than the least metres behind him for a moment, or one of the two outside the picture, the view goes round
+		// him by those of these degrees from where it is best, if that is enough better, and back once there are more
+		// metres. It is a little shy of going far.
+		round: {
+			after: 0.05,
+			back: 4.6,
+			better: 0.3,
+			least: 3.4,
+			out: 8,
+			rate: 9,
+			shy: 0.12,
+			turns: [0, -30, 30, -58, 58, -82, 82]
+		},
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
 		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall. With a wall
 		// right behind him it goes so many times further round him.

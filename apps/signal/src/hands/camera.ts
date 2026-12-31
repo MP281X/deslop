@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import {feel} from './feel.ts'
 import {Framing, bearing} from './framing.ts'
@@ -14,6 +14,11 @@ import type {CameraTuple} from '#render/engine.ts'
 import type {Land, SpawnPoint} from '#rules/land.ts'
 import {RAD, clamp, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
+
+// Which of his shoulders the eye looks over, -1 or 1: gone round him it changes, or the two would stand further apart.
+function side(round: number) {
+	return 1 - 2 * smooth(round, 0, 30 * RAD)
+}
 
 export class Camera {
 	readonly view = new Framing()
@@ -55,10 +60,15 @@ export class Camera {
 	private cramped = 0
 	// Seconds since he fought somebody.
 	private since = 9
+	// Radians it looks aside, so that he and who he fights are both in the picture.
+	private both = 0
 	// Radians it looks further down after him.
 	private after = 0
 	// Metres the eye is further off for who is tall.
 	private tall = 0
+	// The arm before it is turned: metres beside him, up, and behind.
+	private readonly beam = new Vec()
+	private readonly way = new Vec()
 	private readonly nearest = new Vec()
 	private readonly next = new Vec()
 
@@ -131,10 +141,36 @@ export class Camera {
 		// Both of them stand round the middle of the picture. What he asks still goes by the line between them.
 		const down = pitch + this.close * feel.camera.arm.tilt * RAD
 		this.under(hero, {down, most: this.lowest(target)}, state)
-		this.view.look(bearing(this.track.yaw + this.shoulder * feel.lock.shoulder.turns * RAD), -down - this.after)
+		const yaw = this.track.yaw + this.shoulder * side(this.track.aside) * feel.lock.shoulder.turns * RAD
+		this.pair(hero, target, {dt, reset, yaw})
+		this.view.look(bearing(yaw + this.both), -down - this.after)
 		this.protect(hero, dt, {reset})
 		this.sight.step(target, dt)
 		this.dodge(hero, target, dt)
+	}
+
+	// Neither of them leaves the picture at its sides, however far round him the eye stands: it looks between them.
+	private pair(
+		hero: Framed,
+		target: Option.Option<Framed>,
+		state: {readonly dt: number; readonly reset: boolean; readonly yaw: number}
+	) {
+		const eye: Vec = this.view.eye
+		function off(at: Vec) {
+			return bearing(Math.atan2(at.x - eye.x, at.z - eye.z) - state.yaw)
+		}
+		const half: number = this.half
+		const him = off(hero.rig.chest.at)
+		const looks = Option.match(target, {
+			onNone: Function.constant(0),
+			onSome: foe => {
+				const other = him + bearing(off(foe.rig.chest.at) - him)
+				const from = larger(him, other) - half
+				const to = smaller(him, other) + half
+				return from > to ? (from + to) / 2 : clamp(0, from, to)
+			}
+		})
+		this.both += (looks - this.both) * (state.reset ? 1 : share(state.dt, feel.lock.both.rate))
 	}
 
 	// With a wall behind him it goes round him to where the arm fits, and back once there is room again. Without a fight he
@@ -147,21 +183,58 @@ export class Camera {
 			this.track.aside = 0
 			return
 		}
-		const line = Math.atan2(foe.place.x - hero.place.x, foe.place.z - hero.place.z) - this.track.yaw
-		const room = (round: number) => this.whole * this.room.clear(this.delta, line + round)
+		const line = Math.atan2(foe.place.x - hero.place.x, foe.place.z - hero.place.z)
 		const ways: typeof feel.lock.round = feel.lock.round
-		const fits = room(this.round) >= ways.least && (this.round === 0 || room(0) < ways.back)
-		this.cramped = fits ? 0 : this.cramped + dt
+		const lacks = (round: number) => this.lacks(hero, foe, {line, round})
+		const here = lacks(this.round)
+		const home = this.round !== 0 && this.free(line, 0) >= ways.back
+		this.cramped = here === 0 && !home ? 0 : this.cramped + dt
 		if (this.cramped > ways.after) {
 			this.cramped = 0
-			this.round = pipe(
+			const best = pipe(
 				ways.turns,
 				Array.map(turn => turn * RAD),
-				Array.findFirst(turn => room(turn) >= ways.least),
+				Option.liftPredicate(Array.isArrayNonEmpty),
+				Option.map(Array.min(Order.mapInput(Number.Order, (turn: number) => lacks(turn) + Math.abs(turn) * ways.shy))),
+				Option.filter(turn => here - lacks(turn) > ways.better),
 				Option.getOrElse(Function.constant(this.round))
 			)
+			this.round = home ? 0 : best
 		}
 		this.track.aside += (this.round - this.track.aside) * share(dt, ways.rate)
+	}
+
+	// Metres of the arm that are free if it goes that far round him.
+	private free(line: number, round: number) {
+		return this.whole * this.room.clear(this.boom(this.way, line + round, side(round)))
+	}
+
+	// What is wrong with the view from there: the share of the arm that is missing, and how much wider than the picture
+	// the two of them stand apart.
+	private lacks(hero: Framed, foe: Framed, way: {readonly line: number; readonly round: number}) {
+		const free = this.free(way.line, way.round)
+		const eye = this.way.scale(free / this.whole).add(this.room.at)
+		const apart = bearing(
+			Math.atan2(foe.place.x - eye.x, foe.place.z - eye.z) - Math.atan2(hero.place.x - eye.x, hero.place.z - eye.z)
+		)
+		const least: number = feel.lock.round.least
+		const both = 2 * this.half
+		return larger(0, least - free) / least + larger(0, Math.abs(apart) - both) / both
+	}
+
+	// Where the eye is from him, over one of his shoulders.
+	private boom(out: Vec, orbit: number, shoulder: number) {
+		const beside = this.beam.x * shoulder
+		return out.put(
+			this.beam.z * Math.sin(orbit) - beside * Math.cos(orbit),
+			this.beam.y,
+			this.beam.z * Math.cos(orbit) + beside * Math.sin(orbit)
+		)
+	}
+
+	// How far from its middle, in radians, somebody still stands well in the picture.
+	private get half() {
+		return Math.atan(Math.tan(this.view.fov / 2) * this.view.aspect) * feel.lock.both.share
 	}
 
 	// Beside his shoulder and back from who is tall, as long as he fights him.
@@ -217,19 +290,17 @@ export class Camera {
 			feel.camera.pitch.up * RAD,
 			feel.camera.pitch.down * RAD
 		)
-		const back = -this.whole * Math.cos(pitch)
 		// Offset the boom, not the aim: movement and lock-on keep their bearings.
 		const orbit =
 			this.track.yaw + close * (1 - wading) * feel.camera.opening.aside * smaller(1, this.view.aspect ** 2 / 1.52)
-		const beside =
+		this.beam.put(
 			this.shoulder *
-			lerp(feel.lock.shoulder.narrow, feel.lock.shoulder.wide, clamp((this.view.aspect - 0.7) * 1.3)) *
-			lerp(1, feel.lock.shoulder.tight, this.tight)
-		this.delta.put(
-			back * Math.sin(orbit) - beside * Math.cos(orbit),
+				lerp(feel.lock.shoulder.narrow, feel.lock.shoulder.wide, clamp((this.view.aspect - 0.7) * 1.3)) *
+				lerp(1, feel.lock.shoulder.tight, this.tight),
 			this.whole * Math.sin(pitch),
-			back * Math.cos(orbit) + beside * Math.sin(orbit)
+			-this.whole * Math.cos(pitch)
 		)
+		this.boom(this.delta, orbit, side(this.track.aside))
 		return pitch
 	}
 

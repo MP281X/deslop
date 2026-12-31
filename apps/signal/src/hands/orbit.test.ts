@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Number, Option} from 'effect'
+import {Array, MutableRef, Number, Option} from 'effect'
 
 import {Camera} from './camera.ts'
 import {bearing} from './framing.ts'
@@ -8,6 +8,9 @@ import {Touch} from './touch.ts'
 
 import {Game} from '#rules/game.ts'
 import {RAD, forRange} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
+import {makeBox} from '#rules/solid.ts'
+import type {Solid} from '#rules/solid.ts'
 import {FRIENDS, HZ} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 
@@ -79,16 +82,16 @@ it('follows across the angle seam, yields until release and lets go on unlock', 
 	assert.strictEqual(track.slot, -1)
 })
 
-it('goes on to the next one after him once whom he was locked to has fallen', () => {
-	const land = {...createTestLand(), near: () => []}
+// He, and enemies where they stand, seen on a phone.
+function watching(near: () => readonly Solid[], ...spots: readonly Spot[]) {
+	const land = {...createTestLand(), near}
 	const game = new Game(land)
 	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
-	game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 3}))
-	const second = Number.increment(FRIENDS)
-	game.join(second, Option.some({x: 2, y: 0, yaw: Math.PI, z: 5}))
+	const enemies = Array.map(spots, (spot, nth) => {
+		game.join(FRIENDS + nth, Option.some({...spot, yaw: Math.PI}))
+		return Option.getOrThrow(game.m.fighter(FRIENDS + nth))
+	})
 	const me = Option.getOrThrow(game.m.fighter(0))
-	const first = Option.getOrThrow(game.m.fighter(FRIENDS))
-	const next = Option.getOrThrow(game.m.fighter(second))
 	const player = {foe: (slot: number) => game.m.fighter(slot), land, me, untilRise: Infinity}
 	const camera = new Camera(land)
 	function pictures(count: number, input: {readonly toggle?: boolean} = {}) {
@@ -100,13 +103,47 @@ it('goes on to the next one after him once whom he was locked to has fallen', ()
 		return camera.track.slot
 	}
 	pictures(1)
-	assert.strictEqual(pictures(20, {toggle: true}), FRIENDS)
-	next.foe = me
+	return {camera, enemies, me, pictures}
+}
+
+it('goes on to the next one after him once whom he was locked to has fallen', () => {
+	const seen = watching(() => [], {x: 0, y: 0, z: 3}, {x: 2, y: 0, z: 5})
+	const first = seen.enemies[0]
+	const next = seen.enemies[1]
+	assert.isDefined(first)
+	assert.isDefined(next)
+	assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
+	next.foe = seen.me
 	first.dead = true
-	assert.strictEqual(pictures(HZ * 0.4), -1)
-	assert.strictEqual(pictures(HZ * 0.2), second)
+	assert.strictEqual(seen.pictures(HZ * 0.4), -1)
+	assert.strictEqual(seen.pictures(HZ * 0.2), Number.increment(FRIENDS))
 	next.dead = true
-	assert.strictEqual(pictures(HZ), -1)
+	assert.strictEqual(seen.pictures(HZ), -1)
+})
+
+it('keeps the lock behind a trunk on who fights him close by, and lets go of who does not', () => {
+	const trunk = makeBox({hx: 0.4, hz: 0.4, stand: false, x: 0, y0: 0, y1: 4, z: 1.5})
+	const stands = MutableRef.make(Array.empty<Solid>())
+	const seen = watching(() => stands.current, {x: 0, y: 0, z: 3})
+	const enemy = seen.enemies[0]
+	assert.isDefined(enemy)
+	assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
+	enemy.foe = seen.me
+	MutableRef.set(stands, [trunk])
+	assert.strictEqual(seen.pictures(3 * HZ), FRIENDS)
+	enemy.foe = enemy
+	assert.strictEqual(seen.pictures(3 * HZ), -1)
+})
+
+it('keeps both of them in the picture with a wall right behind him', () => {
+	const wall = makeBox({hx: 6, hz: 0.5, stand: false, x: 0, y0: 0, y1: 6, z: -1.2})
+	const stands = MutableRef.make(Array.empty<Solid>())
+	const seen = watching(() => stands.current, {x: 0, y: 0, z: 2.6})
+	assert.strictEqual(seen.pictures(20, {toggle: true}), FRIENDS)
+	MutableRef.set(stands, [wall])
+	seen.pictures(2 * HZ)
+	assert.isTrue(seen.camera.view.seen(seen.me.rig.chest.at))
+	assert.isTrue(Array.every(seen.enemies, enemy => seen.camera.view.seen(enemy.rig.chest.at)))
 })
 
 it('keeps the stop and reverse reachable after a sprint regrip near the glass edge', () => {
