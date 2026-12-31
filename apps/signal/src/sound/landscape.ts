@@ -11,6 +11,7 @@ import type {Out} from './lifecycle.ts'
 import type {Score} from './score.ts'
 import {prng} from './tone.ts'
 
+import {heroOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import {isBoss} from '#rules/encounter.ts'
 import type {Spot} from '#rules/math.ts'
@@ -116,7 +117,7 @@ export class Landscape {
 		const now: number = this.out.audio.currentTime
 		if (now < this.next) return
 		this.next = now + 0.05
-		const me = Option.getOrUndefined(Array.findFirst(standing, one => one.nth === 0))
+		const me = Option.getOrUndefined(heroOf(standing))
 		if (Predicate.isUndefined(me)) return
 		const known = Option.filter(this.scene, () => now < this.surveyAt)
 		if (Option.isNone(known)) this.surveyAt = now + 0.25

@@ -3,6 +3,7 @@
 import {Array, Effect, Function, Number, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import {STAMP} from './bounds.ts'
+import {bufferOf} from './buffers.ts'
 import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 import {Count, Held} from './meter.ts'
@@ -153,13 +154,8 @@ export class Props {
 				Array.flatMap(drawsOf(part, {ribbons: part.name === 'ring'}), draw => [...draw, 0, 0])
 			)
 		)
-		this.template = this.buffer(commands.byteLength, GPUBufferUsage.COPY_SRC)
-		device.queue.writeBuffer(this.template, 0, commands)
-		this.phases = Array.makeBy(3, i => {
-			const phase = this.buffer(16, GPUBufferUsage.UNIFORM)
-			device.queue.writeBuffer(phase, 0, Uint32Array.of(i))
-			return phase
-		})
+		this.template = this.buffer(commands, GPUBufferUsage.COPY_SRC)
+		this.phases = Array.makeBy(3, i => this.buffer(Uint32Array.of(i, 0, 0, 0), GPUBufferUsage.UNIFORM))
 		this.early = this.drawn()
 		this.late = this.drawn()
 		this.clusters = this.buffer(32)
@@ -167,8 +163,8 @@ export class Props {
 		this.source = this.buffer(STAMP * 4)
 	}
 
-	private buffer(size: number, usage: number = GPUBufferUsage.STORAGE) {
-		return this.device.createBuffer({label: Held.Prop, size, usage: usage + GPUBufferUsage.COPY_DST})
+	private buffer(from: Uint32Array | number, usage: number = GPUBufferUsage.STORAGE) {
+		return bufferOf(this.device, Held.Prop, usage, from)
 	}
 
 	private drawn() {

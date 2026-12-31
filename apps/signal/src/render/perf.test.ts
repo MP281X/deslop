@@ -10,7 +10,7 @@ import {Bench, topPass} from '#dev/bench.ts'
 import type {Result} from '#dev/bench.ts'
 import {forRange} from '#rules/math.ts'
 import {Word} from '#rules/wire.ts'
-import {cadence, passStats} from '#stage/cadence.ts'
+import {cadence, spread} from '#stage/cadence.ts'
 import {Sharpness, pixelsOf} from '#stage/canvas.ts'
 import {deedsOf} from '#stage/player.ts'
 
@@ -67,9 +67,9 @@ describe('hardware timestamp decoding', () => {
 		assert.closeTo((batch.frame[3] ?? 0) - (batch.frame[2] ?? 0), 1, 0.001)
 	})
 
-	it('measures a pass over the pictures that ran it, against a 120 Hz picture', () => {
-		assert.deepStrictEqual(passStats(Float64Array.of(10, 2, 4)), {budget: 1.2, count: 3, mean: 5.33, p50: 4, p99: 10})
-		assert.deepStrictEqual(passStats(new Float64Array()), {budget: -1, count: 0, mean: -1, p50: -1, p99: -1})
+	it('measures a pass over the pictures that ran it', () => {
+		assert.deepStrictEqual(spread([10, 2, 4]), {count: 3, last: 10, mean: 5.33, p50: 4, p99: 10})
+		assert.deepStrictEqual(spread([]), {count: 0, last: -1, mean: -1, p50: -1, p99: -1})
 	})
 })
 
@@ -152,13 +152,7 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 				visits[visits.length] = i
 			}
 		})
-		const cost = {
-			figures: {draws: 7},
-			graphics: 2,
-			memory: {'memory.terrain': 3},
-			sound: {nodes: 2, voices: 1},
-			work: 1
-		}
+		const cost = {figures: {draws: 7, 'sound.voices': 1}, graphics: 2, memory: {'memory.terrain': 3}, work: 1}
 		bench.step(0)
 		assert.isUndefined(bench.submit(cost))
 		bench.step(1000)

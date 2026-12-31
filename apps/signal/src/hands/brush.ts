@@ -1,5 +1,6 @@
 import {Effect, Option} from 'effect'
 
+import {bufferOf} from '#render/buffers.ts'
 import type {GlassPassInfo} from '#render/engine.ts'
 import {Held} from '#render/meter.ts'
 import {makeProgram, packed} from '#render/programs.ts'
@@ -55,16 +56,8 @@ export const makeBrush = Effect.fnUntraced(function* (options: {
 				: [])
 		]
 	})
-	const shared = options.device.createBuffer({
-		label: Held.Effect,
-		size: options.shared * 4,
-		usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST
-	})
-	const strip = options.device.createBuffer({
-		label: Held.Effect,
-		size: options.room * 4,
-		usage: GPUBufferUsage.VERTEX + GPUBufferUsage.COPY_DST
-	})
+	const shared = bufferOf(options.device, Held.Effect, GPUBufferUsage.UNIFORM, options.shared * 4)
+	const strip = bufferOf(options.device, Held.Effect, GPUBufferUsage.VERTEX, options.room * 4)
 	const bind = options.device.createBindGroup({
 		entries: [
 			{binding: 0, resource: {buffer: shared}},

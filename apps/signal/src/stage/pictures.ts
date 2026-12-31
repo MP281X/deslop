@@ -5,17 +5,18 @@ import type {MutableRef} from 'effect'
 
 import type {Canvas} from './canvas.ts'
 import type {Door} from './door.ts'
+import type {Friends, PlayFocus} from './friends.ts'
 import type {OpeningScreen} from './opening.ts'
-import type {FriendsSession, PlayFocus} from './play.ts'
 import {crowdOf, deedsOf} from './player.ts'
 import type {World} from './running.ts'
-import {Step} from './steps.ts'
+import {under} from './spans.ts'
+import {Step, stepAttributes} from './steps.ts'
 import type {Wardrobe} from './wardrobe.ts'
 import type {Watch} from './watch.ts'
 
 import {dyesOf} from '#figure/dyes.ts'
 import type {Player} from '#hands/hands.ts'
-import {shiftOf} from '#hands/subject.ts'
+import {heroOf, shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Effects} from '#paint/effects.ts'
 import {Accent} from '#render/accent.ts'
@@ -26,7 +27,6 @@ import type {openScenery} from '#render/scenery.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Vec} from '#rules/vector.ts'
 import {CLEAR} from '#rules/weather.ts'
-import {EMPTY_SOUND_STATS} from '#sound/lifecycle.ts'
 import type {StretchError} from '#stretch/loader.ts'
 
 // Milliseconds a server may take to seat him before the page says that it waits.
@@ -63,17 +63,13 @@ type Moment = {
 	readonly focus: PlayFocus
 	readonly now: number
 	readonly player: Option.Option<Player>
-	readonly session: FriendsSession
+	readonly session: Friends
 	readonly standing: readonly Standing[]
 }
 
 // Seconds a picture stands for. A page that was away does not catch up.
 function secondsOf(dt: number) {
 	return Number.clamp(dt / 1000, {maximum: 0.05, minimum: 0.001})
-}
-
-function seated(standing: readonly Standing[]) {
-	return Array.findFirst(standing, one => one.nth === 0)
 }
 
 export class Pictures {
@@ -141,29 +137,30 @@ export class Pictures {
 			})
 			this.on.world.hands.menuBottom = this.on.world.sheet.low
 		}
-		this.on.watch.mark(Step.Menu)
+		this.on.watch.picture.mark(Step.Menu)
 		this.turn(now, dt)
-		this.on.watch.mark(Step.Input)
+		this.on.watch.picture.mark(Step.Input)
 		const moment = Option.getOrUndefined(this.fight(now, dt, picture))
 		if (Predicate.isUndefined(moment)) return
 		const cam = this.follow(moment)
 		// Only the picture is left out: the fight, the line, the camera and the sound went on.
 		if (!this.on.watch.load.full && (this.streaming || !this.accent.hold(now, dt))) this.show(moment, cam)
-		const steps = moment.session.substeps()
-		this.on.watch.substeps({cloth: this.cloth, replays: steps.replays, sim: steps.substeps})
+		Option.map(moment.session.link.phone, phone => {
+			this.on.watch.substeps({cloth: this.cloth, replays: phone.lastReplays, sim: phone.lastSubsteps})
+		})
 		this.on.watch.end()
 	}
 
 	// Tells the cover how the line to the server is, and whether the world is full. Nobody plays alone while he waits.
 	private isFull() {
 		const session = Option.getOrUndefined(this.on.door.line)
-		const full = session?.full() ?? false
-		const waits = Option.isNone(seated(session?.standing() ?? []))
+		const full = session?.link.full ?? false
+		const waits = Option.isNone(heroOf(session?.standing() ?? []))
 		this.on.opening.recovering({
 			full,
 			line: true,
 			// The line broke in play, or the server has had no seat for him for too long.
-			lost: this.playing ? (session?.lost() ?? false) : waits && performance.now() - this.started > SEATS
+			lost: this.playing ? (session?.link.lost ?? false) : waits && performance.now() - this.started > SEATS
 		})
 		return full
 	}
@@ -186,14 +183,14 @@ export class Pictures {
 	// The fight at this moment. None while the lobby has no seat for him or a body is on its way: the last picture stays.
 	private fight(now: number, dt: number, picture: number) {
 		const focus = Option.flatMap(this.on.door.line, line => line.tick(now, () => this.controls(), picture))
-		this.on.watch.mark(Step.Simulation)
+		this.on.watch.picture.mark(Step.Simulation)
 		const moment = pipe(
 			Option.all({focus, session: this.on.door.line}),
 			Option.map(one => ({...one, dt, now, player: one.session.player(), standing: one.session.standing()})),
-			Option.filter(one => this.on.phase() !== 'covered' || Option.isSome(seated(one.standing)))
+			Option.filter(one => this.on.phase() !== 'covered' || Option.isSome(heroOf(one.standing)))
 		)
 		if (Option.isNone(moment)) {
-			const reason = Option.map(this.on.door.line, session => session.waitReason())
+			const reason = Option.map(this.on.door.line, session => session.link.waitReason)
 			this.on.watch.gate(`seat:${Option.getOrElse(reason, Function.constant('connecting'))}`)
 		}
 		return Option.filter(moment, one => this.dressed(one))
@@ -213,7 +210,7 @@ export class Pictures {
 		const isReady = this.on.wardrobe.ready()
 		if (!isReady) this.on.watch.gate('wardrobe')
 		else if (this.playing) this.on.watch.gate('none')
-		if (isReady) this.on.watch.mark(Step.Land)
+		if (isReady) this.on.watch.picture.mark(Step.Land)
 		return isReady
 	}
 
@@ -226,12 +223,12 @@ export class Pictures {
 		if (this.on.world.camera.ink > 0 || String.isNonEmpty(this.on.canvas.element.style.opacity)) {
 			this.on.canvas.element.style.opacity = this.on.world.camera.ink > 0 ? `${1 - this.on.world.camera.ink}` : ''
 		}
-		if (this.on.world.hands.takeClick()) moment.session.dry()
-		this.on.watch.mark(Step.Camera)
-		const events = moment.session.events()
-		this.on.watch.mark(Step.Events)
+		if (this.on.world.hands.takeClick()) moment.session.sound.event({n: 'dry'})
+		this.on.watch.picture.mark(Step.Camera)
+		const events = moment.session.link.events()
+		this.on.watch.picture.mark(Step.Events)
 		moment.session.hear(events, moment.standing, {x: cam[0], y: cam[1], yaw: cam[3], z: cam[2]}, moment.focus)
-		this.on.watch.mark(Step.Sound)
+		this.on.watch.picture.mark(Step.Sound)
 		Option.map(moment.player, one => {
 			const deeds = deedsOf(events, one.me.slot)
 			this.on.watch.counts('dashes', deeds.dashes)
@@ -251,7 +248,7 @@ export class Pictures {
 			: this.unseen.events
 		const slot = Option.match(moment.player, {onNone: Function.constant(0), onSome: one => one.me.slot})
 		const cloak = pipe(
-			seated(moment.standing),
+			heroOf(moment.standing),
 			Option.flatMap(one => dyesOf(one.colour)),
 			Option.getOrUndefined
 		)
@@ -261,11 +258,9 @@ export class Pictures {
 			sky: moment.focus.sky,
 			state: {
 				calm: this.on.calm.matches,
-				...this.on.door.look,
 				hero: [moment.focus.x, moment.focus.y, moment.focus.z, cloak?.main ?? 0],
-				near: this.on.world.camera.near,
 				punch: this.accent.punch(events, slot, moment.now),
-				seals: Option.getOrUndefined(moment.session.roster())?.seals() ?? [],
+				seals: Option.match(moment.session.link.roster, {onNone: () => [], onSome: roster => roster.seals()}),
 				sink: this.on.world.sheet.sink
 			},
 			time: moment.now / 1000
@@ -304,7 +299,7 @@ export class Pictures {
 			now: moment.now,
 			session: this.on.door.line
 		})
-		this.on.watch.mark(Step.Figures)
+		this.on.watch.picture.mark(Step.Figures)
 		const colour: RenderStateOptions = Option.match(this.on.paint.current, {
 			onNone: () => ({}),
 			onSome: fx =>
@@ -320,10 +315,10 @@ export class Pictures {
 					wall: environment.time
 				})
 		})
-		this.on.watch.mark(Step.Effects)
+		this.on.watch.picture.mark(Step.Effects)
 		this.shown = {ink: 1 - (colour.style ?? 1), standing}
 		return {
-			colour: {...colour, cage: this.on.world.actors.cage},
+			colour: {...colour, cage: this.on.world.actors.cage, ...this.on.door.look},
 			glass: (pass: GPURenderPassEncoder, view: Float32Array<ArrayBuffer>) => {
 				this.on.door.shapes(this.on.world.hands.edges, view)
 				this.on.world.hands.draw(pass, this.on.world.brushes, view, {
@@ -354,12 +349,15 @@ export class Pictures {
 		this.on.engine.meter.add(Count.ActorsDrawn, drawn)
 		this.on.engine.meter.add(Count.ActorsCulled, moment.standing.length - drawn)
 		this.on.engine.meter.picture()
-		this.on.watch.mark(Step.Encode)
+		this.on.watch.picture.mark(Step.Encode)
 		const complete = this.on.door.benchmark?.submit({
-			figures: {...this.on.engine.meter.counts, ...this.on.watch.drawing},
+			figures: {
+				...this.on.engine.meter.counts,
+				...stepAttributes(this.on.watch.picture.steps),
+				...under('sound', moment.session.sound.stats({ends: false}))
+			},
 			graphics: this.on.watch.load.graphics,
 			memory: this.on.engine.meter.memory,
-			sound: moment.session.soundStats({ends: false}),
 			work: performance.now() - moment.now
 		})
 		this.on.run(
@@ -376,28 +374,24 @@ export class Pictures {
 	// What the play looks like now, for whoever reads of it in Scope.
 	private scene(window: {readonly ends: boolean}) {
 		const session = Option.getOrUndefined(this.on.door.line)
-		const hour = hourOf(session?.sky() ?? CLEAR)
-		const audio = session?.soundStats(window) ?? EMPTY_SOUND_STATS
+		const hour = hourOf(
+			Option.match(session?.link.phone ?? Option.none(), {
+				onNone: Function.constant(CLEAR),
+				onSome: phone => phone.live.sky
+			})
+		)
 		return {
 			connected: Predicate.isNotUndefined(session),
-			...session?.network(window),
+			...session?.link.network(window),
 			device: this.on.world.hands.device,
 			...crowdOf(this.shown.standing),
-			'gpu.bufferMb': Number.round(this.on.engine.meter.buffers / 1e6, 1),
-			'gpu.textureMb': Number.round(this.on.engine.meter.textures / 1e6, 1),
 			height: this.on.canvas.element.height,
 			ink: this.shown.ink,
-			memory: Number.round((this.on.engine.meter.buffers + this.on.engine.meter.textures) / 1e6, 0),
 			mode: this.on.door.mode,
 			night: Number.round(hour.night, 2),
 			rain: Number.round(hour.rain, 2),
-			'render.pixels': this.on.canvas.element.width * this.on.canvas.element.height,
 			'render.scale': this.on.canvas.sharpness.scale,
-			'sound.created': audio.created,
-			'sound.nodes': audio.nodes,
-			'sound.peakNodes': audio.peakNodes,
-			'sound.peakVoices': audio.peakVoices,
-			'sound.voices': audio.voices,
+			...under('sound', session?.sound.stats(window) ?? {}),
 			width: this.on.canvas.element.width
 		}
 	}

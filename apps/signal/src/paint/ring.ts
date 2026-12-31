@@ -5,6 +5,7 @@ import {Array, Function, Option, Order, pipe} from 'effect'
 import type {FightEffect, Picture} from './effect.ts'
 import {VALUES} from './values.ts'
 
+import {heroOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, smaller, smooth} from '#rules/math.ts'
@@ -128,7 +129,7 @@ export class Health implements FightEffect {
 	private tide = Option.none<Tide>()
 
 	state(frame: Picture) {
-		const self = Array.findFirst(frame.standing, one => one.nth === 0)
+		const self = heroOf(frame.standing)
 		this.tide = pipe(
 			frame.standing,
 			Array.filter(one => one.body.kind.role === 'boss'),

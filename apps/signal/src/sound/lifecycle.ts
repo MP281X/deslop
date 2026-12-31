@@ -1,7 +1,7 @@
 // The sources that are heard, how many there may be, and how a value moves without a click.
 // Clearing from t=0 after anchoring the intrinsic value keeps AudioParam timelines O(1)
 // across multi-minute sessions in both WebKit and Chromium with zero audible clicks.
-import {Array, Function, MutableHashMap, MutableHashSet, Option, pipe} from 'effect'
+import {Array, Function, MutableHashMap, MutableHashSet, Option} from 'effect'
 
 import type {Ear} from './ear.ts'
 
@@ -20,15 +20,7 @@ export type TrackableSource = Joined & {
 	readonly addEventListener: (type: 'ended', listener: () => void, options: {readonly once?: boolean}) => void
 }
 
-export type SoundStats = {
-	readonly created: number
-	readonly nodes: number
-	readonly peakNodes: number
-	readonly peakVoices: number
-	readonly voices: number
-}
-
-export const EMPTY_SOUND_STATS: SoundStats = {created: 0, nodes: 0, peakNodes: 0, peakVoices: 0, voices: 0}
+export const EMPTY_SOUND_STATS = {created: 0, nodes: 0, peakNodes: 0, peakVoices: 0, voices: 0}
 
 function anchor(param: AutomatedParam, value: number, now: number) {
 	const p = param
@@ -110,7 +102,7 @@ export class VoiceTracker {
 			peakNodes: this.fixed + this.peakNodes,
 			peakVoices: this.peakVoices,
 			voices: this.voices
-		} satisfies SoundStats
+		} satisfies typeof EMPTY_SOUND_STATS
 		if (window.ends) {
 			this.created = 0
 			this.peakVoices = this.voices
@@ -213,21 +205,16 @@ export class Loops<Name extends string> {
 	has(name: Name) {
 		return MutableHashMap.has(this.all, name)
 	}
+	private get(name: Name) {
+		return MutableHashMap.get(this.all, name)
+	}
 
 	begin(name: Name, sample: () => Option.Option<AudioBuffer>, start: (sample: AudioBuffer) => Partial<SourceOptions>) {
 		if (!this.out.tracker.room(1)) return Option.none<Loop>()
 		return Option.map(sample(), buffer => {
 			const how = {gain: 0, pan: Option.some(0), rate: 1, ...start(buffer)}
 			const voice = new Voice(this.out, [buffer], how, () => {
-				if (
-					pipe(
-						this.all,
-						MutableHashMap.get(name),
-						Option.exists(loop => loop.voice === voice)
-					)
-				) {
-					MutableHashMap.remove(this.all, name)
-				}
+				if (Option.exists(this.get(name), loop => loop.voice === voice)) MutableHashMap.remove(this.all, name)
 			})
 			const loop: Loop = {quiet: Infinity, voice}
 			MutableHashMap.set(this.all, name, loop)
@@ -246,9 +233,7 @@ export class Loops<Name extends string> {
 			this.rest(name, now, eases.fades)
 			return
 		}
-		pipe(
-			this.all,
-			MutableHashMap.get(name),
+		this.get(name).pipe(
 			Option.orElse(begin),
 			Option.map(loop => {
 				const held = loop
@@ -260,30 +245,22 @@ export class Loops<Name extends string> {
 	}
 
 	private rest(name: Name, now: number, fades: number) {
-		pipe(
-			this.all,
-			MutableHashMap.get(name),
-			Option.map(loop => {
-				const held = loop
-				if (loop.quiet === Infinity) {
-					held.quiet = now + fades * 6
-					loop.voice.loud(0, now, fades)
-				} else if (now >= loop.quiet) {
-					MutableHashMap.remove(this.all, name)
-					loop.voice.source.stop()
-				}
-			})
-		)
+		Option.map(this.get(name), loop => {
+			const held = loop
+			if (loop.quiet === Infinity) {
+				held.quiet = now + fades * 6
+				loop.voice.loud(0, now, fades)
+			} else if (now >= loop.quiet) {
+				MutableHashMap.remove(this.all, name)
+				loop.voice.source.stop()
+			}
+		})
 	}
 
 	hush(name: Name, now: number, fades: number) {
-		pipe(
-			this.all,
-			MutableHashMap.get(name),
-			Option.map(loop => {
-				MutableHashMap.remove(this.all, name)
-				loop.voice.hush(now, fades, fades * 6)
-			})
-		)
+		Option.map(this.get(name), loop => {
+			MutableHashMap.remove(this.all, name)
+			loop.voice.hush(now, fades, fades * 6)
+		})
 	}
 }

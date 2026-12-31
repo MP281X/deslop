@@ -89,19 +89,16 @@ export class Phases {
 				`gate.${entry[0]}`,
 				Number.round(entry[1], 1)
 			]),
-			...Record.fromIterableWith(this.compiles, one => [`compile.${one.group}`, one.ms]),
 			bytes,
 			first: Number.round(this.first, 2),
 			outcome,
-			play: spans.play,
 			programs: this.built,
 			silence: Number.round(this.longestSilence, 2),
 			step: this.phase.name
 		}
 		const name = bytes < FIRST_BYTES ? 'Play.openAgain' : 'Play.open'
 		const root = spans.tell(outcome === 'waiting' ? 'Play.openWaits' : name, {attributes, exit, from: 0, ms: now})
-		const phases = Array.append(this.ended, {...this.phase, end: now})
-		for (const phase of phases) {
+		for (const phase of Array.append(this.ended, {...this.phase, end: now})) {
 			spans.tell(`Open.${phase.name}`, {from: phase.at, ms: phase.end - phase.at, parent: root})
 		}
 		for (const one of this.compiles) {
@@ -122,9 +119,6 @@ export class Phases {
 			}
 		}
 		tellDownloads(spans, root, files)
-		spans.say(root, `Play ${spans.play}: ${outcome} after ${Number.round(now / 1000, 1)} s of opening`, {
-			...attributes,
-			...Record.fromIterableWith(phases, phase => [`open.${phase.name}`, Number.round(phase.end - phase.at, 2)])
-		})
+		spans.say(root, `Play ${spans.play}: ${outcome} after ${Number.round(now / 1000, 1)} s of opening`)
 	}
 }

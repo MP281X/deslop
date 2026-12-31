@@ -1,6 +1,7 @@
 // Friends' names over their heads: how big, in which ink, and where none touches another or a life.
 import {Array, Number} from 'effect'
 
+import type {Edges} from './glass.ts'
 import type {Dot, Strokes} from './strokes.ts'
 
 import {letters, textWidth} from '#menu/glyphs.ts'
@@ -85,13 +86,7 @@ export function nudge(
 export function placeLabels<T extends LabelRequest>(
 	items: readonly T[],
 	bars: readonly LabelBox[],
-	bounds: {
-		readonly high: number
-		readonly left: number
-		readonly right: number
-		readonly top: number
-		readonly wide: number
-	}
+	bounds: Omit<Edges, 'low'>
 ) {
 	const occupied = Array.copy(bars)
 	return Array.map(items, item => {
@@ -135,13 +130,11 @@ export function writeName(
 					x: (from.x + to.x) * 0.5 + bend * 0.1 * metrics.unit,
 					y: (from.y + to.y) * 0.5 - bend * 0.08 * metrics.unit
 				},
-				end: 1,
 				from,
 				half: metrics.half,
 				ink,
 				rim: metrics.rim,
 				seed: seed + index,
-				start: 0,
 				tear: 0,
 				to
 			})

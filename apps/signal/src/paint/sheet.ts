@@ -2,12 +2,10 @@
 // he lies; then the air goes out from under the hem. And the slip of paper a blade cuts beside him when he stands edge on.
 import {Array, Number, Option} from 'effect'
 
-import {Recent, standingAt} from './effect.ts'
-import type {FightEffect, Kit, Picture} from './effect.ts'
-import type {Embers} from './embers.ts'
-import type {Floor, Lies} from './floor.ts'
+import {WithKit, Recent, standingAt} from './effect.ts'
+import type {FightEffect, Picture} from './effect.ts'
+import type {Lies} from './floor.ts'
 import {MARK, grain, ink} from './pen.ts'
-import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
 import type {Standing} from '#hands/subject.ts'
@@ -50,21 +48,12 @@ function hemAt(nth: number, along: number) {
 	return {ahead: lerp(hem.from[0], hem.to[0], along), aside: lerp(hem.from[1], hem.to[1], along), outAhead, outAside}
 }
 
-export class Sheet implements FightEffect {
-	private readonly embers: Embers
-	private readonly floor: Floor
-	private readonly pen: Pen
+export class Sheet extends WithKit implements FightEffect {
 	private readonly drops = new Recent(4, () => new Place())
 	private readonly slips = new Recent(16, () => new Slip())
 	private readonly below = new Place()
 	private readonly at = new Vec()
 	private readonly way = new Vec()
-	constructor(kit: Kit) {
-		this.embers = kit.embers
-		this.floor = kit.floor
-		this.pen = kit.pen
-	}
-
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n === 'flop') {
 			Option.map(standingAt(frame, event.source), one => {
@@ -98,8 +87,8 @@ export class Sheet implements FightEffect {
 				)
 				.scale(out)
 			this.way.y = within(SPARKS.up, grain(drop.seed + 2, i))
-			this.at.set(this.floor.out(drop, rim, 0, 0.08))
-			this.embers.fly(this.at, this.way, frame.wall, within(SPARKS.life, grain(drop.seed + 3, i)))
+			this.at.set(this.kit.floor.out(drop, rim, 0, 0.08))
+			this.kit.embers.fly(this.at, this.way, frame.wall, within(SPARKS.life, grain(drop.seed + 3, i)))
 		})
 	}
 
@@ -127,23 +116,23 @@ export class Sheet implements FightEffect {
 		const share = clamp((t - SHEET.shade.starts) / (lands - SHEET.shade.starts))
 		// First a few blots, then the whole shade; the street stays visible in it, and he comes down over it.
 		if (t < lands - SHEET.shade.ends) {
-			this.pen.choose(ink(MARK.shade, DYE.ink), 0.37, SHEET.shade.lift)
-			this.pen.fade(SHEET.shade.wear * (1 - share) ** 1.2)
-			this.pen.sheet(8, (u, v) => {
+			this.kit.pen.choose(ink(MARK.shade, DYE.ink), 0.37, SHEET.shade.lift)
+			this.kit.pen.fade(SHEET.shade.wear * (1 - share) ** 1.2)
+			this.kit.pen.sheet(8, (u, v) => {
 				const along = Number.increment(u) / 2
 				const ahead = lerp(FLAT.behind, FLAT.before, along)
-				return this.floor.lay(this.below, ahead, v * lerp(FLAT.wide, FLAT.narrow, along), 0.02)
+				return this.kit.floor.lay(this.below, ahead, v * lerp(FLAT.wide, FLAT.narrow, along), 0.02)
 			})
 		}
 		Array.forEach(HEMS, (hem, nth) => {
-			this.pen.choose(ink(MARK.line, DYE.red), 0.4 + nth * 0.17, SHEET.hem.lift)
-			this.pen.fade(within(SHEET.hem.wear, share))
-			this.pen.lie()
-			this.pen.strip(26, (point, u, i) => {
+			this.kit.pen.choose(ink(MARK.line, DYE.red), 0.4 + nth * 0.17, SHEET.hem.lift)
+			this.kit.pen.fade(within(SHEET.hem.wear, share))
+			this.kit.pen.lie()
+			this.kit.pen.strip(26, (point, u, i) => {
 				const inside = within(SHEET.hem.inside, i % 25 === 0 ? 0 : grain(nth + 3, i) ** 2)
 				const ahead = lerp(hem.from[0], hem.to[0], u) - hem.out[0] * inside
-				point.set(this.floor.lay(this.below, ahead, lerp(hem.from[1], hem.to[1], u) - hem.out[1] * inside, 0.035))
-				point.setTip(clamp(this.pen.wide(SHEET.hem.pixels, point), SHEET.hem.width.from, SHEET.hem.width.to))
+				point.set(this.kit.floor.lay(this.below, ahead, lerp(hem.from[1], hem.to[1], u) - hem.out[1] * inside, 0.035))
+				point.setTip(clamp(this.kit.pen.wide(SHEET.hem.pixels, point), SHEET.hem.width.from, SHEET.hem.width.to))
 			})
 		})
 	}
@@ -151,7 +140,7 @@ export class Sheet implements FightEffect {
 	private burst(drop: Place, t: number) {
 		forRange(0, SHEET.burst.count, i => {
 			const rises = i % 3 === 0
-			this.floor.puff(drop, hemAt(i, grain(drop.seed, i)), SHEET.burst, {
+			this.kit.floor.puff(drop, hemAt(i, grain(drop.seed, i)), SHEET.burst, {
 				bends: 1,
 				far: grain(drop.seed + 5, i),
 				paint: ink(rises ? MARK.line : MARK.brush, SHEET.burst.dyes[i % SHEET.burst.dyes.length] ?? DYE.ink),
@@ -165,8 +154,8 @@ export class Sheet implements FightEffect {
 
 	private slip(slip: Slip, t: number) {
 		if (t < SLIP.line.lasts) {
-			this.pen.choose(ink(MARK.line, DYE.white), 0.3, SLIP.line.lift)
-			this.pen.strip(8, (point, u) => {
+			this.kit.pen.choose(ink(MARK.line, DYE.white), 0.3, SLIP.line.lift)
+			this.kit.pen.strip(8, (point, u) => {
 				point.put(
 					lerp(slip.at.x, slip.cut.x, 0.3),
 					slip.at.y + lerp(SLIP.line.low, SLIP.line.high, u),
@@ -182,14 +171,14 @@ export class Sheet implements FightEffect {
 			const out = within(SLIP.speed, grain(Number.increment(slip.seed), i)) * t * (1 - 0.5 * t)
 			const y = slip.cut.y + within(SLIP.up, grain(slip.seed + 2, i)) * t - SLIP.falls * t * t
 			this.at.put(slip.cut.x + Math.cos(way) * out, larger(slip.at.y + 0.03, y), slip.cut.z + Math.sin(way) * out)
-			this.pen.choose(
+			this.kit.pen.choose(
 				ink(MARK.piece, DYE.paper, i % 3 === 0 ? DYE.wine : DYE.paper),
 				grain(slip.seed + 5, i),
 				SLIP.lift,
 				SLIP.outline
 			)
-			this.pen.fade(clamp((t - SLIP.fades) / (SLIP.lasts - SLIP.fades)) * 0.9)
-			this.floor.scrap(this.at, {
+			this.kit.pen.fade(clamp((t - SLIP.fades) / (SLIP.lasts - SLIP.fades)) * 0.9)
+			this.kit.floor.scrap(this.at, {
 				ground: slip.at.y + 0.02,
 				long: within(SLIP.long, grain(slip.seed + 3, i)),
 				turned: t * within(SLIP.turns, grain(slip.seed + 4, i)) + way,

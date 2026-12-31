@@ -39,9 +39,9 @@ export class Guide {
 		this.country = country
 	}
 
-	step(journey: Journey, eye: {readonly x: number; readonly z: number}, visit: Visit) {
-		const [x, y, z] = journey.state.hero ?? [eye.x, 0, eye.z]
-		const seals = journey.state.seals ?? []
+	step(journey: Journey, visit: Visit) {
+		const [x, y, z] = journey.state.hero
+		const seals = journey.state.seals
 		this.dark.clear()
 		this.shrine.clear()
 		const survey = (site: Site) => {
@@ -84,7 +84,7 @@ export class Guide {
 		if (Predicate.isUndefined(site) || !this.visible) return
 		const dx = (site.x - hero.x) / d
 		const dz = (site.z - hero.z) / d
-		journey.frame.guide.set([dx, dz, smaller(17, d), journey.state.calm === true ? 0 : 1])
+		journey.frame.guide.set([dx, dz, smaller(17, d), journey.state.calm ? 0 : 1])
 		forRange(0, 4, k => {
 			const s = Number.increment(k) * 4.25
 			journey.frame.windBed.set([this.country.map.read(hero.x + dx * s, hero.z + dz * s, 'bed') - hero.y], k)

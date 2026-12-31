@@ -1,6 +1,9 @@
 import type {Option} from 'effect'
 import {Array, Effect, Exit, Number, Record, Schema, pipe} from 'effect'
 
+import {bufferOf} from './buffers.ts'
+import {Held} from './meter.ts'
+
 import {forRange, larger, u32} from '#rules/math.ts'
 
 // In the order they are encoded. The impression also carries the fight's strokes and what lies over the picture.
@@ -85,7 +88,7 @@ export class ChipClock {
 		this.device = device
 		this.tell = tell
 		this.marks = device.createQuerySet({count: TOTAL_QUERIES, type: 'timestamp'})
-		this.resolved = device.createBuffer({size: BYTES, usage: GPUBufferUsage.QUERY_RESOLVE + GPUBufferUsage.COPY_SRC})
+		this.resolved = bufferOf(device, Held.Other, GPUBufferUsage.QUERY_RESOLVE + GPUBufferUsage.COPY_SRC, BYTES)
 	}
 
 	// Leaves the batch in progress, so that no time from before the fence is told after it.
@@ -114,7 +117,7 @@ export class ChipClock {
 			this.device.queue.submit([encoder.finish()])
 			return
 		}
-		const copy = this.device.createBuffer({size: BYTES, usage: GPUBufferUsage.COPY_DST + GPUBufferUsage.MAP_READ})
+		const copy = bufferOf(this.device, Held.Other, GPUBufferUsage.MAP_READ, BYTES)
 		encoder.resolveQuerySet(this.marks, 0, TOTAL_QUERIES, this.resolved, 0)
 		encoder.copyBufferToBuffer(this.resolved, 0, copy, 0, BYTES)
 		this.device.queue.submit([encoder.finish()])
