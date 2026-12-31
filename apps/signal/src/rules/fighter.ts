@@ -4,6 +4,7 @@ import {Array, Equal, Function, Number, Option, Predicate, String} from 'effect'
 import type {Hit} from './act.ts'
 import {Body} from './body.ts'
 import type {Start} from './body.ts'
+import {SENTINEL} from './builds.ts'
 import {Drawn} from './drawn.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
@@ -73,6 +74,12 @@ export class Fighter extends Body {
 	weight: number
 	foe: Fighter = this
 	full = 100
+	// Dev can set up a second half before anybody crosses the leash.
+	rehearsing = false
+	get secondHalf() {
+		return this.hp < this.full * (this.kind.build === SENTINEL ? 0.55 : 0.5)
+	}
+
 	private life = 100
 	// Of his life, what no blow takes. Only Dev mode sets it.
 	least = -Infinity
@@ -173,6 +180,11 @@ export class Fighter extends Body {
 	set hp(value: number) {
 		this.life = larger(this.least, value)
 	}
+	rehearse() {
+		this.rehearsing = true
+		this.hp = this.full * 0.49
+	}
+
 	// Less than nothing gives some back.
 	spend(life: number) {
 		this.hp -= life
@@ -794,6 +806,7 @@ export class Fighter extends Body {
 		this.enough = tape.flag({on: this.enough})
 		this.locked = tape.flag({on: this.locked})
 		this.pierced = tape.flag({on: this.pierced})
+		this.rehearsing = tape.flag({on: this.rehearsing})
 		this.rests = tape.flag({on: this.rests})
 		this.spare = tape.flag({on: this.spare})
 		this.wasted = tape.flag({on: this.wasted})

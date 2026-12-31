@@ -103,7 +103,7 @@ export class Door {
 						Option.exists(me, other => Math.hypot(other.at.x - one.at.x, other.at.z - one.at.z) < BESIDE)
 				),
 				Array.map(one => {
-					const half: typeof BossHalf.Type = one.body.hp < one.body.full / 2 ? 'second' : 'first'
+					const half: typeof BossHalf.Type = one.body.secondHalf ? 'second' : 'first'
 					return Tuple.make(one.body.kind.name, half)
 				}),
 				Record.fromEntries

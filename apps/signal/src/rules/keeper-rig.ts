@@ -195,7 +195,7 @@ export class KeeperRig {
 		const r: Rig = f.rig
 		r.pelvis.point(r.belly.at, 0, 0.4, 0)
 		r.belly.point(r.chest.at, 0, 0.6, 0)
-		const split = f.hp < f.full * 0.55
+		const split: boolean = f.secondHalf
 		r.chest.point(r.neck.at, split ? -1.17 : -0.95, split ? 0.93 : 0.8, 0)
 		r.neck.turn.product(r.chest.turn, this.angle.euler(p.blade.x, p.blade.y, p.blade.z + (split ? 0.14 : 0)))
 		r.chest.point(r.head.at, -0.75, 0.65, split ? 0.72 : 0.45)
@@ -247,7 +247,7 @@ export class KeeperRig {
 		r.chest.point(r.head.at, 0, -0.04, 0.56)
 		r.head.turn.product(r.chest.turn, this.angle.euler(p.look.x, p.look.y, 0))
 		r.chest.point(r.neck.at, 0, 0.28, -0.09)
-		const fan = p.blade.y + (f.hp < f.full * 0.5 ? 0.19 : 0) + (f.dead ? 0 : 0.042 * exactSin(f.breath * 2))
+		const fan = p.blade.y + (f.secondHalf ? 0.19 : 0) + (f.dead ? 0 : 0.042 * exactSin(f.breath * 2))
 		r.neck.turn.product(r.chest.turn, this.angle.euler(p.blade.x, fan, p.blade.z))
 		const leap = f.act.name === 'bound' || f.act.name === 'crossing'
 		for (const leg of r.legs) {

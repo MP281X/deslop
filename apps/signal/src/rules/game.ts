@@ -25,7 +25,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x3b_91_c4_29, 0x2d_f7_50_9b] as const
+const RULES = [0x3b_91_c4_29, 0x4f_d2_b0_6a] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace).
 const COURT = 12.6
@@ -43,8 +43,6 @@ const STEEP = 0.84
 const UNSEEN = 130
 // Outside both the landmark array and the packed country keys.
 const DEV = -1
-// The share of its life at which Dev puts a boss, below where each of them turns.
-const SECOND_HALF = 0.49
 // Ticks an announced blow is believed in.
 const BELIEVED = 180
 const NEARBY = {max: 8, min: 0} as const
@@ -318,7 +316,7 @@ export class Game {
 			return
 		}
 		Option.map(this.m.fighter(nearest.slot), foe => {
-			foe.spend(foe.hp - foe.full * SECOND_HALF)
+			foe.rehearse()
 		})
 		this.read()
 	}

@@ -214,7 +214,6 @@ export const ENEMY_KINDS = [
 		life: 3.9,
 		mind: (me, table, dice) =>
 			new KeeperMind(me, table, dice, {
-				below: 0.55,
 				first: ['rivet', 'sluice', 'weight', 'rivet', 'weight'],
 				hunt: 0,
 				pace: 2.4,
@@ -237,7 +236,6 @@ export const ENEMY_KINDS = [
 		life: 3.5,
 		mind: (me, table, dice) =>
 			new KeeperMind(me, table, dice, {
-				below: 0.5,
 				first: ['bound', 'nail', 'broadside', 'bound', 'broadside'],
 				hunt: 3.4,
 				pace: 6.4,

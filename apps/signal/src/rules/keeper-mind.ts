@@ -12,7 +12,6 @@ import {Vec} from './vector.ts'
 
 type Pattern = readonly [string, ...string[]]
 type KeeperWays = Ways & {
-	readonly below: number
 	readonly first: Pattern
 	readonly hunt: number
 	readonly reach: Readonly<Record<string, number>>
@@ -64,10 +63,11 @@ export class KeeperMind extends Mind<KeeperWays> {
 	protected engage(range: number, to: number) {
 		this.me.faceTo(to)
 		this.t += DT
-		if (!this.split && this.me.hp < this.me.full * this.ways.below) {
-			this.split = true
+		if (this.split !== this.me.secondHalf) {
+			this.split = this.me.secondHalf
+			this.stride = 0
 			this.beat = 0
-			this.table.chronicle.say('turn', this.me)
+			if (this.split) this.table.chronicle.say('turn', this.me)
 		}
 		const pattern = this.split ? this.ways.second : this.ways.first
 		const next = pattern[this.beat % pattern.length] ?? pattern[0]

@@ -414,7 +414,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 	// With nobody to fight it walks back to its post, and is whole again before long.
 	private goHome(patrol: number) {
 		this.me.want.put(0, 0, 0)
-		this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
+		if (!this.me.rehearsing) this.me.hp = smaller(this.me.full, this.me.hp + this.me.full * 0.25 * DT)
 		const x = this.post.x - this.me.place.x
 		const stride = patrol < 0 ? 0 : 3.2 * exactSin(this.table.chronicle.tick * DT * 0.52 + patrol * 6.28)
 		const z = this.post.z + stride - this.me.place.z

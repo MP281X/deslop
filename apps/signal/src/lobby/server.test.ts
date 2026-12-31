@@ -1494,7 +1494,7 @@ describe('one lobby', () => {
 			lobby.pulse()
 		})
 		assert.deepStrictEqual(told.seals, [fight.key])
-		const restored = Result.getOrThrow(readLobby(makeLand, archive(lobby)))
+		const restored = Option.getOrThrow(readLobby(makeLand, archive(lobby)))
 		assert.deepStrictEqual(restored.game.seals(), [fight.key])
 	})
 

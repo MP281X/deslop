@@ -165,6 +165,15 @@ describe('dev and a boss', () => {
 		assert.isTrue(strikes.any)
 	})
 
+	it.each(KEEPERS)('keeps the selected half while walking up to the %s', boss => {
+		const dev = met(boss)
+		dev.game.turn(0, boss, 'second')
+		wait(dev.game, HZ * 2)
+		assert.isTrue(body(dev.game, FRIENDS).secondHalf)
+		dev.game.turn(0, boss, 'first')
+		assert.isFalse(body(dev.game, FRIENDS).secondHalf)
+	})
+
 	it('brings a second one to the same fight, and leaves every other fight alone', () => {
 		const dev = met('stalker')
 		dev.game.spawnAhead(0, 'sentinel')
