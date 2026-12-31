@@ -439,6 +439,8 @@ export function layerKeyboard(root: HTMLElement) {
 				'keydown',
 				event => {
 					if (!(event.target instanceof Element) || hasModifier(event) || event.isComposing) return
+					// A bar stays usable while Back settles. Its next key is not meant for the returning row.
+					if (event.target.matches('header *')) MutableRef.set(returning, Option.none())
 					const last = MutableRef.getAndSet(answered, answer(event, event.target))
 					if (repeatsAnswer(event, event.target, last)) {
 						MutableRef.set(answered, {...last, at: event.timeStamp})
