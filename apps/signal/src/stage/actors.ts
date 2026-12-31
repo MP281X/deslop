@@ -4,11 +4,12 @@ import {Paving} from './paving.ts'
 import type {FriendsSession} from './play.ts'
 
 import {Drapes} from '#figure/drapes.ts'
+import type {Pose} from '#figure/pose.ts'
 import {ROSTER} from '#figure/roster.ts'
 import type {Spot} from '#hands/lens.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
-import type {ActorPose, CastRenderer} from '#render/cast.ts'
+import type {CastRenderer} from '#render/cast.ts'
 import type {Environment} from '#render/environment.ts'
 import type {Body} from '#rules/body.ts'
 import type {WireEvent} from '#rules/frame.ts'
@@ -115,7 +116,7 @@ export class Actors {
 				const pose = dressed.drapes.show(shiftOf(one, this.shift), line)
 				pose.colour = one.colour
 				pose.ink = one.ink
-				pose.light *= 1 - one.ink
+				pose.shine(pose.light * (1 - one.ink))
 				this.marks(one, pose, farSq)
 				this.cast.write(one.nth, ROSTER[one.body.kind.name].look, pose)
 			}
@@ -129,7 +130,7 @@ export class Actors {
 	}
 
 	// What the nearest of a kind does to the ground round him.
-	private marks(one: Standing, pose: ActorPose, farSq: number) {
+	private marks(one: Standing, pose: Pose, farSq: number) {
 		if (pose.light > 0 && farSq < this.litSq) {
 			this.litSq = farSq
 			this.shine(one, pose)
@@ -167,7 +168,7 @@ export class Actors {
 		})
 	}
 
-	private shine(one: Standing, pose: ActorPose) {
+	private shine(one: Standing, pose: Pose) {
 		const at = Option.getOrUndefined(ROSTER[one.body.kind.name].look.cage)
 		if (Predicate.isUndefined(at)) return
 		const [x, y, z] = at

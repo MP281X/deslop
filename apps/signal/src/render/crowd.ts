@@ -2,14 +2,14 @@
 // paint, reflection, shadow, pen lines and the individual hit/sink draws.
 import {Array, Option, Predicate} from 'effect'
 
-import {BAND_WORDS, STUFFS, TONES, bindPose} from './figure.ts'
+import {bindPose} from './figure.ts'
 import type {FigureLayouts, FigureSlot, Geometry} from './figure.ts'
 import {Held} from './meter.ts'
 
-const STRIDE = (TONES + STUFFS * 3) * 4
+import {BAND_WORDS, POINTS, POSE_WORDS, RIBBONS} from '#figure/pose.ts'
 
 function allocate(device: GPUDevice, layouts: FigureLayouts, mesh: Geometry, texture: GPUTexture, count: number) {
-	const poses = new Float32Array(count * STRIDE)
+	const poses = new Float32Array(count * POSE_WORDS)
 	const ribbons = new Float32Array(count * BAND_WORDS)
 	function buffer(size: number, usage: number) {
 		return device.createBuffer({label: Held.Figure, size, usage: GPUBufferUsage.STORAGE + usage})
@@ -31,12 +31,12 @@ function allocate(device: GPUDevice, layouts: FigureLayouts, mesh: Geometry, tex
 		skin: groups.skin(mesh),
 		write(members: readonly FigureSlot[]) {
 			Array.forEach(members, (slot, i) => {
-				poses.set(slot.words, i * STRIDE)
-				ribbons.set(slot.bandWords, i * BAND_WORDS)
+				poses.set(slot.pose.words, i * POSE_WORDS)
+				ribbons.set(slot.pose.bandWords, i * BAND_WORDS)
 			})
-			poses[TONES * 4 + 15] = mesh.points
-			poses[TONES * 4 + 23] = members[0]?.ribbons ?? 0
-			device.queue.writeBuffer(live, 0, poses, 0, STRIDE * members.length)
+			poses[POINTS] = mesh.points
+			poses[RIBBONS] = members[0]?.pose.ribbons ?? 0
+			device.queue.writeBuffer(live, 0, poses, 0, POSE_WORDS * members.length)
 			device.queue.writeBuffer(bands, 0, ribbons, 0, BAND_WORDS * members.length)
 		}
 	}

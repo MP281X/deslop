@@ -364,8 +364,8 @@ export class Contact extends Steering {
 		const stage = stageOf(nth)
 		if (this.calm === 3 * this.moves + stage) return false
 		const arms = this.body.act.def.lying || this.body.act.def.grip > 0
+		if (nth === 0) this.body.rig.solid()
 		if (arms) this.body.rig.hurt()
-		else if (nth === 0) this.body.rig.solid()
 		this.measure({arms})
 		if (!this.cleanAll(stage, {arms})) {
 			this.calm = 3 * this.moves + stage

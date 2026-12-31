@@ -10,7 +10,7 @@ import type {Pen} from './pen.ts'
 import {DYE, VALUES, beat} from './values.ts'
 import type {Weight} from './values.ts'
 
-import type {ActorPose} from '#render/cast.ts'
+import type {Pose} from '#figure/pose.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -82,7 +82,7 @@ export class Sweep {
 		)
 	}
 
-	watch(pose: ActorPose, frame: Picture) {
+	watch(pose: Pose, frame: Picture) {
 		const span = VALUES.bodies[this.owner.kind.name].span
 		this.last.set(this.tip)
 		bone(pose.pieces, WEAPON, this.local.put(0, span.from, 0), this.base)

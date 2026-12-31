@@ -10,9 +10,9 @@ import {MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
+import type {Pose} from '#figure/pose.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
-import type {ActorPose} from '#render/cast.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, forRange, larger, lerp, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -89,7 +89,7 @@ export class Keyhole implements FightEffect {
 		}
 	}
 
-	private burn(one: Standing, pose: ActorPose, frame: Picture) {
+	private burn(one: Standing, pose: Pose, frame: Picture) {
 		const kept = this.turned.of(one.body)
 		// Raised, he is dark again. Who comes later finds it burning.
 		if (one.left > KEYHOLE.dark) kept.since = Infinity
@@ -121,7 +121,7 @@ export class Keyhole implements FightEffect {
 	}
 
 	// Where it is and how the eye looks at it. How deep in his head it is seen: from behind it shines out at the back.
-	private look(pose: ActorPose) {
+	private look(pose: Pose) {
 		bone(pose.pieces, HEAD, this.local.put(0, MIDDLE, 0.02), this.middle)
 		bone(pose.pieces, HEAD, this.local.put(0, MIDDLE, 1.02), this.spot).add(this.middle, -1)
 		this.eye.difference(this.pen.eye, this.middle)
@@ -132,7 +132,7 @@ export class Keyhole implements FightEffect {
 		return isBehind ? KEYHOLE.deep.behind : KEYHOLE.deep.before
 	}
 
-	private hole(pose: ActorPose, dye: number, deep: number, size: number) {
+	private hole(pose: Pose, dye: number, deep: number, size: number) {
 		const last = Number.decrement(KEYHOLE.hole.length)
 		this.pen.choose(ink(MARK.line, dye), 0.4, 0.05)
 		this.pen.sheet(last, (u, v) => {
@@ -172,7 +172,7 @@ export class Keyhole implements FightEffect {
 	}
 
 	// Thrown by a light that stands behind him: it shoots out, holds, and tears away.
-	private shadow(one: Standing, pose: ActorPose, t: number) {
+	private shadow(one: Standing, pose: Pose, t: number) {
 		const by = shiftOf(one)
 		const door = Array.makeBy(6, nth => ({
 			at: bone(pose.pieces, 19, this.local.put(0.56, lerp(-1.42, 1.42, nth / 5), 0.42), new Vec()),

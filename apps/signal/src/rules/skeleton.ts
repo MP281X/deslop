@@ -818,9 +818,8 @@ export class Rig {
 		return this.solids
 	}
 
-	// Where a blow finds it: as thick as what is drawn there, never the coat.
+	// Where a blow finds it: as thick as what is drawn there, never the coat. Its solid parts are known by then.
 	hurt() {
-		this.solid()
 		for (const part of this.trunkParts) part.hurt.set(part.solid.a, part.solid.b)
 		this.head.lead(this.headPart.hurt.a, this.build.head0)
 		this.head.lead(this.headPart.hurt.b, this.build.head1)
