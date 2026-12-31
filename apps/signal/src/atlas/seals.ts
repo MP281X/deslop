@@ -4,7 +4,7 @@ import {Array, Filter, MutableHashMap, MutableHashSet, Number, Option, Order, Pr
 import {REACH, address} from './trail.ts'
 import type {Footprint, Trail} from './trail.ts'
 
-import {INK, RED, WHITE} from '#menu/ink.ts'
+import {INK, RED, SEPIA, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
 import type {Pen} from '#menu/pen.ts'
 import type {Country} from '#rules/country.ts'
@@ -12,10 +12,9 @@ import {forRange} from '#rules/math.ts'
 import {SETTLEMENTS} from '#rules/settlements.ts'
 import {FIELD} from '#rules/watershed.ts'
 
-const SEPIA = '#463329'
-
 export const SEAL_SIZE = 56
 export const SEAL_HALF = SEAL_SIZE / 2
+const CENTRE = {x: SEAL_HALF, y: SEAL_HALF}
 // Inside the watercolor reveal edge (REACH - 3) so seals appear on painted ground, never bare fog.
 export const SEAL_REVEAL = REACH - 5
 // Comfortable touch hit radius around a drawn seal badge, and smaller fallback around its offset anchor.
@@ -162,20 +161,20 @@ export function pickClearedSeal(placed: readonly PlacedSeal[], x: number, y: num
 	}).seal
 }
 
-function arcPath(cx: number, cy: number, radius: number, from: number, to: number, steps: number) {
+function arcPath(radius: number, from: number, to: number, steps: number) {
 	const path = Array.empty<number>()
 	forRange(0, Number.increment(steps), index => {
 		const angle = from + ((to - from) * index) / steps
-		path[path.length] = cx + Math.cos(angle) * radius
-		path[path.length] = cy + Math.sin(angle) * radius
+		path[path.length] = SEAL_HALF + Math.cos(angle) * radius
+		path[path.length] = SEAL_HALF + Math.sin(angle) * radius
 	})
 	return path
 }
 
-function fillCircle(pen: Pen, x: number, y: number, r: number, style: string) {
+function disc(pen: Pen, radius: number, style: string, at = CENTRE) {
 	const ctx: CanvasRenderingContext2D = pen.g
 	ctx.beginPath()
-	ctx.arc(x, y, r, 0, Math.PI * 2)
+	ctx.arc(at.x, at.y, radius, 0, Math.PI * 2)
 	ctx.fillStyle = style
 	// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Canvas path fill.
 	ctx.fill()
@@ -200,11 +199,11 @@ export function makeSealStamps(): SealStamps {
 	// Uncleared shrine seal: weathered sepia stone archway & hollow unlit diamond in a broken ink ring.
 	const sealed = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	sealed.reset(109)
-	fillCircle(sealed, c, c, 15.8, '#fbf6eae8')
-	fillCircle(sealed, c, c, 13.6, '#8f725030')
-	fillCircle(sealed, c + 1.6, c + 1.8, 10.2, '#62483124')
-	sealed.line(arcPath(c, c, 13.4, -0.35, Math.PI - 0.52, 14), 2, SEPIA, 0.06)
-	sealed.line(arcPath(c, c, 13.4, Math.PI - 0.14, Math.PI * 2 - 0.72, 14), 2, SEPIA, 0.06)
+	disc(sealed, 15.8, '#fbf6eae8')
+	disc(sealed, 13.6, '#8f725030')
+	disc(sealed, 10.2, '#62483124', {x: 29.6, y: 29.8})
+	sealed.line(arcPath(13.4, -0.35, Math.PI - 0.52, 14), 2, SEPIA, 0.06)
+	sealed.line(arcPath(13.4, Math.PI - 0.14, Math.PI * 2 - 0.72, 14), 2, SEPIA, 0.06)
 	// Stepped altar plinth, tapered steles and curved stone lintel.
 	sealed.line([18.4, 34.4, 37.6, 34.4], 2.1, SEPIA)
 	sealed.line([20.2, 31.8, 35.8, 31.8], 1.7, SEPIA)
@@ -230,7 +229,7 @@ export function makeSealStamps(): SealStamps {
 	// Cleared shrine seal: radiant vermilion & ochre compass-ring wax seal with lit spark core.
 	const cleared = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	cleared.reset(211)
-	fillCircle(cleared, c, c, 19.2, '#fbf6eaf2')
+	disc(cleared, 19.2, '#fbf6eaf2')
 	fillPoly(
 		cleared,
 		[
@@ -267,11 +266,11 @@ export function makeSealStamps(): SealStamps {
 		],
 		WHITE
 	)
-	fillCircle(cleared, c, c, 16.4, '#e2431e34')
-	fillCircle(cleared, c, c, 11.8, '#e39a3b4f')
+	disc(cleared, 16.4, '#e2431e34')
+	disc(cleared, 11.8, '#e39a3b4f')
 	// Hand-inked outer compass ring & warm inner hairline.
-	cleared.line(arcPath(c, c, 15.4, 0, Math.PI * 2, 28), 2.3, SEPIA)
-	cleared.line(arcPath(c, c, 11.4, 0, Math.PI * 2, 22), 1.1, '#90332199', 0.08)
+	cleared.line(arcPath(15.4, 0, Math.PI * 2, 28), 2.3, SEPIA)
+	cleared.line(arcPath(11.4, 0, Math.PI * 2, 22), 1.1, '#90332199', 0.08)
 	// Four cardinal waypoint notches.
 	cleared.line([c, c - 14, c, c - 20.6], 2.2, SEPIA)
 	cleared.line([c, c + 14, c, c + 20.6], 2.2, SEPIA)
@@ -307,7 +306,7 @@ export function makeSealStamps(): SealStamps {
 	// Active/hover ring stamped around a hovered or travelling cleared seal.
 	const active = canvasOf(SEAL_SIZE, SEAL_SIZE)
 	active.reset(313)
-	active.line(arcPath(c, c, 21.4, 0, Math.PI * 2, 32), 2.1, RED, 0.1)
+	active.line(arcPath(21.4, 0, Math.PI * 2, 32), 2.1, RED, 0.1)
 	active.line([c - 17, c - 17, c - 14.2, c - 14.2], 1.5, RED)
 	active.line([c + 17, c - 17, c + 14.2, c - 14.2], 1.5, RED)
 	active.line([c - 17, c + 17, c - 14.2, c + 14.2], 1.5, RED)

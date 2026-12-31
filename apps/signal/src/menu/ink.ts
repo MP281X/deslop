@@ -10,6 +10,7 @@ export const GREY = '#9c8f7d'
 export const SHADE = '#b9ad99'
 export const SHADOW = `${INK}66`
 export const OCHRE = '#a8641c'
+export const SEPIA = '#463329'
 
 // Full widths in points, except lettering which follows the capital size.
 export const WEIGHT = {edge: 3.2, fine: 1.6, hair: 0.8, letter: 1.2, rule: 2.2, wash: 12} as const

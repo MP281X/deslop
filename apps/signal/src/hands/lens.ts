@@ -10,6 +10,9 @@ import {clamp, f32, larger} from '#rules/math.ts'
 const SIGNED = {absolute: false}
 export type Spot = {readonly x: number; readonly y: number; readonly z: number}
 
+// Where on the glass, and how far ahead.
+export type Seen = {readonly far: number; readonly x: number; readonly y: number}
+
 export class Lens implements Edges {
 	// Physical top inset, independent of the menu below the HUD.
 	readonly corner: number
@@ -45,7 +48,11 @@ export class Lens implements Edges {
 	project(at: Spot, options = SIGNED) {
 		const far = this.row(3, at)
 		const k = (far < 0 && !options.absolute ? -1 : 1) / larger(Math.abs(far), options.absolute ? 0.1 : 0.05)
-		return {far, x: (this.row(0, at) * k * 0.5 + 0.5) * this.wide, y: (0.5 - this.row(1, at) * k * 0.5) * this.high}
+		return {
+			far,
+			x: (this.row(0, at) * k * 0.5 + 0.5) * this.wide,
+			y: (0.5 - this.row(1, at) * k * 0.5) * this.high
+		} satisfies Seen
 	}
 
 	sees(at: Spot) {

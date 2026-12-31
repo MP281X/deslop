@@ -11,6 +11,7 @@ import type {Result} from '#dev/bench.ts'
 import type {DevTab} from '#dev/pages.ts'
 import type {Shapes} from '#dev/shapes.ts'
 import type {Edges} from '#hands/glass.ts'
+import {Lens} from '#hands/lens.ts'
 import {AdminAction} from '#lobby/contract.ts'
 import type {AdminSheetHost} from '#menu/sheet.ts'
 import type {ChipBatch} from '#render/chip-clock.ts'
@@ -257,8 +258,9 @@ export class Door {
 		const ctx = Option.getOrUndefined(this.context)
 		const session = this.admin
 		if (Predicate.isUndefined(ctx) || Predicate.isUndefined(session)) return
+		const lens = new Lens({...edges, corner: 0}, view)
 		Option.map(session.player(), player => {
-			Option.map(this.ui, ui => ui.shapes.draw(session, ctx.land, player.me.place, edges, view))
+			Option.map(this.ui, ui => ui.shapes.draw(session, ctx.land, player.me.place, lens))
 		})
 	}
 }
