@@ -1,5 +1,5 @@
 import type {Cause, Queue} from 'effect'
-import {Array, Effect, MutableRef, Number, Option, Order, Predicate, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, Number, Option, Order, Predicate, Stream, Struct, pipe} from 'effect'
 
 // What takes a held item over from the page.
 const TAKES = ['wheel', 'touchstart', 'pointerdown', 'keydown']
@@ -20,28 +20,22 @@ export function isCovered() {
 
 // Watches a subtree and calls `settle` once a frame, however many changes the frame brings; `disconnect` also drops a call still waiting.
 export function observeByFrame(settle: () => void) {
-	const frame = MutableRef.make(Option.none<number>())
+	const pending = {frame: Option.none<number>()}
 	const observer = new MutationObserver(() => {
-		if (Option.isSome(MutableRef.get(frame))) return
-		MutableRef.set(
-			frame,
-			Option.some(
-				requestAnimationFrame(() => {
-					MutableRef.set(frame, Option.none())
-					settle()
-				})
-			)
-		)
+		if (Option.isSome(pending.frame)) return
+		const frame = requestAnimationFrame(() => {
+			pending.frame = Option.none()
+			settle()
+		})
+		pending.frame = Option.some(frame)
 	})
 	return {
 		disconnect: () => {
 			observer.disconnect()
-			Option.map(MutableRef.get(frame), cancelAnimationFrame)
-			MutableRef.set(frame, Option.none())
+			Option.map(pending.frame, cancelAnimationFrame)
+			pending.frame = Option.none()
 		},
-		observe: (node: Node, options: MutationObserverInit) => {
-			observer.observe(node, options)
-		}
+		observe: observer.observe.bind(observer)
 	}
 }
 
