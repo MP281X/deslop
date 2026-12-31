@@ -28,8 +28,8 @@ function sidehill(x: number) {
 	return x * 0.7
 }
 
-function pit(x: number, z: number) {
-	return exactHypot(x, z) < 0.8 ? -6 : 0
+function pit(x: number, z: number, wide: number) {
+	return exactHypot(x, z) < wide ? -6 : 0
 }
 
 function stairs(_x: number, z: number) {
@@ -426,26 +426,32 @@ describe('platforming forgiveness and combat fairness', () => {
 		assert.isBelow(run.me.vy, vyBefore)
 	})
 
-	it('lets who has pushed every way in vain out of a pit, but nobody who leans on one wall of it', () => {
-		const hero = spawnHero(
-			flatLand({floor: (x, z, y) => (pit(x, z) > y ? Infinity : pit(x, z)), ground: pit}),
-			Struct.assign(ORIGIN, {x: 3})
-		)
-		stepAll(hero.game, HZ)
-		hero.me.place.put(0, -6, 0)
-		const input = new ActorInput()
-		function push(eighth: number) {
-			input.x = RUN * exactSin((eighth * Math.PI) / 4)
-			input.z = RUN * exactCos((eighth * Math.PI) / 4)
-			stepAll(hero.game, HZ / 2, input)
+	it.each([0.8, 2.5])(
+		'lets who has pushed every way in vain out of a pit of %d m, but nobody who leans on its wall',
+		wide => {
+			const hero = spawnHero(
+				flatLand({
+					floor: (x, z, y) => (pit(x, z, wide) > y ? Infinity : pit(x, z, wide)),
+					ground: (x, z) => pit(x, z, wide)
+				}),
+				Struct.assign(ORIGIN, {x: 4})
+			)
+			stepAll(hero.game, HZ)
+			hero.me.place.put(0, -6, 0)
+			const input = new ActorInput()
+			function push(eighth: number) {
+				input.x = RUN * exactSin((eighth * Math.PI) / 4)
+				input.z = RUN * exactCos((eighth * Math.PI) / 4)
+				stepAll(hero.game, HZ, input)
+			}
+			forRange(0, 8, () => {
+				push(0)
+			})
+			assert.closeTo(hero.me.place.y, -6, 0.01)
+			forRange(1, 8, push)
+			assert.closeTo(hero.me.place.y, 0, 0.01)
 		}
-		forRange(0, 8, () => {
-			push(0)
-		})
-		assert.closeTo(hero.me.place.y, -6, 0.01)
-		forRange(1, 8, push)
-		assert.closeTo(hero.me.place.y, 0, 0.01)
-	})
+	)
 
 	it('honours a 100 ms pre-landing jump buffer and distinguishes short-hop from held apex hang', () => {
 		// Short-hop vs held jump height
