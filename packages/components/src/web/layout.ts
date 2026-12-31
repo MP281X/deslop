@@ -54,7 +54,7 @@ export function scrollerOf(node: Element): Element {
 }
 
 export function sizeOf(node: HTMLElement) {
-	return `${node.clientWidth} ${node.clientHeight}`
+	return `${node.clientWidth} ${node === document.documentElement ? 0 : node.clientHeight}`
 }
 
 // Keep the same line across folds. A narrower page can run out of scroll: only a new scroll changes the remembered line.

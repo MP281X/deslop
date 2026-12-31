@@ -89,12 +89,12 @@ const returning = MutableRef.make(Option.none<(event: KeyboardEvent, key: Option
 function settleBack() {
 	const left = new URL(document.URL)
 	const origin = document.activeElement
-	const action = {open: false, steps: Array.empty<KeyboardEvent>()}
+	const action = {steps: Array.empty<KeyboardEvent>()}
 	function hold(event: KeyboardEvent, key: Option.Option<typeof stepRow>) {
-		if (Option.contains(key, stepRow)) {
+		if (Option.contains(key, stepRow) || event.key === 'Enter') {
 			action.steps = Array.append(action.steps, event)
-		} else if (event.key === 'Enter' || event.key === 'Escape') {
-			action.open = event.key === 'Enter'
+		} else if (event.key === 'Escape') {
+			action.steps = Array.filter(action.steps, step => step.key !== 'Enter')
 		} else {
 			MutableRef.set(returning, Option.none())
 			return false
@@ -119,8 +119,10 @@ function settleBack() {
 				if (place.bottom > edges.top && place.top < edges.bottom) row.focus({preventScroll: true})
 				else focusStop(row)
 			})
-			for (const event of action.steps) if (Option.isNone(stepRow(event))) return
-			if (action.open) document.querySelector<HTMLElement>(`a${ROW}:focus`)?.click()
+			for (const event of action.steps) {
+				if (event.key === 'Enter') document.querySelector<HTMLElement>(`a${ROW}:focus`)?.click()
+				else stepRow(event)
+			}
 		})
 	}
 	requestAnimationFrame(() => settle(30))
@@ -148,9 +150,7 @@ function onBack(event: MouseEvent) {
 // The list's search, while its page is in sight.
 function field() {
 	const input = document.querySelector('[role=search] > input')
-	return input instanceof HTMLInputElement && input.checkVisibility()
-		? Option.some(input)
-		: Option.none<HTMLInputElement>()
+	return input instanceof HTMLInputElement && input.checkVisibility() ? Option.some(input) : Option.none()
 }
 
 function rowInView() {
