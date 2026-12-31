@@ -32,6 +32,7 @@ class ShareAndForget: UIViewController {
       if !ended { spin() }
       // One the other app never hands over does not hold the sheet for good, nor does a sheet that never came up.
       try? await Task.sleep(for: .seconds(29))
+      appeared = true
       queueing.cancel()
       await settle(NotHandedOver(), in: context)
       close(context)
@@ -41,7 +42,7 @@ class ShareAndForget: UIViewController {
   override func viewDidAppear(_ animated: Bool) {
     super.viewDidAppear(animated)
     appeared = true
-    if settled, let context = extensionContext { close(context) }
+    if let context = extensionContext { close(context) }
   }
 
   private func settle(_ error: Error?, in context: NSExtensionContext) async {
@@ -52,11 +53,11 @@ class ShareAndForget: UIViewController {
       await ShareFailure.post(UUID().uuidString.lowercased(), title: failure, cause: body)
     }
     settled = true
-    if appeared { close(context) }
+    close(context)
   }
 
   private func close(_ context: NSExtensionContext) {
-    guard !closed else { return }
+    guard settled, appeared, !closed else { return }
     closed = true
     // A failed share completes too: a cancelled one goes back to the share menu, or leaves a blank sheet standing.
     context.completeRequest(returningItems: nil)
