@@ -1,4 +1,17 @@
-import {Array, Effect, Layer, MutableRef, Number, Option, Order, Predicate, Record, String, pipe} from 'effect'
+import {
+	Array,
+	Effect,
+	Function,
+	Layer,
+	MutableRef,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	String,
+	pipe
+} from 'effect'
 
 import {focusStop} from './focus.ts'
 import {hasModifier, isCovered, isPlainClick, resumeRow, scrollerOf, tileToward} from './layout.ts'
@@ -40,12 +53,17 @@ function rowsInSight() {
 	)
 }
 
-// Where the keyboard starts on the list: the open row, else the first.
+// Start at the open row or the first one, resuming in view after a scroll.
 function homeRow(rows = rowsInSight()) {
 	return pipe(
 		rows,
-		Array.findFirst(row => row.matches('[aria-current="true"]')),
-		Option.orElse(() => Array.head(rows))
+		Array.findFirstIndex(row => row.matches('[aria-current="true"]')),
+		Option.getOrElse(Function.constant(0)),
+		index =>
+			Array.get(
+				rows,
+				Option.getOrElse(resumeRow(rows, index), () => index)
+			)
 	)
 }
 
@@ -359,6 +377,29 @@ export function layerKeyboard(root: HTMLElement) {
 			})
 			addEventListener('pointerdown', onAnyPress, {capture: true, signal})
 			for (const type of PRESSES) addEventListener(type, finishPress, {capture: true, signal})
+			// A viewer can still hold the next arrow while its cancel is taking the page back.
+			root.addEventListener(
+				'cancel',
+				event => {
+					if (event.target instanceof Element && event.target.matches('dialog[data-opened]')) settleBack()
+				},
+				{capture: true, signal}
+			)
+			addEventListener(
+				'keydown',
+				event => {
+					if (hasModifier(event) || event.shiftKey || event.isComposing || event.defaultPrevented) return
+					if (!(event.target instanceof Element) || Predicate.isNull(event.target.closest('dialog[data-opened]'))) {
+						return
+					}
+					const key = Record.get(KEYS, event.key)
+					if (Option.contains(key, stepRow) && Option.exists(MutableRef.get(returning), hold => hold(event, key))) {
+						event.preventDefault()
+						event.stopPropagation()
+					}
+				},
+				{capture: true, signal}
+			)
 			addEventListener('keydown', onKeyDown, {signal})
 			root.addEventListener('focusin', onFocusIn, {signal})
 			root.addEventListener('mousedown', onClear, {signal})
