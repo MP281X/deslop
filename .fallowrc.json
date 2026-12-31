@@ -126,17 +126,6 @@
 		"maxCognitive": 10,
 		"thresholdOverrides": [
 			{
-				"files": ["apps/signal/**"],
-				"maxCyclomatic": 20,
-				"maxCognitive": 14,
-				"reason": "Signal keeps its original limits."
-			},
-			{
-				"files": ["apps/signal/src/*/server.ts"],
-				"maxCognitive": 12,
-				"reason": "Signal's server workflows keep the original tighter limit."
-			},
-			{
 				"files": ["apps/*/src/*/{handlers,mcp}.ts", "packages/runtime/src/server/mcp-app.ts"],
 				"maxCognitive": 7,
 				"reason": "Transport handlers delegate decisions to services."
@@ -168,7 +157,6 @@
 	"overrides": [
 		// Public pages opt out of the system scale. Still catch drift within their own palette.
 		{"files": ["packages/components/src/web/**", "**/layout.css"], "rules": {"css-token-drift": "off"}},
-		{"files": ["apps/signal/**"], "rules": {"constant-parameter": "off", "unused-protected-class-member": "off"}},
 		{
 			// Signal is made of classes, and fallow does not see a call on a member or a list item, whose type is inferred.
 			"files": ["apps/signal/src/{dev,figure,hands,lobby,paint,render,rules,sound,stage,stretch}/**"],

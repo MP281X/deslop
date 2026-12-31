@@ -3,13 +3,13 @@ import {Effect} from 'effect'
 import {HERO_LOOK, FOE_LOOK} from './looks.ts'
 import slimUrl from './slim.bin?url'
 
-import type {CastRenderer} from '#render/cast.ts'
+import type {Cast} from '#render/cast.ts'
 // Downloaded alongside the first stretch. Both bodies keep their own paint and cloth.
 // Each record is six counts, the four word-aligned mesh buffers and two mirror cuts and the group cut.
 import {u32} from '#rules/math.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
 
-export const loadSlim = Effect.fn('Slim.loadSlim')(function* (backend: WorkerBackend, cast: CastRenderer) {
+export const loadSlim = Effect.fn('Slim.loadSlim')(function* (backend: WorkerBackend, cast: Cast) {
 	const bytes = yield* backend.download(slimUrl)
 	const unpacked = yield* Effect.promise(() =>
 		new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
@@ -33,6 +33,6 @@ export const loadSlim = Effect.fn('Slim.loadSlim')(function* (backend: WorkerBac
 		const full = take(u32(head, 3) * 2)
 		const dim = take(u32(head, 4) * 2)
 		const far = take(u32(head, 5) * 2)
-		cast.slim(look, {flat, index, strokes: lines, verts}, full, dim, far)
+		cast.slim(look, {dim, far, full, mesh: {flat, index, strokes: lines, verts}})
 	}
 })

@@ -117,14 +117,16 @@ export class Meter {
 	private countUploads() {
 		const writeBuffer = this.device.queue.writeBuffer.bind(this.device.queue)
 		const writeTexture = this.device.queue.writeTexture.bind(this.device.queue)
-		this.device.queue.writeBuffer = (buffer, offset, source, from, size) => {
+		this.device.queue.writeBuffer = (buffer, offset, source, ...span) => {
+			const from = span[0] ?? 0
+			const size = span[1]
 			// Both are in elements of the array.
 			const unit =
 				Predicate.hasProperty(source, 'BYTES_PER_ELEMENT') && Predicate.isNumber(source.BYTES_PER_ELEMENT)
 					? source.BYTES_PER_ELEMENT
 					: 1
-			this.uploads(Predicate.isUndefined(size) ? source.byteLength - (from ?? 0) * unit : size * unit, () => {
-				writeBuffer(buffer, offset, source, from, size)
+			this.uploads(Predicate.isUndefined(size) ? source.byteLength - from * unit : size * unit, () => {
+				writeBuffer(buffer, offset, source, ...span)
 			})
 		}
 		this.device.queue.writeTexture = (destination, source, layout, size) => {
@@ -172,14 +174,14 @@ export class Meter {
 	pass(encoder: GPUCommandEncoder, descriptor: GPURenderPassDescriptor) {
 		const pass = encoder.beginRenderPass(descriptor)
 		const draw = pass.draw.bind(pass)
-		pass.draw = (corners, instances = 1, corner = 0, first = 0) => {
+		pass.draw = (corners, instances = 1, ...from) => {
 			this.draws(corners, instances)
-			draw(corners, instances, corner, first)
+			draw(corners, instances, ...from)
 		}
 		const drawIndexed = pass.drawIndexed.bind(pass)
-		pass.drawIndexed = (corners, instances = 1, corner = 0, base = 0, first = 0) => {
+		pass.drawIndexed = (corners, instances = 1, ...from) => {
 			this.draws(corners, instances)
-			drawIndexed(corners, instances, corner, base, first)
+			drawIndexed(corners, instances, ...from)
 		}
 		// Indirect counts stay on the GPU. Report their draws and input candidates,
 		// not a guessed vertex or survivor count.

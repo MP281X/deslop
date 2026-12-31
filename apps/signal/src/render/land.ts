@@ -3,7 +3,6 @@ import {Array} from 'effect'
 
 import {boundStamps, extent} from './bounds.ts'
 import type {Engine, Journey} from './engine.ts'
-import {Crowns, Grass} from './grass.ts'
 import type {GroveKit} from './grove.ts'
 import {Guide} from './guide.ts'
 import {Haze} from './haze.ts'
@@ -14,7 +13,7 @@ import {Pieces} from './pieces.ts'
 import type {Tile} from './pieces.ts'
 import type {Programs} from './programs.ts'
 import {Survey, seesFrom} from './survey.ts'
-import {CELLS, TERRAIN_COUNT, VERTICES, triangleOrder} from './terrain.ts'
+import {CELLS, CROWNS, ROOTS, TERRAIN_COUNT, VERTICES, triangleOrder} from './terrain.ts'
 import {Props} from './visibility.ts'
 
 import type {Country} from '#rules/country.ts'
@@ -61,8 +60,6 @@ export class Land {
 	private readonly engine: Engine
 	private readonly pieces: Pieces
 	private readonly survey: Survey
-	private readonly grass: Grass
-	private readonly crowns: Crowns
 	private readonly guide: Guide
 	// One index buffer for both meshes. Six unique corners per bent
 	// stamp; the first stamp can instead be three independent petals.
@@ -96,8 +93,6 @@ export class Land {
 			seed: {bounds: options.grove.bounds, grid: options.grid, seed: options.country.map.seed}
 		})
 		this.survey = new Survey(this.pieces)
-		this.grass = new Grass(device)
-		this.crowns = new Crowns(device)
 		this.guide = new Guide(options.country)
 		this.look = lookOf(options.country.map.biome.look)
 		this.props = new Props(engine, options.grove, programs.culling)
@@ -146,9 +141,6 @@ export class Land {
 		this.pieces.settle()
 		// The workers go on baking what lies ahead and behind; only what this picture draws holds it back.
 		if (this.pieces.waits) return false
-		this.grass.grow(this.survey.terrain, journey.frame.viewProj, this.eye)
-		this.crowns.stand(this.survey.meadow)
-		this.engine.meter.mark(Step.Terrain)
 		this.place()
 		this.haze.gather(this.survey.rivers)
 		this.engine.meter.mark(Step.Props)
@@ -168,10 +160,9 @@ export class Land {
 		this.survey.changed = false
 		if (this.cove) this.props.add(this.props.bed, {lit: 1, near: 1, words: this.shelves})
 		for (const field of this.survey.fields) {
-			for (const packet of field.props.packets) {
-				if (packet.site === field.band < 0 && field.band < packet.limit) {
-					this.props.add(packet.index, {lit: field.lit, near: field.near, words: packet.words})
-				}
+			const seen = Array.filter(field.props.packets, one => one.site === field.band < 0 && field.band < one.limit)
+			for (const packet of seen) {
+				this.props.add(packet.index, {lit: field.lit, near: field.near, words: packet.words})
 			}
 		}
 		this.props.update()
@@ -206,9 +197,11 @@ export class Land {
 		const meter: Meter = this.engine.meter
 		meter.add(Count.TilesCulled, this.survey.culled)
 		meter.add(Count.TilesDrawn, this.survey.terrain.length)
-		meter.add(Count.GrassDrawn, this.grass.n)
-		meter.add(Count.GrassCulled, this.survey.meadow.length * CELLS * CELLS - this.grass.n)
-		meter.add(Count.CrownsDrawn, this.crowns.total)
+		for (const tile of this.survey.meadow) {
+			meter.add(Count.GrassDrawn, tile.count)
+			meter.add(Count.GrassCulled, CELLS * CELLS - tile.count)
+			meter.add(Count.CrownsDrawn, tile.mesh.crowns)
+		}
 	}
 
 	growth(pass: GPURenderPassEncoder, programs: Programs) {
@@ -223,14 +216,18 @@ export class Land {
 		this.props.recalled(pass, 'leaf')
 		pass.setIndexBuffer(this.order, 'uint16')
 		pass.setPipeline(programs.crown)
-		pass.setVertexBuffer(0, this.crowns.buffer)
-		pass.drawIndexed(12 * 12 * 6, this.crowns.total, TERRAIN_COUNT + 72)
+		for (const tile of this.survey.meadow) {
+			if (tile.mesh.crowns > 0) {
+				pass.setVertexBuffer(0, tile.buffer, CROWNS)
+				pass.drawIndexed(12 * 12 * 6, tile.mesh.crowns, TERRAIN_COUNT + 72)
+			}
+		}
 		pass.setPipeline(programs.blade)
-		pass.setVertexBuffer(0, this.grass.buffer)
 		for (const tile of this.survey.terrain) {
 			if (tile.count > 0) {
 				pass.setBindGroup(2, tile.plots)
-				pass.drawIndexed(tile.corners, tile.count, TERRAIN_COUNT, 0, tile.first)
+				pass.setVertexBuffer(0, tile.buffer, ROOTS)
+				pass.drawIndexed(tile.corners, tile.count, TERRAIN_COUNT)
 			}
 		}
 	}
