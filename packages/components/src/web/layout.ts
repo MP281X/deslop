@@ -227,7 +227,9 @@ export function holdPlace(options: {
 	onTake(stop)
 	hold()
 	return {
+		// Once a live update has placed the columns, another correction would chase their scroll-dependent offsets.
 		compensate: (by: number) => {
+			stop()
 			state.left += by
 		},
 		holding: () => state.holding,

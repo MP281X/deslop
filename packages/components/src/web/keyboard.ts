@@ -404,15 +404,18 @@ function onKeyDown(event: KeyboardEvent) {
 	}
 }
 
-function activates(event: KeyboardEvent, target: Element) {
-	return event.key === 'Enter' || (event.key === ' ' && target.matches('button'))
-}
-
 function answer(event: KeyboardEvent, target: Element) {
 	return {
-		at: activates(event, target) && target.matches('dialog button') ? event.timeStamp : -Infinity,
+		at: (event.key === 'Enter' || event.key === ' ') && target.matches('dialog button') ? event.timeStamp : -Infinity,
 		question: target.matches('dialog[closedby="closerequest"] button')
 	}
+}
+
+function repeatsAnswer(event: KeyboardEvent, target: Element, last: ReturnType<typeof answer>) {
+	if (event.key !== 'Enter' && event.key !== ' ') return false
+	if (event.repeat && target.matches('dialog[closedby="closerequest"] button')) return true
+	if (event.timeStamp - last.at >= 300 && !(event.repeat && event.key === 'Enter')) return false
+	return target.matches(ROW) || (last.question && target.matches('button'))
 }
 
 // One installation per page, however many views it mounts.
@@ -437,11 +440,7 @@ export function layerKeyboard(root: HTMLElement) {
 				event => {
 					if (!(event.target instanceof Element) || hasModifier(event) || event.isComposing) return
 					const last = MutableRef.getAndSet(answered, answer(event, event.target))
-					if (
-						activates(event, event.target) &&
-						(event.repeat || event.timeStamp - last.at < 300) &&
-						(event.target.matches(ROW) || (last.question && event.target.matches('button')))
-					) {
+					if (repeatsAnswer(event, event.target, last)) {
 						MutableRef.set(answered, {...last, at: event.timeStamp})
 						event.preventDefault()
 						event.stopPropagation()
