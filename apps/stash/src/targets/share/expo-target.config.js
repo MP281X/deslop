@@ -9,10 +9,10 @@ function targetConfig(config) {
 			'keychain-access-groups': config.ios.entitlements['keychain-access-groups']
 		},
 		frameworks: ['SwiftUI', 'UIKit', 'UniformTypeIdentifiers', 'Security', 'ImageIO'],
-		// The share sheet shows the extension's own icon, which apple-targets generates only from this path.
+		// The share menu draws an action in one colour, so this is the app's icon in shades of opacity.
 		icon: './icon.png',
 		name: 'StashShare',
-		type: 'share'
+		type: 'action'
 	}
 }
 

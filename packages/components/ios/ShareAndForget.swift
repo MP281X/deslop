@@ -1,76 +1,50 @@
+import Foundation
 import ImageIO
 import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
-// A share sheet with nothing on it: it copies the share out of the host app, hands its upload to a background session and closes by itself. Only a failure speaks up, in a notification.
-// It closes once the share is settled and iOS has finished presenting it, whichever comes last: closed any earlier, the host app stays under a sheet nobody sees, which takes its taps.
-// It keeps iOS's own filled background: iOS shows that one as every share ends, so a clear one flashes.
-class ShareAndForget: UIViewController {
-  private var ended = false
-  private var settled = false
-  private var appeared = false
-  private var closed = false
+// An action extension with no view: iOS closes the share menu once this has copied the share out of the host app and handed its upload to a background session. Only a failure speaks up, in a notification.
+// It cannot be a share extension, which has its icon in colour among the apps: iOS puts a sheet up for each of those as its view loads, or after 3 seconds without one. One that ends sooner leaves the host app deaf to taps until then, and one that ends later shows the sheet empty.
+@MainActor class ShareAndForget: NSObject, NSExtensionRequestHandling {
+  // ExtensionKit constructs the principal class on its request queue.
+  nonisolated override init() { super.init() }
 
   var failure: String { "Not shared" }
   func queue(_ context: NSExtensionContext) async throws {}
 
-  override func viewDidLoad() {
-    super.viewDidLoad()
-    guard let context = extensionContext else { return }
-    let queueing = Task {
-      do {
-        try await queue(context)
-        await settle(nil, in: context)
-      } catch {
-        await settle(error, in: context)
+  nonisolated func beginRequest(with context: NSExtensionContext) {
+    // NSExtensionRequestHandling cannot take a sending context. Hand it once to the main actor.
+    nonisolated(unsafe) let context = context
+    Task { @MainActor in
+      var ended = false
+      @MainActor func finish(_ error: Error?) async {
+        guard !ended else { return }
+        ended = true
+        if let error {
+          let body = [ShareFailure.name(of: context), error.localizedDescription].compactMap(\.self).joined(separator: ": ")
+          await ShareFailure.post(UUID().uuidString.lowercased(), title: self.failure, cause: body)
+        }
+        // A failed share completes too, as its alert has said why.
+        context.completeRequest(returningItems: nil)
+      }
+      let queueing = Task { @MainActor in
+        do {
+          try await self.queue(context)
+          await finish(nil)
+        } catch {
+          await finish(error)
+        }
+      }
+      Task { @MainActor in
+        // One the other app never hands over does not hold the share menu for good.
+        try? await Task.sleep(for: .seconds(30))
+        // A share that has ended may still wait for its alert, which a cancelled one would not.
+        guard !ended else { return }
+        queueing.cancel()
+        await finish(NotHandedOver())
       }
     }
-    Task {
-      // A copy that takes this long, such as a photo still in iCloud, holds the sheet open, which has to show for it.
-      try? await Task.sleep(for: .seconds(1))
-      if !ended { spin() }
-      // One the other app never hands over does not hold the sheet for good, nor does a sheet that never came up.
-      try? await Task.sleep(for: .seconds(29))
-      appeared = true
-      if !ended { queueing.cancel() }
-      await settle(NotHandedOver(), in: context)
-      close(context)
-    }
-  }
-
-  override func viewDidAppear(_ animated: Bool) {
-    super.viewDidAppear(animated)
-    appeared = true
-    if let context = extensionContext { close(context) }
-  }
-
-  private func settle(_ error: Error?, in context: NSExtensionContext) async {
-    guard !ended else { return }
-    ended = true
-    if let error {
-      let body = [ShareFailure.name(of: context), error.localizedDescription].compactMap(\.self).joined(separator: ": ")
-      await ShareFailure.post(UUID().uuidString.lowercased(), title: failure, cause: body)
-    }
-    settled = true
-    close(context)
-  }
-
-  private func close(_ context: NSExtensionContext) {
-    guard settled, appeared, !closed else { return }
-    closed = true
-    // A failed share completes too: a cancelled one goes back to the share menu, or leaves a blank sheet standing.
-    context.completeRequest(returningItems: nil)
-  }
-
-  private func spin() {
-    let spinner = UIActivityIndicatorView(style: .large)
-    spinner.translatesAutoresizingMaskIntoConstraints = false
-    view.addSubview(spinner)
-    NSLayoutConstraint.activate([
-      spinner.centerXAnchor.constraint(equalTo: view.centerXAnchor), spinner.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-    ])
-    spinner.startAnimating()
   }
 }
 
@@ -78,7 +52,7 @@ private struct NotHandedOver: LocalizedError {
   var errorDescription: String? { "The app you shared from did not hand it over. Try again." }
 }
 
-// Tells of a queued share that did not arrive, once its sheet is long gone: whichever process iOS gives the answer to says it, and the app lists the share until it is settled.
+// Tells of a queued share that did not arrive, once its share menu is long gone: whichever process iOS gives the answer to says it, and the app lists the share until it is settled.
 public enum ShareFailure {
   // For an app that asks for alerts for no other reason; iOS puts the question once.
   public static func ask() {
@@ -90,7 +64,7 @@ public enum ShareFailure {
     UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in if !waits() { settled(id) } }
   }
 
-  // iOS takes an alert in within milliseconds, or holds the call itself for good, so it is made aside and the sheet waits 2 seconds at most.
+  // iOS takes an alert in within milliseconds, or holds the call itself for good, so it is made aside and the share waits 2 seconds at most.
   @MainActor static func post(_ id: String, title: String, cause: String) async {
     let answered = AsyncStream<Void> { answer in
       DispatchQueue.main.asyncAfter(deadline: .now() + 2) { answer.finish() }
