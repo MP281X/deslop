@@ -95,8 +95,8 @@ main > section {
 .photos {
 	container-type: inline-size;
 }
-.state {
-	position: absolute;
+.mark {
+	position: fixed;
 	top: 0;
 }
 .head {
@@ -194,9 +194,9 @@ li,
 	print-color-adjust: exact;
 }
 /* The drawings stand in one picture, three across and five down; without it the words stay where they are. */
-.programme li::before {
+.programme li::before,
+.dish-art::before {
 	content: '';
-	flex: none;
 	aspect-ratio: 1;
 	background: url('./icons.avif') var(--art) / 300% 500%;
 }
@@ -229,9 +229,13 @@ li,
 .year {
 	display: block;
 }
-.year {
+.year,
+.when,
+.menu-year {
 	font-family: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
 	font-style: italic;
+}
+.year {
 	font-size: clamp(5.6cqw, 1rem, 8cqw);
 	line-height: 1;
 	letter-spacing: -0.04em;
@@ -240,14 +244,17 @@ li,
 	position: absolute;
 	opacity: 0;
 }
+.intro,
+.menu-foot {
+	position: relative;
+	isolation: isolate;
+	border-bottom: 1.5px solid var(--ink);
+}
 /* The title and the mascot share one size, a tenth of the line, so they never meet and look the same at every width. */
 .intro {
 	--title: min((100cqw - 2 * var(--edge)) * 0.103, 5rem);
-	position: relative;
-	isolation: isolate;
 	margin: clamp(1.375rem, 3cqw, 2.25rem) var(--edge) clamp(1.625rem, 3cqw, 2.25rem);
 	padding-bottom: 0.26em;
-	border-bottom: 1.5px solid var(--ink);
 	color: var(--red);
 	font-size: var(--title);
 	font-weight: 700;
@@ -255,7 +262,8 @@ li,
 	letter-spacing: -0.035em;
 }
 /* The mascot stands on the line, behind the words should a visitor's own lettering run wider. */
-.intro::after {
+.intro::after,
+.menu-foot::after {
 	content: '';
 	position: absolute;
 	z-index: -1;
@@ -265,6 +273,9 @@ li,
 	aspect-ratio: 800 / 517;
 	background-image: url('./mascot.webp');
 	background-size: 100% 100%;
+}
+.menu-foot::after {
+	width: min(46cqw, 12rem);
 }
 /* The visitor's own colours can turn the page dark, and put a plate behind the words wide enough to hide his head. */
 @media (forced-colors: active) {
@@ -352,10 +363,7 @@ li + li {
 	place-items: center;
 }
 .dish-art::before {
-	content: '';
 	width: 82%;
-	aspect-ratio: 1;
-	background: url('./icons.avif') var(--art) / 300% 500%;
 }
 h4,
 li p {
@@ -400,8 +408,6 @@ section section,
 	display: block;
 	margin-bottom: 0.15em;
 	color: var(--red);
-	font-family: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
-	font-style: italic;
 	font-size: clamp(1.75rem, 1.5rem + 0.9cqw, 2.25rem);
 	line-height: 1.15;
 	letter-spacing: -0.04em;
@@ -550,7 +556,7 @@ section section,
 }
 @media screen {
 	/* Screen readers still hear each section's heading; visually the header or active link names it once, except Programma on home. */
-	.page:has(#programma:target, #nav-programma:target) .programme h2,
+	.page:has(.in-programma:target) .programme h2,
 	.menu h2,
 	.story h2,
 	.photos h2 {
@@ -564,34 +570,22 @@ section section,
 		white-space: nowrap;
 	}
 	/* On home, Programma sits directly below the hero rule under its own title. */
-	.page:not(
-			:has(
-				#programma:target,
-				#nav-programma:target,
-				#menu:target,
-				#nav-menu:target,
-				#storia:target,
-				#nav-storia:target,
-				#foto:target,
-				#nav-foto:target
-			)
-		)
-		.programme {
+	.page:not(:has(:target:not(.in-festa))) .programme {
 		padding-top: 0;
 	}
-	.page:has(#programma:target, #nav-programma:target) .programme > section:first-of-type h3,
+	.page:has(.in-programma:target) .programme > section:first-of-type h3,
 	.story > section:first-of-type {
 		margin-top: 0;
 	}
-	.page:has(#programma:target, #nav-programma:target) .programme > section:last-of-type li:last-child {
+	.page:has(.in-programma:target) .programme > section:last-of-type li:last-child {
 		padding-bottom: 0;
 	}
 	@container (min-width: 40rem) {
-		.page:has(#programma:target, #nav-programma:target) .programme > section:nth-of-type(2) h3,
+		.page:has(.in-programma:target) .programme > section:nth-of-type(2) h3,
 		.story > section:nth-of-type(2) {
 			margin-top: 0;
 		}
-		.page:has(#programma:target, #nav-programma:target) .programme > section:nth-last-of-type(2) li:last-child {
+		.page:has(.in-programma:target) .programme > section:nth-last-of-type(2) li:last-child {
 			padding-bottom: 0;
 		}
 	}
@@ -600,44 +594,23 @@ section section,
 			margin-top: 0;
 		}
 	}
-	/* Home shows hero + programme; a header entry shows its section alone. */
-	.page:has(
-			#programma:target,
-			#nav-programma:target,
-			#menu:target,
-			#nav-menu:target,
-			#storia:target,
-			#nav-storia:target,
-			#foto:target,
-			#nav-foto:target
-		)
-		.festa,
-	.page:has(#menu:target, #nav-menu:target, #storia:target, #nav-storia:target, #foto:target, #nav-foto:target)
-		.programme,
-	.page:not(:has(#menu:target, #nav-menu:target)) .menu,
-	.page:not(:has(#storia:target, #nav-storia:target)) .story,
-	.page:not(:has(#foto:target, #nav-foto:target)) .photos {
+	/* Home shows hero + programme; a header entry shows its section alone. The phone header's word and buttons follow the same address. */
+	.page:has(:target:not(.in-festa)) .in-festa,
+	.page:has(:target:not(.in-festa, .in-programma)) .programme,
+	.page:not(:has(.in-programma:target)) .in-programma:not(.programme),
+	.page:not(:has(.in-menu:target)) .in-menu,
+	.page:not(:has(.in-storia:target)) .in-storia,
+	.page:not(:has(.in-foto:target)) .in-foto {
 		display: none;
 	}
 	/* Any solo section shorter than the screen sits centred between the header and the bottom; taller ones start under the header and scroll. */
-	.page:has(
-			#programma:target,
-			#nav-programma:target,
-			#menu:target,
-			#nav-menu:target,
-			#storia:target,
-			#nav-storia:target,
-			#foto:target,
-			#nav-foto:target
-		)
-		main
-		> section {
+	.page:has(:target:not(.in-festa)) main > section {
 		margin-block: auto;
 	}
-	.page:has(#programma:target, #nav-programma:target) .nav-programma,
-	.page:has(#menu:target, #nav-menu:target) .nav-menu,
-	.page:has(#storia:target, #nav-storia:target) .nav-storia,
-	.page:has(#foto:target, #nav-foto:target) .nav-foto {
+	.page:has(.in-programma:target) .nav-programma,
+	.page:has(.in-menu:target) .nav-menu,
+	.page:has(.in-storia:target) .nav-storia,
+	.page:has(.in-foto:target) .nav-foto {
 		color: var(--red);
 		&::after {
 			content: '';
@@ -647,6 +620,7 @@ section section,
 	/* Folded phone: menu button in the header opens a full-screen list of the six words. */
 	@container (width < 36rem) {
 		.current {
+			display: block;
 			min-width: 0;
 			margin-left: auto;
 			overflow: hidden;
@@ -657,30 +631,23 @@ section section,
 			text-overflow: ellipsis;
 			white-space: nowrap;
 		}
-		.page:has(#programma:target) .current-programma,
-		.page:has(#menu:target) .current-menu,
-		.page:has(#storia:target) .current-storia,
-		.page:has(#foto:target) .current-foto {
-			display: block;
-		}
-		/* Only the toggle matching the current section and menu state stays in the tree. */
-		.page:not(:has(#programma:target, #menu:target, #storia:target, #foto:target, .state:target)) .open-festa,
-		.page:has(#programma:target) .open-programma,
-		.page:has(#menu:target) .open-menu,
-		.page:has(#storia:target) .open-storia,
-		.page:has(#foto:target) .open-foto,
-		.page:has(#nav-festa:target) .close-festa,
-		.page:has(#nav-programma:target) .close-programma,
-		.page:has(#nav-menu:target) .close-menu,
-		.page:has(#nav-storia:target) .close-storia,
-		.page:has(#nav-foto:target) .close-foto {
+		.toggle {
 			display: flex;
 		}
+		.page:has(.unfolded:target) :is(.current, .open),
+		.page:not(:has(.unfolded:target)) .close {
+			display: none;
+		}
 		nav {
+			position: absolute;
+			inset: 100% 0 auto;
 			display: none;
 			flex-direction: column;
-			padding: 0.75rem var(--edge) 1.25rem;
-			background: var(--paper);
+			/* Touching the screen's bottom edge, it would leave Safari's bar painted over the page after it closes. */
+			height: calc(100dvh - 100% - 1.25rem);
+			overflow: auto;
+			overscroll-behavior: contain;
+			padding: 0.75rem var(--edge) 0;
 		}
 		nav a {
 			display: flex;
@@ -701,22 +668,8 @@ section section,
 			border-radius: 50%;
 		}
 		.menu-foot {
-			position: relative;
-			isolation: isolate;
 			margin-top: auto;
-			padding: 2rem 0 0.35rem;
-			border-bottom: 1.5px solid var(--ink);
-		}
-		.menu-foot::after {
-			content: '';
-			position: absolute;
-			z-index: -1;
-			right: 0;
-			bottom: 0;
-			width: min(46cqw, 12rem);
-			aspect-ratio: 800 / 517;
-			background-image: url('./mascot.webp');
-			background-size: 100% 100%;
+			padding-bottom: 0.35rem;
 		}
 		.menu-dates {
 			font-size: clamp(0.9375rem, 4.2cqw, 1.125rem);
@@ -731,8 +684,6 @@ section section,
 		.menu-year {
 			margin-top: 0.1rem;
 			color: var(--red);
-			font-family: 'Cormorant Garamond', 'Cormorant Garamond Fallback', serif;
-			font-style: italic;
 			font-size: 1.15em;
 			line-height: 1;
 			text-transform: none;
@@ -748,24 +699,12 @@ section section,
 			font-size: 1.55em;
 			letter-spacing: -0.03em;
 		}
-		/* Opening the menu replaces the page under the sticky header so nothing scrolls or focuses behind it. */
-		.page:has(.state:target) .head {
-			position: static;
+		/* The menu covers the page under the header, which keeps its place and takes no focus. */
+		.page:has(.unfolded:target) nav {
 			display: flex;
-			flex: 1;
-			flex-direction: column;
 		}
-		.page:has(.state:target) .bar {
-			position: sticky;
-			top: 0;
-			z-index: 2;
-		}
-		.page:has(.state:target) nav {
-			display: flex;
-			flex: 1;
-		}
-		.page:has(.state:target) main {
-			display: none;
+		.page:has(.unfolded:target) main {
+			visibility: hidden;
 		}
 	}
 	/* Where the six links fit beside the wordmark, they stay in sight and the phone menu disappears. */

@@ -1,8 +1,7 @@
-import {Array, Option} from 'effect'
+import {Array, Option, Struct} from 'effect'
 
 import type {WebHost} from '@deslop/components/web/page'
 
-const SECTIONS = ['festa', 'programma', 'menu', 'storia', 'foto'] as const
 const NAMED_SECTIONS = [
 	{id: 'programma', label: 'Programma'},
 	{id: 'menu', label: 'Menù'},
@@ -38,27 +37,15 @@ const STORY = [
 const DISHES = [
 	{
 		alt: 'Piatto di salame con cipolla stufata e polenta abbrustolita',
-		lg: '/src/festival/photos/salame-cipolla-polenta-lg.avif 800w',
-		name: 'Salame con cipolla e polenta',
-		sm: '/src/festival/photos/salame-cipolla-polenta.avif'
+		file: 'salame-cipolla-polenta',
+		name: 'Salame con cipolla e polenta'
 	},
-	{
-		alt: 'Piatto di musetto a fette con polenta abbrustolita',
-		lg: '/src/festival/photos/musetto-polenta-lg.avif 800w',
-		name: 'Musetto e polenta',
-		sm: '/src/festival/photos/musetto-polenta.avif'
-	},
-	{
-		alt: 'Piatto fondo di orzotto caldo',
-		lg: '/src/festival/photos/orzotto-lg.avif 800w',
-		name: 'Orzotto',
-		sm: '/src/festival/photos/orzotto.avif'
-	},
+	{alt: 'Piatto di musetto a fette con polenta abbrustolita', file: 'musetto-polenta', name: 'Musetto e polenta'},
+	{alt: 'Piatto fondo di orzotto caldo', file: 'orzotto', name: 'Orzotto'},
 	{
 		alt: 'Crostini di pane con prosciutto cotto e cren grattugiato',
-		lg: '/src/festival/photos/crostini-prosciutto-cren-lg.avif 800w',
-		name: 'Crostini con prosciutto e cren',
-		sm: '/src/festival/photos/crostini-prosciutto-cren.avif'
+		file: 'crostini-prosciutto-cren',
+		name: 'Crostini con prosciutto e cren'
 	}
 ] as const
 
@@ -71,112 +58,92 @@ const MENU = [
 const PHOTOS = [
 	{
 		alt: 'Taglio del nastro tricolore sotto il tendone della festa',
+		file: 'taglio-nastro',
 		focus: '50% 24%',
 		height: '426',
-		lg: '/src/festival/photos/taglio-nastro-lg.avif 1200w',
+		large: '1200',
 		shape: 'lead',
-		sizes: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw',
-		sm: '/src/festival/photos/taglio-nastro-sm.avif',
-		smW: '640w',
 		width: '640'
 	},
 	{
 		alt: 'Motocicletta d’epoca rossa e nera al raduno storico',
+		file: 'moto-storica',
 		focus: '50% 56%',
 		height: '852',
-		lg: '/src/festival/photos/moto-storica-lg.avif 860w',
+		large: '860',
 		shape: 'tall',
-		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
-		sm: '/src/festival/photos/moto-storica-sm.avif',
-		smW: '480w',
 		width: '480'
 	},
 	{
 		alt: 'Due volontari sorridenti dietro il bancone della cucina',
+		file: 'volontari-cucina',
 		focus: '50% 26%',
 		height: '852',
-		lg: '/src/festival/photos/volontari-cucina-lg.avif 860w',
+		large: '860',
 		shape: 'tall',
-		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
-		sm: '/src/festival/photos/volontari-cucina-sm.avif',
-		smW: '480w',
 		width: '480'
 	},
 	{
 		alt: 'Auto d’epoca rosse e verdi parcheggiate in fila al sole',
+		file: 'auto-rossa-verde',
 		focus: '50% 52%',
 		height: '852',
-		lg: '/src/festival/photos/auto-rossa-verde-lg.avif 860w',
+		large: '860',
 		shape: 'tall',
-		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
-		sm: '/src/festival/photos/auto-rossa-verde-sm.avif',
-		smW: '480w',
 		width: '480'
 	},
 	{
 		alt: 'Piazza davanti alla chiesa di Martignacco con visitatori e auto storiche',
+		file: 'piazza-chiesa',
 		focus: '50% 58%',
 		height: '360',
-		lg: '/src/festival/photos/piazza-chiesa-lg.avif 1200w',
+		large: '1200',
 		shape: 'wide',
-		sizes: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw',
-		sm: '/src/festival/photos/piazza-chiesa-sm.avif',
-		smW: '640w',
 		width: '640'
 	},
 	{
 		alt: 'Tre berline nere d’epoca affiancate in piazza',
+		file: 'tre-auto-nere',
 		focus: '50% 62%',
 		height: '360',
-		lg: '/src/festival/photos/tre-auto-nere-lg.avif 1200w',
+		large: '1200',
 		shape: 'wide',
-		sizes: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw',
-		sm: '/src/festival/photos/tre-auto-nere-sm.avif',
-		smW: '640w',
 		width: '640'
 	},
 	{
 		alt: 'Famiglie e visitatori seduti ai tavoli arancioni sotto il tendone',
+		file: 'tavoli-tendone',
 		focus: '55% 42%',
 		height: '720',
-		lg: '/src/festival/photos/tavoli-tendone-lg.avif 960w',
+		large: '960',
 		shape: 'tall',
-		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
-		sm: '/src/festival/photos/tavoli-tendone-sm.avif',
-		smW: '540w',
 		width: '540'
 	},
 	{
 		alt: 'Volontario sorridente nella cucina allestita per la festa',
+		file: 'cucina',
 		focus: '48% 26%',
 		height: '720',
-		lg: '/src/festival/photos/cucina-lg.avif 960w',
+		large: '960',
 		shape: 'tall',
-		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
-		sm: '/src/festival/photos/cucina-sm.avif',
-		smW: '540w',
 		width: '540'
 	},
 	{
 		alt: 'Auto d’epoca blu e bianca parcheggiate sotto i cipressi',
+		file: 'auto-blu-bianca',
 		focus: '55% 56%',
 		height: '852',
-		lg: '/src/festival/photos/auto-blu-bianca-lg.avif 860w',
+		large: '860',
 		shape: 'tall',
-		sizes: '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw',
-		sm: '/src/festival/photos/auto-blu-bianca-sm.avif',
-		smW: '480w',
 		width: '480'
 	},
 	{
 		alt: 'Gruppo di amici sorridenti sotto il tendone della festa',
+		file: 'amici-festa',
 		focus: '50% 34%',
 		height: '480',
-		lg: '/src/festival/photos/amici-festa-lg.avif 1200w',
+		large: '1200',
 		shape: 'lead',
-		sizes: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw',
-		sm: '/src/festival/photos/amici-festa-sm.avif',
-		smW: '640w',
 		width: '640'
 	}
 ] as const
@@ -219,10 +186,42 @@ const PROGRAMME = [
 	}
 ] as const
 
+// A photo in the size its place needs: `sizes` is how wide it stands, `large` how many pixels its bigger file has.
+function picture(
+	h: WebHost,
+	photo: {
+		readonly alt: string
+		readonly file: string
+		readonly focus?: string
+		readonly height: string
+		readonly large: string
+		readonly sizes: string
+		readonly width: string
+	}
+) {
+	const file = `/src/festival/photos/${photo.file}`
+	return h.img.attrs({
+		alt: photo.alt,
+		decoding: 'async',
+		height: photo.height,
+		loading: 'lazy',
+		sizes: photo.sizes,
+		src: `${file}-sm.avif`,
+		srcset: `${file}-sm.avif ${photo.width}w, ${file}-lg.avif ${photo.large}w`,
+		style: `object-position: ${photo.focus ?? 'center'}`,
+		width: photo.width
+	})
+}
+
 // The festival's public page: hero and programme on home, or one section at a time under a sticky header, with no script.
 export function FestivalPage(h: WebHost) {
+	const sections = ['festa', ...Array.map(NAMED_SECTIONS, Struct.get('id'))]
 	return h.div.class('page').children(
-		...Array.map(SECTIONS, section => h.span.class('state').attr('id', `nav-${section}`)),
+		// The address says which section shows and, on a phone, whether the menu covers it. These two marks never scroll, so the menu opens and closes over the same place.
+		...Array.flatMap(sections, section => [
+			h.span.class(`mark unfolded in-${section}`).id(`nav-${section}`),
+			h.span.class(`mark in-${section}`).id(`read-${section}`)
+		]),
 		h.header.class('head').children(
 			h.div
 				.class('bar')
@@ -241,24 +240,21 @@ export function FestivalPage(h: WebHost) {
 							)
 					),
 					...Array.map(NAMED_SECTIONS, section =>
-						h.span.class(`current current-${section.id}`).attr('aria-hidden', 'true').children(section.label)
+						h.span.class(`current in-${section.id}`).attr('aria-hidden', 'true').children(section.label)
 					),
-					...Array.map(SECTIONS, section =>
+					...Array.flatMap(sections, section => [
 						h.a
-							.class(`toggle open open-${section}`)
-							.attrs({'aria-expanded': 'false', 'aria-label': 'Apri il menu', href: `#nav-${section}`})
-					),
-					...Array.map(SECTIONS, section =>
+							.class(`toggle open in-${section}`)
+							.attrs({'aria-expanded': 'false', 'aria-label': 'Apri il menu', href: `#nav-${section}`}),
 						h.a
-							.class(`toggle close close-${section}`)
-							.attrs({'aria-expanded': 'true', 'aria-label': 'Chiudi il menu', href: `#${section}`})
-					)
+							.class(`toggle close in-${section}`)
+							.attrs({'aria-expanded': 'true', 'aria-label': 'Chiudi il menu', href: `#read-${section}`})
+					])
 				),
 			h.nav.attr('aria-label', 'Informazioni sulla festa').children(
-				h.a.class('nav-programma').attr('href', '#programma').children('Programma'),
-				h.a.class('nav-menu').attr('href', '#menu').children('Menù'),
-				h.a.class('nav-storia').attr('href', '#storia').children('Storia'),
-				h.a.class('nav-foto').attr('href', '#foto').children('Foto'),
+				...Array.map(NAMED_SECTIONS, section =>
+					h.a.class(`nav-${section.id}`).attr('href', `#${section.id}`).children(section.label)
+				),
 				h.a
 					.attr('href', 'https://www.google.com/maps/search/?api=1&query=Martignacco%2C+Udine%2C+Italia')
 					.children('Mappa'),
@@ -280,7 +276,7 @@ export function FestivalPage(h: WebHost) {
 		),
 		h.main.children(
 			h.section
-				.class('festa')
+				.class('festa in-festa')
 				.attrs({'aria-label': 'Festa', id: 'festa'})
 				.children(
 					h.div
@@ -310,7 +306,7 @@ export function FestivalPage(h: WebHost) {
 						)
 				),
 			h.section
-				.class('programme')
+				.class('programme in-programma')
 				.attrs({'aria-labelledby': 'programma-title', id: 'programma'})
 				.children(
 					h.h2.attr('id', 'programma-title').children('Programma'),
@@ -331,7 +327,7 @@ export function FestivalPage(h: WebHost) {
 					)
 				),
 			h.section
-				.class('menu')
+				.class('menu in-menu')
 				.attrs({'aria-labelledby': 'menu-title', id: 'menu'})
 				.children(
 					h.h2.attr('id', 'menu-title').children('Menù'),
@@ -340,14 +336,11 @@ export function FestivalPage(h: WebHost) {
 							h.li
 								.class('dish')
 								.children(
-									h.img.attrs({
-										alt: dish.alt,
-										decoding: 'async',
+									picture(h, {
+										...dish,
 										height: '360',
-										loading: 'lazy',
+										large: '800',
 										sizes: '(min-width: 80rem) 24rem, (min-width: 40rem) 31vw, 22vw',
-										src: dish.sm,
-										srcset: `${dish.sm} 360w, ${dish.lg}`,
 										width: '360'
 									}),
 									h.h4.children(dish.name)
@@ -364,7 +357,7 @@ export function FestivalPage(h: WebHost) {
 					)
 				),
 			h.section
-				.class('story')
+				.class('story in-storia')
 				.attrs({'aria-labelledby': 'storia-title', id: 'storia'})
 				.children(
 					h.h2.attr('id', 'storia-title').children('Storia'),
@@ -381,7 +374,7 @@ export function FestivalPage(h: WebHost) {
 						)
 				),
 			h.section
-				.class('photos')
+				.class('photos in-foto')
 				.attrs({'aria-labelledby': 'foto-title', id: 'foto'})
 				.children(
 					h.h2.attr('id', 'foto-title').children('Foto'),
@@ -392,16 +385,12 @@ export function FestivalPage(h: WebHost) {
 								h.figure
 									.class(`frame ${photo.shape}`)
 									.children(
-										h.img.attrs({
-											alt: photo.alt,
-											decoding: 'async',
-											height: photo.height,
-											loading: 'lazy',
-											sizes: photo.sizes,
-											src: photo.sm,
-											srcset: `${photo.sm} ${photo.smW}, ${photo.lg}`,
-											style: `object-position: ${photo.focus}`,
-											width: photo.width
+										picture(h, {
+											...photo,
+											sizes:
+												photo.shape === 'tall'
+													? '(min-width: 80rem) 20rem, (min-width: 40rem) 25vw, 50vw'
+													: '(min-width: 80rem) 40rem, (min-width: 40rem) 50vw, 100vw'
 										})
 									)
 							)

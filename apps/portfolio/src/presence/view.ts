@@ -36,7 +36,7 @@ const Roster = Mount.make(
 			if (event.pointerType === 'mouse' && !root.hasAttribute('data-pinned')) reveal('peek')
 		})
 		root.addEventListener('pointerleave', event => {
-			if (event.pointerType === 'mouse' && !root.matches('[data-pinned], :focus-within')) reveal('closed')
+			if (event.pointerType === 'mouse' && !root.matches('[data-pinned], :has(:focus-visible)')) reveal('closed')
 		})
 		button?.addEventListener('focus', () => {
 			if (!root.hasAttribute('data-pinned') && button.matches(':focus-visible')) reveal('peek')
