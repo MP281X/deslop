@@ -6,7 +6,7 @@ import type {Biome, Falls, Knot, Shore} from './biome.ts'
 import {exactHypot} from './exact.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, ease, forRange, larger, lerp, smaller, smooth} from './math.ts'
-import type {Spot} from './math.ts'
+import type {Flat, Spot} from './math.ts'
 import type {SettlementName} from './settlements.ts'
 import {Vec} from './vector.ts'
 
@@ -14,6 +14,8 @@ import {Vec} from './vector.ts'
 // encounters of a land made by hand.
 const ROWS = 67_108_864
 const NOWHERE: Knot = {bed: 0, fall: 0, grove: 0, i: 0, j: 0, snow: 0, water: 0}
+const COURT = Array.cartesian([-14, 0, 14], [-14, 0, 14])
+const SHOULDERS = Array.cartesian([-5, 5], [-5, 5])
 export const WORLD_SEED = 1655
 export const PITCH = 0.8
 export const FIELD = 40
@@ -98,12 +100,10 @@ function surveySite(i: number, j: number, map: Watershed) {
 		Array.findFirst(p => {
 			if (larger(Math.abs(p.x), Math.abs(p.z)) < 70) return Option.none()
 			if (
-				!Array.every([-14, 0, 14], dx =>
-					Array.every([-14, 0, 14], dz => {
-						const here = read(p.x + dx, p.z + dz)
-						return here.bed > here.water + 0.28 && p.y > here.water + 0.55 && Math.abs(here.bed - p.y) < 7
-					})
-				)
+				!Array.every(COURT, by => {
+					const here = read(p.x + by[0], p.z + by[1])
+					return here.bed > here.water + 0.28 && p.y > here.water + 0.55 && Math.abs(here.bed - p.y) < 7
+				})
 			) {
 				return Option.none()
 			}
@@ -207,53 +207,37 @@ function linkPass(map: Watershed, site: Site, other: Site) {
 	return legs
 }
 
-// Each pass belongs to its western or northern end. Bend around steep
-// ribs, favouring dry saddles and the shallowest ford in a river valley.
-class Roads {
-	private readonly sections: {readonly i: number; readonly j: number; readonly legs: readonly Leg[]}[] = []
-	private readonly map: Watershed
-	private readonly links: {readonly i: number; readonly j: number; readonly legs: readonly Leg[]}[] = []
-	constructor(map: Watershed) {
-		this.map = map
+function shelved(i: number, j: number) {
+	return ((Math.imul(i, 37) + j) % 2048) + 2048
+}
+// What was found out about the squares of the country, each until another needs its room. Whoever comes back to one that
+// was lost only waits for another survey, never gets somebody else's.
+export class Shelf<Found> {
+	private readonly kept = Array.allocate<{readonly found: Found; readonly i: number; readonly j: number}>(4096)
+	private readonly survey: (i: number, j: number) => Found
+	constructor(survey: (i: number, j: number) => Found) {
+		this.survey = survey
 	}
-	private from(i: number, j: number) {
-		const key = ((i * 37 + j) % 512) + 512
-		const known = this.links[key]
-		if (known?.i === i && known.j === j) return known.legs
-		const site = this.map.district(i, j)
-		const legs = Predicate.isUndefined(site)
-			? []
-			: Array.flatMap(
-					[
-						[1, 0],
-						[0, 1]
-					] as const,
-					dir => {
-						const other = this.map.district(i + dir[0], j + dir[1])
-						return Predicate.isUndefined(other) ? [] : linkPass(this.map, site, other)
-					}
-				)
-		this.links[key] = {i, j, legs}
-		return legs
+	has(i: number, j: number) {
+		const known = this.kept[shelved(i, j)]
+		return known?.i === i && known.j === j
 	}
-	field(i: number, j: number) {
-		const key = ((i * 43 + j) % 2048) + 2048
-		const section = this.sections[key]
-		if (section?.i === i && section.j === j) return section.legs
-		const a = Math.floor(i / 4)
-		const b = Math.floor(j / 4)
-		const legs = Array.flatMap(Array.range(Number.decrement(a), Number.increment(a)), u =>
-			Array.flatMap(Array.range(Number.decrement(b), Number.increment(b)), v =>
-				Array.filter(
-					this.from(u, v),
-					leg =>
-						Math.abs(leg.x + leg.dx * 0.5 - i * FIELD - 20) < 36 && Math.abs(leg.z + leg.dz * 0.5 - j * FIELD - 20) < 36
-				)
-			)
-		)
-		this.sections[key] = {i, j, legs}
-		return legs
+	of(i: number, j: number) {
+		const slot = shelved(i, j)
+		const known = this.kept[slot]
+		if (known?.i === i && known.j === j) return known.found
+		const found = this.survey(i, j)
+		this.kept[slot] = {found, i, j}
+		return found
 	}
+}
+
+// Every square of that size within `r` of a place.
+export function squares(at: Flat, r: number, size: number) {
+	return Array.cartesian(
+		Array.range(Math.floor((at.x - r) / size), Math.floor((at.x + r) / size)),
+		Array.range(Math.floor((at.z - r) / size), Math.floor((at.z + r) / size))
+	)
 }
 
 export const AXES = [
@@ -264,26 +248,37 @@ export const AXES = [
 ] as const
 
 export class Watershed {
-	readonly roads = new Roads(this)
-	private readonly districts: {readonly i: number; readonly j: number; readonly site: ReturnType<typeof surveySite>}[] =
-		[]
-	district(i: number, j: number) {
-		const key = ((i * 37 + j) % 512) + 512
-		const known = this.districts[key]
-		if (known?.i === i && known.j === j) return known.site
-		const site = surveySite(i, j, this)
-		this.districts[key] = {i, j, site}
-		return site
-	}
+	readonly districts = new Shelf<ReturnType<typeof surveySite>>((i, j) => surveySite(i, j, this))
+	// Each pass belongs to its western or northern end. Bend around steep
+	// ribs, favouring dry saddles and the shallowest ford in a river valley.
+	private readonly passes = new Shelf<readonly Leg[]>((i, j) => {
+		const site = this.districts.of(i, j)
+		if (Predicate.isUndefined(site)) return []
+		return Array.flatMap(
+			[this.districts.of(Number.increment(i), j), this.districts.of(i, Number.increment(j))],
+			other => (Predicate.isUndefined(other) ? [] : linkPass(this, site, other))
+		)
+	})
+	readonly roads = new Shelf<readonly Leg[]>((i, j) => {
+		const x = i * FIELD + 20
+		const z = j * FIELD + 20
+		return pipe(
+			squares({x, z}, DISTRICT, DISTRICT),
+			Array.flatMap(at => this.passes.of(at[0], at[1])),
+			Array.filter(leg => Math.abs(leg.x + leg.dx * 0.5 - x) < 36 && Math.abs(leg.z + leg.dz * 0.5 - z) < 36)
+		)
+	})
 	raw(i: number, j: number) {
 		return this.biome.land.sample(i, j, this.seed, {falls: this.gorge(i * PITCH, j * PITCH), shore: this.shore})
 	}
 
 	// A staggered watch line: diagonally adjacent fields are 56.6 m
 	// apart. Pick a dry shelf before grading it; never dam a channel.
-	private readonly stations: {readonly at: Option.Option<Spot>; readonly i: number; readonly j: number}[] = []
-	// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- Break the mutual inference cycle with station (TS7023).
-	private gap(i: number, j: number): boolean {
+	readonly stations = new Shelf<Option.Option<Spot>>((i, j) => this.lookout(i, j))
+	private isCourt(i: number, j: number) {
+		return this.districts.of(Math.floor(i / 4), Math.floor(j / 4))?.key === fieldKey(i, j)
+	}
+	private gap(i: number, j: number) {
 		// Only the intervening fields consult neighbours, so the survey
 		// terminates even across cache eviction and negative coordinates.
 		if ((i + j) % 2 === 0) return true
@@ -291,49 +286,36 @@ export class Watershed {
 			Array.countBy(AXES, shift => {
 				const a = i + shift[0]
 				const b = j + shift[1]
-				return (
-					this.district(Math.floor(a / 4), Math.floor(b / 4))?.key !== fieldKey(a, b) &&
-					Predicate.isUndefined(this.station(a, b))
-				)
+				return !this.isCourt(a, b) && Option.isNone(this.stations.of(a, b))
 			}) >= 2
 		)
 	}
-	station(i: number, j: number) {
-		const key = ((i * 43 + j) % 2048) + 2048
-		const known = this.stations[key]
-		if (known?.i === i && known.j === j) return Option.getOrUndefined(known.at)
+	private lookout(i: number, j: number) {
 		const x = i * FIELD + 20
 		const z = j * FIELD + 20
-		const site = this.district(Math.floor(i / 4), Math.floor(j / 4))
-		const at =
-			site?.key === fieldKey(i, j) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)
-				? Option.none<Spot>()
-				: Array.findFirst(Array.range(0, 20), k => {
-						const radius = k < 5 ? 4 : 10
-						const u = x + radius * Number.decrement(2 * scatter(i, j, this.seed + 1200 + k))
-						const v = z + radius * Number.decrement(2 * scatter(i, j, this.seed + 1300 + k))
-						const fall = this.gorgeAt(u, v)
-						if (Predicate.isNotUndefined(fall) && exactHypot(u - fall.x, v - fall.z) < 19) return Option.none()
-						const a = Math.floor(u / PITCH)
-						const b = Math.floor(v / PITCH)
-						const p = this.raw(a, b)
-						if (p.bed < p.water + 0.55) return Option.none()
-						return Array.every([-5, 5], dx =>
-							Array.every([-5, 5], dz => {
-								const q = this.raw(a + dx, b + dz)
-								return Math.abs(p.bed - q.bed) < (k < 13 ? 3 : 8) && q.bed > q.water + 0.18 && p.bed > q.water + 0.42
-							})
-						)
-							? Option.some({x: u, y: p.bed, z: v})
-							: Option.none()
-					})
-		this.stations[key] = {at, i, j}
-		return Option.getOrUndefined(at)
+		if (this.isCourt(i, j) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)) return Option.none()
+		return Array.findFirst(Array.range(0, 20), k => {
+			const radius = k < 5 ? 4 : 10
+			const u = x + radius * Number.decrement(2 * scatter(i, j, this.seed + 1200 + k))
+			const v = z + radius * Number.decrement(2 * scatter(i, j, this.seed + 1300 + k))
+			const fall = this.gorgeAt(u, v)
+			if (Predicate.isNotUndefined(fall) && exactHypot(u - fall.x, v - fall.z) < 19) return Option.none()
+			const a = Math.floor(u / PITCH)
+			const b = Math.floor(v / PITCH)
+			const p = this.raw(a, b)
+			if (p.bed < p.water + 0.55) return Option.none()
+			return Array.every(SHOULDERS, by => {
+				const q = this.raw(a + by[0], b + by[1])
+				return Math.abs(p.bed - q.bed) < (k < 13 ? 3 : 8) && q.bed > q.water + 0.18 && p.bed > q.water + 0.42
+			})
+				? Option.some({x: u, y: p.bed, z: v})
+				: Option.none()
+		})
 	}
 
 	readonly seed: number
 	private readonly shore: Shore
-	private readonly reaches: {readonly i: number; readonly j: number; readonly site: Option.Option<Falls>}[] = []
+	private readonly reaches = new Shelf<Option.Option<Falls>>((i, j) => this.biome.land.falls(i, j, this.seed))
 	private readonly samples = Array.allocate<Knot>(131_072)
 	private readonly asked = {
 		beside: NOWHERE,
@@ -355,16 +337,10 @@ export class Watershed {
 		return Option.getOrUndefined(this.gorge(x, z))
 	}
 	private gorge(x: number, z: number) {
-		const a = Math.floor(x / SURVEY)
-		const b = Math.floor(z / SURVEY)
-		const slot = ((Math.imul(a, 37) + b) % 1024) + 1024
-		const saved = this.reaches[slot]
-		const reach = saved?.i === a && saved.j === b ? saved : {i: a, j: b, site: this.biome.land.falls(a, b, this.seed)}
-		this.reaches[slot] = reach
-		return reach.site
+		return this.reaches.of(Math.floor(x / SURVEY), Math.floor(z / SURVEY))
 	}
 	private gradeStation(x: number, z: number, node: Knot) {
-		const station = this.station(Math.floor(x / FIELD), Math.floor(z / FIELD))
+		const station = Option.getOrUndefined(this.stations.of(Math.floor(x / FIELD), Math.floor(z / FIELD)))
 		if (Predicate.isNotUndefined(station)) {
 			const r = exactHypot(x - station.x, z - station.z)
 			if (r < 9) {
@@ -393,13 +369,13 @@ export class Watershed {
 		// Lagoon shore alone. Shallow stone fords, never elevated decks.
 		if (larger(Math.abs(x), Math.abs(z)) > 32 && fresh.fall === 0) {
 			fresh.bed = this.gradeStation(x, z, fresh)
-			const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
+			const road = roadProfile(this.roads.of(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
 			if (road.d < 25) {
 				const height = larger(fresh.water - 0.06, road.y)
 				fresh.bed = lerp(height, fresh.bed, smooth(Math.sqrt(road.d), 1.85, 5))
 			}
 		}
-		const site = this.district(Math.floor(x / DISTRICT), Math.floor(z / DISTRICT))
+		const site = this.districts.of(Math.floor(x / DISTRICT), Math.floor(z / DISTRICT))
 		if (Predicate.isNotUndefined(site)) {
 			const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
 			if (radius < 20) fresh.bed = lerp(site.y, fresh.bed, smooth(radius, 14, 20))

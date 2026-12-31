@@ -7,10 +7,11 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
 import {forRange, larger, smaller} from './math.ts'
+import type {Two} from './math.ts'
 import {Cut, Solid, Way} from './solid.ts'
-import {structureOf} from './structures.ts'
+import {feature, structureOf} from './structures.ts'
 import type {Feature} from './structures.ts'
-import {Vec} from './vector.ts'
+import {UP, Vec} from './vector.ts'
 import type {Watershed} from './watershed.ts'
 import {distanceToRoad, FIELD, PITCH, scatter} from './watershed.ts'
 import type {Free, Plot} from './wilds.ts'
@@ -18,14 +19,11 @@ import type {Free, Plot} from './wilds.ts'
 const Bed = Schema.Literals(Struct.keys(beds))
 // tan(32°)
 const GRADE = 0.6248693519093275
-const NORMAL = new Vec(0, 1, 0)
-
-type Two = readonly [number, number]
 
 function stone(name: typeof Bed.Type, centre: Vec, half: Vec, front: Vec) {
 	const right = new Vec(front.z, 0, -front.x)
 	return new Solid({
-		axes: [right, NORMAL, front],
+		axes: [right, UP, front],
 		centre,
 		half,
 		name,
@@ -120,7 +118,7 @@ export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 			}
 			const solid = extent > 0 ? stone(name, centre, half, front) : rock
 			if (!isFree(u, v, solid.far) || !fits(land, plot, solid)) return false
-			pieces[pieces.length] = {ring: Option.none(), seed, solid}
+			pieces[pieces.length] = feature(solid, seed)
 			return true
 		}
 		// A full block may straddle a ford or road even though its pivot

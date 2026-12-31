@@ -7,6 +7,7 @@ import {forRange, larger} from './math.ts'
 import type {Flat} from './math.ts'
 import {LOW_BEND, shoulderOf} from './passage.ts'
 import {makeBox} from './solid.ts'
+import {feature} from './structures.ts'
 import type {Feature} from './structures.ts'
 import {Vec} from './vector.ts'
 import type {Watershed} from './watershed.ts'
@@ -52,20 +53,17 @@ function gate(land: Watershed, line: Line, from: Vec, to: Vec) {
 		const high = deckLevel(land, point, line.angle, {half, width})
 		const arc = 4 * t * (1 - t)
 		const top = larger(high, point.y + 0.08 + arc * 0.94)
-		return {
-			ring: Option.none(),
-			seed: line.seed,
-			solid: makeBox({
-				a: line.angle,
-				hx: half,
-				hz: width,
-				name: 'causeway',
-				x: point.x,
-				y0: top - 0.38 - 1.6 * (1 - arc) ** 2,
-				y1: top,
-				z: point.z
-			})
-		}
+		const stone = makeBox({
+			a: line.angle,
+			hx: half,
+			hz: width,
+			name: 'causeway',
+			x: point.x,
+			y0: top - 0.38 - 1.6 * (1 - arc) ** 2,
+			y1: top,
+			z: point.z
+		})
+		return feature(stone, line.seed)
 	})
 	if (
 		!Array.every(
@@ -81,20 +79,17 @@ function gate(land: Watershed, line: Line, from: Vec, to: Vec) {
 		Array.map([-1, 1], sign => {
 			const x = foot.x - 1.69 * sign * line.sin
 			const z = foot.z + 1.69 * sign * line.cos
-			return {
-				ring: Option.none(),
-				seed: line.seed,
-				solid: makeBox({
-					a: line.angle,
-					hx: 0.4,
-					hz: 0.4,
-					name: 'column',
-					x,
-					y0: Number.decrement(land.read(x, z, 'bed')),
-					y1: foot.y + 3.6 + sign * line.seed,
-					z
-				})
-			}
+			const column = makeBox({
+				a: line.angle,
+				hx: 0.4,
+				hz: 0.4,
+				name: 'column',
+				x,
+				y0: Number.decrement(land.read(x, z, 'bed')),
+				y1: foot.y + 3.6 + sign * line.seed,
+				z
+			})
+			return feature(column, line.seed)
 		})
 	)
 	return [...blocks, ...columns]
@@ -145,7 +140,7 @@ function anchor(land: Watershed, line: Line, way: {readonly from: Vec; readonly 
 	const out = new Vec(way.sign * line.cos, 0, way.sign * line.sin)
 	const at = gripOn(solid, out)
 	if (!land.clears(shoulderOf(way.from, new Vec()), at, 0)) return Option.none()
-	return Option.some({ring: {at, out, to: way.to}, solid})
+	return Option.some(feature(solid, line.seed, Option.some({at, out, to: way.to})))
 }
 
 function over(land: Watershed, line: Line, options: {readonly gated: boolean}) {
@@ -162,9 +157,7 @@ function over(land: Watershed, line: Line, options: {readonly gated: boolean}) {
 		anchor(land, line, {from: right, sign: 1, to: left}),
 		anchor(land, line, {from: left, sign: -1, to: right})
 	])
-	return pair.length === 2
-		? Array.map(pair, one => ({ring: Option.some(one.ring), seed: line.seed, solid: one.solid}) satisfies Feature)
-		: []
+	return pair.length === 2 ? pair : []
 }
 
 // The first of six directions, from `angle` on, in which one can cross the water there.

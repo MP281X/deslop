@@ -64,7 +64,7 @@ it('seats each course on a dry court, with a matching drawing and an open arch',
 it('wakes a sentry before aggro range and walks a beat while watching the approach', () => {
 	const country = new Country(Function.constant(1))
 	const game = new Game(country.land(createTestLand()))
-	const site = country.map.district(0, 0)
+	const site = country.map.districts.of(0, 0)
 	assert.isDefined(site)
 	assert.isTrue(game.join(0, Option.some({...site.at, z: site.z - 13})))
 	game.encounter()
@@ -82,7 +82,7 @@ it('wakes a sentry before aggro range and walks a beat while watching the approa
 
 it('throws from the entrance to either hoop, lands beside the altar and seals the shrine', () => {
 	const country = new Country(Function.constant(1))
-	const shrine = country.map.district(-1, -7)
+	const shrine = country.map.districts.of(-1, -7)
 	assert.isDefined(shrine)
 	assert.strictEqual(shrine.kind, 'shrine')
 	const field = country.field(Math.floor(shrine.x / FIELD), Math.floor(shrine.z / FIELD))
@@ -126,7 +126,7 @@ it('keeps passes below the sliding grade and fords shallow through the watershed
 			Array.cartesianWith(Array.range(-16, 15), (i, j) => ({i, j})),
 			Array.flatMap(cell =>
 				Array.filter(
-					country.map.roads.field(cell.i, cell.j),
+					country.map.roads.of(cell.i, cell.j),
 					leg => Math.floor(leg.x / FIELD) === cell.i && Math.floor(leg.z / FIELD) === cell.j
 				)
 			)

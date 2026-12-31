@@ -10,9 +10,7 @@ const GUARD = {
 	chest: [-26, 14, -2],
 	grip: [-0.07, -0.4, 0.33],
 	hips: [-30, 8, 0],
-	look: [0, 0],
-	place: [0, -0.1, 0.02],
-	t: 0
+	place: [0, -0.1, 0.02]
 } as const
 // The blade lies back over the right shoulder, the elbows hang and the face is free.
 const SHOULDER = {
@@ -20,9 +18,7 @@ const SHOULDER = {
 	chest: [-8, 5, 0],
 	grip: [-0.31, -0.44, 0.05],
 	hips: [-14, 3, 0],
-	look: [0, 0],
-	place: [0, -0.03, 0.02],
-	t: 0
+	place: [0, -0.03, 0.02]
 } as const
 const FOE_GUARD = {
 	blade: [22, 50, 0],
@@ -30,20 +26,11 @@ const FOE_GUARD = {
 	grip: [-0.06, -0.36, 0.4],
 	hips: [-20, 6, 0],
 	look: [0, 0],
-	place: [0, -0.06, 0.02],
-	t: 0
+	place: [0, -0.06, 0.02]
 } as const
 const DIP = {blade: [-16, -34, 8], chest: [-8, 30, -2], grip: [-0.2, -0.5, 0.4]} as const
 const CROUCHES = [
-	{
-		blade: [-158, 4, 40],
-		chest: [-16, 50, -2],
-		grip: [-0.24, -0.36, 0.16],
-		hips: [0, 34, 0],
-		look: [0, 0],
-		place: [0, -0.5, 0.02],
-		t: 0
-	},
+	{blade: [-158, 4, 40], chest: [-16, 50, -2], grip: [-0.24, -0.36, 0.16], hips: [0, 34, 0], place: [0, -0.5, 0.02]},
 	{
 		blade: [-164, 10, 40],
 		chest: [-16, 54, -2],
