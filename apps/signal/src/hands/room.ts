@@ -16,9 +16,9 @@ const WAY = new Way()
 const CUT = new Cut()
 
 export function large(wall: Solid) {
+	// A rock may stand as a post, and be metres thick.
+	if (wall.radius > 0) return wall.radius > (structureOf(wall).hides ? 0.3 : 0.8)
 	if (!structureOf(wall).hides) return false
-	if (wall.radius > 0) return wall.radius > 0.3
-
 	return (
 		(wall.half.x > 0.3 && wall.half.y > 0.3) ||
 		(wall.half.y > 0.3 && wall.half.z > 0.3) ||
@@ -212,7 +212,13 @@ export class Room {
 	}
 
 	private tops(wall: Solid, eye: Vec) {
-		return wall.y1 < this.high && large(wall) && wall.beside(eye.x, eye.z, 0) && wall.covers(eye.x, eye.z)
+		// A roof it was above, before he went under it, is none of these.
+		return (
+			wall.y1 < smaller(this.high, eye.y + feel.camera.lens.high) &&
+			large(wall) &&
+			wall.beside(eye.x, eye.z, 0) &&
+			wall.covers(eye.x, eye.z)
+		)
 	}
 
 	// How much of the arm fits, from 0 to 1, here and where he will be in a moment: over a lip the ground would cut it off
@@ -242,17 +248,16 @@ export class Room {
 		)
 	}
 
-	// A crown over him is no roof.
-	roofed(head: Vec, high: number) {
-		return Array.some(
-			this.close,
-			wall =>
-				large(wall) &&
-				structureOf(wall).sort !== 'tree' &&
-				wall.y0 > head.y &&
-				wall.y0 < head.y + high &&
-				wall.beside(head.x, head.z, 0) &&
-				wall.covers(head.x, head.z)
+	// Metres of air over his head, at most so many. A crown over him is no roof.
+	headroom(head: Vec, most: number) {
+		return Array.reduce(this.close, most, (free, wall) =>
+			large(wall) &&
+			structureOf(wall).sort !== 'tree' &&
+			wall.y0 > head.y &&
+			wall.beside(head.x, head.z, 0) &&
+			wall.covers(head.x, head.z)
+				? smaller(free, wall.y0 - head.y)
+				: free
 		)
 	}
 
@@ -265,8 +270,12 @@ export class Room {
 			this.at.y + delta.y,
 			this.at.z + delta.z * cos - delta.x * sin
 		)
+		// What stops the arm he has is not to be forgotten for this.
+		const stop = this.stop
 		this.dips(this.at, end)
-		return Array.reduce(this.close, this.stop, (free, wall) =>
+		const earth = this.stop
+		this.stop = stop
+		return Array.reduce(this.close, earth, (free, wall) =>
 			large(wall) && CUT.through(wall, this.at, end) ? smaller(free, CUT.from) : free
 		)
 	}

@@ -48,6 +48,8 @@ export class Camera {
 	// 0 to 1: he is locked on, and there is no room round him.
 	private shoulder = 0
 	private tight = 0
+	// Metres of air over his head.
+	private headroom = feel.camera.roof.room
 	// How far round him there is room for the arm in a fight, in radians, and since when it is too short where it is.
 	private round = 0
 	private cramped = 0
@@ -176,9 +178,11 @@ export class Camera {
 
 	// Between walls and under roofs the eye may come right behind him.
 	private squeeze(hero: Framed, dt: number, state: {readonly reset: boolean}) {
-		const roofed = this.room.roofed(hero.rig.head.at, feel.camera.roof.room)
+		this.headroom = this.room.headroom(hero.rig.head.at, feel.camera.roof.room)
+		const roofed = this.headroom < feel.camera.roof.room
 		const walled = this.whole * this.room.stop < feel.camera.arm.shortest
-		const by = roofed || walled ? feel.camera.roof.in : -feel.camera.roof.out
+		const goes = walled ? feel.camera.roof.wall : feel.camera.roof.in
+		const by = roofed || walled ? goes : -feel.camera.roof.out
 		this.tight = clamp(this.tight + by * (state.reset ? 1 : dt))
 	}
 
@@ -200,7 +204,7 @@ export class Camera {
 				this.swing.dip -
 				wading * 0.29 +
 				this.swing.lift +
-				this.close * feel.camera.arm.over,
+				this.close * smaller(feel.camera.arm.over, this.headroom),
 			hero.place.z + this.swing.ahead.z
 		)
 		this.length = feel.camera.arm.length - close * feel.camera.opening.closer * (1 - wading)
@@ -318,8 +322,11 @@ export class Camera {
 			this.arm -= smaller(limit, larger(brake, contact))
 		} else {
 			this.clear += dt
-			if (this.clear > feel.camera.clear.wait) {
-				this.arm += smaller(limit, (reach - this.arm) * share(dt, feel.camera.clear.out))
+			// It has gone round him for more room, and takes it.
+			const aside = Math.abs(this.track.aside) > 0.1
+			if (aside || this.clear > feel.camera.clear.wait) {
+				const out = aside ? feel.lock.round.out : feel.camera.clear.out
+				this.arm += smaller(limit, (reach - this.arm) * share(dt, out))
 			}
 		}
 	}

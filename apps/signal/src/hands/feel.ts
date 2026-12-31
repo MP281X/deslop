@@ -38,8 +38,9 @@ export const feel = {
 		pull: {flies: 0.55, rate: 5, runs: 0.35},
 		// How fast all of that wears off once he is locked on.
 		rests: 7,
-		// Metres from his head to a roof that is near, and how fast the eye gets used to a tight place and to the open.
-		roof: {in: 3, out: 1.2, room: 2.8},
+		// Metres from his head to a roof that is near, and how fast the eye gets used to a tight place, to a wall it would be
+		// in, and to the open.
+		roof: {in: 3, out: 1.2, room: 2.8, wall: 12},
 		// Degrees it looks along a slope, and down in a fall between two speeds.
 		slope: {down: 6.5, falls: {from: 9, most: 18, to: 16}, rate: 3.5, up: 5.5},
 		// Speeds between which he counts as running.
@@ -100,7 +101,7 @@ export const feel = {
 		rate: 13,
 		// With less than the least metres behind him for a moment the view goes round him by the first of these degrees that
 		// leaves as much, and back once there are more.
-		round: {after: 0.15, back: 3.6, least: 2.6, rate: 5, turns: [0, -30, 30, -58, 58]},
+		round: {after: 0.05, back: 4.6, least: 3.4, out: 8, rate: 9, turns: [0, -30, 30, -58, 58, -82, 82]},
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
 		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall. With a wall
 		// right behind him it goes so many times further round him.
