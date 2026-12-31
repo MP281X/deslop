@@ -66,10 +66,11 @@ export function keepReading(
 		return place.at.getBoundingClientRect().top - (viewport === document ? 0 : node.getBoundingClientRect().top)
 	}
 	function remember() {
-		if (node.clientWidth !== place.width) return
+		if (node.clientWidth !== place.width) return false
 		place.left = -1
 		place.at = node.scrollTop > 0 ? locate() : node
 		place.under = offset()
+		return true
 	}
 	function scrolled() {
 		if (Math.abs(node.scrollTop - place.left) >= 1) remember()
