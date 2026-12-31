@@ -1,6 +1,6 @@
 // One living body: it wants, it has speed and balance, its feet hold the ground, the weapon weighs. Nothing here is a
 // timeline of the whole; moves only pull at it.
-import {Array, Number, Option, Predicate, Record, Schema, String, Struct} from 'effect'
+import {Array, Number, Option, Predicate, Record, String} from 'effect'
 
 import {Act} from './act.ts'
 import {Bearing} from './bearing.ts'
@@ -10,23 +10,18 @@ import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {Feet} from './feet.ts'
 import {Ground} from './ground.ts'
 import type {Hook} from './hook.ts'
+import {wordOf} from './kinds.ts'
+import type {Kind} from './kinds.ts'
 import type {Land, Ride, SurfaceKind} from './land.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
-import type {Keys, Motion, Pose} from './motion.ts'
-import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
-import {DOORMAN_CARRY, DOORMAN_MOTIONS, DOORMAN_SPENT} from './motions-doorman.ts'
-import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
-import {TORN_CARRY, TORN_MOTIONS, TORN_SPENT} from './motions-torn.ts'
-import {FOE_CARRY, FOE_MOTIONS, HERO_CARRY, HERO_MOTIONS, SPENT} from './motions.ts'
-import {CAGED, DOORMAN, FOE, HALF, HERO, Rig, TORN} from './skeleton.ts'
-import type {Build} from './skeleton.ts'
+import type {Motion} from './motion.ts'
+import {Rig} from './skeleton.ts'
 import {Slab} from './slab.ts'
 import type {Tape} from './tape.ts'
 import {Tear} from './tear.ts'
 import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
-const WALKER = {glides: false, runs: false, stout: false}
 // Metres a second up, metres a second squared down: a metre high, 0.63 s long.
 export const RISE = 6.3
 // Metres a second that make a hard landing.
@@ -37,108 +32,6 @@ const PIVOT = 5
 export const MAX_JUMP_REDIRECT = (25 * Math.PI) / 180
 const NOTHING = new Act('')
 
-export type BodyTraits = {
-	readonly build: Build
-	readonly carry: Keys
-	// It takes no steps.
-	readonly glides: boolean
-	// Its life and its hidden balance against the first enemy's.
-	readonly holds: number
-	readonly lives: number
-	readonly motions: Readonly<Record<string, Motion>>
-	// It runs by nature: it slides rather than turns round, and trails its weapon early.
-	readonly runs: boolean
-	// Hardly any balance left.
-	readonly spent: Pose
-	// It bears a blow sooner than others.
-	readonly stout: boolean
-	// Kilograms: on the hook an enemy lighter than he is comes to him, and to any other he goes himself.
-	readonly weight: number
-}
-
-function enemy<Name extends string>(name: Name, traits: BodyTraits) {
-	return {...traits, foe: true, name}
-}
-
-// Every kind of enemy, by the number it goes by between server and phone.
-export const ENEMY_KINDS = [
-	enemy('first', {
-		...WALKER,
-		build: FOE,
-		carry: FOE_CARRY,
-		holds: 1,
-		lives: 1,
-		motions: FOE_MOTIONS,
-		spent: SPENT,
-		weight: 400
-	}),
-	enemy('caged', {
-		...WALKER,
-		build: CAGED,
-		carry: CAGED_CARRY,
-		holds: 1.3,
-		lives: 1.3,
-		motions: CAGED_MOTIONS,
-		runs: true,
-		spent: CAGED_SPENT,
-		weight: 60
-	}),
-	enemy('half', {
-		...WALKER,
-		build: HALF,
-		carry: HALF_CARRY,
-		holds: 1.3,
-		lives: 1.4,
-		motions: HALF_MOTIONS,
-		spent: HALF_SPENT,
-		stout: true,
-		weight: 300
-	}),
-	enemy('torn', {
-		...WALKER,
-		build: TORN,
-		carry: TORN_CARRY,
-		glides: true,
-		holds: 1.1,
-		lives: 1.4,
-		motions: TORN_MOTIONS,
-		spent: TORN_SPENT,
-		weight: 25
-	}),
-	enemy('doorman', {
-		...WALKER,
-		build: DOORMAN,
-		carry: DOORMAN_CARRY,
-		holds: 1.625,
-		lives: 3.97,
-		motions: DOORMAN_MOTIONS,
-		spent: DOORMAN_SPENT,
-		weight: 900
-	})
-] as const
-
-export const EnemyName = Schema.Literals(Array.map(ENEMY_KINDS, Struct.get('name')))
-export type KindName = typeof KindName.Type
-export const KindName = Schema.Literals(['hero', ...EnemyName.literals])
-export type Kind = BodyTraits & {readonly foe: boolean; readonly name: KindName}
-
-export const HERO_KIND: Kind = {
-	...WALKER,
-	build: HERO,
-	carry: HERO_CARRY,
-	foe: false,
-	holds: 1,
-	lives: 1,
-	motions: HERO_MOTIONS,
-	name: 'hero',
-	spent: SPENT,
-	weight: 90
-}
-
-export function enemyAt(index: number) {
-	return ENEMY_KINDS[index] ?? ENEMY_KINDS[0]
-}
-
 // Once round itself: up to its speed, and out of it.
 function roundSpeed(act: Act) {
 	const u = (act.t - act.def.spin.from) / (act.def.spin.to - act.def.spin.from)
@@ -146,19 +39,6 @@ function roundSpeed(act: Act) {
 	return (
 		(act.def.spin.by / (act.def.spin.to - act.def.spin.from) / 0.7) * (u > 0.7 ? ease((1 - u) / 0.3) : soft) * act.rate
 	)
-}
-
-// The names a move goes by, kept as their place here. Some stand for several moves.
-const WORDS = Array.dedupe([
-	'',
-	'jump',
-	'stagger',
-	...Record.keys(HERO_MOTIONS),
-	...Array.flatMap(ENEMY_KINDS, kind => Record.keys(kind.motions))
-])
-
-export function wordOf(tape: Tape, word: string) {
-	return WORDS[tape.num(Array.takeWhile(WORDS, known => known !== word).length)] ?? ''
 }
 
 // Carried along with what he stands on.
@@ -279,6 +159,8 @@ export abstract class Body {
 	swayX = 0
 	swayZ = 0
 	readonly tear = new Tear()
+	// The name of a move of anybody's, kept by its number.
+	readonly word = wordOf
 	time: number
 	// One-shot airborne ledge toe-catch guard (reset on touchdown).
 	toeCaught = false

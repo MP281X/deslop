@@ -7,7 +7,6 @@ import type {Fighter} from './fighter.ts'
 import {clamp, smaller, wrap} from './math.ts'
 import {DT, Mind} from './mind.ts'
 import type {Dice, Table} from './mind.ts'
-import type {Slab} from './slab.ts'
 import type {Tape} from './tape.ts'
 
 const PACE = 2.4
@@ -22,14 +21,12 @@ const FACES = 0.32
 
 export class GateMind extends Mind {
 	protected readonly pairs = false
-	private readonly door: Slab
 	// The blow of the phrase that comes next.
 	private beat = 0
 	private second = false
 
-	constructor(me: Fighter, door: Slab, table: Table, dice: Dice) {
+	constructor(me: Fighter, table: Table, dice: Dice) {
 		super(me, table, dice, PACE)
-		this.door = door
 		this.wait = 0.82
 	}
 
@@ -81,7 +78,7 @@ export class GateMind extends Mind {
 		const stands = exactHypot(this.me.velocity.x, this.me.velocity.z) < 0.8
 		const across = range > far && range <= 5.8 && this.t > this.wait + 0.6 && stands
 		if (this.t <= this.wait || (range > far && !across) || !this.isFree()) return false
-		const free = Array.findFirst([across ? 'slide' : this.next, 'jab', 'shove'], name => this.door.hasRoomFor(name))
+		const free = Array.findFirst([across ? 'slide' : this.next, 'jab', 'shove'], name => this.me.blade.hasRoomFor(name))
 		if (Option.isNone(free) && this.t < this.wait + 0.86) this.goes(to, {aside: this.side, on: -1.6})
 		else this.attack(Option.getOrElse(free, Function.constant('shove')))
 		return true

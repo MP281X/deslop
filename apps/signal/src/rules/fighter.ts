@@ -2,11 +2,12 @@
 import {Array, Equal, Number, Option, String} from 'effect'
 
 import {Body} from './body.ts'
-import type {Kind, Start} from './body.ts'
+import type {Start} from './body.ts'
 import {Drawn} from './drawn.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {Hook} from './hook.ts'
+import type {Kind} from './kinds.ts'
 import type {Land} from './land.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
@@ -180,7 +181,7 @@ export class Fighter extends Body {
 		this.hook = new Hook(this, ring.land, ring.other)
 		this.weight = this.kind.weight
 		this.locked = this.kind.foe
-		if (this.kind.foe) this.share(1)
+		this.share(1)
 		this.hp = this.full
 	}
 
@@ -401,11 +402,11 @@ export class Fighter extends Body {
 
 	// So many fight it: neither eight nor one find it the wrong size. What share of life and balance it had, it keeps.
 	share(friends: number) {
-		if (friends === this.friends) return
+		if (!this.kind.foe || friends === this.friends) return
 		this.friends = friends
 		const size = 0.75 + 0.25 * friends
-		const full = LIFE * size * this.kind.lives
-		const balance = BALANCE * size * this.kind.holds
+		const full = LIFE * size * this.kind.life
+		const balance = BALANCE * size * this.kind.balance
 		this.hp *= full / this.full
 		this.full = full
 		if (this.posture > 0) this.posture *= balance / this.balance

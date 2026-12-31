@@ -1,11 +1,12 @@
 // The blade paints only where its tip has actually passed.
-import {Array, Number, String} from 'effect'
+import {Array, Number, Option, String} from 'effect'
 
 import {Cut} from './cut.ts'
 import {DYE, MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {bone} from './trail.ts'
 
+import {ROSTER} from '#figure/roster.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {larger, smaller} from '#rules/math.ts'
@@ -13,8 +14,6 @@ import {Vec} from '#rules/vector.ts'
 
 const HOLD = 40
 const FADE = [0, 0.22, 0.57, 0.85]
-// Of those whose handle takes up a part of it.
-const SPANS: Readonly<Record<string, Span>> = {first: {from: 0.55, to: 1.5}, hero: {from: 0.25, to: 1.42}}
 
 class Edge {
 	at = 0
@@ -50,7 +49,7 @@ export class Sweep {
 	constructor(pen: Pen, owner: Fighter) {
 		this.pen = pen
 		this.foe = owner.kind.foe
-		this.span = SPANS[owner.kind.name] ?? owner.rig.build.weapon
+		this.span = Option.getOrElse(ROSTER[owner.kind.name].edge, () => owner.rig.build.weapon)
 	}
 
 	private edge(index: number) {

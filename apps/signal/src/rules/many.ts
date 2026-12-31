@@ -1,19 +1,15 @@
 // The whole fight: every friend, every enemy, and one step of all of them.
-import {Array, Filter, Function, Number, Option, Predicate, Record, String, Struct, pipe} from 'effect'
+import {Array, Filter, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {ActorView} from './actor.ts'
 import type {Blade} from './blade.ts'
 import {Blow} from './blow.ts'
-import {ENEMY_KINDS, HERO_KIND, enemyAt} from './body.ts'
-import type {Kind} from './body.ts'
-import {CagedMind} from './caged-mind.ts'
 import {Chronicle} from './events.ts'
 import {exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
-import {FoeMind} from './foe-mind.ts'
-import {GateMind} from './gate-mind.ts'
 import {Gate} from './gate.ts'
-import {HalfMind} from './half-mind.ts'
+import {ENEMY_KINDS, HERO_KIND, enemyAt, moveOf} from './kinds.ts'
+import type {Kind} from './kinds.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, isFiniteNumber, larger, u32} from './math.ts'
 import {Dice} from './mind.ts'
@@ -23,7 +19,6 @@ import {Pilot} from './pilot.ts'
 import {Slab} from './slab.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
-import {TornMind} from './torn-mind.ts'
 import {ACTORS, ENEMIES, FRIENDS, HZ} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
@@ -37,37 +32,8 @@ const TARGETS = 1 + ACTORS * 3 + ENEMIES
 const SEATS = TARGETS + ACTORS
 const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
-// Metres beyond its ground to which an enemy follows.
-export const LEASH = 12
-export const NAMES = Array.dedupe([
-	'',
-	...Record.keys(HERO_KIND.motions),
-	...Array.flatMap(ENEMY_KINDS, kind => Record.keys(kind.motions)),
-	'stagger',
-	'body'
-])
-
-// The colour each blow of an enemy is announced in, by its number. Whatever else he does has none.
-export const SIGNS = Array.map(NAMES, name =>
-	pipe(
-		ENEMY_KINDS,
-		Array.findFirst(kind => String.isNonEmpty(kind.motions[name]?.warn ?? '')),
-		Option.flatMapNullishOr(kind => kind.motions[name]),
-		Option.match({onNone: Function.constant(''), onSome: Struct.get('warn')})
-	)
-)
-
-// Moves go by their number between server and phone.
 // What an enemy is, by its place among the kinds, and which of the land's grounds it keeps.
 export type Post = {readonly ground: number; readonly kind: number}
-
-export function moveOf(name: string) {
-	return pipe(
-		NAMES,
-		Array.findFirstIndex(known => known === name),
-		Option.getOrElse(Function.constant(0))
-	)
-}
 
 function kindOf(slot: number, kind: number) {
 	return slot < FRIENDS ? HERO_KIND : enemyAt(kind)
@@ -115,7 +81,6 @@ function holds(me: Fighter) {
 }
 
 export class Many {
-	readonly names = NAMES
 	notice = 0
 	readonly on = new Uint8Array(ACTORS)
 	// How many have been in each place, so that another one there is news.
@@ -219,7 +184,8 @@ export class Many {
 		}
 		return (
 			Predicate.isUndefined(ground) ||
-			exactHypot(friend.place.x - ground.at.x, friend.place.z - ground.at.z) < ground.radius + LEASH
+			exactHypot(friend.place.x - ground.at.x, friend.place.z - ground.at.z) <
+				ground.radius + enemyAt(u32(this.kinds, foe)).leash
 		)
 	}
 
@@ -244,14 +210,6 @@ export class Many {
 		)
 	}
 
-	private mindOf(fighter: Fighter, dice: Dice) {
-		if (fighter.kind.name === 'caged') return new CagedMind(fighter, this, dice)
-		if (fighter.kind.name === 'half') return new HalfMind(fighter, this, dice)
-		if (fighter.blade instanceof Slab) return new GateMind(fighter, fighter.blade, this, dice)
-		if (fighter.kind.name === 'torn') return new TornMind(fighter, this, dice)
-		return new FoeMind(fighter, this, dice)
-	}
-
 	private swingOf(fighter: Fighter) {
 		const weapon: Blade = fighter.blade
 		return weapon instanceof Slab
@@ -265,7 +223,9 @@ export class Many {
 		fighter.sight = this.nobody.rig.head.at
 		return new Seat({
 			fighter,
-			mind: kind.foe ? Option.some(this.mindOf(fighter, this.dice[slot - FRIENDS] ?? new Dice(slot))) : Option.none(),
+			mind: kind.foe
+				? Option.some(kind.mind(fighter, this, this.dice[slot - FRIENDS] ?? new Dice(slot)))
+				: Option.none(),
 			pilot: kind.foe ? Option.none() : Option.some(new Pilot(fighter, () => this.foes)),
 			swing: this.swingOf(fighter)
 		})

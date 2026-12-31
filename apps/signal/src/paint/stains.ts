@@ -9,12 +9,13 @@ import {weightOf} from './impact.ts'
 import {Run} from './run.ts'
 import {Scratch} from './scratch.ts'
 
+import {ROSTER} from '#figure/roster.ts'
 import {shiftOf} from '#hands/subject.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {Terrain} from '#render/faces.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {NAMES} from '#rules/many.ts'
+import {NAMES} from '#rules/kinds.ts'
 import {smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'
@@ -186,8 +187,9 @@ export class Stains {
 	step(frame: Picture) {
 		for (const one of frame.standing) {
 			if (one.body.kind.foe) this.pool(one)
-			if (one.body.kind.name === 'caged') {
-				const run = this.runs.get(one.body) ?? new Run()
+			const lane = Option.getOrUndefined(ROSTER[one.body.kind.name].lane)
+			if (Predicate.isNotUndefined(lane)) {
+				const run = this.runs.get(one.body) ?? new Run(lane)
 				this.runs.set(one.body, run)
 				run.step(one, this.ground, frame.seconds, {calm: frame.calm})
 			}

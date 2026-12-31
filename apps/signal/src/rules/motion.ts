@@ -384,7 +384,7 @@ const STILL: Traits = {
 }
 
 // Fits a pose to a body that has learnt another's move, without duplicating its curves.
-type Fit = (out: Pose, move: Motion, time: number) => void
+export type Fit = (out: Pose, move: Motion, time: number) => void
 
 export type Motion = Traits & {
 	readonly fit: Fit

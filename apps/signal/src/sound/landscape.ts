@@ -164,7 +164,7 @@ export class Landscape {
 		const margin = this.boss ? 2 : 0
 		this.boss =
 			!me.body.dead &&
-			Array.some(alive, one => one.body.kind.name === 'doorman') &&
+			Array.some(alive, one => one.body.kind.role === 'boss') &&
 			Array.some(me.body.land.encounters, ring => !ring.stays && distance(me.at, ring.at) <= ring.radius + margin)
 		if (Array.some(alive, one => distance(me.at, one.at) < 10 && (one.body.act.on || me.body.act.on))) {
 			this.battleUntil = now + 3

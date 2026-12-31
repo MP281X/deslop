@@ -10,7 +10,7 @@ import type {Pen} from './pen.ts'
 import {bone} from './trail.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
-import {NAMES} from '#rules/many.ts'
+import {NAMES} from '#rules/kinds.ts'
 import {clamp, forRange, larger, smaller} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 import {FRIENDS} from '#rules/wire.ts'

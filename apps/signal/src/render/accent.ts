@@ -1,7 +1,7 @@
 // Hold the displayed contact, never the input, audio or simulation clock.
 import {String} from 'effect'
 
-import {NAMES} from '#rules/many.ts'
+import {NAMES} from '#rules/kinds.ts'
 import {clamp} from '#rules/math.ts'
 
 export type Contact = {readonly move: number; readonly n: string; readonly source: number; readonly target: number}

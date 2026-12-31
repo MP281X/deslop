@@ -94,7 +94,7 @@ class Fight {
 			this.flop.hear(event, frame)
 			this.cracks.hear(event, frame)
 			this.keyhole.hear(event, frame)
-			if (!frame.calm) this.world.hear(event, frame.slot, frame.wall, this.pen)
+			if (!frame.calm) this.world.hear(event, frame, this.pen)
 		}
 	}
 	update(frame: Picture) {

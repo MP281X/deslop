@@ -142,7 +142,7 @@ export class Drapes {
 			ribbons,
 			soaked: 0,
 			tear: body.kind.glides ? Option.some(this.tearLine) : Option.none(),
-			wake: body.kind.name === 'hero' ? Option.some(new Wake()) : Option.none()
+			wake: body.kind.foe ? Option.none() : Option.some(new Wake())
 		}
 		this.copies = [
 			...Array.flatMap(Record.toEntries(sheets), entry => {

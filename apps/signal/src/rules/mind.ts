@@ -2,7 +2,6 @@
 import {Array, Number, Option, Schema, String, pipe} from 'effect'
 
 import {Approach} from './approach.ts'
-import {wordOf} from './body.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
@@ -107,9 +106,9 @@ export class Order {
 		this.target = target
 	}
 
-	keep(tape: Tape) {
+	keep(tape: Tape, me: Fighter) {
 		this.active = tape.flag({on: this.active})
-		this.move = wordOf(tape, this.move)
+		this.move = me.word(tape, this.move)
 		this.rate = tape.num(this.rate)
 		this.reach = tape.num(this.reach)
 		this.start = tape.num(this.start)
@@ -436,11 +435,11 @@ export abstract class Mind {
 		this.openingIn = tape.num(this.openingIn)
 		this.hops = tape.num(this.hops)
 		this.hopped = tape.num(this.hopped)
-		this.order.keep(tape)
+		this.order.keep(tape, this.me)
 		tape.vec(this.post)
 		this.mood = tape.num(this.mood)
-		this.was = wordOf(tape, this.was)
-		this.answer = wordOf(tape, this.answer)
+		this.was = this.me.word(tape, this.was)
+		this.answer = this.me.word(tape, this.answer)
 		this.answerIn = tape.num(this.answerIn)
 		this.crowd = tape.num(this.crowd)
 		this.habit = tape.num(this.habit)

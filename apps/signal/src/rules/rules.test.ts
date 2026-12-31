@@ -2,7 +2,6 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
-import {ENEMY_KINDS} from './body.ts'
 import {Commands} from './commands.ts'
 import {Country} from './country.ts'
 import {
@@ -22,6 +21,7 @@ import type {Fighter} from './fighter.ts'
 import {Mark, writeFrame} from './frame.ts'
 import {AID, Game} from './game.ts'
 import {Journal} from './journal.ts'
+import {ENEMY_KINDS} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'

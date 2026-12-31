@@ -2,10 +2,10 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, MutableRef, Number, Option, pipe} from 'effect'
 
-import {ENEMY_KINDS} from './body.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin, exactTan} from './exact.ts'
 import {PAUSE} from './fighter.ts'
 import {Game} from './game.ts'
+import {ENEMY_KINDS} from './kinds.ts'
 import {STEP_HEIGHT, ironRing} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, wrap} from './math.ts'
