@@ -86,6 +86,49 @@ fn rippleInk(p:vec2f,t:f32,d:f32)->f32{
  return dash*smoothstep(.51,.62,drop.g)*(1.-smoothstep(32.,63.,d));
 }
 
+// What a surface is mixed from, and how much of its shade it keeps.
+struct Dab { m:f32, shade:f32, up:f32, tone:f32, grain:vec4f }
+fn pigmentOf(i:Dab,dye:vec4f,at:vec3f)->vec4f{
+ let look=frame.look;
+ let m=i.m;
+ let tone=i.tone;
+ let slate=mix(look.slate[0].rgb,look.slate[1].rgb,saturate(.49+tone+.28*i.up));
+ let rock=mix(slate,look.moss[0].rgb,.69*smoothstep(.21,.41,.26*i.up+tone+.14*i.grain.b));
+ let sand=mix(look.sand[0].rgb,look.sand[1].rgb,saturate(.63+tone));
+ if(m==MOSSY){return vec4f(rock,i.shade);}
+ if(m==WETROCK){return vec4f(mix(rock,look.algae[0].rgb,1.-smoothstep(.02,.84,at.y+tone*.41)),i.shade);}
+ if(m==CRAG){return vec4f(mix(rock+look.vein[0].rgb*(dye.g-.4),look.snow[0].rgb,dye.r),i.shade);}
+ if(m==SAND){return vec4f(sand,i.shade);}
+ if(m==NEEDLE||m==LEAF||m==TURF||m==GRASS){
+  let field=noise4(at.xz*.119).r;
+  if(m==NEEDLE||m==LEAF){
+   let gleam=smoothstep(.31,.63,.36*field+.42*i.up+.78*tone+.24*i.grain.g);
+   let leaf=mix(look.leaf[0].rgb,mix(look.leaf[1].rgb,look.leaf[2].rgb,gleam),saturate(.53+tone+.38*i.up));
+   return vec4f(leaf*select(vec3f(1.),look.needle[0].rgb,m==NEEDLE),i.shade);
+  }
+  let yellow=smoothstep(.25,.78,field+.54*tone+.14*sin(.37*at.x-.23*at.z));
+  let grass=mix(look.grass[0].rgb,look.grass[1].rgb,.87*yellow);
+  if(m==GRASS){return vec4f(grass+look.tip[0].rgb*smoothstep(.12,.23,tone+.14*i.grain.a),i.shade);}
+  return vec4f(mix(mix(grass,sand,dye.g),rock,dye.r),i.shade);
+ }
+ if(m==RIVER){
+  let pool=mix(look.pool[0].rgb,look.pool[1].rgb,dye.g)+.17*(dye.b-.5);
+  return vec4f(mix(mix(sand,pool,dye.r),vec3f(.96,.983,.903),i.shade),dye.a*(1.-.84*dye.r)*(1.-i.shade));
+ }
+ if(m==SHALLOWS||m==KOI){return vec4f(dye.rgb,0.);}
+ if(m>SHALLOWS){return vec4f(dye.rgb,i.shade);}
+ let own=PIGMENTS[u32(m)];
+ let falls=m==FALLS;
+ return vec4f(mix(own.low,own.high,saturate(own.tone.x+own.tone.y*tone+own.tone.z*i.up+select(0.,i.shade,falls))),select(i.shade,.09,falls));
+}
+// The same surface at a glance, for what is only seen in the water.
+fn glance(sheet:Sheet,w:vec3f)->vec3f{
+ let n=sheet.marks.xyz*2.-1.;
+ let grain=noise4(planeAt(w,n)*1.62)-.5;
+ let m=round(sheet.detail.g*64.)%KEPT;
+ let paint=pigmentOf(Dab(m,sheet.detail.r,n.y,.8*grain.r,grain),unpack4x8unorm(sheet.dye),w);
+ return gouache(paint.rgb,1.-paint.a,w)+sheet.colour.rgb;
+}
 const EMBER=vec3f(201.,56.,34.)/255.;
 @fragment fn impression(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.pos.xy);
@@ -157,35 +200,10 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    let fibre=textureSampleLevel(nib,coreRepeat,brushUV*.32,clamp(log2(max(.001,d*280.*pixel.y)),0.,6.));
    let tone=.53*broad.r+.31*plaster.r+.16*dry.g;
    let tip=smoothstep(.12,.23,tone+.14*dry.a);
-   let look=frame.look;
-   let pigment=PIGMENTS[u32(m)];
-   var base=mix(pigment.low,pigment.high,saturate(pigment.tone.x+pigment.tone.y*tone+pigment.tone.z*normal.y+select(0.,sh,m==FALLS)));
-   var shade=sh;
-   let moss=smoothstep(.21,.41,.26*normal.y+tone+.14*plaster.b);
-   let slate=mix(look.slate[0].rgb,look.slate[1].rgb,saturate(.49+tone+.28*normal.y));
-   let rock=mix(slate,look.moss[0].rgb,moss*.69);
-   var field=0.;
-   if(m==NEEDLE||m==LEAF||m==TURF||m==GRASS){field=noise4(pt.xz*.119).r;}
-   let yellow=smoothstep(.25,.78,field+.54*tone+.14*sin(.37*pt.x-.23*pt.z));
-   let grass=mix(look.grass[0].rgb,look.grass[1].rgb,.87*yellow);
-   let sand=mix(look.sand[0].rgb,look.sand[1].rgb,saturate(.63+tone));
-   if(m==MOSSY){base=rock;}
-   else if(m==WETROCK){base=mix(rock,look.algae[0].rgb,1.-smoothstep(.02,.84,pt.y+tone*.41));}
-   else if(m==NEEDLE||m==LEAF){
-    let gleam=smoothstep(.31,.63,.36*field+.42*normal.y+.78*tone+.24*plaster.g);
-    base=mix(look.leaf[0].rgb,mix(look.leaf[1].rgb,look.leaf[2].rgb,gleam),saturate(.53+tone+.38*normal.y));
-    if(m==NEEDLE){base*=look.needle[0].rgb;}
-   }
-   else if(m==TURF){base=mix(mix(grass,sand,colour.g),rock,colour.r);}
-   else if(m==SAND){base=sand;}
-   else if(m==CRAG){base=mix(rock+look.vein[0].rgb*(colour.g-.4),look.snow[0].rgb,colour.r);}
-   else if(m==GRASS){base=grass+look.tip[0].rgb*tip;}
-   else if(m==FALLS){shade=.09;}
-   else if(river){
-    let pool=mix(look.pool[0].rgb,look.pool[1].rgb,colour.g)+.17*(colour.b-.5);
-    base=mix(mix(sand,pool,colour.r),vec3f(.96,.983,.903),sh);
-    shade=colour.a*(1.-.84*colour.r)*(1.-sh);
-   }else if(m>=SHALLOWS){base=colour.rgb;if(water){shade=0.;}}
+   // The point of a blade takes its light from the dry brush, not from the plaster.
+   let paint=pigmentOf(Dab(m,sh,normal.y,tone,vec4f(plaster.rgb,dry.a)),colour,pt);
+   var base=paint.rgb;
+   let shade=paint.a;
    if(plant&&m!=PETAL){
     let fleck=noise4(brushUV*vec2f(21.,31.)+broad.rg).b;
     base+=vec3f(.112,.103,.057)*smoothstep(.59,.71,fleck+plaster.g*.32);

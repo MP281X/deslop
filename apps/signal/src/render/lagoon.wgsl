@@ -90,14 +90,7 @@ const FLAGSTONE=-32768;
 }
 // Tile numbers are the Blender atlas slots, not mesh material IDs. Mirror
 // inside the gutter and take derivatives before folding the coordinates.
-const CEDAR=vec2f(0,0);
-const GRANITE=vec2f(1,0);
-const MOSS=vec2f(2,0);
 const LAGOON=vec2f(3,0);
-const PETALS=vec2f(0,2);
-const MEADOW=vec2f(2,2);
-const FALL=vec2f(2,3);
-const CROWN=vec2f(3,3);
 fn swatch(tile:vec2f,p:vec2f)->vec3f{
  let uv=1.-abs(fract(.5*p)*2.-1.);
  return textureSampleGrad(paint,brush,.25*tile+.0065+.237*uv,.237*dpdx(p),.237*dpdy(p)).rgb;
@@ -140,160 +133,40 @@ fn cavern(w:vec3f)->f32{
  let side=abs(dot(throat,vec2f(.66,-.75)));
  return smoothstep(-2.38,1.77,along+.66*side);
 }
-fn bankFace(i:BankVertex,mirror:bool)->vec3f{
+// The mirror turns every face about, so it asks for the other side of it.
+fn bankFace(i:BankVertex,side:f32)->vec3f{
  let flat=flatFace(i.w);
- // Hewn sides and end caps share vertices. Use the exposed face,
- // reversing the reflected winding, not the averaged bevel normals.
- if(i.fitting!=0){return select(flat,-flat,mirror);}
+ // Hewn sides and end caps share vertices. Use the exposed face, not the averaged bevel normals.
+ if(i.fitting!=0){return flat*side;}
  if(i.uv.x>.25){return normalize(i.n);}
  let plane=flat*sign(dot(flat,i.n));
  // Shallow turns share the broad face. A fault has split normals at its lip.
  let weight=smoothstep(.055,.4,1.-dot(plane,i.n));
  return normalize(mix(i.n,plane,.14+.72*weight));
 }
-fn mineral(i:BankVertex,n:vec3f)->vec3f{
- let w=i.w;
- if(i.uv.x>.75){return stitch(vec3f(1.,.91,.61),PAPER,w);}
- let timber=i.uv.x>.5;
- let sand=(i.uv.x>.25 && !timber) || i.fitting==FLAGSTONE;
- let top=abs(n.y)>.56;
- let d=distance(frame.eye,w);
- let pool=lamplight(w,n);
- let sunlight=sun(w,n)*dapple(w);
- let facing=smoothstep(-.08,.38,dot(n,frame.sun));
- let lit=sunlight*facing;
- var base=vec3f(0.);
- var contact=0.;
- if(n.y>.45 && d<13.){contact=bootContact(w)*(1.-smoothstep(10.,13.,d));}
- if(timber){
-  let deck=i.fitting==0 && n.y>.62 && abs(w.x+1.85)<1.32 && abs(w.z)<6.;
-  let board=floor(w.z/.3);
-  let u=w.x+1.85;
-  let height=w.y+.02667*w.z*w.z;
-  let post=i.bark>0. || (!top && i.fitting!=0 && abs(height-2.28)>.115);
-  var grain=select(vec2f(w.z*.36,(height+w.x*.24)*.88),vec2f(w.y*.38,(w.x+w.z)*1.3),post);
-  if(deck){
-   let seed=noise4(vec2f(board+.5,4.5));
-   grain=w.xz*vec2f(.34,.81)+seed.rg;
-   let socket=vec2f(abs(u)-1.03,w.z-1.5*round(w.z/1.5));
-   contact=max(contact,1.-smoothstep(.082,.178,length(socket)));
-   let gap=w.z-round(w.z/.3)*.3+.005*sin(3.1*u+board);
-   base=swatch(CEDAR,grain)*(.91+.15*seed.b)*(.75+.25*smoothstep(.0,.032,abs(gap)));
-   base=mix(base,vec3f(1.,.88,.69),.19);
-  }else{
-   base=swatch(CEDAR,grain)*select(vec3f(.79,.76,.73),vec3f(.49,.54,.6),i.bark>0.);
-  }
- }else{
-  let axes=pow(abs(n),vec3f(5.));
-  let weight=axes/max(.001,dot(axes,vec3f(1.)));
-  let rock=weight.x*swatch(GRANITE,vec2f(w.z,-w.y)*.21)+weight.y*swatch(GRANITE,w.xz*.26)+
-           weight.z*swatch(GRANITE,vec2f(w.x,-w.y)*.21);
-  let p=vec2f(.76*w.x-.63*w.z,-w.y+.34*w.x+.44*w.z);
-  let mass=noise4(w.xz*.84+w.y*.37).r+.18*noise4(p*4.).b;
-  if(sand){
-   let blades=swatch(MEADOW,w.xz*.51);
-   let path=1.-smoothstep(1.18,1.77,abs(w.x+1.85));
-   let verge=smoothstep(.61,.77,mass+.53*(blades.g-.6)-.48*path-.51*cavern(w));
-   base=mix(vec3f(.83,.719,.567)+.74*(rock-.54),blades,verge);
-  }else{
-   let moss=swatch(MOSS,p*.36);
-   let cover=mass+.33*(moss.g-.5)+.37*n.y;
-   base=mix(rock*vec3f(.93,1.,1.04),moss,smoothstep(.69,.82,cover));
-  }
- }
- let cut=cavern(w)*(1.-smoothstep(4.,8.,w.y));
- let occlusion=max(contact,1.-smoothstep(.18,.46,i.shade));
- let bounce=.14+.12*n.y-.19*cut;
- let light=saturate(bounce+(.98-bounce)*lit);
- let c=(gouache(base,light,w)*(.53+.54*i.shade)+gold*pool)*(1.-.49*occlusion);
- return c;
-}
-fn botanical(i:BankVertex)->vec3f{
- let pigment=textureSampleBias(paint,brush,i.uv,select(0.,.48,i.uv.y<.5));
- if(pigment.a<.42&&!(i.uv.y<.5&&i.uv.x<.75)){discard;}
- let w=i.w;
- let n=normalize(i.n);
- let key=sun(w,vec3f(0.,1.,0.));
- let canopy=i.uv.y<.5 && i.uv.x<.75;
- let flower=i.uv.y>.75 && i.uv.x<.25;
- let grass=i.uv.y>.5 && i.uv.y<.75 && i.uv.x>.25 && i.uv.x<.5;
- let uv=fract(i.uv*4.);
- let blot=noise4(w.xy*1.6+w.z*.6);
- let light=smoothstep(.24,.94,.31*i.shade+.34*key+.14*n.y+.28*blot.r+.27*(pigment.g-.4));
- let p=vec2f(.76*w.x-.63*w.z,-w.y+.34*w.x+.44*w.z);
- let tile=select(select(MOSS,CROWN,canopy),MEADOW,grass);
- var base=swatch(tile,uv*.91+p*.16)*(.82+.29*pigment.g);
- if(flower){
-  base=swatch(PETALS,uv);
-  if(length(uv-.5)<.104){base=vec3f(1.,.78,.28);}
- }
- let colour=gouache(base*mix(vec3f(.63,.77,.83),vec3f(1.03,1.,.85),light),light,w);
- return colour;
-}
-fn cascade(i:BankVertex)->vec3f{
+// Tears the free sheet into tongues, the same in the mirror. Let the rock show through the thin end of a run.
+fn froths(i:BankVertex)->f32{
  let uv=(i.uv-vec2f(.503,.753))/.244;
  let side=i.shade<.75;
  let span=select(3.06-.37*uv.y,.51,side);
- let pixel=clamp(fwidth(uv.x)*span,.002,.25);
  let t=uv.y;
- let time=frame.time*run.moves;
-
- // t is time of flight in the mesh, not height. The same carved silhouette
- // appears in the mirror. Let the rock show through the thin end of a run.
  let left=uv.x*span;
- let right=span-left;
- let d=distance(i.w,frame.eye);
- let flight=t-.67*time;
+ let flight=t-.67*frame.time*run.moves;
  let fold=noise4(vec2f(left*2.7,flight*5.7))-.5;
  let strand=noise4(vec2f(left*13.+fold.g*.26,flight*9.3))-.5;
  let twist=.038*sin(t*7.-.4)+.036*fold.r+.021*strand.g;
- let sheet=select(right-.84+.26*t-.071*sin(3.*t)-twist,1.,side);
+ let sheet=select(span-left-.84+.26*t-.071*sin(3.*t)-twist,1.,side);
  let cleft=abs(sheet)-.142*smoothstep(.22,.96,t+.135*fold.g);
  let split=abs(left-.49+.17*t+twist)-.063*smoothstep(.06,.27,t+.09*fold.r);
  let fringe=.019+twist*.56+.061*t*t+.052*t*strand.r;
- let rim=min(min(min(left,right)-fringe,cleft),select(split,1.,side));
- if(rim<0.){discard;}
- let fade=1.-smoothstep(.81,1.,t);
- let track=t*637.;
- let ridge=left-1.42+.37*t-.062*sin(4.*t)-twist*.52;
- let tail=1.-smoothstep(.02,.18,abs(fract(flight+.48)-.5));
- var lead=pencil(track,(rim-.012)/pixel,d,.89,.98);
- let seam=left-.155+.073*t+twist*.47;
- lead=max(lead,pencil(track,seam/pixel,d,.27,.39+1.53*tail)*(.25+.75*tail));
- if(!side){
-  let rush=1.-smoothstep(.016,.14,abs(fract(t-.62*time+.16)-.5));
-  let flick=1.-smoothstep(.014,.11,abs(t-.19+.023*sin(time*3.)));
-  lead=max(lead,pencil(track,ridge/pixel,d,.16,.41+2.67*rush)*(.23+.77*rush));
-  lead=max(lead,pencil(track,(left-.88+.28*t+twist)/pixel,d,.63,.54+2.31*flick)*(.19+.81*flick));
-  lead=max(lead,pencil(track,(right-.125-.13*t+twist)/pixel,d,.71,.64+1.07*tail)*.62);
- }
-
- // Catch a few threads with the side of the pencil. Packets lengthen as
- // they accelerate and taper at each end, without scrolling a painted map.
- let ribbon=left+.049*sin(6.*t)+.013*strand.b+.028*fold.r;
- let lane=ribbon*6.6;
- let seed=fract(floor(lane)*.754+.48);
- let phase=t-(.63+.046*seed)*time+seed*3.1;
- let pulse=1.-smoothstep(.001,.117,abs(fract(phase)-.5));
- let along=(fract(lane)-.5)/(pixel*5.7);
- let stroke=pencil(track,along,d,seed,.41+1.85*pulse)*pulse;
- lead=max(lead,stroke*(.51+.49*seed));
- let skip=smoothstep(.05,.29,strand.b+.44*fold.g);
- let cool=saturate(.77*exp(-rim*9.)+.46*exp(-abs(ridge-.053)*16.)+
-    .29*skip*smoothstep(.32,.68,seed)+.16*fold.g+.11*strand.r+.18*pulse);
-
- let u=uv.x+.024*sin(15.*flight+uv.x*9.);
- let stream=swatch(FALL,vec2f(u,.32+flight));
- let fast=swatch(FALL,vec2f(u*1.71+.1,1.58+2.*flight));
- let foam=smoothstep(.87,1.,t+.093*(fast.r-.62))+.37*pulse;
- let water=mix(stream,fast,.42)*mix(vec3f(.91,1.,1.05),vec3f(.44,.81,.96),cool)+.092*strand.r;
- let body=mix(water,vec3f(.97,.99,.95),saturate(foam))*mix(frame.key,vec3f(1.),.44);
- return stitch(body,mix(PAPER*(1.-.078*cool),GRAPHITE,saturate(lead*fade*1.41)),i.w);
+ if(min(min(min(left,span-left)-fringe,cleft),select(split,1.,side))<0.){discard;}
+ return smoothstep(.819,.993,t+.1*fold.g);
 }
-@fragment fn stone(i:BankVertex)->Sheet{
+@fragment fn stone(i:BankVertex)->Sheet{return bank(i,1.);}
+fn bank(i:BankVertex,side:f32)->Sheet{
  let deck=i.uv.x>.5 && abs(i.w.x+1.85)<1.24 && abs(i.w.z)<6.02 && i.w.y<1.6;
 
- let n=bankFace(i,false);
+ let n=bankFace(i,side);
  // Do not outline each plank twice. The brush draws the join itself.
  let tread=deck && i.fitting==0 && abs(n.x)<.45;
  let w=i.w;
@@ -305,6 +178,8 @@ fn cascade(i:BankVertex)->vec3f{
  var shade=max(formShade(n),(1.-open)*.74);
  shade=max(shade,.68*(1.-saturate(i.shade))+.25*cavern(w));
  if(n.y>.45){shade=max(shade,bootContact(w));}
+ // The water blurs away what is cut into a face.
+ if(side<0.){return sketch(w,n,shade,m,0.,1.);}
  var sheet=hewn(w,n,m,shade,select(.91,.18,tread));
  if(tread){
   let gap=w.z-round(w.z/.3)*.3+.005*sin(3.1*(w.x+1.85)+floor(w.z/.3));
@@ -332,7 +207,8 @@ fn cascade(i:BankVertex)->vec3f{
  if(!sand && i.bark==0){return wall(sheet,n);}
  return sheet;
 }
-@fragment fn leafCard(i:BankVertex)->Sheet{
+@fragment fn leafCard(i:BankVertex)->Sheet{return card(i);}
+fn card(i:BankVertex)->Sheet{
  let canopy=i.uv.y<.5&&i.uv.x<.75;
  // Tile 7 is a single hanging vine leaf, frond or flower stem. Keep
  // its original silhouette; a whole grass fan would hang upside down.
@@ -375,28 +251,18 @@ fn cascade(i:BankVertex)->vec3f{
  }
  return v;
 }
+fn curtain(i:BankVertex)->Sheet{return falling(i.w,i.w.x,froths(i),frame.time*run.moves);}
 @fragment fn torrent(i:BankVertex)->Sheet{
- if(i.uv.y>.75){
-  let water=cascade(i);
-  let t=(i.uv.y-.753)/.244;
-  let froth=smoothstep(.819,.993,t+.229*(water.g-.66));
-  return falling(i.w,i.w.x,froth,frame.time*run.moves);
- }
+ if(i.uv.y>.75){return curtain(i);}
  return shallows(i,true);
 }
-fn clipReflection(w:vec3f){
- if(w.y<0.){discard;}
-}
-@fragment fn bankDepth(i:BankVertex){clipReflection(i.w);}
+@fragment fn bankDepth(i:BankVertex){if(i.w.y<0.){discard;}}
+// How much stands against the light tells the pool how dark to draw its strokes.
 @fragment fn inverted(i:BankVertex)->@location(0) vec4f{
- clipReflection(i.w);
- // Coverage comes from the material, not its brightness in either world.
- if(i.uv.y<.25){
-  let timber=i.uv.x>.5 && i.w.y<2.8;
-  return vec4f(mineral(i,bankFace(i,true)),select(.26,1.,timber));
- }
- if(i.uv.y>.75 && i.uv.x>.5){return vec4f(cascade(i),0.);}
- return vec4f(botanical(i),.37);
+ if(i.w.y<0.){discard;}
+ if(i.uv.y<.25){return vec4f(glance(bank(i,-1.),i.w),select(.26,1.,i.uv.x>.5 && i.w.y<2.8));}
+ if(i.uv.y>.75 && i.uv.x>.5){return vec4f(glance(curtain(i),i.w),0.);}
+ return vec4f(glance(card(i),i.w),.37);
 }
 // The reflected light breaks into a ribbon along the sightline to each lamp.
 fn column(w:vec3f,lamp:vec3f,wave:vec2f)->f32{
