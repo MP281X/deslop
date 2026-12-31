@@ -20,8 +20,6 @@ const CRITS = ['crit', 'critend']
 // Heard through the ink world if a body has a warning of its own.
 const WARNS = ['white', 'red']
 const VARY = ['cut', 'white', 'red']
-// The moves that are heavy however hard they land.
-const HEAVY = ['fallcut', 'heavy', 'slam']
 
 // Whoever has left already sounds like the first of them.
 function kindOf(one: Option.Option<Standing>) {
@@ -64,7 +62,7 @@ function hits(event: WireEvent, one: Option.Option<Standing>) {
 		onSome: drawn => (isLeft ? drawn.land : voice.land)
 	})
 	if (event.full) return {impact: true, kind: land.full, power: 1.15} satisfies SayOptions
-	if (event.power >= 1.5 || Array.contains(HEAVY, NAMES[event.move])) {
+	if (event.power >= 1.5) {
 		return {impact: true, kind: land.heavy, power: 1.08} satisfies SayOptions
 	}
 	return {impact: true, kind: land.light} satisfies SayOptions
@@ -88,9 +86,7 @@ function shared(event: WireEvent, teller: Option.Option<Standing>, target: Optio
 	if (event.n === 'step') return steps(event, teller)
 	if (event.n === 'heavy') return {kind: 'swing_heavy'} satisfies SayOptions
 	if (event.n === 'cut') {
-		return {
-			kind: event.power > 1.35 || Array.contains(HEAVY, NAMES[event.move]) ? 'swing_heavy' : 'swing_light'
-		} satisfies SayOptions
+		return {kind: event.power > 1.35 ? 'swing_heavy' : 'swing_light'} satisfies SayOptions
 	}
 	if (event.n !== 'wall') return SAYS[event.n]
 	if (NAMES[event.move] === 'body') return {kind: 'land', power: event.power * 0.7, rate: 0.9} satisfies SayOptions

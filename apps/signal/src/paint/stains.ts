@@ -1,12 +1,13 @@
 // Ink thrown by a blow, on the wall behind or else on the ground.
 import {Option} from 'effect'
 
-import {WithKit, standingAt, weightOf} from './effect.ts'
+import {WithKit, standingAt} from './effect.ts'
 import type {FightEffect, Picture} from './effect.ts'
 import {VALUES} from './values.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
-import {NAMES} from '#rules/kinds.ts'
+import {motionOf} from '#rules/kinds.ts'
+import type {Weight} from '#rules/motion.ts'
 import {Vec} from '#rules/vector.ts'
 
 const SPLAT = VALUES.marks.splat
@@ -16,7 +17,11 @@ export class Stains extends WithKit implements FightEffect {
 	private readonly way = new Vec()
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n !== 'hit' && event.n !== 'die') return
-		const weight = event.n === 'die' ? 'heavy' : weightOf(NAMES[event.move] ?? '', event.source)
+		Option.map(standingAt(frame, event.source), one => {
+			this.spill(event, frame, event.n === 'die' ? 'heavy' : motionOf(one.body.kind, event.move).weight)
+		})
+	}
+	private spill(event: WireEvent, frame: Picture, weight: Weight) {
 		this.from.put(event.x, event.y, event.z)
 		this.way.put(event.dx, 0, event.dz)
 		if (this.way.length() < 0.3 && event.n === 'hit') this.between(event, frame)

@@ -3,12 +3,11 @@ import {Array, Number, Option} from 'effect'
 
 import {bone} from './bone.ts'
 import {Cut} from './cut.ts'
-import {PerBody, sideOf, weightOf} from './effect.ts'
+import {PerBody, sideOf} from './effect.ts'
 import type {FightEffect, Picture} from './effect.ts'
 import {MARK, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES, beat} from './values.ts'
-import type {Weight} from './values.ts'
 
 import type {Pose} from '#figure/pose.ts'
 import type {Fighter} from '#rules/fighter.ts'
@@ -44,7 +43,7 @@ export class Sweep {
 	private hush = -1
 	private end = 9
 	// Of the move it began in, which may be over before it has faded.
-	private weight: Weight = 'light'
+	private weight: Fighter['act']['def']['weight'] = 'light'
 	private red = false
 	constructor(owner: Fighter) {
 		this.owner = owner
@@ -139,7 +138,7 @@ export class Sweep {
 		this.live = true
 		this.start = larger(0, this.count - 2)
 		this.seed = grain(this.owner.mark, 7)
-		this.weight = weightOf(this.owner.act.name, this.owner.slot)
+		this.weight = this.owner.act.def.weight
 		this.red = this.owner.act.def.warn === 'red'
 	}
 	// It met something: until the next stroke it paints no more.

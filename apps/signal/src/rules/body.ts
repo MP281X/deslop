@@ -251,6 +251,8 @@ export abstract class Body {
 
 	// What it does that others hear or see.
 	abstract tell(name: string, at: Vec, power: number): void
+	abstract tellStart(): void
+	abstract tellDashEnd(): void
 	abstract readonly hook: Hook
 	// Whether the hand that holds nothing is led further than an arm goes, and where to.
 	abstract readonly leads: boolean
@@ -267,7 +269,7 @@ export abstract class Body {
 		this.begun = Number.increment(this.begun)
 		this.bearing.coil = 0
 		if (this.alt > 0) for (const step of this.act.steps) step.done = true
-		this.tell(name, this.place, 1)
+		this.tellStart()
 		return this.act
 	}
 
@@ -580,7 +582,7 @@ export abstract class Body {
 	}
 
 	private goOn(act: Act, dt: number) {
-		const catches = act.heavy && act.let && act.t < act.def.hold
+		const catches = act.def.heavy && act.let && act.t < act.def.hold
 		act.pass(dt * act.pace * (catches ? this.feel.load.catches : 1), dt, this.feel.load.longest)
 		// Let go of while he still turns: the turn first.
 		if (act.leaves && this.faces && Math.abs(wrap(this.face - this.yaw)) > 0.12) act.wound()
@@ -650,7 +652,7 @@ export abstract class Body {
 		this.velocity.x = this.contact.way.x * share
 		this.velocity.z = this.contact.way.z * share
 		this.gain.put(0, 0, 0)
-		this.tell('dashend', this.place, 1)
+		this.tellDashEnd()
 	}
 
 	// The hips turn towards where it goes, up to where the back allows; going back they turn the other way.
@@ -695,7 +697,7 @@ export abstract class Body {
 
 	// How fast a move lets him turn. Loading, one sees him turn.
 	private swiftest(act: Act) {
-		if (act.heavy) return act.let ? this.feel.turn.slow : this.feel.load.turns
+		if (act.def.heavy) return act.let ? this.feel.turn.slow : this.feel.load.turns
 		return act.def.turn > 20 ? this.feel.turn.most : this.feel.turn.slow
 	}
 
@@ -710,7 +712,7 @@ export abstract class Body {
 
 	private turnWith(act: Act, off: number, dt: number) {
 		const turn: Handling['turn'] = this.feel.turn
-		const stiff = act.heavy ? turn.stiff : act.def.turn
+		const stiff = act.def.heavy ? turn.stiff : act.def.turn
 		const most = this.swiftest(act)
 		this.turnAt(clamp(off * stiff * turn.eases, -most, most), stiff, stiff < 20 ? turn.pushSlow : turn.push, dt)
 		if (act.t > act.def.spin.from && act.t < act.def.spin.to) this.yawSpeed = roundSpeed(act)
@@ -837,7 +839,8 @@ export abstract class Body {
 			return
 		}
 		this.rollBuffered = false
-		if (act.name === 'leap' || act.name === 'clamber') this.stop()
+		// In the air by himself: it is over once he stands.
+		if (act.def.steer && !act.def.hangs) this.stop()
 		else if (act.def.falls > 0) this.velocity.scale(this.feel.fall.plungeKeeps)
 	}
 

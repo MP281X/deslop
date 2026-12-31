@@ -9,10 +9,10 @@ import type {Picture} from './effect.ts'
 import {MARK, Point, grain, ink} from './pen.ts'
 import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
-import type {Weight} from './values.ts'
 
 import type {WireEvent} from '#rules/frame.ts'
 import {clamp, forRange, larger} from '#rules/math.ts'
+import type {Weight} from '#rules/motion.ts'
 import {Vec} from '#rules/vector.ts'
 
 const WALL = VALUES.impact.wall

@@ -9,9 +9,6 @@ import {clamp, larger, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
 import {Nearest, Vec} from './vector.ts'
 
-// The cuts that follow on a first one.
-const ROW = ['cut2', 'cut3']
-
 export type Met = {readonly edge: Vec; readonly part: number; readonly where: Vec}
 
 // All that is known of the two before anything has changed.
@@ -114,7 +111,7 @@ export class Blow {
 		const on: Fighter = this.on
 		const light = !this.by.kind.foe && act.level <= 0.97
 		const drawn = on.rig.build.weapon.claw && on.drawn.bare
-		const cuts = drawn && !Array.contains(ROW, act.name)
+		const cuts = drawn && act.def.chain <= 1
 		const spent = on.act.t > on.act.def.bite[1]
 		const bears = light && !on.open && !drawn && this.isHardened({spent})
 		return {
@@ -191,7 +188,7 @@ export class Blow {
 	// He is hurt, and goes on loading.
 	private loadsOn(def: Motion, wear: number) {
 		const on: Fighter = this.on
-		if (on.kind.foe || on.act.name !== 'heavy' || !on.act.early || def.warn === 'red') return false
+		if (on.kind.foe || !on.act.def.heavy || !on.act.early || def.warn === 'red') return false
 		return on.act.held >= on.feel.load.bears && this.balances(wear)
 	}
 
@@ -213,7 +210,7 @@ export class Blow {
 		const armoured = on.act.t > from && on.act.t < to && (on.kind.foe || this.balances(hurt.wear))
 		// A blow already on its way with all that weight goes on through a fully loaded one.
 		if (hurt.full) return on.act.def.iron && armoured
-		return armoured || hurt.bears || on.steel > 0 || (hurt.open && act.name !== 'heavy')
+		return armoured || hurt.bears || on.steel > 0 || (hurt.open && !act.def.heavy)
 	}
 
 	private throwBack(def: Motion, hurt: Hurt & {readonly hard: boolean}) {

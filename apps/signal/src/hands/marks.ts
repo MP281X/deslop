@@ -187,8 +187,7 @@ export function livesOf(standing: readonly Standing[], lock: number) {
 			Array.filter(
 				one =>
 					one.nth <= FRIENDS ||
-					(!one.body.dead &&
-						(one.nth === foe || one.body.sees || one.body.hook.towed || one.body.act.name === 'broken' || one.left < 1))
+					(!one.body.dead && (one.nth === foe || one.body.sees || one.body.hook.towed || one.body.open || one.left < 1))
 			),
 			Array.sortWith(Struct.get('nth'), Number.Order),
 			Array.map(one => ({

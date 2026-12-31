@@ -90,7 +90,7 @@ export class Swing {
 	// A charged swing is already announced on release.
 	private announce() {
 		const act: Act = this.me.act
-		const heavy = act.name === 'heavy'
+		const heavy = act.def.heavy
 		if (act.told || !(heavy ? act.let : this.me.fast > 0)) return
 		act.told = true
 		if (heavy) this.chronicle.say('heavy', this.me, {at: this.me.blade.tip, power: 2 + act.level})
