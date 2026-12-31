@@ -4,7 +4,7 @@ import {Number} from 'effect'
 
 import {PAVING_LOOK} from '#figure/looks.ts'
 import {Pose} from '#figure/pose.ts'
-import type {CastRenderer} from '#render/cast.ts'
+import type {Cast} from '#render/cast.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {forRange} from '#rules/math.ts'
 import {ACTORS} from '#rules/wire.ts'
@@ -18,11 +18,11 @@ const PLACE = Number.increment(ACTORS)
 
 export class Paving {
 	private born = -Infinity
-	private readonly cast: CastRenderer
+	private readonly cast: Cast
 	private readonly pose = new Pose(PAVING_LOOK, {stroked: false})
 	private y = 0
 
-	constructor(cast: CastRenderer) {
+	constructor(cast: Cast) {
 		this.cast = cast
 	}
 

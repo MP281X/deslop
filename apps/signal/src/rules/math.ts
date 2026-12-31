@@ -1,6 +1,8 @@
 import {Array} from 'effect'
 
 export type Vec3 = readonly [number, number, number]
+// A place on the ground, and one in the world.
+export type Flat = {readonly x: number; readonly z: number}
 export type Spot = {readonly x: number; readonly y: number; readonly z: number}
 
 export function clamp(value: number, low = 0, high = 1) {

@@ -10,20 +10,7 @@ import type {Pose} from '#figure/pose.ts'
 import type {FigureMesh} from '#figure/unpack.ts'
 import {f32} from '#rules/math.ts'
 
-// Pass the segment count in the high bits of vertex_index, so all levels
-// sample the whole ribbon without a uniform change or a separate pipeline.
-export function drawBands(pass: GPURenderPassEncoder, count: number, segments: number, first = 0) {
-	pass.draw(Number.increment(segments) * 2, count, segments * 256, first)
-}
-
 export type FigureAsset = {readonly look: Look; readonly mesh: FigureMesh}
-
-export type FigureLayouts = {
-	readonly depth: GPUBindGroupLayout
-	readonly paint: GPUBindGroupLayout
-	readonly sampler: GPUSampler
-	readonly skin: GPUBindGroupLayout
-}
 
 // Everything made for bodies, so that it can be given back.
 export class FigureStore {
@@ -57,6 +44,13 @@ export class FigureStore {
 }
 
 export type SkinMesh = Omit<FigureMesh, 'art'>
+// The slimmer body of a kind, with its triangles from near, from farther off and in a group.
+export type Slim = {
+	readonly dim: Uint8Array
+	readonly far: Uint8Array
+	readonly full: Uint8Array
+	readonly mesh: SkinMesh
+}
 export type CutIndex = {readonly corners: number; readonly index: GPUBuffer}
 export type CastView = {
 	readonly eye: readonly [number, number, number]
@@ -147,43 +141,14 @@ export class FigureModel {
 			)
 		})
 	}
-	dress(store: FigureStore, mesh: SkinMesh, full: Uint8Array, dim: Uint8Array) {
-		const slim = new Geometry(store, mesh, mesh.index.byteLength / 2)
-		slim.mirror(store, dim)
-		this.full.mirror(store, full)
-		this.slim = Option.some(slim)
-		return slim
-	}
-}
-
-export function bindPose(
-	device: GPUDevice,
-	layouts: FigureLayouts,
-	state: GPUBuffer,
-	bands: GPUBuffer,
-	out: GPUBuffer,
-	texture: GPUTexture
-) {
-	const pose = [
-		{binding: 0, resource: {buffer: state}},
-		{binding: 1, resource: {buffer: bands}},
-		{binding: 4, resource: {buffer: out}}
-	]
-	return {
-		depth: device.createBindGroup({entries: pose, layout: layouts.depth}),
-		paint: device.createBindGroup({
-			entries: [...pose, {binding: 2, resource: texture.createView()}, {binding: 3, resource: layouts.sampler}],
-			layout: layouts.paint
-		}),
-		skin: (geometry: Geometry) =>
-			device.createBindGroup({
-				entries: [
-					{binding: 0, resource: {buffer: geometry.verts}},
-					{binding: 1, resource: {buffer: state}},
-					{binding: 2, resource: {buffer: out}}
-				],
-				layout: layouts.skin
-			})
+	dress(store: FigureStore, slim: Slim) {
+		const geometry = new Geometry(store, slim.mesh, slim.mesh.index.byteLength / 2)
+		geometry.mirror(store, slim.dim)
+		if (this.look === HERO_LOOK) {
+			geometry.far = {corners: slim.far.byteLength / 2, index: store.buffer(slim.far, GPUBufferUsage.INDEX)}
+		}
+		this.full.mirror(store, slim.full)
+		this.slim = Option.some(geometry)
 	}
 }
 
@@ -254,6 +219,10 @@ export class FigureSlot {
 	}
 	get visible() {
 		return this.inRange && !this.sinks
+	}
+	// Never drawn together with another: a fading body, a hidden row, one with a window, and who plays here.
+	get alone() {
+		return !this.visible || this.local || this.fading || this.model.look.pack.pane > 0
 	}
 	hide() {
 		this.on = false
