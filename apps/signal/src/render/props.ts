@@ -6,6 +6,7 @@ import {boundStamps} from './bounds.ts'
 import {BEDS} from '#rules/cliffs.ts'
 import type {Country, Feature} from '#rules/country.ts'
 import {smaller, smooth} from '#rules/math.ts'
+import {PARTS} from '#rules/mason.ts'
 import {KIT} from '#rules/sites.ts'
 
 function scenery(order: number, mesh: string, leaf = '') {
@@ -26,7 +27,17 @@ const SCENERY = {
 	ruin: scenery(9, 'ruin')
 }
 const ORDERED = pipe(Record.keys(SCENERY), Array.sortBy(Order.mapInput(Order.Number, key => SCENERY[key].order)))
-const MASONRY = Array.map([...KIT.literals, ...BEDS.literals], (mesh, k) => ({kind: 8 + k, mesh}))
+export function wardMesh(part: string) {
+	return `ward_${part}`
+}
+const MASONRY = [
+	...Array.map([...KIT.literals, ...BEDS.literals], (mesh, k) => ({kind: 8 + k, mesh})),
+	...Array.map(PARTS.literals, part => ({kind: 9, mesh: wardMesh(part)}))
+]
+// Things inside a room are lost behind its walls long before the walls are.
+const INDOORS = new Set(
+	Array.map(['hearth', 'millstone', 'table', 'shelf', 'barrels', 'loom', 'bed', 'anvil', 'sacks', 'steps'], wardMesh)
+)
 
 // One contiguous run per material per field, in the same order as the draw buckets.
 class Stamp {
@@ -186,7 +197,7 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 	}
 	for (const piece of field.cliffs) masonryOf(piece, 0)
 	for (const stamp of field.stamps ?? []) {
-		props.buckets.ruin.add([stamp.at[0], stamp.at[1] + stamp.size[1] / 2, stamp.at[2], 2, stamp.size[0] / 2, stamp.size[1] / 2, stamp.size[2] / 2, stamp.seed, stamp.turn[0], stamp.turn[1], 0, 0])
+		Option.getOrUndefined(Record.get(parts, wardMesh(stamp.part)))?.bucket.add([...stamp.at, 9, ...stamp.size, stamp.seed, ...stamp.turn, 0, 1])
 	}
 	for (const item of field.features) {
 		if (Predicate.isNotUndefined(field.site) || item.solid.name === 'stele') masonryOf(item, 1)
@@ -198,7 +209,7 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 			const box = bounds[index]
 			if (Predicate.isUndefined(box) || Array.isArrayEmpty(part.bucket.words)) return []
 			const district = !site && part.mesh === 'stele' ? 145 : Infinity
-			const ground = part.mesh === 'strata' || part.mesh === 'talus' ? 52 : district
+			const ground = INDOORS.has(part.mesh) ? 44 : part.mesh === 'strata' || part.mesh === 'talus' ? 52 : district
 			return [
 				{
 					index,

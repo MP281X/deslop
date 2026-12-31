@@ -11,10 +11,12 @@ import lagoon from './lagoon.wgsl?raw'
 import {Held} from './meter.ts'
 import {withMips} from './mips.ts'
 import {ridges} from './ridges.ts'
+import {wardMesh} from './props.ts'
 import sketchbook from './sketchbook.wgsl?raw'
 
 import groveParcel from '#bin/grove.bin?url'
 import parcel from '#bin/lagoon.bin?url'
+import quarter from '#bin/quarter.bin?url'
 import sanctuary from '#bin/sanctuary.bin?url'
 import book from '#bin/sketchbook.bin?url'
 import stratus from '#bin/stratus.bin?url'
@@ -201,7 +203,7 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		[
 			Effect.flatMap(loadParcel(parcel), readLagoon),
 			Effect.all(
-				Array.map([groveParcel, sanctuary], url => Effect.flatMap(loadParcel(url), readGrove)),
+				Array.map([groveParcel, sanctuary, quarter], url => Effect.flatMap(loadParcel(url), readGrove)),
 				{concurrency: 'unbounded'}
 			),
 			loadParcel(stratus),
@@ -269,7 +271,12 @@ export const openLagoon = Effect.fn('Signal.openLagoon')(function* (engine: Engi
 		],
 		{concurrency: 'unbounded'}
 	)
-	const grove = uploadGrove(device, Array.flatten(groveParts))
+	const grove = uploadGrove(
+		device,
+		Array.flatMap(groveParts, (group, i) =>
+			i === 2 ? Array.map(group, piece => ({...piece, name: wardMesh(piece.name)})) : group
+		)
+	)
 	const close = {cove: true}
 	function uploadSheet(image: Blob) {
 		return withMips(image, chain => {
