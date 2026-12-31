@@ -1,6 +1,6 @@
 // One picture after another, from the first wait for a seat until the graphics end. Each asks the hands, steps the fight,
 // follows with the camera and the sound, and is drawn from what stands there then.
-import {Array, Effect, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Predicate, Schema, String, Tuple, pipe} from 'effect'
 import type {MutableRef} from 'effect'
 
 import type {Canvas} from './canvas.ts'
@@ -290,6 +290,10 @@ export class Pictures {
 			state: {
 				calm: this.calm.matches,
 				...this.door.look,
+				fight: Option.match(this.world.camera.track.lock, {
+					onNone: () => Tuple.make(0, 0),
+					onSome: foe => Tuple.make(foe.place.x - moment.focus.x, foe.place.z - moment.focus.z)
+				}),
 				hero: [moment.focus.x, moment.focus.y, moment.focus.z, cloak?.main ?? 0],
 				near: this.world.camera.near,
 				punch: this.accent.punch(events, slot, moment.now),

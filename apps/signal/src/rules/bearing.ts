@@ -481,6 +481,8 @@ export class Bearing {
 	private carries(pace: number) {
 		if (this.body.kind.runs) return smooth(pace, 1, 4)
 		if (this.body.kind.foe) return 0.55 * smooth(pace, 2, 3.5)
+		// With nobody to face he stands at ease, the sword on his shoulder.
+		if (!this.body.locked && !this.body.guarding) return 1
 		return smooth(pace, 2, 3.6) * 0.8 + smooth(pace, 4.6, 6) * 0.2
 	}
 

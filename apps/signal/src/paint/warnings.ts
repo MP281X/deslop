@@ -78,7 +78,14 @@ export class Warnings implements FightEffect {
 		this.way.difference(sweep.tip, this.from)
 		this.pen.choose(ink(MARK.piece, sign.dye), 0.4 + shake, WARNING.lift, WARNING.outline)
 		if (sign.dye === DYE.white) {
-			this.pen.dart(this.from.add(this.way, start), this.way.scale(end - start), WARNING.white.width, WARNING.white.tip)
+			this.from.add(this.way, start)
+			this.way.scale(end - start)
+			this.back(0.4 + shake)
+			this.side.sum(this.from, this.way, (1 - WARNING.back.long) / 2)
+			this.way.scale(WARNING.back.long)
+			this.pen.dart(this.side, this.way, WARNING.white.width * WARNING.back.wide, WARNING.white.tip)
+			this.pen.choose(ink(MARK.piece, sign.dye), 0.4 + shake, WARNING.lift, WARNING.outline)
+			this.pen.dart(this.from, this.way.scale(1 / WARNING.back.long), WARNING.white.width, WARNING.white.tip)
 			forRange(0, 2, i => {
 				this.jaw(sweep.tip, i, shake, run)
 			})
@@ -92,14 +99,23 @@ export class Warnings implements FightEffect {
 			point.setTip(WARNING.red.width * Math.sin(Math.PI * lerp(0.12, 0.8, t)))
 		})
 	}
+	private back(seed: number) {
+		this.pen.choose(ink(MARK.brush, DYE.ink), seed, WARNING.lift - 0.05)
+	}
 	private jaw(tip: Vec, i: number, shake: number, run: number) {
 		const seed = 0.7 + i * 0.2 + shake
+		this.back(seed)
+		this.ring(tip, i, seed, {run, wide: WARNING.back.wide})
 		this.pen.choose(ink(MARK.piece, DYE.white), seed, WARNING.lift, WARNING.ringOutline)
+		this.ring(tip, i, seed, {run, wide: 1})
+	}
+	private ring(tip: Vec, i: number, seed: number, how: {readonly run: number; readonly wide: number}) {
 		this.pen.strip(14, (point, t, index) => {
 			this.pen.direction(0.5 + i * Math.PI + t * 2.75, point)
-			point.scale(within(WARNING.white.ring, run) * (1 + 0.025 * Math.sin(t * 7 + seed * 50))).add(tip)
+			point.scale(within(WARNING.white.ring, how.run) * (1 + 0.025 * Math.sin(t * 7 + seed * 50))).add(tip)
 			point.setTip(
-				within(WARNING.white.ringWidth, run) *
+				within(WARNING.white.ringWidth, how.run) *
+					how.wide *
 					Math.sin(Math.PI * lerp(0.06, 0.94, t)) ** 0.7 *
 					(0.92 + 0.16 * grain(seed, index))
 			)

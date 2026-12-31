@@ -9,7 +9,7 @@ import type {Sight} from './sight.ts'
 import type {Framed} from './subject.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
-import {clamp, larger, smooth} from '#rules/math.ts'
+import {clamp, larger, smaller, smooth} from '#rules/math.ts'
 import {ACTORS, FRIENDS} from '#rules/wire.ts'
 
 const SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
@@ -34,6 +34,7 @@ export class Tracking {
 	private manualTimer = 0
 	private held = false
 	private following = 0
+	private turning = 0
 	pitch = feel.camera.pitch.rest * RAD
 	lock = Option.none<Fighter>()
 	constructor(sight: Sight, view: Framing, yaw: number) {
@@ -53,12 +54,14 @@ export class Tracking {
 	follow(hero: Framed, target: Option.Option<Framed>, dt: number) {
 		if (this.held) {
 			this.following = 0
+			this.turning = 0
 			return
 		}
 		this.manualTimer = larger(0, this.manualTimer - dt)
 		const foe = Option.getOrUndefined(target)
 		if (this.manual || Predicate.isUndefined(foe)) {
 			this.following = 0
+			this.turning = 0
 			return
 		}
 		this.following = clamp(this.following + dt / feel.lock.ramp)
@@ -67,23 +70,42 @@ export class Tracking {
 		const z = foe.place.z - hero.place.z
 		const distance = Math.hypot(x, z)
 		// Orbit the hero on the short arc. Limit the turn when a foe passes right through the pivot.
-		if (distance > 0.05) {
-			const gap = bearing(Math.atan2(x, z) - this.yaw)
-			const limit = feel.lock.turn * turn
-			this.yaw = bearing(this.yaw + clamp(gap * (1 - Math.exp(-feel.lock.rate * turn)), -limit, limit))
-		}
+		// A sway of his alone does not move the view.
+		const gap = distance > 0.05 ? bearing(Math.atan2(x, z) - this.yaw) : 0
+		this.turnBy(gap * smooth(Math.abs(gap), feel.lock.still.from * RAD, feel.lock.still.to * RAD), dt)
 		// Look over the hood in close quarters, and up or down a slope without chasing every footfall.
 		const rise = foe.place.y + foe.alt + foe.ground.ride - (hero.place.y + hero.alt + hero.ground.ride)
-		const tilt =
+		const tilt = smaller(
 			feel.camera.pitch.rest * RAD +
-			feel.lock.tilt.close * RAD * smooth(distance, feel.lock.tilt.far, feel.lock.tilt.near) -
-			Math.atan2(rise, larger(4, distance))
+				feel.lock.tilt.close * RAD * smooth(distance, feel.lock.tilt.far, feel.lock.tilt.near) -
+				Math.atan2(rise, larger(4, distance)),
+			this.under(rise + foe.top - feel.camera.height.above, distance)
+		)
 		this.pitch +=
 			(clamp(tilt, feel.camera.pitch.up * RAD, feel.camera.pitch.down * RAD) - this.pitch) *
 			(1 - Math.exp(-feel.lock.tilt.rate * turn))
 	}
 
+	// Exact solution of a critically damped spring: it sets out and arrives softly, however far round he is.
+	private turnBy(gap: number, dt: number) {
+		const decay = Math.exp(-feel.lock.rate * dt)
+		const slope = this.turning - feel.lock.rate * gap
+		const speed = (this.turning - feel.lock.rate * slope * dt) * decay
+		this.turning = clamp(speed, -feel.lock.turn, feel.lock.turn)
+		const most = Math.abs(this.turning) < feel.lock.turn ? Infinity : feel.lock.turn * dt
+		this.yaw = bearing(this.yaw + clamp(gap + (slope * dt - gap) * decay, -most, most))
+	}
+
+	// How far down it may look until something that far over the middle of the picture, and behind it, leaves at the top.
+	private under(high: number, distance: number) {
+		const rise = Math.tan(this.view.fov / 2 - feel.lock.tall.edge * RAD)
+		const up = high - distance * rise
+		const out = distance + high * rise
+		return Math.asin(clamp((rise * this.view.arm) / Math.hypot(up, out))) - Math.atan2(up, out)
+	}
+
 	reset(yaw: number) {
+		this.turning = 0
 		this.yaw = yaw
 		this.pitch = feel.camera.pitch.rest * RAD
 		this.held = false

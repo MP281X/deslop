@@ -69,6 +69,8 @@ export class SubjectPose {
 			ground: body.ground,
 			place: this.place,
 			rig: this.rig,
+			// Where his life is drawn over him as he stands, above his feet.
+			top: 1.6 * body.k + 0.5,
 			velocity: body.velocity,
 			vy: body.vy
 		}

@@ -162,7 +162,7 @@ export class BlowPen {
 			const wide = (SPARKS.width[k] ?? 0) * larger(1, how.scale * 0.8)
 			this.pen.choose(ink(MARK.line, DYE.ink), seed + i * 0.17, SPARKS.lift)
 			this.pen.dart(this.spot, this.dir, wide * SPARKS.rim, SPARKS.tip)
-			this.pen.choose(ink(MARK.line, i % 3 === 0 ? DYE.amber : DYE.white), seed + i * 0.17, SPARKS.lift + 0.03)
+			this.pen.choose(ink(MARK.line, i % 3 === 0 ? DYE.paper : DYE.amber), seed + i * 0.17, SPARKS.lift + 0.03)
 			this.pen.dart(this.spot, this.dir, wide, SPARKS.tip)
 		})
 	}

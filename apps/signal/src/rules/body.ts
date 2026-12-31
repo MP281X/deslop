@@ -112,6 +112,8 @@ export abstract class Body {
 	// Which way the wall looks that he last pushed himself off, and as `y` how often he has, until he stands again.
 	readonly kicked = new Vec()
 	readonly land: Land
+	// An enemy always is, a hero on whom he picked.
+	locked = false
 	leaps = 0
 	ledge = 0
 	lost = 0

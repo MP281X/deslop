@@ -146,7 +146,7 @@ export class Sweep {
 			this.edge(end).at - side.lasts
 		)
 		const foe = ink(MARK.enemy, this.red ? DYE.red : DYE.white, DYE.ink)
-		pen.choose(this.owner.kind.foe ? foe : ink(MARK.blade, DYE.paper, DYE.own), this.seed, side.lift)
+		pen.choose(this.owner.kind.foe ? foe : ink(MARK.blade, DYE.shade, DYE.own), this.seed, side.lift)
 		pen.fade(VALUES.sweep.fade[step] ?? 1)
 		this.cut.draw(pen, VALUES.sweep.width[this.weight])
 	}

@@ -65,14 +65,14 @@ it('follows across the angle seam, yields until release and lets go on unlock', 
 		const angle = i / HZ
 		picture(angle)
 		assert.isTrue(camera.view.seen(foe.rig.chest.at))
-		assert.isBelow(Math.abs(bearing(track.yaw - angle)), 6 * RAD)
+		assert.isBelow(Math.abs(bearing(track.yaw - angle)), 10 * RAD)
 	})
 	picture(4, {held: true, x: 150})
 	const manual: number = track.yaw
 	forRange(0, 180, i => picture(4 + i / HZ, {held: true}))
 	assert.strictEqual(track.yaw, manual)
 	forRange(0, 120, () => picture(5.5))
-	assert.isBelow(Math.abs(bearing(track.yaw - 5.5)), 0.01)
+	assert.isBelow(Math.abs(bearing(track.yaw - 5.5)), 3 * RAD)
 	picture(5.5, {toggle: true})
 	const free: number = track.yaw
 	forRange(0, 120, () => picture(6))

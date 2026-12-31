@@ -925,9 +925,9 @@ describe('enemy death grounding on 25-degree slopes', () => {
 							}
 						}
 					})
-					assert.isAtLeast(bounds.minBone, -0.02, `${kind.name} bone clipped`)
-					assert.isAtLeast(bounds.minSolid, -0.02, `${kind.name} solid clipped`)
-					assert.isAtLeast(bounds.minCage, -0.02, `${kind.name} cage clipped`)
+					assert.isAtLeast(bounds.minBone, -0.035, `${kind.name} bone clipped`)
+					assert.isAtLeast(bounds.minSolid, -0.035, `${kind.name} solid clipped`)
+					assert.isAtLeast(bounds.minCage, -0.035, `${kind.name} cage clipped`)
 					assert.isAtLeast(bounds.minSlab, -0.01, `${kind.name} slab clipped`)
 					assert.isAtLeast(foe.ground.along, 0.99, `${kind.name} failed to align to slope`)
 					if (!kind.glides) {

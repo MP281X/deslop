@@ -1,5 +1,5 @@
-// The rope from a hand to its hook: living ink. It is cracked out like a whip, writhes while it pulls, and its strands
-// close round what they hit. Only looks: when it bites and where it pulls to is the hook's affair.
+// The rope from a hand to its hook: a black whip of ink. It is cracked out in a wave, snaps taut where it bites, and its
+// tip closes round what it hit. Only looks: when it bites and where it pulls to is the hook's affair.
 import {Array, Function, Number, Option, Predicate} from 'effect'
 
 import type {Lens} from './lens.ts'
@@ -19,13 +19,12 @@ const BONE = [0.96, 0.9, 0.8] as const
 const KNOTS = 26
 // How thick each strand is, how far it winds round the middle, how often, and where on the way round it starts.
 const STRANDS: readonly Strand[] = [
-	{far: 0.03, half: 0.042, start: 0, turns: 1.5},
-	{far: 0.115, half: 0.015, start: 2.1, turns: 3.5},
-	{far: 0.15, half: 0.011, start: 4.4, turns: -4.5}
+	{far: 0.004, half: 0.03, start: 0, turns: 1.5},
+	{far: 0.034, half: 0.008, start: 2.1, turns: 5}
 ]
 // Splinters that stand off a rope, and strands that close round its hold.
-const SPARKS = Array.range(0, 4)
-const CLAWS = Array.range(0, 9)
+const SPARKS = Array.range(0, 1)
+const CLAWS = Array.range(0, 4)
 
 type Strand = {readonly far: number; readonly half: number; readonly start: number; readonly turns: number}
 
@@ -148,7 +147,9 @@ export class CordStrokes {
 	private whip(cord: Cord, far: number) {
 		const time = this.still ? 0 : cord.age
 		const loose = this.still ? 0 : (1 - smooth(cord.age, 0, 0.45)) * smaller(1.2, far * 0.13) + (1 - cord.live) * 0.5
-		const writhe = smaller(0.26, 0.09 + far * 0.014)
+		// Taut once it has bitten: then it only hums.
+		const slack = 1 - 0.86 * smooth(cord.held, 0, 0.16)
+		const writhe = smaller(0.26, 0.09 + far * 0.014) * slack
 		const hand = cord.seed % 2 === 0 ? 1 : -1
 		Array.forEach(this.spine, (knot, nth) => {
 			const share = nth / Number.decrement(KNOTS)
@@ -174,11 +175,9 @@ export class CordStrokes {
 			knot.sum(from, this.side, Math.cos(angle) * out).add(this.over, Math.sin(angle) * out)
 		})
 		this.band(this.line, {
-			// Thick at the hand and the hold, drawn out thin between, uneven like a loaded brush.
-			half: share =>
-				strand.half * (0.72 + 0.34 * Math.cos(share * 2 * Math.PI) + 0.2 * Math.sin(share * 19 + strand.start)),
-			// Embers run down it to the hold.
-			heat: share => (this.still ? 0 : larger(0, Math.sin(share * 11 - time * 30 + strand.start)) ** 6)
+			// A whip: thick at the hand, drawn out to its tip, uneven like a loaded brush.
+			half: share => strand.half * (1.15 - 0.75 * share) * (1 + 0.16 * Math.sin(share * 19 + strand.start)),
+			worn: share => 0.25 + 0.5 * share
 		})
 	}
 
@@ -197,7 +196,7 @@ export class CordStrokes {
 				.add(this.side, Math.cos(bent) * long * (step / 3))
 				.add(this.over, Math.sin(bent) * long * (step / 3))
 		})
-		this.band(line, {half: share => 0.013 * (1 - share * 0.85), heat: share => 1 - share})
+		this.band(line, {half: share => 0.009 * (1 - share * 0.85), worn: share => share})
 	}
 
 	// Where it bites the strands burst apart, then close round the hold and stay there.
@@ -219,16 +218,13 @@ export class CordStrokes {
 				.add(this.over, Math.sin(turn) * out)
 		})
 		// Its ink dries up as the grip loosens.
-		const thick = 0.052 * ease(cord.grip)
-		this.band(line, {
-			half: share => thick * (1 - share * 0.82),
-			heat: share => (1 - shuts) * share + 0.5 * shuts * share
-		})
+		const thick = 0.03 * ease(cord.grip)
+		this.band(line, {half: share => thick * (1 - share * 0.82), worn: share => share * 0.8 + 0.6 * (1 - cord.grip)})
 	}
 
 	private band(
 		points: readonly Vec[],
-		look: {readonly half: (share: number) => number; readonly heat: (share: number) => number}
+		look: {readonly half: (share: number) => number; readonly worn: (share: number) => number}
 	) {
 		if (this.count + points.length * 2 + 2 > MOST) return
 		const joins = this.count > 0
@@ -243,16 +239,16 @@ export class CordStrokes {
 			this.along.difference(this.eye, at)
 			const wide = larger(look.half(share), this.along.length() * this.grain * 0.7)
 			this.across.cross(this.across.difference(after, before), this.along).unit().scale(wide)
-			const heat = look.heat(share)
-			this.corner(at, -1, heat)
-			if (nth === 0 && joins) this.corner(at, -1, heat)
-			this.corner(at, 1, heat)
+			const worn = look.worn(share)
+			this.corner(at, -1, worn)
+			if (nth === 0 && joins) this.corner(at, -1, worn)
+			this.corner(at, 1, worn)
 		})
 	}
 
-	private corner(at: Vec, side: number, heat: number) {
+	private corner(at: Vec, side: number, worn: number) {
 		this.edge.sum(at, this.across, side)
-		this.data.set([this.edge.x, this.edge.y, this.edge.z, side, ...this.lit, heat], this.count * PER)
+		this.data.set([this.edge.x, this.edge.y, this.edge.z, side, ...this.lit, worn], this.count * PER)
 		this.count = Number.increment(this.count)
 	}
 

@@ -1,5 +1,5 @@
 // Test only along the line chosen by the player.
-import {Array, Number} from 'effect'
+import {Array, HashSet, Number} from 'effect'
 
 import type {Land} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
@@ -13,8 +13,10 @@ const WAY = new Way()
 const CUT = new Cut()
 
 // A handrail or a lamp hides nobody.
+const THIN = HashSet.make('lantern', 'parapet', 'post', 'rail', 'stall')
+
 export function large(wall: Solid) {
-	if (wall.name === 'rail' || wall.name === 'lantern') return false
+	if (HashSet.has(THIN, wall.name)) return false
 	if (wall.radius > 0) return wall.radius > 0.3
 
 	return (
@@ -103,7 +105,7 @@ export class Room {
 	private readonly end = new Vec()
 	private readonly ray = new Ray()
 	private readonly around: Around
-	private readonly land: Land
+	readonly land: Land
 
 	close: readonly Solid[] = []
 	readonly at = new Vec()

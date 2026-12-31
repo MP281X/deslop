@@ -1,7 +1,7 @@
-import {Option} from 'effect'
+import {Function, Option} from 'effect'
 
 import {RAD, feel} from './feel.ts'
-import {Framing} from './framing.ts'
+import {Framing, bearing} from './framing.ts'
 import type {Player} from './hands.ts'
 import {Room} from './room.ts'
 import {Sight} from './sight.ts'
@@ -12,7 +12,7 @@ import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
 import type {Land, SpawnPoint} from '#rules/land.ts'
-import {clamp, larger, smaller, smooth} from '#rules/math.ts'
+import {clamp, larger, lerp, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 export class Camera {
@@ -46,6 +46,11 @@ export class Camera {
 	private shortest = feel.camera.arm.shortest
 	// Seconds since anything last pushed the eye in.
 	private clear = 0
+	// 0 to 1: he is locked on, and there is no room round him.
+	private shoulder = 0
+	private tight = 0
+	// Metres the eye is further off for who is tall.
+	private tall = 0
 	private readonly nearest = new Vec()
 
 	constructor(land: Land) {
@@ -97,21 +102,40 @@ export class Camera {
 
 		const target = Option.map(this.track.lock, body => this.foe.read(body, page.standing))
 		this.track.follow(hero, target, dt)
-		if (reset || Option.isSome(this.track.lock) || this.track.manual) {
-			this.swing.rest(hero)
-			this.arm = smaller(this.arm, this.length)
-		} else {
-			this.swing.step(hero, dt, {calm: page.calm})
-		}
+		if (reset) this.swing.cut(hero)
+		else if (Option.isSome(this.track.lock)) this.swing.rest(hero, dt)
+		else this.swing.step(hero, dt, {calm: page.calm, manual: this.track.manual})
+		this.beside(target, dt, {reset})
 		// Keep the bridge and the arch together on the narrow screen.
 		this.view.fov = feel.camera.fov.rest * RAD + this.swing.fov + 20 * clamp((1.22 - this.view.aspect) * 1.9) * RAD
 
 		const pitch = this.aim(hero, dt, {reset})
 		this.reach(dt, {reset})
 		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, this.whole)
-		this.view.look(this.track.yaw, -pitch)
+		// Both of them stand round the middle of the picture. What he asks still goes by the line between them.
+		this.view.look(bearing(this.track.yaw + this.shoulder * feel.lock.shoulder.turns * RAD), -pitch)
 		this.protect(hero, dt, {reset})
 		this.sight.step(target, dt)
+	}
+
+	// Beside his shoulder and back from who is tall, as long as he fights him.
+	private beside(target: Option.Option<Framed>, dt: number, state: {readonly reset: boolean}) {
+		const share = state.reset ? 1 : 1 - Math.exp(-dt * feel.lock.shoulder.rate)
+		const tall = Option.match(target, {
+			onNone: Function.constant(0),
+			onSome: foe => clamp((foe.top - feel.lock.tall.from) * feel.lock.tall.back, 0, feel.lock.tall.most)
+		})
+		this.shoulder += ((Option.isSome(target) ? 1 : 0) - this.shoulder) * share
+		this.tall += (tall - this.tall) * share
+	}
+
+	// Between walls and under roofs the eye may come right behind him.
+	private squeeze(hero: Framed, dt: number, state: {readonly reset: boolean}) {
+		const roofed =
+			this.room.land.roof(hero.place.x, hero.place.z, hero.rig.head.at.y) < hero.rig.head.at.y + feel.camera.roof.room
+		const walled = this.whole * this.room.stop < feel.camera.arm.shortest
+		const by = roofed || walled ? feel.camera.roof.in : -feel.camera.roof.out
+		this.tight = clamp(this.tight + by * (state.reset ? 1 : dt))
 	}
 
 	// Where he is held in the picture, and where the eye would be with nothing in the way.
@@ -127,12 +151,14 @@ export class Camera {
 		const wading = this.wading(hero, level, dt, state)
 		this.room.at.put(
 			hero.place.x + this.swing.ahead.x,
-			this.height + feel.camera.height.above + this.swing.dip - wading * 0.29,
+			this.height + feel.camera.height.above + this.swing.dip - wading * 0.29 + this.swing.lift,
 			hero.place.z + this.swing.ahead.z
 		)
 		this.length = feel.camera.arm.length - close * feel.camera.opening.closer * (1 - wading)
-		this.whole = this.length + this.swing.back
-		this.shortest = feel.camera.arm.shortest + wading * 1.32
+		this.whole = this.length + this.swing.back + this.tall
+		this.view.arm = this.whole
+		this.squeeze(hero, dt, state)
+		this.shortest = lerp(feel.camera.arm.shortest, feel.camera.arm.tight, smooth(this.tight, 0, 1)) + wading * 1.32
 		const pitch = clamp(
 			this.track.pitch + this.swing.pitch + wading * 0.46,
 			feel.camera.pitch.up * RAD,
@@ -142,7 +168,13 @@ export class Camera {
 		// Offset the boom, not the aim: movement and lock-on keep their bearings.
 		const orbit =
 			this.track.yaw + close * (1 - wading) * feel.camera.opening.aside * smaller(1, this.view.aspect ** 2 / 1.52)
-		this.delta.put(back * Math.sin(orbit), this.whole * Math.sin(pitch), back * Math.cos(orbit))
+		const beside =
+			this.shoulder * lerp(feel.lock.shoulder.narrow, feel.lock.shoulder.wide, clamp((this.view.aspect - 0.7) * 1.3))
+		this.delta.put(
+			back * Math.sin(orbit) - beside * Math.cos(orbit),
+			this.whole * Math.sin(pitch),
+			back * Math.cos(orbit) + beside * Math.sin(orbit)
+		)
 		return pitch
 	}
 
@@ -162,14 +194,15 @@ export class Camera {
 	// The shelf can hide both boots after a deep-water return. Keep looking
 	// over its lip until the player walks or turns the camera away.
 	private wading(hero: Framed, level: number, dt: number, state: {readonly reset: boolean}) {
-		if (level < 0 || (state.reset && hero.ground.returned >= 0)) {
+		const over = level - this.room.land.water(hero.place.x, hero.place.z)
+		if (over < 0 || (state.reset && hero.ground.returned >= 0)) {
 			this.shore = 1.75
 		} else if (state.reset) {
 			this.shore = 0
 		} else if (this.track.manual || Math.hypot(hero.velocity.x, hero.velocity.z) > 0.1) {
 			this.shore = larger(0, this.shore - dt)
 		}
-		return larger(smooth(this.height, 1.08, -0.08), smooth(this.shore, 0, 1.4) * 0.83)
+		return larger(smooth(this.height - level + over, 0.15, -0.7), smooth(this.shore, 0, 1.4) * 0.83)
 	}
 
 	// A hillside can force us closer than a wall. Start braking for

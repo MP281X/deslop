@@ -78,7 +78,7 @@ export class Prints implements FightEffect {
 			amount: 0,
 			dark: DYE.ink,
 			kind: PRINT.flash,
-			light: frame.calm ? DYE.paper : DYE.white,
+			light: DYE.paper,
 			nth: one.nth,
 			pull: [hit.event.x, hit.event.y, hit.event.z, isNear || frame.calm ? FLASH.veil : 0],
 			rim: false,

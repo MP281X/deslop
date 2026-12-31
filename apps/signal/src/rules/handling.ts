@@ -469,6 +469,8 @@ const USUAL = {
 		cut: 14,
 		// Without a blow, until those that threw it no longer count together.
 		flinches: 1.7,
+		// Dead, he is thrown by a blow of that strength: metres a second along it and up.
+		flings: {far: 3.4, from: 3.4, to: 6, up: 3.6},
 		// How long it stands through light blows once it had enough of them.
 		hardens: 0.5,
 		// The least life one loses who is down on its knee.

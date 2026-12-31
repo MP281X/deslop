@@ -20,7 +20,7 @@ import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
 // Seconds a fallen enemy lies before it goes into the ink.
-const LIES = 2.5
+const LIES = 1.1
 // What others hear or see just as it is told.
 const PLAIN = ['step', 'grasp', 'hook', 'bite', 'letgo'] as const
 
@@ -106,8 +106,7 @@ export class Fighter extends Body {
 	// Which of the others a dash saved from this blow.
 	private readonly evaded = new Slots()
 
-	// Hero: locked on his foe, else the way he wants to strike; whether the thumb rests; whose blow the loaded one is.
-	locked: boolean
+	// Hero: the way he wants to strike without a lock; whether the thumb rests; whose blow the loaded one is.
 	wish = 0
 	rests = false
 	aimed = false
@@ -661,6 +660,8 @@ export class Fighter extends Body {
 
 	private motionOf(name: string, blow: Struck) {
 		if (name === 'die') {
+			// An enemy whom a light cut ends goes down on his knees, whichever side it came from.
+			if (this.kind.foe && blow.power <= this.feel.stagger.flings.from) return 'die'
 			return blow.dir.x * exactSin(this.yaw) + blow.dir.z * exactCos(this.yaw) < 0.2 ? 'dieback' : 'die'
 		}
 		if (name !== 'stagger') return name
@@ -724,9 +725,19 @@ export class Fighter extends Body {
 		const damp = this.dead && was.lies ? 0.2 : 1
 		this.bend(name, blow, power * damp)
 		this.thrust(blow.dir, power * damp * (thrust.gives * (as === 'hurt' ? 1 : thrust.throws)), -blow.side, blow.height)
+		if (this.dead && this.kind.foe && !was.lies) this.flung(blow)
 		if (name !== 'stagger') return
 		this.bearing.leanSpeed.x += this.act.hit.z * thrust.reels
 		this.bearing.leanSpeed.z -= this.act.hit.x * thrust.reels
+	}
+
+	// A light cut lets him sink where he stands, a heavy one takes him off his feet.
+	private flung(blow: Struck) {
+		const flings: Handling['stagger']['flings'] = this.feel.stagger.flings
+		const share = smooth(blow.power, flings.from, flings.to)
+		if (share <= 0) return
+		this.velocity.add(blow.dir, flings.far * share)
+		this.leave(flings.up * share)
 	}
 
 	// How his body gives way to it.

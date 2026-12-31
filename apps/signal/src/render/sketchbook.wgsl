@@ -31,13 +31,19 @@ fn drops(uv:vec2f,t:f32,lean:f32,density:f32)->f32{
 
 // Impacts belong to a patch of ground, not the glass. One cycle per
 // cell with a quiet interval between the fading ring and the next drop.
-fn impacts(xz:vec2f,t:f32,rain:f32)->f32{
- let q=xz*1.55;
+fn impacts(xz:vec2f,t:f32,rain:f32,soft:bool)->f32{
+ let q=xz*2.1;
  let seed=textureLoad(coreNoise,vec2i(floor(q))&vec2i(511),0);
  let age=fract(t*1.52+seed.x);
- let r=length(fract(q)-(.28+seed.yz*.44));
- return (1.-smoothstep(.008,.04,abs(r-.03-age*.38)))*
-  (1.-smoothstep(.08,.58,age))*smoothstep(seed.w,seed.w+.1,rain*1.1);
+ let away=fract(q)-(.28+seed.yz*.44);
+ let r=length(away);
+ let falls=smoothstep(seed.w,seed.w+.1,rain*1.1);
+ // Grass and earth swallow it: a fleck and no more.
+ if(soft){return (1.-smoothstep(.012,.05,r))*step(age,.14)*falls*.7;}
+ // Two or three strokes that never close, and none of them round.
+ let turn=noise4(away/max(.001,r)*1.7+seed.xy*40.);
+ return (1.-smoothstep(.008,.034,abs(r-.02-age*.24*(.7+.7*turn.r))))*
+  smoothstep(.44,.58,turn.g)*(1.-smoothstep(.08,.5,age))*falls;
 }
 
 // Project across the dominant plane. Oblique axes keep each family of
@@ -52,10 +58,17 @@ fn cutLine(x:f32,width:f32)->f32{
  return (1.-smoothstep(width-aa,width+aa,abs(fract(x)-.5)))*(1.-smoothstep(.26,.65,dx));
 }
 fn hatch(uv:vec2f,shade:f32,grain:f32)->f32{
- let drag=.044*sin(dot(uv,vec2f(6.,16.)))+.019*sin(uv.x*53.)+.07*grain;
- let first=cutLine(dot(uv,vec2f(.927,.673))*23.+drag,.062+.075*shade);
- let second=cutLine(dot(uv,vec2f(-.58,1.))*26.+drag,.098);
- return max(first*smoothstep(.42,.51,shade),second*smoothstep(.61,.69,shade));
+ // One hand, pulled one way: it bends with the ground, lifts off and starts again, and goes over the dark twice.
+ let sway=noise4(uv*1.9);
+ let drag=.62*(sway.r-.5)+.31*sin(dot(uv,vec2f(1.7,3.9)))+.12*grain;
+ let once=dot(uv,vec2f(.927,.673))*21.+drag*2.4;
+ let again=dot(uv,vec2f(.80,.86))*17.+drag*1.7+.4;
+ let along=dot(uv,vec2f(-.673,.927));
+ let lifts=smoothstep(.34,.52,noise4(vec2f(along*3.1,floor(once)*7.37)).g+.34*(shade-.42));
+ let halts=smoothstep(.36,.54,noise4(vec2f(along*2.3+9.,floor(again)*5.91)).b+.3*(shade-.61));
+ let first=cutLine(once,.05+.12*shade*(.55+.9*sway.g));
+ let second=cutLine(again,.06+.09*sway.b);
+ return max(first*lifts*smoothstep(.42,.51,shade),second*halts*smoothstep(.61,.69,shade));
 }
 fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,point:vec3f,up:f32)->f32{
  let level=log2(clamp(d*.43,.125,1.))+log2(clamp(d*.168,1.,32.));
@@ -230,6 +243,19 @@ const EMBER=vec3f(201.,56.,34.)/255.;
    }
   }
  }
+ // Rain falls in both looks: pale over the wash, dark on the paper.
+ var wetness=0.;
+ if(frame.mode.y>0.&&frame.wind.z>0.){
+  let lean=.13+.30*frame.wind.w*dot(frame.wind.xy,normalize(transpose(frame.viewProj)[0].xz));
+  let at=i.pos.xy/frame.screen.y;
+  let streak=drops(at,time,lean,frame.mode.y)+.62*drops(at*1.65+9.,time*1.27,lean,frame.mode.y);
+  var splash=0.;
+  if(!sky&&d<19.&&normal.y>.54){
+   splash=impacts(pt.xz,time,frame.mode.y,m==17.||m==18.||m==20.||m==8.||m==9.||m==22.)*(1.-smoothstep(8.,19.,d));
+  }
+  wetness=saturate(.64*streak+.94*splash);
+  drawing=mix(drawing,GRAPHITE,.72*wetness);
+ }
  if(hidden){
   let cloak=select(vec3f(.92,.19,.075),ownerColour(u32(frame.me.w)),frame.me.w>0.);
   wash=cloak*.86+vec3f(.055,.032,.018);
@@ -252,18 +278,9 @@ const EMBER=vec3f(201.,56.,34.)/255.;
   picture+=warmth*bloom.a*(.41+.34*sunset+.22*rain)*smoothstep(1.,14.,d)*(1.-.81*dusk);
  }
  picture+=bloom.rgb*.17;
- if(plate!=1&&rain>0.){
+ if(rain>0.){
   picture*=mix(vec3f(1.),vec3f(.72,.80,.88),rain);
-  if(frame.wind.z>0.){
-   let lean=.13+.30*frame.wind.w*dot(frame.wind.xy,normalize(transpose(frame.viewProj)[0].xz));
-   let uv=i.pos.xy/frame.screen.y;
-   let streak=drops(uv,time,lean,rain)+.62*drops(uv*1.65+9.,time*1.27,lean,rain);
-   var splash=0.;
-   if(!sky&&d<19.&&normal.y>.54){
-    splash=impacts(pt.xz,time,rain)*(1.-smoothstep(8.,19.,d));
-   }
-   picture=mix(picture,light,saturate(.64*streak+.94*splash));
-  }
+  picture=mix(picture,light*vec3f(.86,.92,.95),.8*wetness);
  }
  if(plate==1){return vec4f(picture,1.);}
  return vec4f(stitchAt(picture,drawing),1.);

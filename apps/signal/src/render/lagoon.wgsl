@@ -486,10 +486,11 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
   let radius=length(rel);
   let normal=rel/max(.001,radius);
   let front=dot(normal,push.xy);
-  let lip=radius-.085-age*(.96+.34*push.z+.28*front)+.073*wave.x;
+  let bent=noise4(normal*1.9+step.xy*3.1);
+  let lip=radius-.085-age*(.96+.34*push.z+.28*front)*(.62+.76*bent.r)+.11*wave.x;
   let fade=(1.-smoothstep(.18,.98,age))*min(1.,.34+.5*push.z);
   let broken=smoothstep(-.52,.23,front+.46*sin(12.*normal.y)+wave.y*2.);
-  let strength=fade*(.21+.79*broken);
+  let strength=fade*broken*smoothstep(.36,.56,bent.g);
   let crest=max(1.-smoothstep(.018,.064,abs(lip)),.61*(1.-smoothstep(.008,.04,abs(lip+.1+.23*age))));
   froth=max(froth,crest*strength);
   if(abs(lip)<.12){

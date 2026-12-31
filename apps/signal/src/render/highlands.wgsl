@@ -275,11 +275,12 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
     let r=length(delta);
     let push=run.heels[k].push;
     let facing=dot(delta,push.xy)/max(r,.001);
-    let front=r-.09-age*(.93+.32*push.z+.28*facing)+ripple.g*.072+(broken.g-.5)*.043;
+    let bent=noise4(delta/max(r,.001)*1.9+heel.xy*3.1);
+    let front=r-.09-age*(.93+.32*push.z+.28*facing)*(.62+.76*bent.r)+ripple.g*.11+(broken.g-.5)*.07;
     let ring=1.-smoothstep(.016,.061,abs(front));
     let ring2=(1.-smoothstep(.006,.036,abs(r-.04-age*.62+ripple.r*.06)))*.55;
     let fade=(1.-smoothstep(.15,1.3,age))*saturate(.64+.46*run.heels[k].push.z);
-    let brokenArc=.42+.58*smoothstep(.04,.59,broken.b+.28*ripple.r);
+    let brokenArc=smoothstep(.36,.6,.7*bent.g+.3*broken.b+.28*ripple.r);
     let splash=(1.-smoothstep(.03,.31,age))*(1.-smoothstep(.06,.32,r))*broken.g;
     wake=max(wake,max(max(ring,ring2)*brokenArc,splash)*fade);
     wakeEdge=max(wakeEdge,(1.-smoothstep(.003,.019,abs(front+.048)))*brokenArc*fade);
@@ -570,7 +571,7 @@ fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
  let pressure=leaf.g+.73*sprays.r+.39*sprays.b+.49*dab.a;
  let edge=abs(dot(n,normalize(frame.eye.xyz-w)));
  let range=distance(w,frame.eye.xyz);
- if(range<.64||pressure+.92*edge<1.465){discard;}
+ if(range<.64||pressure+.92*edge<1.465+1.9*between(w)){discard;}
  let plane=normalize(mix(n,flatFace(w),.24));
  let marks=floor(5.*(leaf.r+.69*sprays.g-.38*dab.a))/5.-.54;
  let shade=saturate(.21+.71*(1.-daylightAt(w,plane))+.74*marks-.14*plane.y);
@@ -888,16 +889,17 @@ fn hash22(p:vec2f)->vec2f{
  let time=frame.eye.w*frame.guide.w;
  let pulse=fract(.21*time+.46);
  let phase=select(.47,pulse,frame.guide.w>.5);
+ // The strands set out ahead of him: none crosses him or comes from where he stands.
  let front=phase*1.52-.26;
  let t=clamp(front+select((u-.5)*.49-lane*.09,(u-.5)*.021+.29*sin(lane*13.),leaf),0.,1.);
- let dist=t*frame.guide.z;
+ let dist=select(3.4+t*(frame.guide.z-3.4),t*frame.guide.z,leaf);
  let dir=frame.guide.xy;
  let side=vec2f(-dir.y,dir.x);
  let tilt=lane*5.2+time*3.;
  let turn=t*6.1+lane*.64-time*1.24;
  let curve=sin(turn)*(.37+t*.72)+select(.84+.35*lane,1.21*sin(lane*3.94),leaf);
  let edge=sin(3.14159*u)*corner.y*smoothstep(0.,.09,t)*(1.-smoothstep(.85,1.,t));
- let width=edge*select(.019+.008*sin(u*15.+lane),.071,leaf);
+ let width=edge*select((.013+.009*sin(u*15.+lane))*smoothstep(.3,.52,noise4(vec2f(u*23.+lane*7.,time*.05)).r),.071,leaf);
  let p=frame.me.xz+dist*dir+side*(curve+width*sin(tilt));
  let level=dist/4.25;
  let k=min(3u,u32(level));

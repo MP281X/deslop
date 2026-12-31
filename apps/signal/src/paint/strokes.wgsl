@@ -71,7 +71,11 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
   let core=select(c1,black,kind==2u);
   var colour=mix(black,core,bone);
   colour=mix(colour,lip,heel);
-  let opacity=(1.-wear)*clamp(edge+.5,0.,1.)*smoothstep(.48,1.35,1./g);
+  // Loaded at the head, dry and split into hairs towards its tail; what is left dries all at once.
+  let hairs=noise4(vec2f(u*2.6+seed*31.,v*6.+seed*7.)).r*.6+noise4(vec2f(u*7.+seed*11.,v*19.)).g*.4;
+  let dried=1.05*wear+.62*smoothstep(.35,1.,1.-t)*(.45+.55*abs(v))+.16*abs(v);
+  if(hairs<dried-.02){discard;}
+  let opacity=clamp(edge+.5,0.,1.)*smoothstep(.48,1.35,1./g);
   let seamInk=pencil(u*158.,(v-seam+.31)/g,reach,seed,.89);
   return vec4f(mix(colour,GRAPHITE,seamInk*.6),opacity);
  }

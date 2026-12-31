@@ -2,7 +2,7 @@ diagnostic(off, derivative_uniformity);
 struct Frame {
  viewProj:mat4x4f, lightVP:mat4x4f, invVP:mat4x4f,
  eye:vec4f,screen:vec4f,mode:vec4f,sun:vec4f,key:vec4f,shade:vec4f,fog:vec4f,me:vec4f,
- footCount:f32,flameY:f32,shrine:vec4f,guide:vec4f,windBed:vec4f,zone:vec4f,ebb:vec4f,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>,feet:array<vec4f,112>,contacts:array<vec4u,256>
+ footCount:f32,flameY:f32,fight:vec2f,shrine:vec4f,guide:vec4f,windBed:vec4f,zone:vec4f,ebb:vec4f,wind:vec4f,cage:array<vec4f,2>,brush:array<vec4f,12>,feet:array<vec4f,112>,contacts:array<vec4u,256>
 }
 @group(0) @binding(0) var<uniform> frame:Frame;
 
@@ -13,6 +13,16 @@ struct Frame {
 @group(0) @binding(5) var corePCF:sampler_comparison;
 
 fn flatFace(w:vec3f)->vec3f{return normalize(cross(dpdy(w),dpdx(w)));}
+// 0 in the open to 1 on the lines from the eye to him and to who he fights, short of them: leaves make way there.
+fn between(w:vec3f)->f32{
+ let me=frame.me.xyz+vec3f(0.,1.05,0.);var on=0.;
+ for(var j=0;j<2;j++){
+  let d=me+vec3f(frame.fight.x,.25,frame.fight.y)*f32(j)-frame.eye.xyz;let far=length(d);
+  let t=dot(w-frame.eye.xyz,d)/far;
+  on=max(on,(1.-smoothstep(.7,1.35,length(w-frame.eye.xyz-d*t/far)))*(1.-smoothstep(far-1.1,far-.4,t)));
+ }
+ return on;
+}
 fn billboardRight(p:vec3f)->vec3f{return normalize(cross(vec3f(0.,1.,0.),frame.eye.xyz-p));}
 fn quadUV(j:u32)->vec2f{return vec2f(f32(j%2u),f32(j/2u))*2.-1.;}
 fn formShade(n:vec3f)->f32{return saturate(.48-.69*dot(n,frame.sun.xyz)-.16*n.y);}
@@ -163,7 +173,14 @@ fn openSky(w:vec3f,n:vec3f)->f32{
  return mix(shadow,level,smoothstep(5.,8.,d));
 }
 fn sunLift(n:vec3f)->f32{let base=mix(.013,.031,smoothstep(.48,.91,n.y));if(n.y>=.4){return base;}let l=abs((frame.lightVP*vec4f(n,0.)).xyz);return max(base,.821289*(l.x+l.y)-2.72*l.z+.0005);}
-fn sunlight(w:vec3f,n:vec3f)->f32{
+// A shadow's edge is painted by hand: it wavers along the ground it lies on.
+fn wavers(w:vec3f,n:vec3f)->vec3f{
+ let d=distance(w,frame.eye.xyz);if(d>40.){return vec3f(0.);}
+ let by=(noise4(w.xz*2.3+w.y*1.7).xyz-.5)*.2+(noise4(w.xz*8.7-w.y*5.).yzx-.5)*.07;
+ return (by-n*dot(by,n))*(1.-smoothstep(24.,40.,d));
+}
+fn sunlight(p0:vec3f,n:vec3f)->f32{
+ let w=p0+wavers(p0,n);
  let p=coreLightUV(w+n*sunLift(n));
  if(any(abs(p.xy-.5)>vec2f(.5))||p.z<0.||p.z>1.){return openSky(w,n);}
  let shade=textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z);

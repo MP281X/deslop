@@ -49,6 +49,8 @@ export type RenderStateOptions = {
 	readonly calm?: boolean
 	readonly cut?: Option.Option<{readonly a: number; readonly x: number; readonly y: number; readonly z: number}>
 	readonly ebb?: Ebb
+	// From him to who he is locked to.
+	readonly fight?: readonly [x: number, z: number]
 	readonly flip?: boolean
 	readonly hero?: readonly [x: number, y: number, z: number, cloak: number]
 	readonly near?: number
@@ -261,6 +263,7 @@ function writeFrameState(options: {
 	options.frame.set([x, y, z0, options.time, options.targets.w, options.targets.h], 48)
 	options.frame.set([styleValue, options.rain, options.night], 56)
 	options.frame.set(options.state.hero ?? [...options.eye, 0], 76)
+	options.frame.set(options.state.fight ?? [0, 0], 82)
 	writeGround(options.frame, options.state)
 	const tear = styleValue > 0 && styleValue < 1
 	const cut = options.state.cut ?? Option.none()

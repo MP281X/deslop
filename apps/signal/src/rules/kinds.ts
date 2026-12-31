@@ -24,7 +24,8 @@ const FOE_GIVES = {
 	hitJolt: {gives: 1.35},
 	hitPose: {hurt: 1.4},
 	hitPush: {gives: 0.92},
-	lean: {runs: [1, 5, 9, 13, 17, 30, 34] satisfies Curve}
+	lean: {runs: [1, 5, 9, 13, 17, 30, 34] satisfies Curve},
+	turn: {swings: 0}
 }
 const WALKER = {glides: false, runs: false, stout: false}
 // One of many: another takes its place as soon as somebody new comes.
