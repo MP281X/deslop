@@ -135,7 +135,6 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	const boss = place('Doorman', 1, -10, 0).spot
 	// Wake the Doorman at the far end of the bridge; keep the cove outside his leash.
 	const land: Land = {
-		back: Function.constFalse,
 		country: Option.none(),
 		encounters: [{at: boss, kind: 4, radius: 5, sand: true, stays: false}],
 		exposure: Function.constant(0),
@@ -144,7 +143,6 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		near: (x, z, r) => Array.filter(solids, s => s.x0 < x + r && s.x1 > x - r && s.z0 < z + r && s.z1 > z - r),
 		places,
 		rain: Function.constant(0),
-		ride: Function.constFalse,
 		// The tall posts of the bridge, held on their outer side. Land on the deck.
 		rings: Array.flatMap(solids, post => {
 			const x: number = post.centre.x
@@ -154,7 +152,6 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 			return [{at: gripOn(post, out), out, to: new Vec(-1.85, floor(-1.85, z, Infinity), z)}]
 		}),
 		roof: Function.constant(Infinity),
-		slick: Function.constFalse,
 		start: {foe: boss, hero: places[0].spot},
 		surface: Function.constant('stone'),
 		sweep: Function.constVoid,

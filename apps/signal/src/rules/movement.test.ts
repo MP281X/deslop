@@ -836,7 +836,6 @@ describe('enemy death grounding on 25-degree slopes', () => {
 			},
 			ground: slopeHeight,
 			near: () => [],
-			slick: Function.constFalse,
 			water: () => -Infinity,
 			...overrides
 		} satisfies Land

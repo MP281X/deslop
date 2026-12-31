@@ -70,15 +70,6 @@ function height(land: Land, x: number, z: number, y: number) {
 	return h < land.water(x, z) - 0.85 ? -Infinity : h
 }
 
-function steep(land: Land, x: number, z: number, y: number) {
-	if (!land.slick(x, z, y)) return false
-	function sample(dx: number, dz: number) {
-		const v = height(land, x + dx, z + dz, y + 0.3)
-		return Math.abs(v) < 1e6 ? v : y
-	}
-	return exactHypot(sample(0.16, 0) - sample(-0.16, 0), sample(0, 0.16) - sample(0, -0.16)) > 0.32 * 0.67
-}
-
 export function straight(land: Land, start: Vec, end: Vec, bars: Float64Array, from = 0.4, to = 0.9) {
 	const length = exactHypot(end.x - start.x, end.z - start.z)
 	const y = MutableRef.make(start.y)
@@ -169,7 +160,7 @@ export function floors(grid: Terrain, i: number, j: number) {
 				return []
 			}
 			top.current = y - 0.7
-			return clear(walls, x, z, y, 0.36) && !steep(land, x, z, y) ? [new Floor(i, j, y)] : []
+			return clear(walls, x, z, y, 0.36) ? [new Floor(i, j, y)] : []
 		})
 	)
 	MutableHashMap.set(grid.map, key, sorted)

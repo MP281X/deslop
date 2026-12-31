@@ -22,7 +22,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_95, 0x62_7b_51_ed] as const
+const RULES = [0x3b_91_c4_27, 0x58_0e_d2_6b] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace) and minimum major-district garrison.
 const COURT = 12.6
@@ -296,7 +296,7 @@ export class Game {
 	}
 
 	private steep(x: number, z: number, y: number, limit: number) {
-		const most = (this.land.slick(x, z, y) ? 0.65 : limit) * 0.6
+		const most = limit * 0.6
 		return !(
 			exactHypot(
 				this.land.floor(x + 0.3, z, y) - this.land.floor(x - 0.3, z, y),

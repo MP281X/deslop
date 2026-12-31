@@ -61,13 +61,13 @@ export class Tread {
 		const x = hero.place.x - giant.place.x
 		const z = hero.place.z - giant.place.z
 		const far = exactHypot(x, z)
-		const safe = larger(far, 1e-6)
-		this.starts(x / safe, z / safe, APART - far)
+		this.starts(x / larger(far, 1e-6), z / larger(far, 1e-6), APART - far)
 		hero.rig.solid()
 		for (const leg of giant.rig.legs) this.press(hero, leg)
 		if (this.deep <= 0.001) return false
 		const share = this.share(hero, giant)
 		if (share === 0 && this.foot && nth > 2) return false
+		// Pressed inwards or along, he would never come out.
 		if (this.foot && far > 0.01 && nth >= 2 && this.x * x + this.z * z < 0.35 * far) {
 			this.x = x / far
 			this.z = z / far

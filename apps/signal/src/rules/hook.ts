@@ -79,10 +79,6 @@ export class Hook {
 		)
 	}
 
-	get flying() {
-		return this.fighter.alt > 0 && this.fighter.act.flies
-	}
-
 	// On somebody's rope: nothing strikes him there.
 	get towed() {
 		return this.by >= 0 && (this.limp || this.fighter.act.flies)
@@ -149,39 +145,42 @@ export class Hook {
 		return who < RINGS && Option.exists(this.other(who), one => !one.kind.foe || one.weight < this.fighter.weight)
 	}
 
-	// Whether it can be thrown there now; with some slack, whether it still holds. It leaves behind the way there, or the way from there to him.
+	// Whether it can be thrown there now; with some slack, whether it still holds. It leaves behind the way there, or the
+	// way from there to him.
 	reaches(who: number, slack = 0) {
+		if (who >= RINGS) return this.reachesRing(who - RINGS, this.here(), slack)
+		return Option.exists(this.other(who), one => this.holds(one, slack) && this.leads(one))
+	}
+
+	private holds(one: Fighter, slack: number) {
+		if (one === this.fighter || one.hook.taut || one.hook.towed || (one.dead && one.kind.foe)) return false
 		const here = this.here()
-		if (who >= RINGS) return this.reachesRing(who - RINGS, here, slack)
-		return Option.exists(this.other(who), one => {
-			const far = exactHypot(one.place.x - here.x, one.place.y - here.y, one.place.z - here.z)
-			if (one === this.fighter || one.hook.taut || one.hook.towed || (one.dead && one.kind.foe)) return false
-			if (!Number.between(far, {maximum: (one.kind.foe ? ROPE.prey : ROPE.friend) + slack, minimum: ROPE.least})) {
-				return false
-			}
-			this.passage.gather(here, one.place)
-			if (!this.passage.sees(here, one.rig.chest.at)) return false
-			if (!one.kind.foe) return this.besides(one)
-			const flat = larger(0.01, exactHypot(here.x - one.place.x, here.z - one.place.z))
-			const x = (here.x - one.place.x) / flat
-			const z = (here.z - one.place.z) / flat
-			if (this.comes(who)) {
-				return (
-					this.lands(this.fighter.place, -x * this.fighter.feel.hook.front, -z * this.fighter.feel.hook.front) &&
-					this.passage.leads(one.place, this.goal)
-				)
-			}
-			return Array.some(ROUND, turn => {
-				const c = exactCos(turn)
-				const s = exactSin(turn)
-				return (
-					this.lands(
-						one.place,
-						(x * c + z * s) * this.fighter.feel.hook.arm,
-						(z * c - x * s) * this.fighter.feel.hook.arm
-					) && this.passage.leads(here, this.goal)
-				)
-			})
+		const maximum = (one.kind.foe ? ROPE.prey : ROPE.friend) + slack
+		if (!Number.between(here.distance(one.place), {maximum, minimum: ROPE.least})) return false
+		this.passage.gather(here, one.place)
+		return this.passage.sees(here, one.rig.chest.at)
+	}
+
+	// A friend comes to his side and a light enemy to stand before him. To any other enemy he goes himself.
+	private leads(one: Fighter) {
+		if (!one.kind.foe) return this.besides(one)
+		const here = this.here()
+		const hook: Handling['hook'] = this.fighter.feel.hook
+		const flat = larger(0.01, exactHypot(here.x - one.place.x, here.z - one.place.z))
+		const x = (here.x - one.place.x) / flat
+		const z = (here.z - one.place.z) / flat
+		if (one.weight < this.fighter.weight) {
+			return (
+				this.lands(this.fighter.place, -x * hook.front, -z * hook.front) && this.passage.leads(one.place, this.goal)
+			)
+		}
+		return Array.some(ROUND, turn => {
+			const c = exactCos(turn)
+			const s = exactSin(turn)
+			return (
+				this.lands(one.place, (x * c + z * s) * hook.arm, (z * c - x * s) * hook.arm) &&
+				this.passage.leads(here, this.goal)
+			)
 		})
 	}
 
@@ -550,40 +549,35 @@ export class Hook {
 	}
 
 	private arrive() {
-		const last: number = this.fighter.feel.hook.last
-		const launch = this.fixed && (this.coastTime > 0 || this.fighter.alt > 0.4)
-		const opens = this.by >= 0 && this.fighter.kind.foe
+		const fighter: Fighter = this.fighter
+		const hook: Handling['hook'] = fighter.feel.hook
+		const launch = this.fixed && (this.coastTime > 0 || fighter.alt > 0.4)
+		const opens = this.by >= 0 && fighter.kind.foe
 		if (this.fixed) this.flow({launch})
-		else if (Option.isSome(this.hauled)) this.fighter.velocity.put(0, 0, 0)
-		else this.fighter.velocity.scale(last / larger(last, this.flat))
-		this.fighter.gain.put(0, 0, 0)
-		this.fighter.contact.trust(this.fighter.place)
+		else if (Option.isSome(this.hauled)) fighter.velocity.put(0, 0, 0)
+		else fighter.velocity.scale(hook.last / larger(hook.last, this.flat))
+		fighter.gain.put(0, 0, 0)
+		fighter.contact.trust(fighter.place)
 		// Leave haul before releasing the rope, or the leap would be refused as a pending throw.
 		if (launch) {
-			this.fighter.alt = larger(this.fighter.alt, 0.05)
-			this.fighter.vy = this.fighter.feel.jump.rise * this.fighter.feel.hook.vault
-			this.fighter.coyote = 0
-			this.fighter.toeCaught = false
-			this.fighter.start('leap')
-			this.fighter.tell('jump', this.fighter.place, 1)
+			fighter.leave(fighter.feel.jump.rise * hook.vault, 0.05)
+			fighter.start('leap')
+			fighter.tell('jump', fighter.place, 1)
 		} else {
-			this.fighter.vy = -last
-			this.fighter.touchdown()
+			fighter.vy = -hook.last
+			fighter.touchdown()
 		}
-		this.fighter.ground.alight()
+		fighter.ground.alight()
 		this.drop()
-		if (launch) this.coastTime = this.fighter.feel.hook.coast
-		if (opens) this.fighter.start('broken')
+		if (launch) this.coastTime = hook.coast
+		if (opens) fighter.start('broken')
 	}
 
 	// All of him along the curve as he lies. There a dead body lies down once more, as the ground is there.
 	drag(dt: number) {
-		const place: Vec = this.fighter.place
-		const to = this.advance(dt)
-		this.fighter.ride({dx: to.x - place.x, dy: to.y - place.y, dz: to.z - place.z, id: 0, turn: 0, vx: 0, vy: 0, vz: 0})
+		this.fighter.drag(this.wished.difference(this.advance(dt), this.fighter.place))
 		if (this.left > 0) return
 		this.drop()
-		this.fighter.contact.trust(place)
 		this.fighter.ground.alight()
 		this.fighter.act.t = smaller(this.fighter.act.t, this.fighter.act.def.rest - 0.4)
 	}
