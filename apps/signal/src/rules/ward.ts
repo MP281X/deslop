@@ -2,6 +2,7 @@
 // house that opens onto both is a way up; so is every alley.
 import {Array, Function, HashSet, Number, Option, Schema, Struct, pipe} from 'effect'
 
+import {edgeOf} from './edges.ts'
 import {Errand} from './errand.ts'
 import {RISE, STOREY, raise} from './house.ts'
 import type {House, Top} from './house.ts'
@@ -413,6 +414,25 @@ function build(m: Mason, options: WardOptions, stand: Standing, row: number) {
 	}
 }
 
+// The lowest and the highest street have houses on one side only.
+function rim(m: Mason, options: WardOptions, alleys: readonly {readonly row: number; readonly u: number}[]) {
+	const top = {side: Facing.Up, v: rowAt(options.rows) + STREET, y: options.y + options.rows * options.rise * STOREY}
+	for (const edge of [{side: Facing.Down, v: 0, y: options.y}, top]) {
+		const row = edge === top ? Number.decrement(options.rows) : 0
+		const alley = pipe(
+			alleys,
+			Array.findFirst(one => one.row === row),
+			Option.match({onNone: Function.constant(options.length / 2), onSome: Struct.get('u')})
+		)
+		edgeOf(m, [options.key[0], options.key[1], options.key[2] + 37 + row], {
+			...edge,
+			alley,
+			length: options.length,
+			wet: options.river === 'none' ? -1 : options.river * options.length
+		})
+	}
+}
+
 // Pauses after every house.
 export function* ward(options: WardOptions) {
 	const frame = new Frame(options.at, options.uphill)
@@ -439,20 +459,15 @@ export function* ward(options: WardOptions) {
 	}
 	if (options.river !== 'none') flank(m, options)
 	else if (options.rows > 1) gate(m, options)
-	return {
-		alleys: Array.flatMap(lines, line =>
-			pipe(
-				line.list,
-				Array.filter(lot => lot.kind === 'alley'),
-				Array.map(lot => ({row: line.row, u: lot.u + lot.width / 2}))
-			)
-		),
-		frame,
-		houses: town.houses,
-		options,
-		solids: m.solids,
-		stamps: m.stamps
-	}
+	const alleys = Array.flatMap(lines, line =>
+		pipe(
+			line.list,
+			Array.filter(lot => lot.kind === 'alley'),
+			Array.map(lot => ({row: line.row, u: lot.u + lot.width / 2}))
+		)
+	)
+	rim(m, options, alleys)
+	return {alleys, frame, houses: town.houses, options, solids: m.solids, stamps: m.stamps}
 }
 
 // Where a ward stands and how the land lies under it. Its houses are only built when somebody comes near.
