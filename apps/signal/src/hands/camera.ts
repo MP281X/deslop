@@ -7,7 +7,7 @@ import {Room} from './room.ts'
 import {Sight} from './sight.ts'
 import {SubjectPose} from './subject.ts'
 import type {Framed, Standing} from './subject.ts'
-import {Swing} from './swing.ts'
+import {Swing, share} from './swing.ts'
 import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
@@ -183,13 +183,13 @@ export class Camera {
 			this.arm = reach
 		} else if (reach <= this.arm) {
 			this.clear = 0
-			const brake = (this.arm - reach) * (1 - Math.exp(-dt * feel.camera.clear.in))
+			const brake = (this.arm - reach) * share(dt, feel.camera.clear.in)
 			const contact = this.arm - larger(shortest, this.room.stop * this.whole)
 			this.arm -= smaller(limit, larger(brake, contact))
 		} else {
 			this.clear += dt
 			if (this.clear > feel.camera.clear.wait) {
-				this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * feel.camera.clear.out)))
+				this.arm += smaller(limit, (reach - this.arm) * share(dt, feel.camera.clear.out))
 			}
 		}
 	}

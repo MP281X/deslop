@@ -42,12 +42,6 @@ export function makeButton(label: string, act: () => void) {
 	return node
 }
 
-export function makeTabButton(label: string, state: {readonly active: boolean}, act: () => void) {
-	const node = makeButton(label, act)
-	node.ariaCurrent = state.active ? 'true' : 'false'
-	return node
-}
-
 // Every slider lives at its painted size. Read the current bounds on each
 // pointer event: the same track keeps capture while the paper reflows.
 function sliderTrack(width: number) {

@@ -28,6 +28,10 @@ export type CastView = {
 	readonly zoom: number
 }
 
+function cutOf(device: GPUDevice, bytes: Uint8Array) {
+	return {corners: bytes.byteLength / 2, index: bufferOf(device, Held.Figure, GPUBufferUsage.INDEX, bytes)}
+}
+
 export class Geometry {
 	readonly flat: GPUBuffer
 	readonly verts: GPUBuffer
@@ -68,7 +72,7 @@ export class Geometry {
 		this.lengths = Float32Array.from(sorted, row => row.length)
 	}
 	mirror(device: GPUDevice, bytes: Uint8Array) {
-		this.dim = {corners: bytes.byteLength / 2, index: bufferOf(device, Held.Figure, GPUBufferUsage.INDEX, bytes)}
+		this.dim = cutOf(device, bytes)
 	}
 	count(least: number) {
 		const cursor = {high: this.lengths.length, low: 0}
@@ -113,12 +117,7 @@ export class FigureModel {
 	dress(device: GPUDevice, slim: Slim) {
 		const geometry = new Geometry(device, slim.mesh, slim.mesh.index.byteLength / 2)
 		geometry.mirror(device, slim.dim)
-		if (this.look === HERO_LOOK) {
-			geometry.far = {
-				corners: slim.far.byteLength / 2,
-				index: bufferOf(device, Held.Figure, GPUBufferUsage.INDEX, slim.far)
-			}
-		}
+		if (this.look === HERO_LOOK) geometry.far = cutOf(device, slim.far)
 		this.full.mirror(device, slim.full)
 		this.slim = Option.some(geometry)
 	}

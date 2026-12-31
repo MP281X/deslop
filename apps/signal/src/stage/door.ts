@@ -37,7 +37,8 @@ export type DoorContext = {
 export class Door {
 	private readonly friends: MutableRef.MutableRef<Option.Option<Friends>>
 	private ui = Option.none<AdminUi>()
-	private loadingUi = false
+	// Asked for once each time the server says that he may: one that does not come is not asked for with every picture.
+	private asked = false
 	// A drag may deliver hundreds of samples. Every accepted change renews every seat's checkpoint.
 	private readonly changes = MutableHashMap.empty<typeof SkyKind.Type, number>()
 	private sent = -Infinity
@@ -105,60 +106,57 @@ export class Door {
 
 	private mountAdminUi() {
 		const ctx = Option.getOrUndefined(this.context)
-		if (Option.isSome(this.ui) || this.loadingUi || Predicate.isUndefined(ctx)) return
-		this.loadingUi = true
+		if (this.asked || Predicate.isUndefined(ctx)) return
+		this.asked = true
 		const runBenchmark = this.startBenchmark
 		ctx.run(
-			Effect.gen({self: this}, function* () {
-				const [pagesMod, shapesMod] = yield* Effect.all(
-					[Effect.promise(() => import('#dev/pages.ts')), Effect.promise(() => import('#dev/shapes.ts'))],
-					{concurrency: 'unbounded'}
-				)
-				if (Predicate.isUndefined(this.admin)) return
-				const shapes = new shapesMod.Shapes()
-				const dev = new pagesMod.DevTab(this.currentSnapshot(ctx), {
-					clearEnemies: () => this.admin?.link.sendAdmin(AdminAction.cases.Clear.make({})),
-					dismissResults: () => {
-						this.results = []
-					},
-					runBenchmark,
-					setNoDeath: on => {
-						this.lastUndying = on
-						this.admin?.link.sendAdmin(AdminAction.cases.NoDeath.make({on}))
-					},
-					setSky: (kind, value) => {
-						MutableHashMap.set(this.changes, kind, value)
-					},
-					setStance: manner => {
-						this.lastManner = manner
-						this.admin?.link.sendAdmin(AdminAction.cases.Stance.make({manner}))
-					},
-					spawnEnemy: (kind: typeof EnemyName.Type) => this.admin?.link.sendAdmin(AdminAction.cases.Spawn.make({kind})),
-					stopBenchmark: () => {
-						this.stopBenchmark()
-					},
-					teleport: place => {
-						this.visit(ctx, place)
-						ctx.sheet.close()
-					},
-					toggleInk: () => {
-						this.ink = !this.ink
-						ctx.sheet.close()
-					},
-					toggleShapes: () => {
-						this.showShapes = !this.showShapes
-						if (!this.showShapes) shapes.clear()
-					}
-				})
-				ctx.sheet.attach(dev)
-				this.ui = Option.some({dev, shapes})
-			}).pipe(
-				Effect.ignoreCause({log: 'Warn', message: 'Admin Dev tab failed to load'}),
-				Effect.ensuring(
-					Effect.sync(() => {
-						this.loadingUi = false
+			Effect.ignoreCause(
+				Effect.gen({self: this}, function* () {
+					const [pagesMod, shapesMod] = yield* Effect.all(
+						[Effect.promise(() => import('#dev/pages.ts')), Effect.promise(() => import('#dev/shapes.ts'))],
+						{concurrency: 'unbounded'}
+					)
+					if (Predicate.isUndefined(this.admin) || Option.isSome(this.ui)) return
+					const shapes = new shapesMod.Shapes()
+					const dev = new pagesMod.DevTab(this.currentSnapshot(ctx), {
+						clearEnemies: () => this.admin?.link.sendAdmin(AdminAction.cases.Clear.make({})),
+						dismissResults: () => {
+							this.results = []
+						},
+						runBenchmark,
+						setNoDeath: on => {
+							this.lastUndying = on
+							this.admin?.link.sendAdmin(AdminAction.cases.NoDeath.make({on}))
+						},
+						setSky: (kind, value) => {
+							MutableHashMap.set(this.changes, kind, value)
+						},
+						setStance: manner => {
+							this.lastManner = manner
+							this.admin?.link.sendAdmin(AdminAction.cases.Stance.make({manner}))
+						},
+						spawnEnemy: (kind: typeof EnemyName.Type) =>
+							this.admin?.link.sendAdmin(AdminAction.cases.Spawn.make({kind})),
+						stopBenchmark: () => {
+							this.stopBenchmark()
+						},
+						teleport: place => {
+							this.visit(ctx, place)
+							ctx.sheet.close()
+						},
+						toggleInk: () => {
+							this.ink = !this.ink
+							ctx.sheet.close()
+						},
+						toggleShapes: () => {
+							this.showShapes = !this.showShapes
+							if (!this.showShapes) shapes.clear()
+						}
 					})
-				)
+					ctx.sheet.attach(dev)
+					this.ui = Option.some({dev, shapes})
+				}),
+				{log: 'Warn', message: 'Admin Dev tab failed to load'}
 			)
 		)
 	}
@@ -208,10 +206,11 @@ export class Door {
 		if (Predicate.isUndefined(ctx)) return
 		const admin = this.admin
 		if (Predicate.isUndefined(admin)) {
+			this.asked = false
 			if (Option.isSome(this.ui)) this.teardownUi()
 			return
 		}
-		if (Option.isNone(this.ui)) this.mountAdminUi()
+		this.mountAdminUi()
 		this.sendsWeather(admin, now)
 		if (Option.isSome(this.bench) && admin.link.waitReason !== 'connected') this.stopBenchmark()
 		this.benchmark?.step(now)
