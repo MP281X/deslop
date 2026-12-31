@@ -4,7 +4,8 @@ import {Array, Function, Option, Record, Struct, pipe} from 'effect'
 
 import {numbers, shared} from './words.ts'
 
-import type {Colour, Look} from '#rules/biome.ts'
+import type {Look} from '#rules/biome.ts'
+import type {Vec3} from '#rules/math.ts'
 
 const WHITE: Pigment = {high: [0.974, 0.965, 0.846], id: 15, low: [0.974, 0.965, 0.846], tone: [0, 0, 0]}
 const ASHLAR: Pigment = {high: [0.857, 0.802, 0.674], id: 1, low: [0.483, 0.515, 0.536], tone: [0.51, 0.91, 0.21]}
@@ -13,9 +14,9 @@ const NONE: Omit<Pigment, 'id'> = {high: [0, 0, 0], low: [0, 0, 0], tone: [0, 0,
 
 type Pigment = {
 	// What it is mixed from, in its hollows and on its ridges.
-	readonly high: Colour
+	readonly high: Vec3
 	readonly id: number
-	readonly low: Colour
+	readonly low: Vec3
 	// How much of the second it holds: always, by the grain of the paper and by how far it faces up.
 	readonly tone: readonly [number, number, number]
 }
@@ -64,7 +65,7 @@ const MATERIALS = {
 
 export const MATERIAL = Record.map(MATERIALS, Struct.get('id'))
 
-function vector(values: Colour) {
+function vector(values: Vec3) {
 	return `vec3f(${values[0]},${values[1]},${values[2]})`
 }
 export const MATERIAL_WGSL = pipe(

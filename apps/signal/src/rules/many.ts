@@ -24,7 +24,7 @@ import {Slab} from './slab.ts'
 import {Swing} from './swing.ts'
 import {Tape} from './tape.ts'
 import type {Vec} from './vector.ts'
-import {ACTORS, ENEMIES, FRIENDS, HZ} from './wire.ts'
+import {ACTORS, ENEMIES, FRIENDS, HZ, MS} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Metres within which a friend counts for how much life an enemy has.
@@ -35,9 +35,10 @@ const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 export const FIRST_POST: Post = {ground: 0, kind: 0, nth: 0}
 // Metres a second of those who answer a horn.
 const RUNS = 5.5
-const TARGETS = 1 + ALARMED + ACTORS * 4 + ENEMIES
+// Where on the page it stands who is there, whom each one is after, and each one's own slice.
+const PRESENT = 1 + ALARMED
+const TARGETS = PRESENT + ACTORS * 4 + ENEMIES
 const SEATS = TARGETS + ACTORS
-const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
 // What an enemy is, by its place among the kinds, which of the land's grounds it keeps, and its place in that company.
 export type Post = {readonly ground: number; readonly kind: number; readonly nth: number}
@@ -549,7 +550,7 @@ export class Many {
 		// Offline seats are saved only in the server archive, never on a phone.
 		const kept = Array.getSomes(Array.map(sleeping, slot => this.seats[slot] ?? Option.none()))
 		for (const slot of sleeping) {
-			tape.seek(Number.increment(slot))
+			tape.seek(PRESENT + slot)
 			tape.num(1)
 		}
 		const targets = Array.map([...this.present, ...kept], seat => {

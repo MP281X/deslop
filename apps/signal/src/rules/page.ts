@@ -3,7 +3,7 @@
 import {Array, Number, Order, Predicate, pipe} from 'effect'
 
 import {clamp, f64, forRange, larger, smaller} from './math.ts'
-import type {Solid} from './solid.ts'
+import type {Area, Solid} from './solid.ts'
 import {FIELD} from './survey.ts'
 
 const ACROSS = 16
@@ -16,16 +16,7 @@ export type Piece = {readonly i: number; readonly j: number; readonly solid: Sol
 
 export type Give = (solid: Solid) => void
 // A piece of ground and the fields it lies in.
-export type Span = {
-	readonly i0: number
-	readonly i1: number
-	readonly j0: number
-	readonly j1: number
-	readonly x0: number
-	readonly x1: number
-	readonly z0: number
-	readonly z1: number
-}
+export type Span = Area & {readonly i0: number; readonly i1: number; readonly j0: number; readonly j1: number}
 function isInside(piece: Piece, span: Span) {
 	return clamp(piece.i, span.i0, span.i1) === piece.i && clamp(piece.j, span.j0, span.j1) === piece.j
 }

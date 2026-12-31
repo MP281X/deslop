@@ -29,29 +29,22 @@ export function cadence(gaps: readonly number[] | Float64Array, tails: readonly 
 	}
 }
 
-// Under 0 without any.
-function meanOf(values: Float64Array) {
-	const mean = Number.sumAll(values) / values.length
-	return isFiniteNumber(mean) ? Number.round(mean, 2) : -1
-}
-
-// How long one pass of the graphics chip took in the pictures that ran it, and which share of a 120 Hz picture its slow
-// ones need.
-export function passStats(values: Float64Array) {
-	const sorted = values.toSorted()
-	const n = sorted.length
-	function at(share: number) {
-		return Number.round(sorted[Number.min(Number.decrement(n), Math.floor(n * share))] ?? -1, 2)
+// The middle one, the worst of a hundred, the worst of all and their mean. Under 0 without any.
+export function spread(values: readonly number[] | Float64Array) {
+	const sorted = Float64Array.from(values).toSorted()
+	const mean = Number.sumAll(sorted) / sorted.length
+	function at(index: number) {
+		return Number.round(sorted[index] ?? -1, 2)
 	}
 	return {
-		budget: n > 0 ? Number.round(at(0.99) / BUDGET, 2) : -1,
-		count: n,
-		mean: meanOf(sorted),
-		p50: at(0.5),
-		p99: at(0.99)
+		count: sorted.length,
+		last: at(Number.decrement(sorted.length)),
+		mean: isFiniteNumber(mean) ? Number.round(mean, 2) : -1,
+		p50: at(Math.floor(sorted.length * 0.5)),
+		p99: at(Math.floor(sorted.length * 0.99))
 	}
 }
-export type PassStats = ReturnType<typeof passStats>
+export type Spread = ReturnType<typeof spread>
 
 // The samples of one window. Kept for the next one, so that no picture makes a new row.
 export class Samples {
@@ -74,23 +67,6 @@ export class Samples {
 
 	get values() {
 		return this.row.subarray(0, this.count)
-	}
-
-	get mean() {
-		return meanOf(this.values)
-	}
-
-	// The middle one, the worst of a hundred and the worst of all, under 0 without any.
-	spread() {
-		const sorted = this.values.toSorted()
-		function at(index: number) {
-			return Number.round(sorted[index] ?? -1, 2)
-		}
-		return {
-			last: at(Number.decrement(sorted.length)),
-			middle: at(Math.floor(sorted.length / 2)),
-			worst: at(Math.floor(sorted.length * 0.99))
-		}
 	}
 
 	over(limit: number) {

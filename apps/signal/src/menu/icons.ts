@@ -3,6 +3,7 @@ import {Array, Function, Match, Number, Option, Record, Schema, String, pipe} fr
 
 import type {Rect} from './controls.ts'
 import {INK, RED, TEAL} from './ink.ts'
+import {moved, pairs} from './pen.ts'
 import type {Pen, Point} from './pen.ts'
 
 import {lerp} from '#rules/math.ts'
@@ -20,10 +21,6 @@ const ICON_STROKES = {
 } as const
 export const Icon = Schema.Literals(Record.keys(ICON_STROKES))
 
-export function pairs(path: readonly number[]) {
-	return Array.makeBy(path.length / 2, i => ({x: path[i * 2] ?? 0, y: path[Number.increment(i * 2)] ?? 0}))
-}
-
 export function torn(pen: Pen, r: Rect, colour: string) {
 	const [x, y, w, h] = r
 	const round = [x, y, x + w, y, x + w - 2, y + h, x + 2, y + h, x, y]
@@ -35,7 +32,7 @@ export function torn(pen: Pen, r: Rect, colour: string) {
 			)
 		)
 	)
-	pen.band(pairs(edge), [], colour)
+	pen.shape(edge, colour)
 }
 
 export function icon(
@@ -46,14 +43,12 @@ export function icon(
 ) {
 	for (const word of String.split(ICON_STROKES[name], ' ')) {
 		const mark = word[0] ?? ''
-		const path = pairs(
-			pipe(
-				String.split(word, ''),
-				Array.drop(1),
-				Array.map(
-					(digit, i) =>
-						(Option.getOrElse(Number.parse(digit), Function.constant(0)) * look.size) / 9 + (i % 2 === 0 ? at.x : at.y)
-				)
+		const path = pipe(
+			String.split(word, ''),
+			Array.drop(1),
+			Array.map(
+				(digit, i) =>
+					(Option.getOrElse(Number.parse(digit), Function.constant(0)) * look.size) / 9 + (i % 2 === 0 ? at.x : at.y)
 			)
 		)
 		const colour = pipe(
@@ -63,14 +58,12 @@ export function icon(
 			Match.orElse(() => look.ink)
 		)
 		if (mark === '=' || mark === '~') {
-			pen.line(
-				Array.flatMap(path, point => [point.x, point.y]),
-				look.size * 0.11,
+			pen.line(path, look.size * 0.11, colour)
+		} else {
+			pen.shape(
+				Array.map(path, n => n + pen.jitter(0.4)),
 				colour
 			)
-		} else if (path.length > 2) {
-			const wobbly = Array.map(path, point => ({x: point.x + pen.jitter(0.4), y: point.y + pen.jitter(0.4)}))
-			pen.band(wobbly, [], colour)
 		}
 	}
 }
@@ -159,8 +152,8 @@ export const Sign = Schema.Literals(Record.keys(SIGNS))
 
 export function sign(pen: Pen, name: typeof Sign.Type, at: Point, scale: number) {
 	for (const stroke of SIGNS[name]) {
-		const path = Array.map(stroke.path, (n, i) => (i % 2 === 0 ? at.x : at.y) + n * scale)
+		const path = moved(stroke.path, at, scale)
 		if (stroke.width > 0) pen.line(path, stroke.width * scale, stroke.colour)
-		else pen.band(pairs(path), [], stroke.colour)
+		else pen.shape(path, stroke.colour)
 	}
 }

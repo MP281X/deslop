@@ -5,7 +5,9 @@ import type {Edges} from './edges.ts'
 import type {FightEffect, Kit, Picture} from './effect.ts'
 import {VALUES} from './values.ts'
 
+import {heroOf} from '#hands/subject.ts'
 import {soles} from '#render/cast.ts'
+import type {Fighter} from '#rules/fighter.ts'
 import {clamp, forRange} from '#rules/math.ts'
 import type {Vec} from '#rules/vector.ts'
 
@@ -27,14 +29,11 @@ export class Brush implements FightEffect {
 
 	step(frame: Picture) {
 		if (frame.environment.reset) this.clear()
-		for (const one of frame.standing) {
-			if (one.nth === 0) {
-				Option.map(frame.pose(one.nth), pose => {
-					if (frame.calm || one.body.hook.towed) this.clear()
-					else this.touch(frame.wall, pose.pieces, this.edges.of(one.body).tip, one.body.fast)
-				})
-			}
-		}
+		Option.map(Option.all({one: heroOf(frame.standing), pose: frame.pose(0)}), seen => {
+			const body: Fighter = seen.one.body
+			if (frame.calm || body.hook.towed) this.clear()
+			else this.touch(frame.wall, seen.pose.pieces, this.edges.of(body).tip, body.fast)
+		})
 	}
 	state() {
 		return {brush: this.words}

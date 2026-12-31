@@ -6,10 +6,11 @@ import type {Game} from './game.ts'
 import {f64, u32} from './math.ts'
 import {ACTORS, FRIENDS, HZ} from './wire.ts'
 
-// Metres a phone sees (matching the 120 m draw horizon plus 10 m fade band), within which two are in one fight, and within which a friend counts for an enemy's life.
-const RADIUS = 130
+// Metres within which two are in one fight, and within which a friend counts for an enemy's life.
 const CLOSE = 6
 const COUNTS = 22
+// Metres a phone sees, matching the 120 m draw horizon plus 10 m fade band.
+export const SEEN = 130
 // Steps for which somebody stays after he has gone out of it.
 const HOLD = 2 * HZ
 
@@ -63,7 +64,7 @@ export class Sight {
 		const self = game.v[observer]
 		const fights = spread(
 			scene,
-			Array.map(game.v, view => self?.on === true && view.on && squared(self, view) <= RADIUS * RADIUS)
+			Array.map(game.v, view => self?.on === true && view.on && squared(self, view) <= SEEN * SEEN)
 		)
 		Array.forEach(fights, (isIn, slot) => {
 			if (isIn) this.until[slot] = game.m.tick + HOLD

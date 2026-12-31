@@ -2,11 +2,11 @@ import type {Effect} from 'effect'
 
 // The authored shore in the middle of the land: its rock and deck, the plants on them, the pool with its fish, the falls,
 // and the pen strokes along its edges.
+import {bufferOf} from './buffers.ts'
 import {Held} from './meter.ts'
 import type {Programs} from './programs.ts'
 import {ridges} from './ridges.ts'
 
-import {shape} from '#paint/outdoors.ts'
 import type {readLagoon} from '#rules/lagoon.ts'
 
 export type Asset = Effect.Success<ReturnType<typeof readLagoon>>
@@ -31,12 +31,12 @@ export class Cove {
 		function upload(part: Asset['terrain']) {
 			return {
 				count: part.count,
-				indices: shape(device, part.indices, GPUBufferUsage.INDEX, Held.Terrain),
-				vertices: shape(device, part.vertices, GPUBufferUsage.VERTEX, Held.Terrain)
+				indices: bufferOf(device, Held.Terrain, GPUBufferUsage.INDEX, part.indices),
+				vertices: bufferOf(device, Held.Terrain, GPUBufferUsage.VERTEX, part.vertices)
 			} satisfies Mesh
 		}
 		this.cards = upload(asset.foliage)
-		this.edges = shape(device, ridges(asset.terrain, asset.ridges), GPUBufferUsage.VERTEX, Held.Terrain)
+		this.edges = bufferOf(device, Held.Terrain, GPUBufferUsage.VERTEX, ridges(asset.terrain, asset.ridges))
 		this.falls = upload(asset.falls)
 		this.rock = upload(asset.terrain)
 		this.shore = asset.shore

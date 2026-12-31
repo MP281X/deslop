@@ -99,7 +99,7 @@ function ringsOf(features: readonly Feature[]) {
 function isCrowded(land: Watershed, x: number, z: number) {
 	return Array.some([-APART, APART], dx =>
 		Array.some([-APART, APART], dz => {
-			const site = land.district(Math.floor((x + dx) / DISTRICT), Math.floor((z + dz) / DISTRICT))
+			const site = land.districts.of(Math.floor((x + dx) / DISTRICT), Math.floor((z + dz) / DISTRICT))
 			return Predicate.isNotUndefined(site) && exactHypot(site.x - x, site.z - z) < APART
 		})
 	)
@@ -140,7 +140,7 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 		return larger(Math.abs(x), Math.abs(z)) > 29 && isAside(rings, x, z, r) && isClearOf(list, x, z, r)
 	}
 	const place = pipe(
-		Option.fromUndefinedOr(land.station(plot.i, plot.j)),
+		land.stations.of(plot.i, plot.j),
 		Option.filter(at => isFree(span, at.x, at.z, ROOM)),
 		Option.flatMap(at => placeAt(land, plot, at))
 	)
@@ -229,11 +229,11 @@ function limb(tree: Solid, nth: number) {
 
 export function planField(land: Watershed, i: number, j: number) {
 	const site = pipe(
-		land.district(Math.floor((i * FIELD) / DISTRICT), Math.floor((j * FIELD) / DISTRICT)),
+		land.districts.of(Math.floor((i * FIELD) / DISTRICT), Math.floor((j * FIELD) / DISTRICT)),
 		Option.fromUndefinedOr,
 		Option.filter(near => near.key === fieldKey(i, j))
 	)
-	const plot = {i, j, roads: land.roads.field(i, j), seed: scatter(i, j, land.seed)}
+	const plot = {i, j, roads: land.roads.of(i, j), seed: scatter(i, j, land.seed)}
 	const all = scene(land, plot, site)
 	const town = Option.fromUndefinedOr(land.townAt(i * FIELD + 20, j * FIELD + 20))
 	const held = Option.map(town, one => holding(one, i, j))

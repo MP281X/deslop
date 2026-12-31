@@ -1,15 +1,16 @@
 // Choose before the fight step; turn towards the two poses actually shown after it.
 import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
-import {RAD, feel} from './feel.ts'
+import {feel} from './feel.ts'
 import {bearing} from './framing.ts'
 import type {Framing} from './framing.ts'
 import type {Player} from './hands.ts'
 import type {Sight} from './sight.ts'
 import type {Framed} from './subject.ts'
+import {share} from './swing.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
-import {clamp, larger, smooth} from '#rules/math.ts'
+import {RAD, clamp, larger, smooth} from '#rules/math.ts'
 import {ACTORS, FRIENDS} from '#rules/wire.ts'
 
 const SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
@@ -70,7 +71,7 @@ export class Tracking {
 		if (distance > 0.05) {
 			const gap = bearing(Math.atan2(x, z) - this.yaw)
 			const limit = feel.lock.turn * turn
-			this.yaw = bearing(this.yaw + clamp(gap * (1 - Math.exp(-feel.lock.rate * turn)), -limit, limit))
+			this.yaw = bearing(this.yaw + clamp(gap * share(turn, feel.lock.rate), -limit, limit))
 		}
 		// Look over the hood in close quarters, and up or down a slope without chasing every footfall.
 		const rise = foe.place.y + foe.alt + foe.ground.ride - (hero.place.y + hero.alt + hero.ground.ride)
@@ -80,7 +81,7 @@ export class Tracking {
 			Math.atan2(rise, larger(4, distance))
 		this.pitch +=
 			(clamp(tilt, feel.camera.pitch.up * RAD, feel.camera.pitch.down * RAD) - this.pitch) *
-			(1 - Math.exp(-feel.lock.tilt.rate * turn))
+			share(turn, feel.lock.tilt.rate)
 	}
 
 	reset(yaw: number) {

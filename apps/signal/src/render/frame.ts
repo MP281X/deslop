@@ -11,6 +11,9 @@ import type {Vec3} from '#rules/math.ts'
 import {WIND_UNIT} from '#rules/weather.ts'
 import {ACTORS} from '#rules/wire.ts'
 
+// Metres from the eye where the picture begins.
+const NEAR = 0.18
+
 export const FRAME = shared('Frame', {
 	// Colour of the far air.
 	air: 'vec3f',
@@ -107,19 +110,12 @@ function dot(p: Vec3, q: Vec3) {
 }
 
 export function projectEye(
-	aim: Aim & {
-		readonly aspect: number
-		readonly fov: number
-		readonly near?: number | undefined
-		readonly reach: Float32Array
-		readonly sink?: number
-	}
+	aim: Aim & {readonly aspect: number; readonly fov: number; readonly reach: Float32Array; readonly sink: number}
 ) {
 	const axes = axesOf(aim.yaw, aim.pitch, -1)
 	const sx = 1 / (Math.tan(aim.fov * 0.5) * aim.aspect)
 	const sy = sx * aim.aspect
-	const near = aim.near ?? 0.1
-	const deep = 14_000 / (14_000 - near)
+	const deep = 14_000 / (14_000 - NEAR)
 	forRange(0, 3, j => {
 		const r = axes.right[j] ?? 0
 		const u = axes.up[j] ?? 0
@@ -129,12 +125,11 @@ export function projectEye(
 		aim.reach.set([u / sy], 4 + j)
 	})
 	const depth = dot(axes.ahead, aim.eye)
-	aim.out.set([-dot(axes.right, aim.eye) * sx, -dot(axes.up, aim.eye) * sy, -near * deep - deep * depth, -depth], 12)
-	const sink = aim.sink ?? 0
-	if (sink === 0) return
+	aim.out.set([-dot(axes.right, aim.eye) * sx, -dot(axes.up, aim.eye) * sy, -NEAR * deep - deep * depth, -depth], 12)
+	if (aim.sink === 0) return
 	forRange(0, 4, j => {
 		const y = Number.increment(4 * j)
-		aim.out.set([f32(aim.out, y) - sink * f32(aim.out, 4 * j + 3)], y)
+		aim.out.set([f32(aim.out, y) - aim.sink * f32(aim.out, 4 * j + 3)], y)
 	})
 }
 

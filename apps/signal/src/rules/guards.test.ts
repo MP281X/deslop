@@ -41,7 +41,7 @@ function findSitesByKind(country: Country, kinds: readonly Site['kind'][]) {
 	const found: Partial<Record<Site['kind'], Site>> = {}
 	forRange(-10, 11, i => {
 		forRange(-10, 11, j => {
-			const site = country.map.district(i, j)
+			const site = country.map.districts.of(i, j)
 			if (Predicate.isUndefined(site)) return
 			if (Array.contains(kinds, site.kind) && Predicate.isUndefined(found[site.kind])) found[site.kind] = site
 		})
@@ -198,7 +198,7 @@ describe('major district garrisons and wire capacity', () => {
 		// Two garrisons near enough for somebody between them to wake both.
 		const [a, b] = pipe(
 			Array.range(0, 440),
-			Array.map(k => country.map.district((k % 21) - 10, Math.floor(k / 21) - 10)),
+			Array.map(k => country.map.districts.of((k % 21) - 10, Math.floor(k / 21) - 10)),
 			Array.filter(Predicate.isNotUndefined),
 			Array.filter(site => Option.isNone(SETTLEMENTS[site.kind].trial)),
 			homes => Array.cartesian(homes, homes),

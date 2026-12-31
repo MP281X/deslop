@@ -9,7 +9,7 @@ import type {Fighter} from './fighter.ts'
 import type {Handling} from './handling.ts'
 import {FIELD_RINGS} from './land.ts'
 import type {Land} from './land.ts'
-import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
+import {clamp, EIGHTHS, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Pose} from './motion.ts'
 import {Passage, ROPE, shoulderOf} from './passage.ts'
 import type {Tape} from './tape.ts'
@@ -20,7 +20,6 @@ import {ACTORS, FRIENDS, RINGS} from './wire.ts'
 const DANGER = 8
 // Where he may stand before an enemy, from his own side of it round to its flanks.
 const ROUND = [0, 0.5, -0.5, 1, -1] as const
-const EIGHTHS = Array.makeBy(8, index => (index * Math.PI) / 4)
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 export class Hook {
@@ -35,7 +34,7 @@ export class Hook {
 	by = -1
 	private readonly fighter: Fighter
 	private readonly land: Land
-	// He lies there and is drawn as he lies.
+	// He lies there and is drawn as he lies, without a step or a pose of his own.
 	limp = false
 	// Arm on jump. The clock starts on release, never while braking into the lip.
 	coastTime = 0
@@ -82,11 +81,6 @@ export class Hook {
 	// On somebody's rope: nothing strikes him there.
 	get towed() {
 		return this.by >= 0 && (this.limp || this.fighter.act.flies)
-	}
-
-	// Drawn as he lies, without a step or a pose of his own.
-	get dragged() {
-		return this.limp
 	}
 
 	// His rope is out.
@@ -175,12 +169,8 @@ export class Hook {
 			)
 		}
 		return Array.some(ROUND, turn => {
-			const c = exactCos(turn)
-			const s = exactSin(turn)
-			return (
-				this.lands(one.place, (x * c + z * s) * hook.arm, (z * c - x * s) * hook.arm) &&
-				this.passage.leads(here, this.goal)
-			)
+			const to = this.fighter.local(this.spot, x, z, turn)
+			return this.lands(one.place, to.x * hook.arm, to.z * hook.arm) && this.passage.leads(here, this.goal)
 		})
 	}
 
@@ -459,18 +449,13 @@ export class Hook {
 	}
 
 	private alongRope() {
-		const c = exactCos(this.fighter.yaw)
-		const s = exactSin(this.fighter.yaw)
-		const x = this.at.x - this.fighter.place.x
 		const y = this.at.y - this.fighter.place.y - this.fighter.alt - 1.2
-		const z = this.at.z - this.fighter.place.z
-		const on = x * s + z * c
-		const side = x * c - z * s
+		const to = this.fighter.seen(this.spot, this.at.x - this.fighter.place.x, this.at.z - this.fighter.place.z)
 		const share = this.out ? smooth(this.left, 0.6, 3.5) : 0
 		return this.spot.put(
-			clamp(exactAtan2(larger(on, 0), larger(y, 0.5)) * 0.8, -0.2, 1.15) * share + (1 - share) * 0.42,
+			clamp(exactAtan2(larger(to.z, 0), larger(y, 0.5)) * 0.8, -0.2, 1.15) * share + (1 - share) * 0.42,
 			0,
-			clamp(-exactAtan2(side, larger(y, 2)) * 0.7, -0.7, 0.7) * share
+			clamp(-exactAtan2(to.x, larger(y, 2)) * 0.7, -0.7, 0.7) * share
 		)
 	}
 
@@ -600,18 +585,15 @@ export class Hook {
 	}
 
 	legs(dt: number) {
-		const c = exactCos(this.fighter.yaw)
-		const s = exactSin(this.fighter.yaw)
-		const on = this.trail.x * s + this.trail.z * c
-		const side = this.trail.x * c - this.trail.z * s
+		const legs = this.fighter.seen(this.spot, this.trail.x, this.trail.z)
 		for (const foot of this.fighter.feet.pair) {
 			const hind = foot.index !== this.fighter.lead
 			const long = hind ? 0.66 : 0.82
 			foot.hang(dt, {
-				ahead: on * long + (hind ? 0.16 : -0.08),
+				ahead: legs.z * long + (hind ? 0.16 : -0.08),
 				drop: larger(hind ? 0.36 : 0.24, -this.trail.y * long),
-				side: foot.side * 0.1 + side * long * 0.8,
-				tilt: lerp(20, 52, clamp(-on)) - (hind ? 14 : 0),
+				side: foot.side * 0.1 + legs.x * long * 0.8,
+				tilt: lerp(20, 52, clamp(-legs.z)) - (hind ? 14 : 0),
 				yaw: this.fighter.yaw
 			})
 		}
@@ -624,11 +606,7 @@ export class Hook {
 		const size = this.fighter.rig.build
 		const to = this.spot.difference(this.at, left.origin).unit()
 		const far = (size.arm + size.fore) * 0.93 + size.hand
-		left.grip.put(
-			left.grip.x + (left.origin.x + to.x * far - left.grip.x) * this.arm,
-			left.grip.y + (left.origin.y + to.y * far - left.grip.y) * this.arm,
-			left.grip.z + (left.origin.z + to.z * far - left.grip.z) * this.arm
-		)
+		left.grip.between(left.grip, to.sum(left.origin, to, far), this.arm)
 		for (const arm of this.fighter.rig.arms) arm.reachOut()
 	}
 

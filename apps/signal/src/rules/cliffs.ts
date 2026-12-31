@@ -10,11 +10,12 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
+import type {Two} from './math.ts'
 import {Cut, Solid, Way} from './solid.ts'
 import {STRUCTURES, structureOf} from './structures.ts'
 import type {Feature} from './structures.ts'
 import {FIELD, noise, PITCH, scatter} from './survey.ts'
-import {Vec} from './vector.ts'
+import {UP, Vec} from './vector.ts'
 import type {Watershed} from './watershed.ts'
 import {distanceToRoad} from './watershed.ts'
 import type {Free, Plot} from './wilds.ts'
@@ -26,15 +27,13 @@ const CLEFT = 1.4
 
 type Bed = typeof Bed.Type
 const Bed = Schema.Literals(['buttress', 'cantilever', 'comb', 'fin', 'scree', 'shard', 'strata', 'talus'])
-const NORMAL = new Vec(0, 1, 0)
 
 type Block = {readonly front: Vec; readonly half: Vec; readonly seed: number}
-type Two = readonly [number, number]
 
 function stone(name: Bed, centre: Vec, half: Vec, front: Vec) {
 	const right = new Vec(front.z, 0, -front.x)
 	return new Solid({
-		axes: [right, NORMAL, front],
+		axes: [right, UP, front],
 		centre,
 		half,
 		name,

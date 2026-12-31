@@ -2,7 +2,7 @@
 // Always-on compact hand-drawn FPS sparkline sits cleanly clear of the health bar at top-right.
 import {Array, Filter, Function, Number, Option, Predicate, Schema, String, pipe} from 'effect'
 
-import {makeButton, makeSlider, makeTabButton, position} from './controls.ts'
+import {makeButton, makeSlider, position} from './controls.ts'
 import type {Rect} from './controls.ts'
 import cornerUrl from './corner.webp?url'
 import {Friends} from './friends.ts'
@@ -305,9 +305,10 @@ export class Sheet {
 	}
 
 	private hangButton(tab: Tab) {
-		return tab === 'close'
-			? makeButton('Close', () => this.open())
-			: makeTabButton(String.capitalize(tab), {active: tab === this.currentTab()}, () => this.turn(tab))
+		if (tab === 'close') return makeButton('Close', () => this.open())
+		const button = makeButton(String.capitalize(tab), () => this.turn(tab))
+		button.ariaCurrent = tab === this.currentTab() ? 'true' : 'false'
+		return button
 	}
 
 	private slider(mark: typeof Setting.Type, label: string, snaps: readonly number[]) {

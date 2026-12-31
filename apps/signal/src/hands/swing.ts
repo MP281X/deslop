@@ -1,13 +1,13 @@
 // How the camera gives as he moves: wider and further back at speed, ahead of him, down as he lands, along a slope. It
 // rests while he is locked on to somebody or a hand turns the view.
-import {RAD, feel} from './feel.ts'
+import {feel} from './feel.ts'
 import type {Framed} from './subject.ts'
 
-import {clamp, larger, smooth} from '#rules/math.ts'
+import {RAD, clamp, larger, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 // How much of the way to its target something goes in this time.
-function share(dt: number, rate: number) {
+export function share(dt: number, rate: number) {
 	return 1 - Math.exp(-dt * rate)
 }
 

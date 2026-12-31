@@ -5,6 +5,7 @@ import type {HttpClient} from 'effect/http'
 
 import {Canvas} from './canvas.ts'
 import {Door} from './door.ts'
+import type {Friends} from './friends.ts'
 import type {OpeningScreen} from './opening.ts'
 import {timed} from './phases.ts'
 import {Pictures} from './pictures.ts'
@@ -16,22 +17,13 @@ import type {Watch} from './watch.ts'
 
 import {FOE_LOOK, HERO_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
-import type {Player} from '#hands/hands.ts'
-import type {Standing} from '#hands/subject.ts'
 import {waitingThumbs} from '#hands/waiting.ts'
 import type {Waiting} from '#hands/waiting.ts'
-import type {Roster} from '#lobby/client.ts'
-import type {AdminAction} from '#lobby/contract.ts'
 import type {Effects} from '#paint/effects.ts'
 import {createEngine} from '#render/engine.ts'
 import type {FigureAsset} from '#render/figure.ts'
 import {openScenery} from '#render/scenery.ts'
-import type {WireEvent} from '#rules/frame.ts'
 import type {Land} from '#rules/land.ts'
-import type {Manner} from '#rules/mind.ts'
-import type {Sky} from '#rules/weather.ts'
-import type {ActorInput} from '#rules/wire.ts'
-import type {SoundStats} from '#sound/lifecycle.ts'
 import {StretchError, createWorkerBackend} from '#stretch/loader.ts'
 import {SIGNS, pictured, standsStill} from '#stretch/signs.ts'
 
@@ -39,56 +31,8 @@ import {SIGNS, pictured, standsStill} from '#stretch/signs.ts'
 const STILL = 30
 const GPU_FATAL_RE = /WebGPU|adapter/iu
 
-export type PlayFocus = {
-	// Of the server's clock.
-	readonly seconds: number
-	readonly sky: Readonly<Sky>
-	readonly x: number
-	readonly y: number
-	readonly z: number
-}
-
-export type FriendsSession = {
-	readonly admin: () => boolean
-	readonly adminAction: (action: AdminAction) => void
-	readonly away: Float64Array
-	readonly canSpawn: () => boolean
-	readonly dry: () => void
-	readonly events: () => readonly WireEvent[]
-	readonly foeCount: () => number
-	readonly folk: (focus: PlayFocus) => readonly Standing[]
-	readonly full: () => boolean
-	// Sounds what was told, and what these bodies are doing.
-	readonly hear: (
-		told: readonly WireEvent[],
-		standing: readonly Standing[],
-		listener: {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number},
-		focus: PlayFocus
-	) => void
-	readonly lost: () => boolean
-	readonly manner: () => typeof Manner.Type
-	readonly network: (window: {readonly ends: boolean}) => {
-		readonly delay: number
-		readonly jitter: number
-		readonly jump: number
-		readonly ping: number
-		readonly silence: number
-		readonly wrong: number
-	}
-	readonly player: () => Option.Option<Player>
-	readonly rename: (name: string) => void
-	readonly roster: () => Option.Option<Roster>
-	readonly sky: () => Readonly<Sky>
-	readonly soundStats: (window: {readonly ends: boolean}) => SoundStats
-	readonly standing: () => readonly Standing[]
-	readonly substeps: () => {readonly replays: number; readonly substeps: number}
-	readonly tick: (nowMs: number, readInput: (tick: number) => ActorInput, picture: number) => Option.Option<PlayFocus>
-	readonly undying: () => boolean
-	readonly waitReason: () => string
-}
-
 export type PlayOptions = {
-	readonly friends: MutableRef.MutableRef<Option.Option<FriendsSession>>
+	readonly friends: MutableRef.MutableRef<Option.Option<Friends>>
 	readonly onLand: (land: () => Land) => void
 	readonly opening: OpeningScreen
 	// Loads the page anew if the server has another version by now.
@@ -183,7 +127,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 				)
 			)
 		},
-		watch
+		watch: watch.picture
 	})
 	yield* Deferred.succeed(compressed, engine.device.features.has('texture-compression-astc'))
 
@@ -221,10 +165,10 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		parcel: lagoon.terrain.vertices.buffer,
 		rename: name => {
 			Option.map(options.friends.current, session => {
-				session.rename(name)
+				session.link.rename(name)
 			})
 		},
-		roster: () => Option.flatMap(options.friends.current, session => session.roster()),
+		roster: () => Option.flatMap(options.friends.current, session => session.link.roster),
 		run: effect => {
 			run(effect)
 		},

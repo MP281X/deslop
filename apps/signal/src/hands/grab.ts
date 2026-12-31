@@ -136,15 +136,12 @@ export class Grab {
 			const mid = this.beside(mark, way, me, page.lens)
 			const to = mark.comes ? {x: -way.x, y: -way.y} : way
 			page.strokes.add({
-				alpha: 1,
 				by: {x: mid.x - to.y * 12, y: mid.y + to.x * 12},
-				end: 1,
 				from: {x: mid.x - (to.x * LONG) / 2, y: mid.y - (to.y * LONG) / 2},
 				half: 5.5,
 				ink: mark.comes ? Ink.Teal : Ink.Red,
 				rim: 1,
 				seed: 0,
-				start: 0,
 				tear: -1,
 				to: {x: mid.x + (to.x * LONG) / 2, y: mid.y + (to.y * LONG) / 2}
 			})

@@ -3,6 +3,7 @@
 import {Array, Effect} from 'effect'
 
 import {uploadBook, uploadLevels, uploadPlate} from './brushwork.ts'
+import {bufferOf} from './buffers.ts'
 import type {Cast} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
 import {Cove} from './cove.ts'
@@ -14,6 +15,7 @@ import haze from './haze.wgsl?raw'
 import hills from './highlands.wgsl?raw'
 import lagoon from './lagoon.wgsl?raw'
 import {Land} from './land.ts'
+import {Held} from './meter.ts'
 import {Paper, buildPrint, drawSheet} from './paper.ts'
 import type {Page} from './paper.ts'
 import type {Passes} from './passes.ts'
@@ -49,7 +51,7 @@ export type SceneryParts = {
 // What the land reads beside the picture's own numbers.
 function airOf(parts: SceneryParts) {
 	const device: GPUDevice = parts.engine.device
-	const buffer = device.createBuffer({size: AIR.words * 4, usage: GPUBufferUsage.UNIFORM + GPUBufferUsage.COPY_DST})
+	const buffer = bufferOf(device, Held.Other, GPUBufferUsage.UNIFORM, AIR.words * 4)
 	return {
 		buffer,
 		group: device.createBindGroup({

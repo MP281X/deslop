@@ -11,12 +11,12 @@ export const STROKE_ROOM = PER * MOST
 
 export type Dot = {readonly x: number; readonly y: number}
 
-export type Stroke = {
-	readonly alpha: number
-	// Bent towards here.
-	readonly by: Dot
-	// Which part of the line is drawn.
-	readonly end: number
+export type StrokeOptions = {
+	readonly alpha?: number
+	// Bent towards here, else straight.
+	readonly by?: Dot
+	// Which part of the line is drawn, else all of it.
+	readonly end?: number
 	readonly from: Dot
 	// Half of how thick it is.
 	readonly half: number
@@ -24,7 +24,7 @@ export type Stroke = {
 	// The hair of the other tone round it.
 	readonly rim: number
 	readonly seed: number
-	readonly start: number
+	readonly start?: number
 	// How ragged its ends are, 0 is round, -1 selects the hook brush and seal.
 	readonly tear: number
 	readonly to: Dot
@@ -45,23 +45,27 @@ export class Strokes {
 		this.lettering = MOST
 	}
 
-	add(stroke: Stroke) {
-		if ((stroke.end <= stroke.start && stroke.tear > 0) || stroke.alpha < 0.01) return
+	add(stroke: StrokeOptions) {
+		const alpha = stroke.alpha ?? 1
+		const start = stroke.start ?? 0
+		const end = stroke.end ?? 1
+		if ((end <= start && stroke.tear > 0) || alpha < 0.01) return
+		const by = stroke.by ?? {x: (stroke.from.x + stroke.to.x) * 0.5, y: (stroke.from.y + stroke.to.y) * 0.5}
 		this.put([
 			stroke.from.x,
 			stroke.from.y,
-			stroke.by.x,
-			stroke.by.y,
+			by.x,
+			by.y,
 			stroke.to.x,
 			stroke.to.y,
 			stroke.half,
 			stroke.seed,
-			stroke.start,
-			stroke.end,
+			start,
+			end,
 			stroke.tear,
 			stroke.rim,
 			stroke.ink,
-			stroke.alpha,
+			alpha,
 			this.count >= this.lettering ? -1 : 0,
 			0
 		])
@@ -108,20 +112,15 @@ export class Strokes {
 
 	// A point, or one drawn out on its way.
 	dot(at: Dot, look: {readonly alpha: number; readonly half: number; readonly x?: number; readonly y?: number}) {
-		const x = look.x ?? 0
-		const y = look.y ?? 0
 		this.add({
 			alpha: look.alpha,
-			by: {x: at.x + x * 0.5, y: at.y + y * 0.5},
-			end: 1,
 			from: at,
 			half: look.half,
 			ink: Ink.Bone,
 			rim: WEIGHT.hair,
 			seed: 2,
-			start: 0,
 			tear: 0,
-			to: {x: at.x + x, y: at.y + y}
+			to: {x: at.x + (look.x ?? 0), y: at.y + (look.y ?? 0)}
 		})
 	}
 }

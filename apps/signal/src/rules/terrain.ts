@@ -24,7 +24,8 @@ const DIRECTIONS = [
 const LEAPS = [1, 2, 3, 4] as const
 export const CELL = 0.5
 export const DROP = 4.5
-const PAIRS = Array.makeBy(16, i => i * 2)
+// Where each failed corner begins in a list of sixteen.
+export const PAIRS = Array.makeBy(16, i => i * 2)
 const CUT = new Cut()
 const A = new Vec()
 const B = new Vec()
@@ -78,7 +79,7 @@ function leapOf(rise: number) {
 }
 
 // The faces round one place. Two of them across from each other leave no room between them.
-class Faces {
+export class Faces {
 	private count = 0
 	private readonly sides = Array.makeBy(12, () => new Vec())
 

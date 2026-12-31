@@ -595,7 +595,7 @@ function findDistrictSite(country: Country, options: {readonly shrine: boolean})
 	forRange(-12, 13, i => {
 		forRange(-12, 13, j => {
 			if (Predicate.isNotUndefined(found.site)) return
-			const candidate = country.map.district(i, j)
+			const candidate = country.map.districts.of(i, j)
 			if (Predicate.isUndefined(candidate)) return
 			if (options.shrine ? candidate.kind === 'shrine' : Option.isNone(SETTLEMENTS[candidate.kind].trial)) {
 				found.site = candidate

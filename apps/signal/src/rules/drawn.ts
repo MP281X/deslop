@@ -108,7 +108,7 @@ export class Drawn {
 		}
 		this.grasp = 0.001
 		this.whom = him.slot
-		this.me.act.goesAt(0)
+		this.me.act.rate = 0
 		this.me.tell('grasp', hand, 1)
 	}
 

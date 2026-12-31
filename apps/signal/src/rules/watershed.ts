@@ -12,6 +12,7 @@ import {clamp, forRange, larger, lerp, smaller, smooth} from './math.ts'
 import type {Spot} from './math.ts'
 import {fallsAt, sample} from './relief.ts'
 import type {SettlementName} from './settlements.ts'
+import {Shelf, squares} from './shelf.ts'
 import {AXES, PITCH, REACH, FIELD, DISTRICT, REALM, scatter, survey, fieldKey} from './survey.ts'
 import {gatesOf, outside, settle, shape} from './town.ts'
 import type {Town} from './town.ts'
@@ -37,15 +38,14 @@ const LANDING = 1.2
 const COURT = 12
 const TRIALS = ['shrine', 'ascent', 'sanctuary'] as const
 const NOWHERE: Knot = {bed: 0, fall: 0, grove: 0, i: 0, j: 0, snow: 0, water: 0}
+// The corners, the edges and the middle of a court.
+const PEGS = Array.cartesian([-14, 0, 14], [-14, 0, 14])
 
-export type Site = {
+export type Site = Spot & {
 	readonly at: SpawnPoint
 	readonly key: number
 	readonly kind: typeof SettlementName.Type
 	readonly seed: number
-	readonly x: number
-	readonly y: number
-	readonly z: number
 }
 
 const byMerit = Order.mapInput(Number.Order, (p: {readonly merit: number}) => -p.merit)
@@ -84,12 +84,10 @@ function surveySite(i: number, j: number, map: Watershed) {
 				return Option.none()
 			}
 			if (
-				!Array.every([-14, 0, 14], dx =>
-					Array.every([-14, 0, 14], dz => {
-						const here = read(p.x + dx, p.z + dz)
-						return here.bed > here.water + 0.28 && p.y > here.water + 0.55 && Math.abs(here.bed - p.y) < 7
-					})
-				)
+				!Array.every(PEGS, by => {
+					const here = read(p.x + by[0], p.z + by[1])
+					return here.bed > here.water + 0.28 && p.y > here.water + 0.55 && Math.abs(here.bed - p.y) < 7
+				})
 			) {
 				return Option.none()
 			}
@@ -349,12 +347,12 @@ const byCost = Order.mapInput(Number.Order, (one: {readonly cost: number}) => on
 type Home = {readonly i: number; readonly j: number; readonly town: Town}
 function* leave(map: Watershed, home: Home, wards: Town['places'][number]) {
 	for (const k of Array.range(0, 15)) {
-		map.district(4 * home.i + (k % 4), 4 * home.j + Math.floor(k / 4))
+		map.districts.of(4 * home.i + (k % 4), 4 * home.j + Math.floor(k / 4))
 		yield
 	}
 	const ways = pipe(
 		Array.range(0, 15),
-		Array.map(k => map.district(4 * home.i + (k % 4), 4 * home.j + Math.floor(k / 4))),
+		Array.map(k => map.districts.of(4 * home.i + (k % 4), 4 * home.j + Math.floor(k / 4))),
 		Array.filter(Predicate.isNotUndefined),
 		sites =>
 			Array.cartesianWith(gatesOf(home.town, wards), sites, (gate, site) => {
@@ -389,100 +387,6 @@ function* leave(map: Watershed, home: Home, wards: Town['places'][number]) {
 	)
 }
 
-// Each pass belongs to its western or northern end. Bend around steep
-// ribs, favouring dry saddles and the shallowest ford in a river valley.
-// The whole numbers so near to one.
-function about(value: number, reach: number) {
-	return Array.range(Math.floor(value - reach), Math.floor(value + reach))
-}
-class Roads {
-	private readonly sections: {readonly i: number; readonly j: number; readonly legs: readonly Leg[]}[] = []
-	private readonly map: Watershed
-	private readonly links: {readonly i: number; readonly j: number; readonly legs: readonly Leg[]}[] = []
-	constructor(map: Watershed) {
-		this.map = map
-	}
-	private from(i: number, j: number) {
-		const key = ((i * 37 + j) % 512) + 512
-		const known = this.links[key]
-		if (known?.i === i && known.j === j) return known.legs
-		const site = this.map.district(i, j)
-		const legs = Predicate.isUndefined(site)
-			? []
-			: Array.flatMap(
-					[
-						[1, 0],
-						[0, 1]
-					] as const,
-					dir => {
-						const other = this.map.district(i + dir[0], j + dir[1])
-						return Predicate.isUndefined(other) ? [] : linkPass(this.map, site, other)
-					}
-				)
-		this.links[key] = {i, j, legs}
-		return legs
-	}
-	private readonly exits: {readonly i: number; readonly j: number; readonly legs: readonly Errand<readonly Leg[]>[]}[] =
-		[]
-	// The ways out of the towns of a realm.
-	private out(i: number, j: number) {
-		const key = ((i * 11 + j) % 128) + 128
-		const known = this.exits[key]
-		if (known?.i === i && known.j === j) return known.legs
-		const legs = pipe(
-			Option.fromUndefinedOr(this.map.townAt((i + 0.5) * REALM, (j + 0.5) * REALM)),
-			Option.toArray,
-			Array.flatMap(town => Array.map(town.places, wards => new Errand(leave(this.map, {i, j, town}, wards))))
-		)
-		this.exits[key] = {i, j, legs}
-		return legs
-	}
-	field(i: number, j: number) {
-		const key = ((i * 43 + j) % 2048) + 2048
-		const section = this.sections[key]
-		if (section?.i === i && section.j === j) return section.legs
-		const legs = Array.filter(
-			[
-				...Array.flatMap(about(i / 4, 1), u => Array.flatMap(about(j / 4, 1), v => this.from(u, v))),
-				...Array.flatMap(about(i / 16, 1 / 16), u =>
-					Array.flatMap(about(j / 16, 1 / 16), v => Array.flatMap(this.out(u, v), Struct.get('value')))
-				)
-			],
-			leg =>
-				Math.abs(leg.x + leg.dx * 0.5 - i * FIELD - 20) < 36 && Math.abs(leg.z + leg.dz * 0.5 - j * FIELD - 20) < 36
-		)
-		this.sections[key] = {i, j, legs}
-		return legs
-	}
-	private *all(u: number, v: number) {
-		for (const work of this.out(u, v)) yield* finish(work)
-	}
-	// The same a piece at a time: the realms its ways may wind through, the courts they join, then each of them.
-	*lay(i: number, j: number) {
-		const known = this.sections[((i * 43 + j) % 2048) + 2048]
-		if (known?.i === i && known.j === j) return
-		for (const u of about(i / 16, 0.5)) {
-			for (const v of about(j / 16, 0.5)) yield* finish(this.map.realm((u + 0.5) * REALM, (v + 0.5) * REALM))
-		}
-		for (const u of Array.range(Number.decrement(Math.floor(i / 4)), Math.floor(i / 4) + 2)) {
-			for (const v of Array.range(Number.decrement(Math.floor(j / 4)), Math.floor(j / 4) + 2)) {
-				this.map.district(u, v)
-				yield
-			}
-		}
-		for (const u of about(i / 4, 1)) {
-			for (const v of about(j / 4, 1)) {
-				this.from(u, v)
-				yield
-			}
-		}
-		for (const u of about(i / 16, 1 / 16)) {
-			for (const v of about(j / 16, 1 / 16)) yield* this.all(u, v)
-		}
-		this.field(i, j)
-	}
-}
-
 // Metres to the nearest border of a district in one direction.
 function inset(value: number) {
 	const within = value - Math.floor(value / DISTRICT) * DISTRICT
@@ -490,22 +394,62 @@ function inset(value: number) {
 }
 
 export class Watershed {
-	readonly roads = new Roads(this)
-	private readonly districts: {readonly i: number; readonly j: number; readonly site: ReturnType<typeof surveySite>}[] =
-		[]
-	district(i: number, j: number) {
-		const key = ((i * 37 + j) % 512) + 512
-		const known = this.districts[key]
-		if (known?.i === i && known.j === j) return known.site
-		const site = surveySite(i, j, this)
-		this.districts[key] = {i, j, site}
-		return site
+	readonly districts = new Shelf<ReturnType<typeof surveySite>>((i, j) => surveySite(i, j, this))
+	// Each pass belongs to its western or northern end. Bend around steep
+	// ribs, favouring dry saddles and the shallowest ford in a river valley.
+	private readonly passes = new Shelf<readonly Leg[]>((i, j) => {
+		const site = this.districts.of(i, j)
+		if (Predicate.isUndefined(site)) return []
+		return Array.flatMap(
+			[this.districts.of(Number.increment(i), j), this.districts.of(i, Number.increment(j))],
+			other => (Predicate.isUndefined(other) ? [] : linkPass(this, site, other))
+		)
+	})
+	private readonly realms = new Shelf<ReturnType<Watershed['settling']>>((i, j) => this.settling(i, j), 128)
+	// The ways out of the towns of a realm.
+	private readonly exits = new Shelf<readonly Errand<readonly Leg[]>[]>(
+		(i, j) =>
+			pipe(
+				Option.fromUndefinedOr(this.townAt((i + 0.5) * REALM, (j + 0.5) * REALM)),
+				Option.toArray,
+				Array.flatMap(town => Array.map(town.places, wards => new Errand(leave(this, {i, j, town}, wards))))
+			),
+		128
+	)
+	readonly roads = new Shelf<readonly Leg[]>((i, j) => {
+		const x = i * FIELD + 20
+		const z = j * FIELD + 20
+		return Array.filter(
+			[
+				...Array.flatMap(squares({x, z}, DISTRICT, DISTRICT), at => this.passes.of(at[0], at[1])),
+				...Array.flatMap(squares({x, z}, FIELD, REALM), at =>
+					Array.flatMap(this.exits.of(at[0], at[1]), Struct.get('value'))
+				)
+			],
+			leg => Math.abs(leg.x + leg.dx * 0.5 - x) < 36 && Math.abs(leg.z + leg.dz * 0.5 - z) < 36
+		)
+	});
+	private *leaving(i: number, j: number) {
+		for (const work of this.exits.of(i, j)) yield* finish(work)
 	}
-	private readonly realms: {
-		readonly i: number
-		readonly j: number
-		readonly work: ReturnType<Watershed['settling']>
-	}[] = [];
+	// The roads of a field a piece at a time: the realms they may wind through, the courts they join, then each of them.
+	*lay(i: number, j: number) {
+		if (this.roads.has(i, j)) return
+		const at = {x: i * FIELD + 20, z: j * FIELD + 20}
+		for (const one of squares(at, REALM / 2, REALM)) {
+			yield* finish(this.realm((one[0] + 0.5) * REALM, (one[1] + 0.5) * REALM))
+		}
+		for (const one of squares(at, 2 * DISTRICT, DISTRICT)) {
+			this.districts.of(one[0], one[1])
+			yield
+		}
+		for (const one of squares(at, DISTRICT, DISTRICT)) {
+			this.passes.of(one[0], one[1])
+			yield
+		}
+		for (const one of squares(at, FIELD, REALM)) yield* this.leaving(one[0], one[1])
+		this.roads.of(i, j)
+	}
 	// What one realm holds: a bowl under a ridge, its towns, or neither.
 	private *survey(i: number, j: number) {
 		const bowl = cirque(i, j, this.seed)
@@ -520,14 +464,7 @@ export class Watershed {
 		return new Errand(this.survey(i, j))
 	}
 	realm(x: number, z: number) {
-		const i = Math.floor(x / REALM)
-		const j = Math.floor(z / REALM)
-		const key = ((i * 11 + j) % 128) + 128
-		const known = this.realms[key]
-		if (known?.i === i && known.j === j) return known.work
-		const work = this.settling(i, j)
-		this.realms[key] = {i, j, work}
-		return work
+		return this.realms.of(Math.floor(x / REALM), Math.floor(z / REALM))
 	}
 	townAt(x: number, z: number) {
 		return Option.getOrUndefined(this.realm(x, z).value.town)
@@ -548,29 +485,20 @@ export class Watershed {
 
 	// A staggered watch line: diagonally adjacent fields are 56.6 m
 	// apart. Pick a dry shelf before grading it; never dam a channel.
-	private readonly stations: {readonly at: Option.Option<Spot>; readonly i: number; readonly j: number}[] = []
-	// oxlint-disable-next-line @deslop/lint/no-redundant-annotation -- Break the mutual inference cycle with station (TS7023).
-	private gap(i: number, j: number): boolean {
+	readonly stations = new Shelf<Option.Option<Spot>>((i, j) => this.lookout(i, j))
+	private isCourt(i: number, j: number) {
+		return this.districts.of(Math.floor(i / 4), Math.floor(j / 4))?.key === fieldKey(i, j)
+	}
+	private gap(i: number, j: number) {
 		// Only the intervening fields consult neighbours, so the survey
 		// terminates even across cache eviction and negative coordinates.
 		if ((i + j) % 2 === 0) return true
 		return (
-			Array.countBy(
-				[
-					[1, 0],
-					[-1, 0],
-					[0, 1],
-					[0, -1]
-				] as const,
-				shift => {
-					const a = i + shift[0]
-					const b = j + shift[1]
-					return (
-						this.district(Math.floor(a / 4), Math.floor(b / 4))?.key !== fieldKey(a, b) &&
-						Predicate.isUndefined(this.station(a, b))
-					)
-				}
-			) >= 2
+			Array.countBy(AXES, shift => {
+				const a = i + shift[0]
+				const b = j + shift[1]
+				return !this.isCourt(a, b) && Option.isNone(this.stations.of(a, b))
+			}) >= 2
 		)
 	}
 	// One spot of a field that might carry a place, and how far the ground falls or rises about it.
@@ -589,32 +517,23 @@ export class Watershed {
 		// What a bank of five metres can level out without a wall that stops a walker.
 		return rough < 5 ? Option.some({rough, x, y, z}) : Option.none()
 	}
-	station(i: number, j: number) {
-		const key = ((i * 43 + j) % 2048) + 2048
-		const known = this.stations[key]
-		if (known?.i === i && known.j === j) return Option.getOrUndefined(known.at)
+	private lookout(i: number, j: number) {
 		const x = i * FIELD + 20
 		const z = j * FIELD + 20
-		const site = this.district(Math.floor(i / 4), Math.floor(j / 4))
-		const at =
-			site?.key === fieldKey(i, j) ||
-			this.reserved(x, z, 12) ||
-			larger(Math.abs(x), Math.abs(z)) < 40 ||
-			!this.gap(i, j)
-				? Option.none<Spot>()
-				: pipe(
-						Array.range(0, 20),
-						Array.flatMap(k => Option.toArray(this.shelf(i, j, k))),
-						Option.liftPredicate(Array.isArrayNonEmpty),
-						Option.map(list => Array.min(list, byRough))
-					)
-		this.stations[key] = {at, i, j}
-		return Option.getOrUndefined(at)
+		if (this.isCourt(i, j) || this.reserved(x, z, 12) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)) {
+			return Option.none<Spot>()
+		}
+		return pipe(
+			Array.range(0, 20),
+			Array.flatMap(k => Option.toArray(this.shelf(i, j, k))),
+			Option.liftPredicate(Array.isArrayNonEmpty),
+			Option.map(list => Array.min(list, byRough))
+		)
 	}
 
 	readonly seed: number
 	private readonly shore: Shore
-	private readonly reaches: {readonly i: number; readonly j: number; readonly site: Option.Option<Falls>}[] = []
+	private readonly reaches = new Shelf<Option.Option<Falls>>((i, j) => fallsAt(i, j, this.seed))
 	private readonly samples = Array.allocate<Knot>(131_072)
 	private readonly asked = {
 		beside: NOWHERE,
@@ -637,16 +556,10 @@ export class Watershed {
 		return Option.getOrUndefined(this.gorge(x, z))
 	}
 	private gorge(x: number, z: number) {
-		const a = Math.floor(x / REACH)
-		const b = Math.floor(z / REACH)
-		const slot = ((Math.imul(a, 37) + b) % 1024) + 1024
-		const saved = this.reaches[slot]
-		const reach = saved?.i === a && saved.j === b ? saved : {i: a, j: b, site: fallsAt(a, b, this.seed)}
-		this.reaches[slot] = reach
-		return reach.site
+		return this.reaches.of(Math.floor(x / REACH), Math.floor(z / REACH))
 	}
 	private gradeStation(x: number, z: number, node: Knot) {
-		const station = this.station(Math.floor(x / FIELD), Math.floor(z / FIELD))
+		const station = Option.getOrUndefined(this.stations.of(Math.floor(x / FIELD), Math.floor(z / FIELD)))
 		if (Predicate.isNotUndefined(station)) {
 			const r = exactHypot(x - station.x, z - station.z)
 			if (r < 12) {
@@ -700,7 +613,7 @@ export class Watershed {
 	}
 	// Lays the road, `away` metres from the nearest town.
 	private pave(x: number, z: number, away: number, out: Knot) {
-		const road = roadProfile(this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
+		const road = roadProfile(this.roads.of(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
 		if (road.d >= 100) return
 		const knot = out
 		if (road.spans) {
@@ -719,7 +632,7 @@ export class Watershed {
 	}
 	// Levels the ground a settlement stands on.
 	private court(x: number, z: number, out: Knot) {
-		const site = this.district(Math.floor(x / DISTRICT), Math.floor(z / DISTRICT))
+		const site = this.districts.of(Math.floor(x / DISTRICT), Math.floor(z / DISTRICT))
 		if (Predicate.isUndefined(site)) return
 		const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
 		if (radius >= 30) return
@@ -730,7 +643,7 @@ export class Watershed {
 		// A river beside the court keeps its bed.
 		const dry = radius > 14 ? smooth(Math.abs(survey(x, z, this.seed).axis), 4, 8) : 1
 		// Nor is its bank ever thrown up over a road that comes by.
-		const legs = this.roads.field(Math.floor(x / FIELD), Math.floor(z / FIELD))
+		const legs = this.roads.of(Math.floor(x / FIELD), Math.floor(z / FIELD))
 		const road = radius > 14 ? 1 - smooth(distanceToTrail(legs, x, z), 1.85, 5) : 0
 		knot.bed = lerp(site.y, knot.bed, larger(larger(1 - dry, road), smooth(radius, 14, 20 + run)))
 	}

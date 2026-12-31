@@ -3,11 +3,9 @@
 import {Array, Number, Option} from 'effect'
 
 import {bone} from './bone.ts'
-import {PerBody, standingAt} from './effect.ts'
-import type {FightEffect, Kit, Picture} from './effect.ts'
-import type {Floor} from './floor.ts'
+import {WithKit, PerBody, standingAt} from './effect.ts'
+import type {FightEffect, Picture} from './effect.ts'
 import {MARK, grain, ink} from './pen.ts'
-import type {Pen} from './pen.ts'
 import {DYE, VALUES, within} from './values.ts'
 
 import type {Pose} from '#figure/pose.ts'
@@ -54,9 +52,7 @@ function widthAt(row: readonly Wide[], nth: number, u: number) {
 	return clamp(from + 0.5 * u * (to - before + bent), smaller(from, to) * 0.97, larger(from, to) * 1.06)
 }
 
-export class Keyhole implements FightEffect {
-	private readonly floor: Floor
-	private readonly pen: Pen
+export class Keyhole extends WithKit implements FightEffect {
 	private readonly across = new Vec()
 	private readonly along = new Vec()
 	private readonly eye = new Vec()
@@ -67,11 +63,6 @@ export class Keyhole implements FightEffect {
 	private readonly up = new Vec()
 	// Since when it burns.
 	private readonly turned = new PerBody(() => ({since: Infinity}))
-	constructor(kit: Kit) {
-		this.floor = kit.floor
-		this.pen = kit.pen
-	}
-
 	hear(event: WireEvent, frame: Picture) {
 		if (event.n !== 'turn') return
 		Option.map(standingAt(frame, event.source), one => {
@@ -107,7 +98,7 @@ export class Keyhole implements FightEffect {
 		this.hole(pose, DYE.amber, deep, KEYHOLE.glow.amber)
 		this.hole(pose, DYE.white, deep, KEYHOLE.glow.white)
 		forRange(0, KEYHOLE.glow.count, i => {
-			this.pen.choose(ink(MARK.line, DYE.amber), grain((i + tick) % 50, 3), KEYHOLE.lift)
+			this.kit.pen.choose(ink(MARK.line, DYE.amber), grain((i + tick) % 50, 3), KEYHOLE.lift)
 			this.ray(
 				Math.PI * (0.12 + 0.19 * i) + 0.2 * (grain(tick, i) - 0.5),
 				{
@@ -124,7 +115,7 @@ export class Keyhole implements FightEffect {
 	private look(pose: Pose) {
 		bone(pose.pieces, HEAD, this.local.put(0, MIDDLE, 0.02), this.middle)
 		bone(pose.pieces, HEAD, this.local.put(0, MIDDLE, 1.02), this.spot).add(this.middle, -1)
-		this.eye.difference(this.pen.eye, this.middle)
+		this.eye.difference(this.kit.pen.eye, this.middle)
 		const isBehind = this.spot.dot(this.eye) < 0
 		const flat = larger(1e-6, Math.hypot(this.eye.x, this.eye.z))
 		this.right.put(this.eye.z / flat, 0, -this.eye.x / flat)
@@ -134,8 +125,8 @@ export class Keyhole implements FightEffect {
 
 	private hole(pose: Pose, dye: number, deep: number, size: number) {
 		const last = Number.decrement(KEYHOLE.hole.length)
-		this.pen.choose(ink(MARK.line, dye), 0.4, 0.05)
-		this.pen.sheet(last, (u, v) => {
+		this.kit.pen.choose(ink(MARK.line, dye), 0.4, 0.05)
+		this.kit.pen.sheet(last, (u, v) => {
 			const [y = 0, wide = 0] = KEYHOLE.hole[Number.round((Number.increment(u) / 2) * last, 0)] ?? []
 			this.local.put(v * wide * size, MIDDLE + 0.02 + (y - 0.02) * size, deep)
 			return bone(pose.pieces, HEAD, this.local, this.spot)
@@ -146,7 +137,7 @@ export class Keyhole implements FightEffect {
 	private ray(angle: number, shape: Ray, seed: number) {
 		this.along.scaled(this.right, Math.cos(angle)).add(this.up, Math.sin(angle))
 		this.across.scaled(this.right, -Math.sin(angle)).add(this.up, Math.cos(angle))
-		this.pen.strip(5, (point, u, nth) => {
+		this.kit.pen.strip(5, (point, u, nth) => {
 			const off = nth === 0 ? 0 : (grain(seed, nth) - 0.5) * shape.width * 0.9
 			point.sum(this.middle, this.along, lerp(shape.from, shape.to, u)).add(this.across, off)
 			point.setTip(shape.width * (1 - u) ** 0.8 + 0.002)
@@ -161,7 +152,7 @@ export class Keyhole implements FightEffect {
 			forRange(0, KEYHOLE.burst.count, i => {
 				const angle = ((i + 0.75 * grain(tick + 5, i)) / KEYHOLE.burst.count) * 2 * Math.PI
 				const long = within(KEYHOLE.burst.long, grain(tick + 6, i) ** 2) * size
-				this.pen.choose(ink(MARK.line, ray.dye), grain(i + tick * 13, 3), KEYHOLE.lift)
+				this.kit.pen.choose(ink(MARK.line, ray.dye), grain(i + tick * 13, 3), KEYHOLE.lift)
 				this.ray(
 					angle,
 					{from: 0.06, to: 0.2 + long * ray.long, width: within(KEYHOLE.burst.wide, grain(tick + 7, i)) * ray.width},
@@ -194,9 +185,9 @@ export class Keyhole implements FightEffect {
 		)
 		Array.forEach([door, ...limbs, ...head], (row, nth) => {
 			// Only the hole is light.
-			this.pen.choose(ink(MARK.line, nth === LIMBS.length + 2 ? DYE.paper : DYE.ink), 0.21, 0.03)
-			this.pen.fade(0.95 * clamp((t - KEYHOLE.burst.holds) / (KEYHOLE.burst.lasts - KEYHOLE.burst.holds)))
-			this.pen.lie()
+			this.kit.pen.choose(ink(MARK.line, nth === LIMBS.length + 2 ? DYE.paper : DYE.ink), 0.21, 0.03)
+			this.kit.pen.fade(0.95 * clamp((t - KEYHOLE.burst.holds) / (KEYHOLE.burst.lasts - KEYHOLE.burst.holds)))
+			this.kit.pen.lie()
 			this.cast(one, row, nth, t)
 		})
 	}
@@ -207,7 +198,7 @@ export class Keyhole implements FightEffect {
 		const z = one.at.z - Math.cos(one.body.yaw) * SHADOW.behind
 		const go = smaller(1, SHADOW.starts + t / SHADOW.out)
 		const last = Number.decrement(row.length)
-		this.pen.strip(PULLS, (point, u, i) => {
+		this.kit.pen.strip(PULLS, (point, u, i) => {
 			const nth = smaller(Number.decrement(last), Math.floor(u * last))
 			const share = u * last - nth
 			const from = row[nth]?.at ?? this.middle
@@ -215,7 +206,7 @@ export class Keyhole implements FightEffect {
 			const far = Number.increment(Number.decrement(SHADOW.up / larger(1.1, one.at.y + SHADOW.up - at.y)) * go)
 			const toX = x + (at.x - x) * far
 			const toZ = z + (at.z - z) * far
-			point.put(toX, this.floor.height(toX, toZ, one.at.y) + 0.022, toZ)
+			point.put(toX, this.kit.floor.height(toX, toZ, one.at.y) + 0.022, toZ)
 			point.setTip(widthAt(row, nth, share) * far * (1 - 0.13 * grain(seed + 3, i) ** 2))
 		})
 	}

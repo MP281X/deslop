@@ -1,18 +1,18 @@
 import {Option} from 'effect'
 
-import {RAD, feel} from './feel.ts'
+import {feel} from './feel.ts'
 import {Framing} from './framing.ts'
 import type {Player} from './hands.ts'
 import {Room} from './room.ts'
 import {Sight} from './sight.ts'
 import {SubjectPose} from './subject.ts'
 import type {Framed, Standing} from './subject.ts'
-import {Swing} from './swing.ts'
+import {Swing, share} from './swing.ts'
 import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
 import type {Land, SpawnPoint} from '#rules/land.ts'
-import {clamp, larger, smaller, smooth} from '#rules/math.ts'
+import {RAD, clamp, larger, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
 export class Camera {
@@ -22,7 +22,6 @@ export class Camera {
 	// 0 to 1: the page fades to ink, and he is drawn through what hides him.
 	ink = 0
 	behind = 0
-	readonly near = 0.18
 
 	private readonly room: Room
 	private readonly start: SpawnPoint
@@ -184,13 +183,13 @@ export class Camera {
 			this.arm = reach
 		} else if (reach <= this.arm) {
 			this.clear = 0
-			const brake = (this.arm - reach) * (1 - Math.exp(-dt * feel.camera.clear.in))
+			const brake = (this.arm - reach) * share(dt, feel.camera.clear.in)
 			const contact = this.arm - larger(shortest, this.room.stop * this.whole)
 			this.arm -= smaller(limit, larger(brake, contact))
 		} else {
 			this.clear += dt
 			if (this.clear > feel.camera.clear.wait) {
-				this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * feel.camera.clear.out)))
+				this.arm += smaller(limit, (reach - this.arm) * share(dt, feel.camera.clear.out))
 			}
 		}
 	}

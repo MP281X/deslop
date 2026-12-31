@@ -4,7 +4,7 @@ import {Array, Number, String} from 'effect'
 import type {Act} from './act.ts'
 import type {Blow} from './blow.ts'
 import type {Chronicle} from './events.ts'
-import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
 import type {Part} from './skeleton.ts'
@@ -112,29 +112,29 @@ export class Swing {
 	private flop(act: Act, others: readonly Fighter[]) {
 		if (act.boom || act.t < act.def.soars.lands) return
 		act.quakes()
-		const s = exactSin(this.me.tear.lies)
-		const c = exactCos(this.me.tear.lies)
 		this.a.put(this.me.tear.fall.x, this.me.place.y + 0.05, this.me.tear.fall.z)
 		this.chronicle.say('flop', this.me, {along: UP, at: this.a, power: this.power})
-		for (const foe of others) this.fallsOn(act, foe, {c, s})
+		for (const foe of others) this.fallsOn(act, foe)
 		this.me.spares(others)
 	}
 
-	private fallsOn(act: Act, foe: Fighter, lies: {readonly c: number; readonly s: number}) {
+	private fallsOn(act: Act, foe: Fighter) {
 		this.b.put(foe.place.x, foe.place.y + foe.alt, foe.place.z)
-		if (this.isUnder(foe, this.b, lies)) {
+		if (this.isUnder(foe, this.b)) {
 			if (foe.awayFrom(act.def) || !this.isInTheOpen(foe.place)) return
 			const where = new Vec(foe.place.x, foe.place.y + 1.4, foe.place.z)
-			this.blow.land(this.me, foe, {edge: new Vec(lies.s * 0.3, -0.95, lies.c * 0.3), part: 2, share: 1, where})
-		} else if (foe.slipped && this.isUnder(foe, foe.stood, lies) && this.isInTheOpen(foe.stood)) {
+			const edge = this.me.local(new Vec(), 0, 0.3, this.me.tear.lies)
+			edge.y = -0.95
+			this.blow.land(this.me, foe, {edge, part: 2, share: 1, where})
+		} else if (foe.slipped && this.isUnder(foe, foe.stood) && this.isInTheOpen(foe.stood)) {
 			this.me.missed(foe)
 		}
 	}
 
-	private isUnder(foe: Fighter, at: Vec, lies: {readonly c: number; readonly s: number}) {
-		const x = at.x - this.me.tear.fall.x
-		const z = at.z - this.me.tear.fall.z
-		const along = (x * lies.s + z * lies.c - FLAT.behind) / (FLAT.before - FLAT.behind)
+	private isUnder(foe: Fighter, at: Vec) {
+		const fall: Vec = this.me.tear.fall
+		const from = this.me.seen(this.a, at.x - fall.x, at.z - fall.z, this.me.tear.lies)
+		const along = (from.z - FLAT.behind) / (FLAT.before - FLAT.behind)
 		return (
 			!foe.dead &&
 			foe.firm &&
@@ -142,7 +142,7 @@ export class Swing {
 			Math.abs(at.y - this.me.place.y) <= 1.7 &&
 			along >= 0 &&
 			along <= 1 &&
-			Math.abs(x * lies.c - z * lies.s) <= lerp(FLAT.wide, FLAT.narrow, along)
+			Math.abs(from.x) <= lerp(FLAT.wide, FLAT.narrow, along)
 		)
 	}
 
@@ -171,14 +171,15 @@ export class Swing {
 
 	private dodge(act: Act, others: readonly Fighter[], foe: Fighter) {
 		this.probe = foe.slot
-		if (!this.me.evadedBy(foe) && !act.hasMet(foe.slot) && this.reaches(foe)) this.through(act, others)
+		if (!this.me.evaded.has(foe.slot) && !act.met.has(foe.slot) && this.reaches(foe)) this.through(act, others)
 		this.probe = -1
 	}
 
 	private through(act: Act, others: readonly Fighter[]) {
 		const foes = Array.filter(
 			others,
-			other => (this.probe === other.slot || !other.awayFrom(act.def)) && !act.hasMet(other.slot) && this.reaches(other)
+			other =>
+				(this.probe === other.slot || !other.awayFrom(act.def)) && !act.met.has(other.slot) && this.reaches(other)
 		)
 		for (const foe of foes) foe.rig.hurt()
 		const root = this.me.blade.root.distance(this.me.rootBefore)
@@ -300,7 +301,7 @@ export class Swing {
 	// Turned to a line a cut meets nothing of it. That is told once.
 	private slip(foe: Fighter, share: number) {
 		if (this.me.act.slipped || this.probe >= 0) return
-		this.me.act.slips()
+		this.me.act.slipped = true
 		foe.pierce()
 		this.a.between(this.root, this.tip, this.near.along)
 		const event = this.chronicle.say('through', this.me, {at: this.a, share})

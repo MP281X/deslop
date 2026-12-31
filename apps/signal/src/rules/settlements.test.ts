@@ -75,7 +75,7 @@ it('seats each course on a dry court, with a matching drawing and an open arch',
 it('wakes a sentry before aggro range and walks a beat while watching the approach', () => {
 	const country = new Country(Function.constant(1))
 	const game = new Game(country.land(createTestLand()))
-	const site = country.map.district(0, 0)
+	const site = country.map.districts.of(0, 0)
 	assert.isDefined(site)
 	assert.isTrue(game.join(0, Option.some({...site.at, z: site.z - 13})))
 	game.encounter()
@@ -96,7 +96,7 @@ type Spot = {readonly jump: boolean; readonly u: number; readonly v: number; rea
 function districts(country: Country) {
 	return pipe(
 		Array.cartesian(Array.range(-9, 9), Array.range(-9, 9)),
-		Array.map(at => country.map.district(at[0], at[1])),
+		Array.map(at => country.map.districts.of(at[0], at[1])),
 		Array.filter(Predicate.isNotUndefined)
 	)
 }
@@ -253,7 +253,7 @@ it('keeps passes below the sliding grade and fords shallow through the watershed
 			Array.cartesianWith(Array.range(-8, 7), (i, j) => ({i, j})),
 			Array.flatMap(cell =>
 				Array.filter(
-					country.map.roads.field(cell.i, cell.j),
+					country.map.roads.of(cell.i, cell.j),
 					leg => Math.floor(leg.x / FIELD) === cell.i && Math.floor(leg.z / FIELD) === cell.j
 				)
 			)

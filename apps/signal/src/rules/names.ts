@@ -65,7 +65,6 @@ const BANNED_SUBSTRINGS = [
 	'dumbass',
 	'dyke',
 	'fag',
-	'faggot',
 	'fuck',
 	'fuk',
 	'fvck',
@@ -75,7 +74,6 @@ const BANNED_SUBSTRINGS = [
 	'kike',
 	'nazi',
 	'niga',
-	'nigga',
 	'nigger',
 	'paki',
 	'penis',
@@ -143,14 +141,12 @@ const BANNED_EXACT = HashSet.fromIterable([
 	'cum',
 	'damn',
 	'fck',
-	'fuk',
 	'hell',
 	'ho',
 	'hoe',
 	'kkk',
 	'kys',
 	'milf',
-	'piss',
 	'poop',
 	'sex',
 	'sht',
@@ -243,7 +239,7 @@ export function pickName(requested: string, taken: readonly string[], seed: numb
 			Array.findFirst(candidate => isCleanName(candidate) && !HashSet.has(used, nameKey(candidate)))
 		)
 	})
-	const start = ((Math.trunc(seed) % WORLD_PAIR_COUNT) + WORLD_PAIR_COUNT) % WORLD_PAIR_COUNT
+	const start = Math.trunc(seed)
 	return Option.getOrElse(chosen, () =>
 		pipe(
 			Array.range(0, Number.decrement(WORLD_PAIR_COUNT)),
