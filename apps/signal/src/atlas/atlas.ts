@@ -16,7 +16,7 @@ import {INK, RED, SEPIA, TEAL, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
 import type {Pen} from '#menu/pen.ts'
 import {hand} from '#menu/settings.ts'
-import type {Country} from '#rules/country.ts'
+import type {Land} from '#rules/land.ts'
 import {forRange, smaller} from '#rules/math.ts'
 
 function tool(label: string, act: () => void) {
@@ -36,7 +36,7 @@ function span(scale: number) {
 	return scale < 6 ? 20 : 10
 }
 export type AtlasHost = {
-	readonly country: Option.Option<Country>
+	readonly land: Land
 	readonly parcel: ArrayBuffer
 	readonly resume: () => void
 	readonly roster: () => Option.Option<Roster>
@@ -232,14 +232,14 @@ export class Atlas {
 		g.setLineDash([])
 		const anchor = {x: cx + seal.ax, y: cy + seal.ay}
 		this.surface.disc(anchor, 4.2, WHITE)
-		this.surface.disc(anchor, 2.5, seal.cleared ? RED : SEPIA)
+		this.surface.disc(anchor, 2.5, seal.sign === 'sealed' ? SEPIA : RED)
 		g.restore()
 	}
 	private travelMark(seal: PlacedSeal, left: number, top: number, now: number) {
 		const g: CanvasRenderingContext2D = this.surface.g
 		const travelling = Option.getOrUndefined(this.travelling)
 		const isTravelling = travelling?.key === seal.key
-		if (seal.cleared && (isTravelling || Option.contains(this.hoveredKey, seal.key))) {
+		if (seal.sign === 'cleared' && (isTravelling || Option.contains(this.hoveredKey, seal.key))) {
 			g.drawImage(this.stamps.active, left, top, SEAL_SIZE, SEAL_SIZE)
 		}
 		if (travelling?.key === seal.key && !this.calm.matches) {
@@ -258,15 +258,10 @@ export class Atlas {
 		}
 	}
 	private paintSeals(ratio: number) {
-		const country = Option.getOrUndefined(this.host.country)
-		if (Predicate.isUndefined(country)) {
-			this.shownSeals = []
-			return
-		}
 		const g: CanvasRenderingContext2D = this.surface.g
 		const cleared = Option.getOrUndefined(this.host.roster())?.seals() ?? []
 		const viewport = {height: innerHeight, width: innerWidth}
-		const found = exploredSeals({cleared, country}, this.trail, this.view, viewport)
+		const found = exploredSeals({cleared, land: this.host.land}, this.trail, this.view, viewport)
 		this.shownSeals = layoutSeals(found, this.view, viewport, this.here)
 		this.paintedHere = this.here
 		const cx = innerWidth / 2
@@ -278,7 +273,7 @@ export class Atlas {
 			if (seal.offset) this.leader(seal, cx, cy)
 			const left = cx + seal.vx - SEAL_HALF
 			const top = cy + seal.vy - SEAL_HALF
-			g.drawImage(seal.cleared ? this.stamps.cleared : this.stamps.sealed, left, top, SEAL_SIZE, SEAL_SIZE)
+			g.drawImage(this.stamps[seal.sign], left, top, SEAL_SIZE, SEAL_SIZE)
 			this.travelMark(seal, left, top, now)
 		}
 		g.restore()

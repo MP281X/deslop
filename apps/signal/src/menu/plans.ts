@@ -4,8 +4,10 @@ import type {Rect} from './controls.ts'
 
 import {clamp, larger, smaller} from '#rules/math.ts'
 
-// How many faces it always has room for.
-const FACES = 6
+// The least a finger finds.
+const TOUCH = 44
+// The faces it always has room for: every kind of enemy, and the one that clears them all.
+export const TILES = 8
 
 // The menu sign and the always-visible frame counter occupy this corner.
 export const HUD = {gap: 6, height: 38, sign: 56, width: 118} as const
@@ -20,29 +22,42 @@ export function cell(rect: Rect, count: number, i: number, gap = 0): Rect {
 	return [x + i * pitch, y, pitch - gap, h]
 }
 
+function portraits(
+	column: number,
+	inset: number,
+	room: number,
+	layout: {readonly across: boolean; readonly lines: number; readonly tiles: number}
+) {
+	const faceColumns = column < layout.tiles * TOUCH ? Math.ceil(layout.tiles / 2) : layout.tiles
+	const rows = Math.ceil(layout.tiles / faceColumns)
+	// Two rows of them shrink before the sheet has to scroll.
+	const others = layout.across ? 126 : 141 + layout.lines * 48
+	const widest = smaller(column / faceColumns - 8, (room - others) / rows - 32)
+	const faceHeight = Number.round(clamp(widest, 38, 68), 0) + 32
+	return {faceColumns, faceHeight, faces: [inset, 16, column, faceHeight * rows] satisfies Rect}
+}
+
 // CSS points, never a scaled hit surface. Wrap the two groups onto one line
-// when height is short. Both grids wrap before any target gets too small. More faces than one line holds take
-// another and make the paper longer.
-export function paper(free: number, room: number, faceCount = FACES) {
+// when height is short. Both grids wrap before any target gets too small.
+export function paper(free: number, room: number, tiles = TILES) {
 	const across = room < 460 && free >= 480
 	const wide = Number.round(smaller(free - 8, across ? 748 : clamp(free * 0.84, 372, 585)), 0)
 	const gap = 8
-	const portraits = FACES * 44
-	const minimum = across ? portraits + gap + 4 * 44 : portraits
+	const least = 6 * TOUCH
+	const minimum = across ? least + gap + 4 * TOUCH : least
 	const inset = clamp((wide - minimum) / 2, 12, 20)
 	const span = wide - inset * 2
-	const column = across ? larger(portraits, (span - gap) / 2) : span
+	const column = across ? larger(least, (span - gap) / 2) : span
 	const unit = clamp(column / 250, 1.4, 1.7)
-	const faceColumns = column < portraits ? 3 : FACES
-	const faceHeight = Number.round(clamp(column / faceColumns - 8, 38, 68), 0) + 32
-	const faces: Rect = [inset, 16, column, faceHeight * Math.ceil(larger(faceCount, FACES) / faceColumns)]
+	const toolsX = across ? inset + column + gap : inset
+	const toolWidth = wide - inset - toolsX
+	const lines = toolWidth < least ? 4 : 3
+	const grid = portraits(column, inset, room, {across, lines, tiles})
+	const faces: Rect = grid.faces
 	const rule = faces[1] + faces[3] + 2
 	const weather: Rect = [inset, rule + 2, column, 46]
 	const end = weather[1] + weather[3]
 	const top = across ? faces[1] + 13 : end + 15
-	const toolsX = across ? inset + column + gap : inset
-	const toolWidth = wide - inset - toolsX
-	const lines = toolWidth < portraits ? 4 : 3
 	const tools: Rect = [toolsX, top, toolWidth, across ? larger(lines * 44, end - top) : lines * 48]
 	const tabs: Rect = [inset, top + tools[3] + 5, span, 48]
 	const high = tabs[1] + tabs[3] + 7
@@ -51,9 +66,7 @@ export function paper(free: number, room: number, faceCount = FACES) {
 	// Keep the outer headings inside the turned paper corners.
 	const margin = wide * 0.105
 	return {
-		faceColumns,
-		faceHeight,
-		faces,
+		...grid,
 		high,
 		lines,
 		results: [margin, 16, wide - 2 * margin, resultsTools[1] - 16] as const,

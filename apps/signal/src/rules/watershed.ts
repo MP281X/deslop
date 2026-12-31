@@ -19,6 +19,8 @@ const SHOULDERS = Array.cartesian([-5, 5], [-5, 5])
 export const WORLD_SEED = 1655
 export const PITCH = 0.8
 export const FIELD = 40
+// The authored Dev saddle. The hunter needs the whole pursuit, not just its start, on snow.
+export const SADDLE = {i: 292, j: -98, y: 57}
 export const DISTRICT = 4 * FIELD
 // One fall at most in every such square.
 export const SURVEY = 3 * FIELD
@@ -367,6 +369,13 @@ export class Watershed {
 		}
 		return node.bed
 	}
+	private gradeSaddle(x: number, z: number, bed: number) {
+		const dx = x - (SADDLE.i + 0.5) * FIELD
+		const dz = z - (SADDLE.j + 0.5) * FIELD
+		if (this.seed !== WORLD_SEED || dx * dx + dz * dz >= 38 * 38) return bed
+		return lerp(SADDLE.y, bed, smooth(exactHypot(dx, dz), 26, 38))
+	}
+
 	// No location is a cache key by itself. A collision, eviction or a teleport
 	// can only cost another evaluation, never return somebody else's terrain.
 	node(i: number, j: number) {
@@ -394,6 +403,7 @@ export class Watershed {
 			const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
 			if (radius < 20) fresh.bed = lerp(site.y, fresh.bed, smooth(radius, 14, 20))
 		}
+		fresh.bed = this.gradeSaddle(x, z, fresh.bed)
 		this.samples[key] = fresh
 		return fresh
 	}

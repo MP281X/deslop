@@ -1,7 +1,8 @@
 // The plan of one 40 m field: everything that stands there, who lives there and where the hook holds. It follows from
 // the seed and the field's own address alone, so every copy of the world has the same one, in whatever order it is asked.
-import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
+import {arenaIn, besideArena} from './arenas.ts'
 import {cliffRing, escarpment} from './cliffs.ts'
 import {crossing} from './crossings.ts'
 import type {Encounter} from './encounter.ts'
@@ -95,18 +96,42 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 			fight: Option.some(garrison(site, land.biome.folk))
 		}
 	}
-	const span = ways(land, plot)
+	const own = arenaIn(land, plot)
+	const beside = besideArena(land, plot)
+	// Neither a way over nor another fight beside an arena.
+	const span = Option.isSome(beside) ? [] : ways(land, plot)
 	const rings = ringsOf(span)
 	function isFree(list: readonly Feature[], x: number, z: number, r: number) {
-		return larger(Math.abs(x), Math.abs(z)) > 29 && isAside(rings, x, z, r) && isClearOf(list, x, z, r)
+		return (
+			larger(Math.abs(x), Math.abs(z)) > 29 &&
+			isAside(rings, x, z, r) &&
+			isClearOf(list, x, z, r) &&
+			Option.match(beside, {onNone: Function.constTrue, onSome: isOpen => isOpen(x, z, r)})
+		)
 	}
-	const post = watchpost(land, plot, (x, z, r) => isFree(span, x, z, r))
-	const fight = Option.map(post, Struct.get('fight'))
-	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
+	const post = Option.isSome(beside) ? Option.none() : watchpost(land, plot, (x, z, r) => isFree(span, x, z, r))
+	const fight = pipe(
+		own,
+		Option.orElse(() => post),
+		Option.map(Struct.get('fight'))
+	)
+	const stones = Option.match(own, {onNone: () => [], onSome: Struct.get('cliffs')})
+	const placed = [
+		...span,
+		...Option.toArray(Option.map(post, Struct.get('feature'))),
+		...Option.match(own, {onNone: () => [], onSome: Struct.get('features')})
+	]
 	function isGuarded(x: number, z: number, r: number) {
 		return Option.exists(fight, one => exactHypot(one.at.x - x, one.at.z - z) < r)
 	}
-	const cliffs = escarpment(land, plot, (x, z, r) => isFree(placed, x, z, r) && !isGuarded(x, z, r + 3.2))
+	const cliffs = [
+		...stones,
+		...escarpment(
+			land,
+			plot,
+			(x, z, r) => isFree(placed, x, z, r) && isClearOf(stones, x, z, r) && !isGuarded(x, z, r + 3.2)
+		)
+	]
 	const grown = growth(
 		land,
 		plot,

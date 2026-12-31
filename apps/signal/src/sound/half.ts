@@ -1,8 +1,8 @@
 // What Half drawn sounds like: red iron on one side, a pencil on rough paper on the other (lab/hook/yard/cast/sound.js).
 import {Array, MutableRef, Number, Option, Tuple, pipe} from 'effect'
 
-import {BARS, TAU, arch, fragments, hum, jit, longer, makeSvf, ringing, thump, turning, wave} from './tone.ts'
-import type {Bars, Random, Sounds} from './tone.ts'
+import {BARS, TAU, arch, fragments, hum, jit, longer, makeSvf, ringing, scratch, thump, turning, wave} from './tone.ts'
+import type {Bars, Sounds} from './tone.ts'
 
 import {clamp, smaller} from '#rules/math.ts'
 
@@ -30,18 +30,6 @@ const STROKES = [
 const LONG = 0.62
 // Seconds at which the paper goes round him once more.
 const TWISTS = [0, 0.07, 0.125, 0.17] as const
-
-// A pencil on rough paper, as hard as it is pressed.
-function scratch(r: Random, f: number) {
-	const low = makeSvf(f, 2)
-	const high = makeSvf(f * 2.1, 1.6)
-	const grain = MutableRef.make(0)
-	return (press: number, speed = 1) => {
-		grain.current += (r() - grain.current) * 0.16
-		const noise = r() * (0.35 + 2.2 * Math.abs(grain.current))
-		return (low.bpDyn(noise, f * speed, 2) + high.bpDyn(noise, f * 2.1 * speed, 1.6) * 0.6) * press
-	}
-}
 
 // Weight 0 is light, 1 heavy, 2 fully loaded.
 function iron(weight: number) {

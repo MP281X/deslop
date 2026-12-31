@@ -101,6 +101,8 @@ export class Act {
 	held = 0
 	readonly hit = new Hit()
 	let = false
+	// The height at which an aerial cut began, before the edge descends.
+	launch = 0
 	level = 0
 	// Whom it has struck, a bit for each: nobody twice.
 	readonly met = new Slots()
@@ -261,7 +263,21 @@ export class Act {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'answered', 'boom', 'contact', 'dir', 'first', 'halt', 'held', 'hurled', 'hit', 'let', 'level')
+		tape.keep(
+			this,
+			'answered',
+			'boom',
+			'contact',
+			'dir',
+			'first',
+			'halt',
+			'held',
+			'hurled',
+			'hit',
+			'launch',
+			'let',
+			'level'
+		)
 		tape.keep(this, 'before', 'met', 'rate', 'reach', 'ring', 'sign', 'slipped')
 		// The same length for every move: whatever is kept after it has its place.
 		for (const nth of FOUR) (this.steps[nth] ?? NO_STEP).keep(tape)

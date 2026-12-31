@@ -21,6 +21,11 @@ const CRITS: readonly EventName[] = ['crit', 'critend']
 const WARNS: readonly EventName[] = ['white', 'red']
 const VARY: readonly EventName[] = ['cut', 'white', 'red']
 
+function alreadySpoken(event: WireEvent, voice: Voice) {
+	if (event.n === 'die') return Option.isSome(voice.out)
+	return voice.warns && Array.contains(WARNS, event.n) && Predicate.isNotUndefined(voice.leads[NAMES[event.move] ?? ''])
+}
+
 // Whoever has left already sounds like the first of them.
 function kindOf(one: Option.Option<Standing>) {
 	return Option.match(one, {onNone: () => ENEMY_KINDS[0].name, onSome: standing => standing.body.kind.name})
@@ -145,7 +150,7 @@ export class Hearing {
 		const teller = at(tells)
 		const kind = kindOf(teller)
 		const voice: Voice = ROSTER[kind].voice
-		if (event.n === 'die' && Option.isSome(voice.out)) return
+		if (alreadySpoken(event, voice)) return
 		const word = ownOf(event, voice)
 		const limit = this.limit(word ?? `${event.n} ${kind}`)
 		const foe = tells >= FRIENDS

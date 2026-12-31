@@ -3,9 +3,11 @@ import {Array, Number} from 'effect'
 
 import type {Act} from './act.ts'
 import type {Blow} from './blow.ts'
+import {SENTINEL} from './builds.ts'
 import type {Chronicle} from './events.ts'
 import {exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
+import {atFront} from './keeper-strikes.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
 import type {Part} from './skeleton.ts'
 import {Cut, Way} from './solid.ts'
@@ -67,12 +69,26 @@ export class Swing {
 
 	step(others: readonly Fighter[]) {
 		const act: Act = this.me.act
+		if (this.me.carved && (act.name === 'breakwater' || act.name === 'close')) {
+			this.me.fast = 0
+			this.front(act, others)
+			return
+		}
+		this.sweep(act, others)
+	}
+
+	private force(act: Act, speed: number) {
+		if (this.me.carved) return 1
+		const least = act.def.iron && this.me.fast > 0 ? 3 : FAST
+		return clamp((speed - least) / 8)
+	}
+
+	private sweep(act: Act, others: readonly Fighter[]) {
 		this.way.difference(this.me.blade.tip, this.me.tipBefore)
 		this.gone = this.way.length()
 		const speed = this.gone / larger(this.me.last, 1e-5)
 		const was = this.me.fast
-		const least = act.def.iron && was > 0 ? 3 : FAST
-		this.me.fast = this.cuts(act) ? clamp((speed - least) / 8) : 0
+		this.me.fast = this.cuts(act) ? this.force(act, speed) : 0
 		this.along.set(this.way)
 		if (this.gone > 1e-6) this.along.unit()
 		if (this.me.fast > 0) this.dodges(act, others)
@@ -83,9 +99,34 @@ export class Swing {
 		if (act.def.soars.over < Infinity) this.flop(act, others)
 	}
 
+	// This edge runs along the floor, not along either arm. A patch of ground
+	// stays dangerous for twelve ticks, but a body crossing twice is struck once.
+	private front(act: Act, others: readonly Fighter[]) {
+		if (!Number.between(act.t, {maximum: act.def.bite[1], minimum: act.def.touch})) return
+		if (!act.boom) {
+			act.quakes()
+			this.chronicle.say('slam', this.me, {along: UP, at: this.me.place, power: this.power})
+		}
+		Array.forEach(others, foe => {
+			if (foe.dead || !foe.firm || foe.awayFrom(act.def) || foe.alt > 0.35 || act.met.has(foe.slot)) return
+			const dx = foe.place.x - this.me.place.x
+			const dz = foe.place.z - this.me.place.z
+			if (
+				!atFront(act.def, act.t, {x: dx, z: dz}, this.me.yaw) ||
+				!this.me.contact.clear(this.me.rig.belly.at, foe.rig.belly.at)
+			) {
+				return
+			}
+			const edge = new Vec(dx, 0, dz).unit()
+			if (act.name === 'close') edge.scale(-1)
+			this.blow.land(this.me, foe, {edge, part: 6, where: new Vec(foe.place.x, foe.place.y + 0.18, foe.place.z)})
+		})
+	}
+
 	// Nothing of a sword cuts in a sheet that falls.
 	private cuts(act: Act) {
 		if (act.def.soars.over < Infinity || act.def.power <= 0 || act.loads) return false
+		if (this.me.carved && act.t > act.def.bite[1]) return false
 		return (!act.early || act.def.falls > 0) && this.me.alt >= 0
 	}
 
@@ -191,10 +232,19 @@ export class Swing {
 	}
 
 	private reaches(other: Fighter) {
+		if (other.dead || !other.firm || other.immune > 0) return false
+		return this.inReach(other)
+	}
+
+	private inReach(other: Fighter) {
 		const at = this.probe === other.slot ? this.shift : NOWHERE
 		const x = this.me.place.x - other.place.x - at.x
 		const z = this.me.place.z - other.place.z - at.z
-		return !other.dead && other.firm && other.immune === 0 && exactHypot(x, z) < 4
+		// The waterline is low even when the elbow clips a jumping heel.
+		if (this.me.act.name === 'sluice' && other.alt > 0.35) return false
+		if (exactHypot(x, z) >= (this.me.carved || other.carved ? 5 : 4)) return false
+		// A fin between them still stops the shoulder, even if the paw has passed its far edge.
+		return !this.me.carved || this.me.contact.clear(this.me.rig.belly.at, other.rig.belly.at)
 	}
 
 	private trace(foes: readonly Fighter[], share: number) {
@@ -216,7 +266,9 @@ export class Swing {
 			return this.best < 0 || this.walled
 		}
 		if (this.best < 0) this.strike(share)
-		if (this.walled && this.me.act === act) this.crash(Number.decrement(nth) / parts)
+		// Stone clips a claw's sweep but cannot rebound it like a blade.
+		// Otherwise each tick of contact starts the same hit pause again.
+		if (this.walled && !this.me.carved && this.me.act === act) this.crash(Number.decrement(nth) / parts)
 		return this.best < 0 || this.walled
 	}
 
@@ -229,7 +281,7 @@ export class Swing {
 		const act: Act = this.me.act
 		this.blow.land(this.me, this.victim, {edge, part: this.part, where})
 		if (this.me.act !== act || this.walled) return
-		this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
+		if (!this.me.carved) this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
 	}
 
 	private crash(before: number) {
@@ -273,6 +325,11 @@ export class Swing {
 		})
 	}
 
+	private get width() {
+		if (this.me.carved) return this.me.kind.build === SENTINEL ? 0.32 : 0.21
+		return this.me.kind.foe ? EDGE : EDGE + 0.06
+	}
+
 	private meetPart(foe: Fighter, index: number, part: Part, share: number) {
 		const before = foe.partsBefore[index] ?? part
 		this.a.between(before.a, part.a, share)
@@ -281,8 +338,7 @@ export class Swing {
 			this.a.add(this.shift)
 			this.b.add(this.shift)
 		}
-		// The hero's reaches a little further.
-		const thick = part.radius + (this.me.kind.foe ? EDGE : EDGE + 0.06)
+		const thick = part.radius + this.width
 		const gap = this.near.between(this.root, this.tip, this.a, this.b) - thick
 		if (gap >= 0 || this.near.along >= this.end) return
 		// A lunge can put even the hilt beyond a thin wall. The sweep starts at the hilt.

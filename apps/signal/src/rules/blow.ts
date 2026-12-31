@@ -2,6 +2,7 @@
 import {Array, Option, String, Struct, pipe} from 'effect'
 
 import type {Act} from './act.ts'
+import {SENTINEL} from './builds.ts'
 import type {Chronicle, TellOptions} from './events.ts'
 import {exactAtan2} from './exact.ts'
 import type {Fighter, Reaction} from './fighter.ts'
@@ -70,9 +71,15 @@ export class Blow {
 	private answer(act: Act, met: Met) {
 		const on: Fighter = this.on
 		// Behind his door nothing reaches him until he has swung it past somebody.
-		if (on.rig.build.weapon.gate && !on.open && !on.dead) return this.knock(met)
+		if (this.armoured(act)) return this.knock(met)
 		if (on.guarding && !on.act.on && this.comesFrom(on.yaw)) return this.knock(met)
 		return this.wards(act.def) ? this.clash(act.def, met) : this.meet(act, met)
+	}
+
+	private armoured(act: Act) {
+		const on: Fighter = this.on
+		const iron = on.kind.build === SENTINEL && on.act.early && act.def.chain > 0
+		return (on.rig.build.weapon.gate || iron) && !on.open && !on.dead
 	}
 
 	// From before somebody who faces that way.
@@ -107,19 +114,33 @@ export class Blow {
 		})
 	}
 
+	private scaleOf(act: Act) {
+		const on: Fighter = this.on
+		if (
+			on.kind.build === SENTINEL &&
+			act.name === 'fallcut' &&
+			act.launch > 1.3 &&
+			on.open &&
+			(on.act.name === 'weight' || on.act.name === 'rip')
+		) {
+			return 4
+		}
+		return 1 + 0.5 * act.level
+	}
+
 	private weigh(act: Act) {
 		const on: Fighter = this.on
 		const light = !this.by.kind.foe && act.level <= 0.97
 		const drawn = on.rig.build.weapon.claw && on.drawn.bare
 		const cuts = drawn && act.def.chain <= 1
 		const spent = on.act.t > on.act.def.bite[1]
-		const bears = light && !on.open && !drawn && this.isHardened({spent})
+		const bears = light && !drawn && this.isHardened({spent})
 		return {
 			bears,
 			cuts,
 			drawn,
 			full: act.level > 0.97 && on.steel <= 0,
-			harm: act.def.harm * (1 + 0.5 * act.level) * (bears ? on.feel.stagger.borne : 1),
+			harm: act.def.harm * this.scaleOf(act) * (bears ? on.feel.stagger.borne : 1),
 			kneels: on.act.knelt,
 			light,
 			loss: act.def.wear * (1 + 0.6 * act.level) + (cuts ? on.feel.stagger.cut : 0),
@@ -133,6 +154,7 @@ export class Blow {
 	// Against light blows: in steel, after three it did not take, or in the middle of its own.
 	private isHardened(own: {readonly spent: boolean}) {
 		const on: Fighter = this.on
+		if (on.carved) return !on.open
 		if (on.steel > 0 || on.flinch > (on.spare ? 2 : 1) - (on.kind.stout ? 1 : 0)) return true
 		return on.act.def.power > 0 && on.act.t > 0.25 && !own.spent
 	}
@@ -222,7 +244,7 @@ export class Blow {
 		if (hurt.hard) {
 			this.on.posture += hurt.open ? 0 : hurt.wear
 			this.on.rest = this.on.feel.stagger.calmBorne
-			this.on.thrust(this.dir, hurt.power * 0.3, -def.side, hurt.height)
+			if (!this.on.carved) this.on.thrust(this.dir, hurt.power * 0.3, -def.side, hurt.height)
 			return
 		}
 		this.on.suffer({

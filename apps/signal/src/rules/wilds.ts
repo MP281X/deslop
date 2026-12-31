@@ -183,6 +183,7 @@ export function watchpost(land: Watershed, plot: Plot, isFree: Free) {
 			Option.map(found => ({
 				feature: feature(found.solid, plot.seed),
 				fight: {
+					arena: Option.none(),
 					at: {x: post.x, y: land.read(post.x, post.z, 'bed'), yaw: found.yaw, z: post.z},
 					clear: 8,
 					height: Infinity,

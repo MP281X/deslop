@@ -6,6 +6,7 @@ import {Act} from './act.ts'
 import type {StartOptions} from './act.ts'
 import {Bearing} from './bearing.ts'
 import {Blade} from './blade.ts'
+import {SENTINEL, STALKER} from './builds.ts'
 import {Contact} from './contact.ts'
 import type {EventName} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
@@ -192,6 +193,10 @@ export abstract class Body {
 	}
 
 	abstract readonly inCombat: boolean
+
+	get carved() {
+		return this.kind.build === SENTINEL || this.kind.build === STALKER
+	}
 
 	// Sample the five physical surface/weather states deterministically at the current spot and clock.
 	sampleEnv() {
@@ -879,10 +884,10 @@ export abstract class Body {
 		if (x === 0 && z === 0) return
 		const by = this.goal.put(x, this.dead ? this.ground.rail.x * x + this.ground.rail.z * z : 0, z)
 		this.place.add(by, share)
-		for (const bone of this.rig.upperBones) bone.at.add(by)
+		for (const bone of this.carved ? this.rig.bones : this.rig.upperBones) bone.at.add(by)
 		this.moveArms(by)
 		this.blade.shove(by)
-		this.feet.shove(by)
+		if (!this.carved) this.feet.shove(by)
 		this.rig.solid()
 	}
 
@@ -901,9 +906,11 @@ export abstract class Body {
 		for (const bone of this.rig.bones) bone.at.y -= down
 		for (const place of this.blade.places()) place.y -= down
 		this.moveArms(this.from.put(0, -down, 0))
-		for (const foot of this.feet.pair) {
-			foot.ankle.y = larger(foot.ankle.y - down, this.place.y + this.rig.build.ankle)
-			foot.leg.stand(this.rig, foot)
+		if (!this.carved) {
+			for (const foot of this.feet.pair) {
+				foot.ankle.y = larger(foot.ankle.y - down, this.place.y + this.rig.build.ankle)
+				foot.leg.stand(this.rig, foot)
+			}
 		}
 		this.rig.solid()
 	}

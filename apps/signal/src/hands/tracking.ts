@@ -175,11 +175,14 @@ export class Tracking {
 	}
 
 	private stays(player: Player, held: Fighter, dt: number) {
-		this.hid = this.sight.between(player.me, held) || this.sight.wall ? this.hid + dt : 0
+		// Once sighted, stay with the boss through a pass behind stone.
+		// A lock still cannot be acquired through a fin, or kept after it leaves.
+		const hunt = held.carved && held.foe.slot >= 0
+		this.hid = !hunt && (this.sight.between(player.me, held) || this.sight.wall) ? this.hid + dt : 0
 		return (
 			Option.exists(player.foe(held.slot), foe => foe === held) &&
 			there(player.me, held) &&
-			range(player.me, held) <= feel.lock.range &&
+			range(player.me, held) <= (hunt && held.finStep > 0 ? 32 : feel.lock.range) &&
 			this.hid < feel.lock.hidden
 		)
 	}

@@ -20,7 +20,7 @@ const Bed = Schema.Literals(Struct.keys(beds))
 // tan(32°)
 const GRADE = 0.6248693519093275
 
-function stone(name: typeof Bed.Type, centre: Vec, half: Vec, front: Vec) {
+export function stone(name: typeof Bed.Type, centre: Vec, half: Vec, front: Vec) {
 	const right = new Vec(front.z, 0, -front.x)
 	return new Solid({
 		axes: [right, UP, front],

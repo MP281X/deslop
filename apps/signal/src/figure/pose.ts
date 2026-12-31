@@ -2,6 +2,8 @@
 import {Array, Number, Option, Predicate, Record} from 'effect'
 
 import {dyesOf} from './dyes.ts'
+import {stoneDyes} from './keeper-bind.ts'
+import {SENTINEL_LOOK, STALKER_LOOK} from './looks.ts'
 import type {Look} from './looks.ts'
 
 import {f32} from '#rules/math.ts'
@@ -75,6 +77,7 @@ export class Pose {
 
 	constructor(look: Look, options: {readonly stroked: boolean}) {
 		this.words.set(CAST_TONES, TONES * 4)
+		if (look === SENTINEL_LOOK || look === STALKER_LOOK) stoneDyes(this.words, TONES * 4)
 		// A kind with one cloth has the shaders' second one empty.
 		this.words.set([CLOTH, 16, 7, 0], 65 * 4)
 		const cursor = {at: CLOTH, nth: 64}

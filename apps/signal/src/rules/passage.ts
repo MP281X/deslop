@@ -85,6 +85,14 @@ export class Passage {
 		})
 	}
 
+	// End in mid-air on a rising tangent. A bend above the destination
+	// would double back on itself when the throw starts below the hold.
+	rises(from: Vec, to: Vec) {
+		this.tried.between(from, to, 0.5)
+		this.tried.y += smaller(0.65, larger(0, to.y - from.y) * 0.28)
+		return this.free(from, to)
+	}
+
 	private free(from: Vec, to: Vec) {
 		const bend = this.tried
 		const near = Array.filter(
@@ -94,7 +102,7 @@ export class Passage {
 				solid.x1 >= smaller(smaller(from.x, bend.x), to.x) - 0.4 &&
 				solid.z0 <= larger(larger(from.z, bend.z), to.z) + 0.4 &&
 				solid.z1 >= smaller(smaller(from.z, bend.z), to.z) - 0.4 &&
-				solid.y0 <= bend.y + TALL &&
+				solid.y0 <= larger(bend.y, larger(from.y, to.y)) + TALL &&
 				solid.y1 >= smaller(from.y, to.y)
 		)
 		// Bound spacing even at the fast end of an asymmetric curve.

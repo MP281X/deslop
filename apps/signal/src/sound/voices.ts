@@ -39,6 +39,8 @@ export type Voice<Move extends string = string> = {
 	readonly says: Partial<Readonly<Record<EventName, SoundKind>>>
 	// A blow that strikes it, however hard, instead of what the edge meets.
 	readonly struck: Option.Option<SoundKind>
+	// The warning is already part of the lead and ends at contact.
+	readonly warns: boolean
 }
 
 export const PLAIN: Voice<never> = {
@@ -48,7 +50,8 @@ export const PLAIN: Voice<never> = {
 	out: Option.none(),
 	rips: Option.none(),
 	says: {},
-	struck: Option.none()
+	struck: Option.none(),
+	warns: false
 }
 export const HERO_VOICE: Voice<MoveOf<'hero'>> = {...PLAIN, struck: Option.some('being_hit')}
 
@@ -123,6 +126,54 @@ export const DOORMAN_VOICE: Voice<MoveOf<'doorman'>> = {
 		turn: 'door_turn'
 	}
 }
+
+export const SENTINEL_VOICE = {
+	...PLAIN,
+	land: {full: 'land_limestone_full', heavy: 'land_limestone_heavy', light: 'land_limestone'},
+	leads: {
+		breakwater: {kind: 'sentinel_breakwater', most: 0.9},
+		rip: {kind: 'sentinel_rip', most: 0.75},
+		rivet: {kind: 'sentinel_rivet', most: 0.6},
+		sluice: {kind: 'sentinel_sluice', most: 0.675},
+		weight: {kind: 'sentinel_weight', most: 0.825}
+	},
+	says: {
+		broken: 'sentinel_broken',
+		cut: 'sentinel_swing',
+		die: 'sentinel_die',
+		land: 'sentinel_step',
+		slam: 'sentinel_slam',
+		stagger: 'sentinel_broken',
+		step: 'sentinel_step'
+	},
+	warns: true
+} satisfies Voice<MoveOf<'sentinel'>>
+
+export const STALKER_VOICE = {
+	...PLAIN,
+	land: {full: 'land_fur_full', heavy: 'land_fur_heavy', light: 'land_fur'},
+	leads: {
+		bound: {kind: 'stalker_bound', most: 0.675},
+		broadside: {kind: 'stalker_broadside', most: 0.65},
+		close: {kind: 'stalker_close', most: 0.95},
+		crossing: {kind: 'stalker_crossing', most: 0.725},
+		nail: {kind: 'stalker_nail', most: 0.55}
+	},
+	says: {
+		beckon: 'stalker_step',
+		broken: 'stalker_broken',
+		cut: 'stalker_swing',
+		dash: 'stalker_spring',
+		dashend: 'stalker_step',
+		die: 'stalker_die',
+		jump: 'stalker_spring',
+		land: 'stalker_land',
+		slam: 'stalker_land',
+		stagger: 'stalker_broken',
+		step: 'stalker_step'
+	},
+	warns: true
+} satisfies Voice<MoveOf<'stalker'>>
 
 export const TORN_VOICE: Voice<MoveOf<'torn'>> = {
 	...PLAIN,
