@@ -1,13 +1,12 @@
 import type {DateTime} from 'effect'
-import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Option, Schema, pipe} from 'effect'
+import {Predicate, Struct, Array, Equal, Function, HashMap, HashSet, Number, Option, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router} from 'effect/ui'
 
-import {shellApp} from '@deslop/runtime/client/app-shell'
+import {screenProps, shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
 import {goBack, openItem} from '@deslop/runtime/client/workspace'
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {RepairChapter, saveProgress} from '#reads.ts'
 import type {Save} from '#reads.ts'
@@ -130,7 +129,7 @@ const Screen = Component.define({
 	message: Message,
 	model: Model,
 	name: 'Opm',
-	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: OpmRoute}),
+	props: screenProps(OpmRoute),
 	restore: false
 }).make({
 	init: $ => Model.make({reader: readerFor($.props.route), route: $.props.route}),
@@ -149,7 +148,13 @@ const Screen = Component.define({
 			return $.set(model)
 		},
 		// Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.
-		Back: $ => $.run(goBack($.model, HOME, {chapter: Option.none(), series: Option.none()})),
+		Back: $ =>
+			$.evolve({behind: []}).run(
+				goBack($.model.behind, route => !isChapter(route), {
+					...HOME,
+					search: {...libraryOf($.model.route).search, chapter: Option.none(), series: Option.none()}
+				})
+			),
 		Catalogue: ($, next) => {
 			const step = rearranged($, catalogued($.model, next.catalogue), $.props.now)
 			// It can say that the page shown is gone, which is all a turn to it waited for.
@@ -229,6 +234,7 @@ const Screen = Component.define({
 			if (!HashSet.has($.model.failed, next.src)) return $.model
 			return $.evolve({failed: HashSet.remove($.model.failed, next.src)})
 		},
+		Place: ($, next) => $.evolve({behind: next.behind}),
 		Progress: ($, next) => {
 			const model = {...$.model, progress: next.progress}
 			if (denied(next.progress)) return $.set(forgetChapters(model))
@@ -255,7 +261,6 @@ const Screen = Component.define({
 			}
 			return $.set({
 				...newRenderer($.model),
-				hasListBehind: Predicate.isNotUndefined(target) && (Predicate.isUndefined(previous) || $.model.hasListBehind),
 				manifest: AsyncResult.initial(),
 				nextManifest: AsyncResult.initial(),
 				reader: readerFor(next.route),
@@ -285,4 +290,4 @@ const Screen = Component.define({
 
 export type OpmScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
-export const OpmApp = shellApp({name: 'OPM', props: Schema.Struct({route: OpmRoute}), screen: Screen})
+export const OpmApp = shellApp({name: 'OPM', route: OpmRoute, screen: Screen})

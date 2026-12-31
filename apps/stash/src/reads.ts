@@ -1,6 +1,5 @@
 import {
 	Array,
-	Cause,
 	Context,
 	Effect,
 	Function,
@@ -21,13 +20,14 @@ import {Atom, AtomRpc} from 'effect/reactivity'
 import {Command, Query, UiRpc} from 'effect/ui'
 
 import {revisions} from '@deslop/runtime/client/live-stream'
+import {WriteError} from '@deslop/runtime/client/protocol'
 import {Shell} from '@deslop/runtime/client/shell'
 import {deviceView} from '@deslop/runtime/client/snapshot'
+import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {NoteId, NotePage, NoteTile, NotesRpcs, TagMark} from '#notes/contract.ts'
-import type {NotesError} from '#notes/contract.ts'
+import {NoteId, NotePage, NoteTile, NotesError, NotesRpcs, TagMark} from '#notes/contract.ts'
 
 // How many notes open offline, so that their copy stays inside what a device saves.
 const OFFLINE_NOTES = 1000
@@ -140,7 +140,6 @@ const makeReads = Effect.fnUntraced(function* () {
 	)
 
 	return {
-		account: shell.account,
 		capture: (id: NoteId, text: string) => shell.write(Client, call => call('notes.capture', {id, text})),
 		notes: saved.read(list, copy => Option.some(copy.list)),
 		page: Atom.family((id: NoteId) => saved.read(pageAtoms(id), copy => Record.get(copy.pages, id))),
@@ -174,49 +173,38 @@ export function dropped(options: {available: boolean}) {
 
 export type Action = typeof Action.Type
 export const Action = Schema.TaggedUnion({
-	Capture: {id: NoteId, link: Schema.String},
+	Capture: {at: Schema.DateTimeUtcFromMillis, id: NoteId, link: Schema.String},
 	Delete: {id: NoteId},
 	Discard: {id: ShareId},
 	Retry: {id: NoteId}
 })
 
-const services = Effect.all({device: Device, reads: StashReads}, {concurrency: 1})
-
-function problemText(cause: Cause.Cause<unknown>) {
-	const error = Cause.squash(cause)
-	if (Predicate.hasProperty(error, 'message') && Predicate.isString(error.message)) return error.message
-	return 'Stash could not complete this action.'
-}
-
-// Runs what the person asked, and answers with what went wrong, if anything.
+// Runs what the person asked; a capture answers with the save it found or made.
 export class Run extends Command.Service<Run>()('Stash/Run', {
 	args: {action: Action},
-	success: Schema.Struct({problem: Schema.OptionFromUndefinedOr(Schema.String), saved: Schema.Option(NoteId)})
+	error: Schema.Union([AuthError, NotesError, WriteError]),
+	success: Schema.Option(NoteId)
 }) {
 	static readonly layer = this.toLayer(
-		Effect.map(
-			services,
-			use => request =>
-				Effect.matchCause(
-					Action.match(request.action, {
-						Capture: input => use.reads.capture(input.id, input.link),
-						Delete: input => use.reads.remove(input.id),
-						// The phone may be sending it at this very moment, so Stash is told too, without waiting for its answer.
-						Discard: input =>
-							pipe(
-								use.reads.remove(NoteId.make(input.id)),
-								Effect.ignore({log: 'Warn', message: 'Stash was not told of a deleted share'}),
-								Effect.forkDetach,
-								Effect.andThen(use.device.discardShare(input.id))
-							),
-						Retry: input => use.reads.retry(input.id)
-					}),
-					{
-						onFailure: cause => ({problem: Option.some(problemText(cause)), saved: Option.none()}),
-						onSuccess: answer => ({problem: Option.none(), saved: Option.liftPredicate(answer, Schema.is(NoteId))})
-					}
-				)
-		)
+		Effect.gen(function* () {
+			const device = yield* Device
+			const reads = yield* StashReads
+			return request =>
+				Action.match(request.action, {
+					Capture: input => Effect.asSome(reads.capture(input.id, input.link)),
+					Delete: input => Effect.as(reads.remove(input.id), Option.none()),
+					// The phone may be sending it at this very moment, so Stash is told too, without waiting for its answer.
+					Discard: input =>
+						pipe(
+							reads.remove(NoteId.make(input.id)),
+							Effect.ignore({log: 'Warn', message: 'Stash was not told of a deleted share'}),
+							Effect.forkDetach,
+							Effect.andThen(device.discardShare(input.id)),
+							Effect.as(Option.none())
+						),
+					Retry: input => Effect.as(reads.retry(input.id), Option.none())
+				})
+		})
 	)
 }
 

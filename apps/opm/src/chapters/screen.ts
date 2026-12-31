@@ -4,6 +4,7 @@ import {AsyncResult} from 'effect/reactivity'
 
 import {isLive} from '@deslop/runtime/client/live-stream'
 import {AccountRead} from '@deslop/runtime/client/shell'
+import {placeFields} from '@deslop/runtime/client/workspace'
 
 import {CatalogueRead, ManifestRead, ProgressRead} from '#reads.ts'
 
@@ -46,6 +47,7 @@ export const Model = Schema.Struct({
 	attempts: Schema.HashMap(Schema.Natural, Schema.Natural).pipe(
 		Schema.withConstructorDefault(Effect.succeed(HashMap.empty()))
 	),
+	behind: placeFields(OpmRoute).behind.pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	catalogue: CatalogueRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),
 	// How often each cover failed, so it is asked for again later each time.
 	coverRetries: Schema.HashMap(Schema.String, Schema.Finite).pipe(
@@ -55,7 +57,6 @@ export const Model = Schema.Struct({
 	generation: Schema.Natural.pipe(Schema.withConstructorDefault(Effect.succeed(0))),
 	// The pictures whose host said it does not have them, which are not asked for again.
 	gone: Schema.HashSet(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
-	hasListBehind: Schema.Boolean.pipe(Schema.withConstructorDefault(Effect.succeed(false))),
 	library: Library.pipe(Schema.withConstructorDefault(Effect.succeed(emptyLibrary))),
 	loaded: Schema.HashSet(Schema.Natural).pipe(Schema.withConstructorDefault(Effect.succeed(HashSet.empty()))),
 	manifest: ManifestRead.pipe(Schema.withConstructorDefault(Effect.succeed(AsyncResult.initial()))),

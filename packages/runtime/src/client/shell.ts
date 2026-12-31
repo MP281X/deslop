@@ -4,7 +4,7 @@ import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
 import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
-import {Command, Query, UiRpc} from 'effect/ui'
+import {Command, Query, Subscription, UiRpc} from 'effect/ui'
 
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
@@ -282,5 +282,18 @@ export function observeRead<A extends AsyncResult.AsyncResult<unknown, unknown>,
 				Stream.map(toMessage)
 			)
 		})
+	)
+}
+
+// Follows one read of an app for as long as its screen asks for it.
+export function watchRead<Id, Reads, A extends AsyncResult.AsyncResult<unknown, unknown>, M>(
+	name: string,
+	reads: Pick<Context.Service<Id, Reads>, 'useSync'>,
+	read: (reads: Reads) => Atom.Atom<A>,
+	message: (value: {readonly result: A}) => M
+) {
+	return Subscription.make(
+		name,
+		observeRead(reads.useSync(read), result => message({result}))
 	)
 }

@@ -8,6 +8,7 @@ import {chooseRow, lostPicture} from '@deslop/components/model'
 import {PaneRead, paneProblem} from '@deslop/components/panes'
 import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
 import {AccountRead, observeRead} from '@deslop/runtime/client/shell'
+import {placeFields, watchPlace} from '@deslop/runtime/client/workspace'
 import type {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
 import {CatalogueRead, ManifestRead, OpmReads, ProgressRead, watchManifest} from '#reads.ts'
@@ -38,6 +39,7 @@ export const Message = UiSchema.TaggedEnum({
 	Manifest: {key: ChapterKey, result: ManifestRead},
 	PageFile: {...PageLocation, refused: Schema.Boolean, uri: Schema.OptionFromUndefinedOr(Schema.String)},
 	PictureRetry: {src: Schema.String},
+	Place: placeFields(OpmRoute),
 	Progress: {progress: ProgressRead},
 	ReaderLayout: {size: ReaderSize},
 	Route: {route: OpmRoute},
@@ -71,6 +73,7 @@ export function chapterSubscriptions(model: Model) {
 	)
 	return [
 		Router.subscription(OpmRoute, model.route, route => Message.Route({route})),
+		watchPlace(OpmRoute, Message.Place),
 		Subscription.make(
 			'account',
 			Stream.unwrap(

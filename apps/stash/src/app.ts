@@ -1,58 +1,53 @@
-import {Array, Equal, Option, Predicate, Record, Schema, Stream, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Equal, Option, Predicate, Record, Stream, String, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, Subscription} from 'effect/ui'
-import type {View} from 'effect/ui'
 
-import {deleteQuestion} from '@deslop/components/components'
 import {chooseRow} from '@deslop/components/model'
 import {PaneRead} from '@deslop/components/panes'
 import {TileId} from '@deslop/components/wall'
-import {shellApp} from '@deslop/runtime/client/app-shell'
+import {Failure, actionParts, answered, begun, caughtUp, isShownDone} from '@deslop/runtime/client/actions'
+import {Session, screenProps, shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
-import {paneNotice, paneRead} from '@deslop/runtime/client/pane'
-import {observeRead} from '@deslop/runtime/client/shell'
+import {screenReads} from '@deslop/runtime/client/pane'
+import {hear, press, pressOn} from '@deslop/runtime/client/parts'
+import {watchRead} from '@deslop/runtime/client/shell'
 import {chooseTile, isTileOpen} from '@deslop/runtime/client/wall'
-import {goBack, openItem} from '@deslop/runtime/client/workspace'
-import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
+import {goBack, openItem, watchPlace} from '@deslop/runtime/client/workspace'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
 import {Action, Run, Settle, StashReads, activated, dropped} from './reads.ts'
 
 import {
-	Message,
-	Model,
-	admittedToStash,
-	begin,
-	initialModel,
-	nearOf,
-	noteOf,
-	kindsOf,
-	windowOf,
-	shownOf,
-	kindOf,
-	kindSearch,
-	settle,
-	actedTile,
 	Asked,
 	EVERYTHING,
-	askedAction
+	Message,
+	Model,
+	actedTile,
+	askedAction,
+	failedTitle,
+	initialModel,
+	isAwaited,
+	kindOf,
+	kindSearch,
+	kindsOf,
+	nearOf,
+	noteOf,
+	shownOf,
+	windowOf
 } from '#home/screen.ts'
-import type {Step} from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
 import {captureUrl} from '#notes/shared.ts'
 
-const WALL = WallRoute.Home({search: {tile: Option.none()}})
+type Step = Component.Step<Model, Message, never, Run | Settle | Router.PatchSearch | Router.Replace | Router.Retry>
+type Now = {readonly props: {readonly now: DateTime.Utc}}
 
-// A plain press, as the screen's message.
-function press(message: Message) {
-	return (el: View.ContainerBuilder<Message>, event: string) => el.on(event, message)
-}
+const isDelete = Action.isAnyOf(['Delete', 'Discard'])
 
-// Asked twice, as by a double click, it still goes back once.
 function close($: Step) {
-	return $.evolve({hasListBehind: false}).run(goBack($.model, WALL, {tile: Option.none()}))
+	const route = WallRoute.Home({search: {...$.model.route.search, tile: Option.none()}})
+	return $.evolve({behind: []}).run(goBack($.model.behind, page => !isTileOpen(page), route))
 }
 
 function open($: Step, tile: TileId) {
@@ -68,12 +63,31 @@ function choose($: Step, kind: string) {
 			)
 }
 
-// Sends a write; its tile waits until it is answered, and every other tile stays usable.
-function start($: Step, action: Action) {
-	return Option.match(begin($.model, action), {
-		onNone: () => $,
-		onSome: next => $.set(next).run(Command.map(Run.make({action}), answer => Message.Settled({action, ...answer})))
-	})
+// A save that comes, goes or takes another place fades there rather than jumps, unless one is open over the wall or nothing was there before.
+function changed($: Now & Step, model: Partial<Model>) {
+	const next = {...$.model, ...model}
+	const [before, after] = Array.map([$.model, next], found => Array.map(shownOf(found, $.props.now), Struct.get('id')))
+	const step = $.set(next)
+	return isTileOpen(next.route) || Option.isNone(AsyncResult.value($.model.notes)) || Equal.equals(before, after)
+		? step
+		: step.viewTransition(['design-layout'])
+}
+
+// A save that goes takes its open viewer with it.
+function act($: Now & Step, action: Action) {
+	if (isShownDone($.model, item => Equal.equals(item, action))) return $
+	const next = changed($, begun($.model, action)).run(
+		Command.match(Run.make({action}), {
+			onFailure: error =>
+				Message.Answered({
+					action,
+					failure: Failure.of(error, {app: 'Stash', title: failedTitle($.model, action)}),
+					saved: Option.none()
+				}),
+			onSuccess: saved => Message.Answered({action, failure: Option.none(), saved})
+		})
+	)
+	return isDelete(action) && Option.contains($.model.route.search.tile, actedTile(action)) ? close(next) : next
 }
 
 // The shares the phone still holds, looked at again.
@@ -81,165 +95,105 @@ function settleShares($: Step) {
 	return $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
 }
 
-// The same window drives subscriptions and retained text, including while the viewer closes.
-function windowed(model: Model, now: DateTimeUtcFromFiniteMillis) {
-	const ids = Array.flatMap(windowOf(shownOf(model, now), model), save => Option.toArray(noteOf(save)))
-	return {...model, pages: Record.filter(model.pages, (_, id) => Array.contains(ids, id))}
-}
-
-const Screen = Component.define({
-	message: Message,
-	model: Model,
-	name: 'Stash',
-	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: WallRoute})
-}).make({
-	init: $ => $.set(initialModel($.props.route)),
+const Screen = Component.define({message: Message, model: Model, name: 'Stash', props: screenProps(WallRoute)}).make({
+	init: $ => initialModel($.props.route),
 	parts: (p, model) => {
-		const read = paneRead([model.notes], {app: 'Stash', noun: 'notes'})
+		const reads = screenReads([model.notes], {app: 'Stash', noun: 'notes'})
 		const saves = shownOf(model, p.props.now)
 		const near = nearOf(saves, model, p.props.now)
-		const opened = Array.findFirst(near, save => Option.contains(model.route.search.tile, save.id))
-		// An opened save, once its note is there too.
-		const shown = Option.liftPredicate(
-			[
-				model.notes,
-				...pipe(
-					opened,
-					Option.flatMap(noteOf),
-					Option.flatMap(id => Record.get(model.pages, id)),
-					Option.toArray
-				)
-			],
-			() =>
-				PaneRead.is('Ready')(read) &&
-				(Option.isNone(model.route.search.tile) || Option.exists(opened, save => PaneRead.is('Ready')(save.read)))
-		)
+		const tile = model.route.search.tile
+		const opened = Array.findFirst(near, save => Option.contains(tile, save.id))
 		return {
-			// Asks before a save is deleted.
-			ask: p.part((el, event: string, action: Action) => el.on(event, Message.Ask({action}))),
-			// Asks before the save a native tile names is deleted.
-			askNamed: p.part((el, event: string, named: (payload: unknown) => Option.Option<string>) =>
-				el.on(event, payload => {
-					const id = Option.getOrUndefined(named(payload))
-					if (Predicate.isUndefined(id)) return undefined
-					return pipe(
-						askedAction(saves, Asked.make({act: 'delete', id: TileId.make(id)})),
-						Option.map(action => Message.Ask({action})),
-						Option.getOrUndefined
+			...reads,
+			...actionParts(p, model, {
+				message: Message,
+				nameOf: action =>
+					pipe(
+						saves,
+						Array.findFirst(save => save.id === actedTile(action)),
+						Option.map(Struct.get('title'))
 					)
-				})
+			}),
+			act: pressOn(p, (action: Action) => Message.Act({action})),
+			ask: pressOn(p, (action: Action) => Message.Ask({action})),
+			// Asks before the save a native tile names is deleted.
+			askNamed: hear(p, (id: string) =>
+				Option.map(askedAction(saves, Asked.make({act: 'delete', id: TileId.make(id)})), action =>
+					Message.Ask({action})
+				)
 			),
-			canWrite: admittedToStash(model.account) && AsyncResult.isSuccess(model.notes),
-			// A press on the bar over the wall.
-			choose: p.part((el, event: string, kind: string) => el.on(event, Message.Choose({kind}))),
-			// The same of the iPhone's bar, which names the kind itself.
+			canWrite: Session.admitted(p.props.session) && AsyncResult.isSuccess(model.notes),
+			// A press on the bar over the wall, and the same of the iPhone's, which names the kind itself.
+			choose: pressOn(p, (kind: string) => Message.Choose({kind})),
 			chooseKind: p.part(chooseRow<Message>({open: kind => Option.some(Message.Choose({kind}))})),
 			// The tile a native wall opens.
-			chosen: p.part(chooseTile<Message>({close: Message.Close(), open: tile => Message.Open({tile})})),
-			dismissProblem: p.part(press(Message.DismissProblem())),
+			chosen: p.part(chooseTile<Message>({close: Message.Close(), open: id => Message.Open({tile: id})})),
 			isLost: (key: string) => Array.contains(model.lost, key),
-			isWaiting: (id: TileId) => Array.some(model.waiting, action => Option.contains(actedTile(action), id)),
 			// What the wall shows, of all its bar offers.
 			kind: kindOf(model),
 			kinds: kindsOf(model.notes),
 			near,
-			// Why the saves are not current: a saved copy of them, or a connection lost since they last answered. What was asked meanwhile, such as a link dropped, goes once it is back.
-			notice: pipe(
-				paneNotice([model.notes], 'Stash'),
-				Option.map(why => (p.isRunning(Run) ? `${why} Your change waits.` : why)),
-				Option.getOrUndefined
-			),
+			// What was asked while the saves are not current goes once the server is back.
+			notice: Option.map(reads.notice, why => (p.isRunning(Run) ? `${why} Your change waits.` : why)),
 			opened,
-			pictureFailed: p.part((el, event: string, key: string) => el.on(event, Message.PictureFailed({key}))),
-			problemText: model.problem,
-			// What is asked before a save is deleted, while it is still there to delete.
-			question: pipe(
-				model.asking,
-				Option.flatMap(action => Array.findFirst(saves, save => Option.contains(actedTile(action), save.id))),
-				Option.map(save =>
-					deleteQuestion(save.title, {
-						confirm: p.part(press(Message.Confirm())),
-						dismiss: p.part(press(Message.DismissQuestion()))
-					})
-				)
-			),
-			read,
-			reads: [model.account, model.notes],
+			pictureFailed: pressOn(p, (key: string) => Message.PictureFailed({key})),
 			routeMissing:
 				WallRoute.isAnyOf(['NotFound'])(model.route) ||
 				(AsyncResult.isSuccess(model.notes) &&
 					Option.exists(
-						model.route.search.tile,
-						id => !String.startsWith(id, 'share:') && !Array.some(saves, save => save.id === id)
+						tile,
+						id =>
+							!String.startsWith(id, 'share:') &&
+							!Array.some(saves, save => save.id === id) &&
+							!isShownDone(model, action => actedTile(action) === id)
 					)),
-			run: p.part((el, event: string, action: Action) => el.on(event, Message.Run({action}))),
 			// What a native viewer asks of the save it showed, which another may have replaced since.
-			runAsked: p.part((el, event: string, asked: (payload: unknown) => Option.Option<Asked>) =>
-				el.on(event, payload =>
-					pipe(
-						asked(payload),
-						Option.flatMap(found => askedAction(saves, found)),
-						Option.map(action => Message.Run({action})),
-						Option.getOrUndefined
-					)
-				)
-			),
+			runAsked: hear(p, (asked: Asked) => Option.map(askedAction(saves, asked), action => Message.Act({action}))),
 			saves,
 			selection: {
-				back: p.part(press(Message.Close())),
-				select: p.part((el, event: string, tile: string) => el.on(event, Message.Open({tile: TileId.make(tile)})))
+				back: press(p, Message.Close()),
+				select: pressOn(p, (id: string) => Message.Open({tile: TileId.make(id)}))
 			},
-			shown,
-			writes: model.writes,
+			// An opened save, once its note is there too.
+			shown: pipe(
+				reads.shown,
+				Option.filter(() => Option.isNone(tile) || Option.exists(opened, save => PaneRead.is('Ready')(save.read))),
+				Option.map(shown => [
+					...shown,
+					...pipe(
+						opened,
+						Option.flatMap(noteOf),
+						Option.flatMap(id => Record.get(model.pages, id)),
+						Option.toArray
+					)
+				])
+			),
 			writing: p.isRunning(Run)
 		}
 	},
 	subscriptions: $ => [
-		Router.subscription(WallRoute, $.model.route, route => Message.Route({route})),
-		Subscription.make(
-			'account',
-			observeRead(
-				StashReads.useSync(reads => reads.account),
-				result => Message.Account({result})
-			)
-		),
-		Subscription.make(
-			'notes',
-			observeRead(
-				StashReads.useSync(reads => reads.notes),
-				result => Message.Notes({result})
-			)
-		),
+		watchPlace(WallRoute, Message.Place),
+		watchRead('notes', StashReads, reads => reads.notes, Message.Notes),
 		// What the opened save says, and those a swipe from it, there before they are turned to.
 		...pipe(
 			windowOf(shownOf($.model, $.props.now), $.model),
 			Array.flatMap(save => Option.toArray(noteOf(save))),
-			Array.map(note =>
-				Subscription.make(`page:${note}`, note, id =>
-					observeRead(
-						StashReads.useSync(reads => reads.page(id)),
-						result => Message.Page({id, result})
-					)
+			Array.map(id =>
+				watchRead(
+					`page:${id}`,
+					StashReads,
+					reads => reads.page(id),
+					page => Message.Page({id, ...page})
 				)
 			)
 		),
-		Subscription.make('drop', admittedToStash($.model.account) && AsyncResult.isSuccess($.model.notes), available =>
+		Subscription.make('drop', Session.admitted($.props.session) && AsyncResult.isSuccess($.model.notes), available =>
 			Stream.map(dropped({available}), link => Message.Dropped({link}))
 		),
 		Subscription.make(
 			'activation',
 			Stream.map(activated, () => Message.Wake())
 		),
-		// A failed picture can recover while the notes stream stays connected.
-		Array.isReadonlyArrayNonEmpty($.model.lost) &&
-			Subscription.make(
-				'pictures',
-				pipe(
-					Stream.tick('30 seconds'),
-					Stream.drop(1),
-					Stream.map(() => Message.RetryPictures())
-				)
-			),
 		// Shares Stash has not taken, or whose first upload may be lost, are looked at each minute until it does; one it refused for good waits to be deleted.
 		Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
 			Subscription.make(
@@ -252,89 +206,70 @@ const Screen = Component.define({
 			)
 	],
 	update: {
-		Account: ($, input) => $.evolve({account: input.result}),
+		Act: ($, input) => act($, input.action),
+		Answered: ($, input) => {
+			const action = input.action
+			const next = changed($, answered($.model, input))
+			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
+			if (isDelete(action)) return settleShares(next)
+			// A drop Stash already kept opens the save it found.
+			return pipe(
+				input.saved,
+				Option.filter(id => Action.isAnyOf(['Capture'])(action) && id !== action.id),
+				Option.match({
+					onNone: () => next,
+					onSome: id =>
+						open(
+							next.evolve({shown: Array.filter(next.model.shown, item => !Equal.equals(item.action, action))}),
+							TileId.make(id)
+						)
+				})
+			)
+		},
 		Ask: ($, input) => $.evolve({asking: Option.some(input.action)}),
 		Choose: ($, input) => choose($, input.kind),
 		Close: close,
-		Confirm: $ =>
-			Option.match($.model.asking, {
-				onNone: () => $,
-				onSome: action => close(start($.evolve({asking: Option.none()}), action))
-			}),
-		DismissProblem: $ => $.evolve({problem: Option.none()}),
+		Confirm: $ => Option.match($.model.asking, {onNone: () => $, onSome: action => act($, action)}),
+		DismissFailure: $ => $.evolve({failure: Option.none()}),
 		DismissQuestion: $ => $.evolve({asking: Option.none()}),
 		// A new save has no tag before it is read, so everything shows.
 		Dropped: ($, input) =>
 			Predicate.isUndefined(captureUrl(input.link))
-				? $.evolve({problem: Option.some('Drop a web link.')})
+				? $.evolve({failure: Option.some(Failure.make({cause: 'Drop a web link.'}))})
 				: choose(
-						start($, Action.cases.Capture.make({id: NoteId.make(SecureRandom.uuidV4Unsafe()), link: input.link})),
+						act(
+							$,
+							Action.cases.Capture.make({
+								at: DateTime.nowUnsafe(),
+								id: NoteId.make(SecureRandom.uuidV4Unsafe()),
+								link: input.link
+							})
+						),
 						EVERYTHING.id
 					),
 		Notes: ($, input) => {
-			const model = windowed(
-				{
-					...$.model,
-					notes: input.result,
-					// Another account starts over.
-					pages: Option.isNone(AsyncResult.value(input.result)) ? {} : $.model.pages
-				},
-				$.props.now
-			)
-			const landing = $.set(model)
+			const next = changed($, {
+				notes: input.result,
+				shown: caughtUp($.model, action => isAwaited(input.result, action))
+			})
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
-			const next =
-				AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
-					? settleShares(landing.evolve({lost: []}))
-					: landing
-			// A saved copy is drawn before the server answers, so a save it lacks fades in rather than jumps.
-			const [before, after] = Array.map([$.model, model], found =>
-				Array.map(shownOf(found, $.props.now), Struct.get('id'))
-			)
-			return isTileOpen(model.route) || Option.isNone(AsyncResult.value($.model.notes)) || Equal.equals(before, after)
-				? next
-				: next.viewTransition(['design-layout'])
-		},
-		Open: ($, input) => open($, input.tile),
-		Page: ($, input) => $.set(windowed({...$.model, pages: {...$.model.pages, [input.id]: input.result}}, $.props.now)),
-		PictureFailed: ($, input) => $.evolve({lost: Array.append($.model.lost, input.key)}),
-		Refused: ($, input) => $.evolve({refused: Option.getOrElse(input.refused, () => $.model.refused)}),
-		RetryPictures: $ => $.evolve({lost: []}),
-		Route: ($, input) =>
-			$.set(
-				windowed(
-					{
-						...$.model,
-						hasListBehind: isTileOpen(input.route) && ($.model.hasListBehind || !isTileOpen($.model.route)),
-						last: Option.orElse(input.route.search.tile, () => $.model.last),
-						route: input.route
-					},
-					$.props.now
-				)
-			),
-		// A native delete already asked. Close only if it still shows the save that was confirmed.
-		Run: ($, input) => {
-			const next = start($, input.action)
-			return Action.isAnyOf(['Delete', 'Discard'])(input.action) &&
-				Equal.equals(actedTile(input.action), $.model.route.search.tile)
-				? close(next)
+			return AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
+				? settleShares(next.evolve({lost: []}))
 				: next
 		},
-		Settled: ($, input) => {
-			const next = $.set(settle($.model, input.action, input.problem))
-			// A share let go leaves the phone's queue, which is read again: also one whose note went before the phone knew it had landed.
-			if (Action.isAnyOf(['Delete', 'Discard'])(input.action)) return settleShares(next)
-			// A drop Stash already kept opens the save it found.
-			return pipe(
-				input.saved,
-				Option.filter(id => Action.isAnyOf(['Capture'])(input.action) && id !== input.action.id),
-				Option.match({onNone: () => next, onSome: id => open(next, TileId.make(id))})
-			)
-		},
+		Open: ($, input) => open($, input.tile),
+		// What a save said last stays while it is asked again.
+		Page: ($, input) =>
+			AsyncResult.isInitial(input.result) && Record.has($.model.pages, input.id)
+				? $
+				: $.evolve({pages: Record.set($.model.pages, input.id, input.result)}),
+		PictureFailed: ($, input) => $.evolve({lost: Array.append($.model.lost, input.key)}),
+		Place: ($, place) => $.evolve({...place, last: Option.orElse(place.route.search.tile, () => $.model.last)}),
+		Refused: ($, input) => $.evolve({refused: Option.getOrElse(input.refused, () => $.model.refused)}),
 		Wake: $ => settleShares($.evolve({lost: []}))
 	}
 })
 
 export type StashScreen = AppScreen<Component.Headless.Parts<typeof Screen>>
 
-export const StashApp = shellApp({name: 'Stash', props: Schema.Struct({route: WallRoute}), screen: Screen})
+export const StashApp = shellApp({name: 'Stash', route: WallRoute, screen: Screen})

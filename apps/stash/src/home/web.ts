@@ -19,7 +19,7 @@ import {
 import {Mount} from 'effect/ui'
 import type {View} from 'effect/ui'
 
-import {DELETE, failureAlert} from '@deslop/components/components'
+import {DELETE} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
 import {MASONRY_BONES} from '@deslop/components/masonry'
 import {shellProblem} from '@deslop/components/shell'
@@ -463,12 +463,11 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 						...Option.toArray(
 							Option.map(save.retries, action =>
 								screen
-									.run(
-										IconButton(h, {
-											disabled: !screen.canWrite || screen.isWaiting(save.id),
-											label: 'Try again',
-											symbol: 'arrow.clockwise'
-										}).attr('data-variant', 'primary'),
+									.act(
+										IconButton(h, {disabled: !screen.canWrite, label: 'Try again', symbol: 'arrow.clockwise'}).attr(
+											'data-variant',
+											'primary'
+										),
 										'click',
 										action
 									)
@@ -513,7 +512,6 @@ function wall(h: WebHost, screen: StashScreen) {
 		rows: screen.saves,
 		tile: save => ({
 			badge: Option.getOrUndefined(save.badge),
-			dimmed: screen.isWaiting(save.id),
 			href: savePath(save),
 			label: save.spoken,
 			// A picture that would not load stands aside until it is tried again.
@@ -530,9 +528,7 @@ function wall(h: WebHost, screen: StashScreen) {
 // The whole of Stash: a wall of what was saved, and the save opened over it.
 export function Stash(h: WebHost, screen: StashScreen) {
 	const toasts = [
-		...Option.toArray(
-			Option.map(screen.problemText, cause => failureToast(h, failureAlert({cause, dismiss: screen.dismissProblem})))
-		),
+		...Option.toArray(Option.map(screen.failure, failed => failureToast(h, failed))),
 		...Option.toArray(accountNotice(h, screen.accountSignOut))
 	]
 	return Option.getOrElse(shellProblem(h, components, screen), () =>
@@ -566,7 +562,7 @@ export function Stash(h: WebHost, screen: StashScreen) {
 				// Remembers how far down each kind was.
 				listKey: screen.kind,
 				name: 'Stash',
-				notice: screen.notice,
+				notice: Option.getOrUndefined(screen.notice),
 				retry: screen.retry
 			}),
 			// A save opened: its pictures over everything with what it is, and at the foot its post, its delete and, while it is stuck, another try.

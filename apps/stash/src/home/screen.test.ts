@@ -5,6 +5,7 @@ import {Array, DateTime, Option, String, Struct} from 'effect'
 import {AsyncResult} from 'effect/reactivity'
 
 import {TileId} from '@deslop/components/wall'
+import {Failure, answered, begun} from '@deslop/runtime/client/actions'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
 import {Action, Copy, List, Refused, ShareId} from '#reads.ts'
@@ -12,13 +13,12 @@ import {Action, Copy, List, Refused, ShareId} from '#reads.ts'
 import {
 	Asked,
 	askedAction,
-	begin,
+	failedTitle,
 	initialModel,
+	isAwaited,
 	kindOf,
-	notesOf,
 	originOf,
 	savesOf,
-	settle,
 	shownOf,
 	stuckFor
 } from './screen.ts'
@@ -71,36 +71,42 @@ function holding(notes: readonly NoteTile[], refused: readonly Refused[] = []) {
 }
 
 function asked(model: Model, action: Action) {
-	return Option.getOrThrow(begin(model, action))
+	return {...model, ...begun(model, action)}
 }
 
-it('takes one write at a time and leaves note status to the server list', () => {
-	const retry = Action.cases.Retry.make({id: ID})
-	const remove = Action.cases.Delete.make({id: ID})
-	const tried = asked(holding([note({reason: Option.some('No.'), status: 'failed'})]), retry)
-	assert.isTrue(Option.isNone(begin(tried, retry)))
-	const ready = holding([note()])
-	const reading = settle({...tried, notes: ready.notes}, retry, Option.none())
-	assert.deepStrictEqual(reading.waiting, [])
-	assert.deepStrictEqual(notesOf(reading.notes), [note()])
-	// One being tried again can still be deleted, and the late failure of that try wakes nothing.
-	const both = asked(tried, remove)
-	assert.isTrue(Option.isNone(begin(both, remove)))
-	const late = settle(both, retry, Option.some('Stash did not answer in time.'))
-	assert.deepStrictEqual(late.waiting, [remove])
-	assert.deepStrictEqual(late.problem, Option.some('Stash did not answer in time.'))
-	assert.deepStrictEqual(late.writes, {count: 1, feedback: 'error'})
-	const kept = settle(late, remove, Option.some('No.'))
-	assert.deepStrictEqual([kept.waiting, notesOf(kept.notes)], [[], notesOf(tried.notes)])
-	assert.deepStrictEqual(notesOf(settle(late, remove, Option.none()).notes), notesOf(tried.notes))
-})
-
-it('takes a share off the wall once it is let go', () => {
+it('shows what was asked as done until the server lists it, and takes back what it refuses', () => {
 	const discard = Action.cases.Discard.make({id: ShareId.make('share-1')})
-	const shares = holding([note()], [share(), share({id: ShareId.make('share-2')})])
-	const left = settle(asked(shares, discard), discard, Option.none())
-	assert.deepStrictEqual(Array.map(left.refused, Struct.get('id')), ['share-2'])
-	assert.deepStrictEqual(notesOf(left.notes), [note()])
+	const remove = Action.cases.Delete.make({id: ID})
+	const retry = Action.cases.Retry.make({id: ID})
+	const link = NoteId.make('00000000-0000-4000-8000-000000000004')
+	const capture = Action.cases.Capture.make({at: NOW, id: link, link: 'https://example.com/new'})
+	const stuck = holding([note({reason: Option.some('No.'), status: 'failed'})], [share()])
+	assert.deepStrictEqual(Array.map(savesOf(asked(stuck, remove), NOW), Struct.get('id')), ['share:share-1'])
+	assert.deepStrictEqual(Array.map(savesOf(asked(stuck, discard), NOW), Struct.get('id')), [TILE])
+	assert.deepStrictEqual(Array.map(savesOf(asked(stuck, retry), NOW), Struct.get('state')), [
+		Option.some('Not sent'),
+		Option.some('Reading')
+	])
+	const dropped = asked(stuck, capture)
+	assert.deepStrictEqual(
+		Array.map(savesOf(dropped, NOW), save => [save.title, Option.getOrUndefined(save.state)]),
+		[
+			['A post', undefined],
+			['example.com/new', 'Sending'],
+			['example.com/later', 'Not sent']
+		]
+	)
+	const refused = answered(asked(stuck, remove), {
+		action: remove,
+		failure: Option.some(Failure.make({cause: 'No.', title: Option.some(failedTitle(stuck, remove))}))
+	})
+	assert.deepStrictEqual(refused.shown, [])
+	assert.deepStrictEqual(Option.flatMap(refused.failure, Struct.get('title')), Option.some('Couldn’t delete A post'))
+	// The answer may come before the list that has it.
+	assert.isTrue(isAwaited(stuck.notes, remove))
+	assert.isFalse(isAwaited(holding([]).notes, remove))
+	assert.isTrue(isAwaited(stuck.notes, capture))
+	assert.isFalse(isAwaited(holding([note({id: link})]).notes, capture))
 })
 
 it('leads with what is stuck, then the shares on their way, then the notes', () => {

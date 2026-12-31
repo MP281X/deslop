@@ -3,6 +3,7 @@ import {Array, Cause, DateTime, Duration, Equal, HashSet, Number, Option, Schema
 import {AsyncResult} from 'effect/reactivity'
 import {Command, Component, Router, UiSchema} from 'effect/ui'
 
+import {screenProps} from '@deslop/runtime/client/app-shell'
 import {isLive} from '@deslop/runtime/client/live-stream'
 import {AccountRead} from '@deslop/runtime/client/shell'
 import {isSavedRead} from '@deslop/runtime/client/snapshot'
@@ -119,7 +120,7 @@ export const definition = Component.define({
 	message: Message,
 	model: Model,
 	name: 'Trips',
-	props: Schema.Struct({now: DateTimeUtcFromFiniteMillis, route: TripsRoute}),
+	props: screenProps(TripsRoute),
 	// The browser's history would keep the rides after a sign-out; the saved board opens as fast.
 	restore: false
 })
