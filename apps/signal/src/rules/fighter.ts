@@ -724,18 +724,27 @@ export class Fighter extends Body {
 		if (name !== 'hurt' && name !== 'fall') {
 			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2, share: blow.share})
 		}
+		const hard = power * (this.dead && was.lies ? 0.2 : 1)
+		this.bend(name, blow, hard)
+		this.pushed(as, blow, hard)
+		if (!was.lies) this.flung(blow)
+		if (name === 'stagger') this.reel()
+	}
+
+	private pushed(as: string, blow: Struck, power: number) {
+		const push: Handling['hitPush'] = this.feel.hitPush
+		this.thrust(blow.dir, power * (push.gives * (as === 'hurt' ? 1 : push.throws)), -blow.side, blow.height)
+	}
+
+	private reel() {
 		const thrust: Handling['hitPush'] = this.feel.hitPush
-		const damp = this.dead && was.lies ? 0.2 : 1
-		this.bend(name, blow, power * damp)
-		this.thrust(blow.dir, power * damp * (thrust.gives * (as === 'hurt' ? 1 : thrust.throws)), -blow.side, blow.height)
-		if (this.dead && this.kind.foe && !was.lies) this.flung(blow)
-		if (name !== 'stagger') return
 		this.bearing.leanSpeed.x += this.act.hit.z * thrust.reels
 		this.bearing.leanSpeed.z -= this.act.hit.x * thrust.reels
 	}
 
 	// A light cut lets him sink where he stands, a heavy one takes him off his feet.
 	private flung(blow: Struck) {
+		if (!this.dead || !this.kind.foe) return
 		const flings: Handling['stagger']['flings'] = this.feel.stagger.flings
 		const share = smooth(blow.power, flings.from, flings.to)
 		if (share <= 0) return

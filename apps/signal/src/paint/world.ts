@@ -54,28 +54,26 @@ export class World implements FightEffect {
 			Option.exists(standingAt(frame, event.target), one => one.body.kind.role === 'boss' || one.body.dead)
 		)
 	}
+	private open(event: WireEvent, frame: Picture) {
+		this.whole = this.isRare(event, frame)
+		if (this.whole) this.last = frame.wall
+		this.start = frame.wall
+		this.end = frame.wall + (this.whole ? VALUES.world.holds : 0)
+		this.source = event.source
+		this.target = event.target
+		this.red = event.source !== frame.slot
+		this.wound.put(event.x, event.y, event.z)
+		this.cut = this.whole
+			? Option.some({a: this.pen.angle(this.way.put(event.dx, event.dy, event.dz)), x: event.x, y: event.y, z: event.z})
+			: Option.none()
+	}
 	hear(event: WireEvent, frame: Picture) {
 		if (frame.calm) return
 		const isOpen = frame.wall < this.end
 		if (event.n === 'critend' && event.source === this.source && event.target === this.target && isOpen) {
 			this.end = larger(frame.wall, this.start + VALUES.world.least)
 		} else if (event.n === 'crit' && !isOpen && tears(event, frame)) {
-			this.whole = this.isRare(event, frame)
-			if (this.whole) this.last = frame.wall
-			this.start = frame.wall
-			this.end = frame.wall + (this.whole ? VALUES.world.holds : 0)
-			this.source = event.source
-			this.target = event.target
-			this.red = event.source !== frame.slot
-			this.wound.put(event.x, event.y, event.z)
-			this.cut = this.whole
-				? Option.some({
-						a: this.pen.angle(this.way.put(event.dx, event.dy, event.dz)),
-						x: event.x,
-						y: event.y,
-						z: event.z
-					})
-				: Option.none()
+			this.open(event, frame)
 		}
 	}
 

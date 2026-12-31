@@ -555,14 +555,19 @@ export class Hook {
 		v.z = exactCos(heading) * carry
 	}
 
+	private slows(options: {readonly launch: boolean}) {
+		const last: number = this.fighter.feel.hook.last
+		if (this.fixed) this.flow(options)
+		else if (Option.isSome(this.hauled)) this.fighter.velocity.put(0, 0, 0)
+		else this.fighter.velocity.scale(last / larger(last, this.flat))
+	}
+
 	private arrive() {
 		const fighter: Fighter = this.fighter
 		const hook: Handling['hook'] = fighter.feel.hook
 		const launch = this.fixed && (this.coastTime > 0 || fighter.alt > 0.4)
 		const opens = this.by >= 0 && fighter.kind.foe
-		if (this.fixed) this.flow({launch})
-		else if (Option.isSome(this.hauled)) fighter.velocity.put(0, 0, 0)
-		else fighter.velocity.scale(hook.last / larger(hook.last, this.flat))
+		this.slows({launch})
 		fighter.gain.put(0, 0, 0)
 		fighter.contact.trust(fighter.place)
 		fighter.kicked.put(0, 0, 0)

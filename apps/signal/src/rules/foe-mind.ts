@@ -283,12 +283,16 @@ export class FoeMind extends Mind<FoeWays> {
 	private fight() {
 		const nth = this.rank()
 		this.grow()
-		if (this.range < this.ways.near + 0.8 && !this.isDown && this.me.clear() && this.withAnother()) return
+		if (this.joinsIn()) return
 		this.may = this.turn && !this.isDown
 		if (this.leapsOff(this.ways.shies, 1.1, this.ways.shifts.waits)) return
 		if (this.may && (this.intoSpent() || this.afterDash())) return
 		if (this.strikes(nth) || this.shifts() || this.comesIn()) return
 		this.walk(nth)
+	}
+
+	private joinsIn() {
+		return this.range < this.ways.near + 0.8 && !this.isDown && this.me.clear() && this.withAnother()
 	}
 
 	private withAnother() {

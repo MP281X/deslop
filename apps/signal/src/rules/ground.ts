@@ -286,6 +286,11 @@ export class Ground {
 		this.guardBank()
 		if (this.wades && this.deep(this.body.place.x, this.body.place.z, this.floor)) this.keepAshore()
 		if (this.floor === -Infinity) this.floor = this.body.place.y + this.body.alt - DEEP
+		this.meetFloor(dt)
+		this.climb(preSpeed)
+	}
+
+	private meetFloor(dt: number) {
 		const up = this.floor - this.body.place.y
 		this.body.place.y = this.floor
 		if (this.body.alt > 0) {
@@ -296,7 +301,6 @@ export class Ground {
 		} else {
 			this.follow(up, dt)
 		}
-		this.climb(preSpeed)
 	}
 
 	// On his feet, or hopping with them still in the water.

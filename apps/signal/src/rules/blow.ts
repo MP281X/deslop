@@ -110,10 +110,14 @@ export class Blow {
 		})
 	}
 
+	private get isDrawn() {
+		return this.on.rig.build.weapon.claw && this.on.drawn.bare
+	}
+
 	private weigh(act: Act) {
 		const on: Fighter = this.on
 		const light = !this.by.kind.foe && act.level <= 0.97
-		const drawn = on.rig.build.weapon.claw && on.drawn.bare
+		const drawn = this.isDrawn
 		const cuts = drawn && !Array.contains(ROW, act.name)
 		const spent = on.act.t > on.act.def.bite[1]
 		const bears = light && !on.open && !drawn && this.isHardened({spent})
