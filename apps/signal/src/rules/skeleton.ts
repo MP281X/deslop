@@ -519,14 +519,13 @@ export class Arm {
 	private fit(rig: Rig, swing: number) {
 		const elbow = this.probe.bend(this.wishTried.set(this.wish).spin(this.axis, swing))
 		const middle = this.probedMiddle.between(this.shoulder, elbow, 0.55)
-		return Number.sumAll(
-			Array.map(
-				rig.core,
-				part =>
-					larger(0, part.radius + 0.06 * this.build.k - this.near.between(elbow, this.grip, part.a, part.b)) +
-					0.5 * larger(0, part.radius + 0.03 * this.build.k - this.near.between(middle, elbow, part.a, part.b))
-			)
-		)
+		const deep = {sum: 0}
+		for (const part of rig.core) {
+			deep.sum +=
+				larger(0, part.radius + 0.06 * this.build.k - this.near.between(elbow, this.grip, part.a, part.b)) +
+				0.5 * larger(0, part.radius + 0.03 * this.build.k - this.near.between(middle, elbow, part.a, part.b))
+		}
+		return deep.sum
 	}
 
 	// A correction without time moves the elbow, not the wrist: only its speed limit and rounding are kept.
@@ -979,13 +978,14 @@ export class Rig {
 		this.root()
 		for (const share of REACHES) {
 			this.take(place, blade)
-			const moved = Array.reduce(this.holders, 0, (most, arm) => {
+			const moved = {most: 0}
+			for (const arm of this.holders) {
 				const strain = arm.strain(near, far)
 				if (strain !== 0) arm.pull(place, strain, share)
-				return larger(most, Math.abs(strain))
-			})
-			if (moved === 0) return
-			if (moved < 1e-4) break
+				moved.most = larger(moved.most, Math.abs(strain))
+			}
+			if (moved.most === 0) return
+			if (moved.most < 1e-4) break
 		}
 		this.take(place, blade)
 	}
@@ -1034,7 +1034,8 @@ export class Rig {
 		for (const part of this.trunkParts) part.hurt.set(part.solid.a, part.solid.b)
 		this.head.point(this.headHurt.a, this.build.head0.x, this.build.head0.y, this.build.head0.z)
 		this.head.point(this.headHurt.b, this.build.head1.x, this.build.head1.y, this.build.head1.z)
-		for (const limb of [...this.legs, ...this.arms]) limb.wound()
+		for (const leg of this.legs) leg.wound()
+		for (const arm of this.arms) arm.wound()
 		Option.map(this.build.sheet, widths => {
 			this.unfold(widths)
 		})

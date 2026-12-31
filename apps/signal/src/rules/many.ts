@@ -14,7 +14,7 @@ import type {Land, SpawnPoint} from './land.ts'
 import {forRange, isFiniteNumber, larger, u32} from './math.ts'
 import {Dice} from './mind.ts'
 import type {Manner, Mind} from './mind.ts'
-import {Pair, footing} from './pair.ts'
+import {Pair, footing, meets} from './pair.ts'
 import {Pilot} from './pilot.ts'
 import {Slab} from './slab.ts'
 import {Swing} from './swing.ts'
@@ -103,7 +103,9 @@ export class Many {
 	private readonly land: Land
 	// Whom somebody fights who fights nobody.
 	private readonly nobody: Fighter
-	private pairs: readonly Pair[] = []
+	// The two and two near enough to touch in this step, first in a list that only ever grows.
+	private near = 0
+	private readonly pairs: Pair[] = []
 	private present: readonly Seat[] = []
 	private readonly seats: Option.Option<Seat>[]
 	private readonly seed: number
@@ -238,21 +240,35 @@ export class Many {
 			Array.map((seat, slot) => Option.filter(seat, () => this.on[slot] === 1)),
 			Array.getSomes
 		)
-		const fighters = Array.map(this.present, Struct.get('fighter'))
-		const [foes, friends] = Array.partition(
-			fighters,
-			Filter.fromPredicate((fighter: Fighter) => fighter.kind.foe)
+		const [foes, friends] = pipe(
+			this.present,
+			Array.map(Struct.get('fighter')),
+			Array.partition(Filter.fromPredicate((fighter: Fighter) => fighter.kind.foe))
 		)
 		this.foes = foes
 		this.friends = friends
 		this.minds = pipe(this.present, Array.map(Struct.get('mind')), Array.getSomes)
-		this.pairs = Array.flatMap(fighters, (p, index) =>
-			pipe(
-				fighters,
-				Array.drop(Number.increment(index)),
-				Array.map(q => new Pair(p, q))
-			)
-		)
+	}
+
+	// The lower slot first: a friend before an enemy.
+	private pairUp() {
+		this.near = 0
+		forRange(0, this.present.length, nth => {
+			const seat = this.present[nth]
+			if (Predicate.isUndefined(seat)) return
+			forRange(Number.increment(nth), this.present.length, other => {
+				const second = this.present[other]
+				if (Predicate.isNotUndefined(second)) this.pair(seat.fighter, second.fighter)
+			})
+		})
+	}
+
+	private pair(p: Fighter, q: Fighter) {
+		if (!meets(p, q)) return
+		const pair = this.pairs[this.near] ?? new Pair(p, q)
+		pair.join(p, q)
+		this.pairs[this.near] = pair
+		this.near += 1
 	}
 
 	join(slot: number, at: SpawnPoint, post: Post = FIRST_POST) {
@@ -400,7 +416,7 @@ export class Many {
 		for (const seat of this.present) {
 			if (!seat.fighter.sound) this.replace(seat.fighter)
 		}
-		for (const pair of this.pairs) pair.look()
+		this.pairUp()
 		const now = this.tick * MS
 		for (const seat of this.present) {
 			this.land.sweep(seat.fighter.place, seat.fighter.alt)
@@ -435,11 +451,10 @@ export class Many {
 	// All bodies one step on, out of each other and of the walls, and then what their edges meet.
 	private move() {
 		this.chronicle.run()
-		const near = Array.filter(this.pairs, pair => pair.near)
 		const clock = this.tick / HZ
 		for (const seat of this.present) seat.fighter.advance(1 / HZ, clock)
 		for (const seat of this.present) seat.fighter.free()
-		this.separate(near)
+		this.separate(Array.take(this.pairs, this.near))
 		this.strike()
 		this.end()
 	}
@@ -466,11 +481,10 @@ export class Many {
 	}
 
 	private solve(near: readonly Pair[], nth: number) {
-		return Array.reduce(
-			near,
-			Array.reduce(this.present, false, (any, seat) => seat.fighter.clean(nth) || any),
-			(any, pair) => pair.solve(nth) || any
-		)
+		const moved = {any: false}
+		for (const seat of this.present) if (seat.fighter.clean(nth)) moved.any = true
+		for (const pair of near) if (pair.solve(nth)) moved.any = true
+		return moved.any
 	}
 
 	raise(slot: number, hp: number, at: Option.Option<SpawnPoint>, immune: number) {

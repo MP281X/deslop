@@ -38,10 +38,21 @@ export function footing(body: Fighter) {
 	}
 }
 
+// Near enough to touch. Friends walk through one of them who is down, to help.
+export function meets(p: Fighter, q: Fighter) {
+	const x = p.place.x - q.place.x
+	const z = p.place.z - q.place.z
+	if (x * x + z * z >= NEAR * NEAR) return false
+	return !((p.dead && p.slot < FRIENDS) || (q.dead && q.slot < FRIENDS))
+}
+
+// Used again for other two in the next step.
 export class Pair {
-	near = false
-	private readonly p: Fighter
-	private readonly q: Fighter
+	private p: Fighter
+	private q: Fighter
+	// How often each had been moved when neither was found in the other.
+	private calmP = -1
+	private calmQ = -1
 
 	private readonly a = new Vec()
 	private readonly b = new Vec()
@@ -66,12 +77,11 @@ export class Pair {
 		return this.p.place.y + this.p.alt - this.q.place.y - this.q.alt
 	}
 
-	// Friends walk through one of them who is down, to help.
-	look() {
-		const x = this.p.place.x - this.q.place.x
-		const z = this.p.place.z - this.q.place.z
-		const lies = (this.p.dead && this.p.slot < FRIENDS) || (this.q.dead && this.q.slot < FRIENDS)
-		this.near = x * x + z * z < NEAR * NEAR && !lies
+	join(p: Fighter, q: Fighter) {
+		this.p = p
+		this.q = q
+		this.calmP = -1
+		this.calmQ = -1
 	}
 
 	// Whoever comes nearer stops there of its own, and what is too near gives way.
@@ -126,14 +136,29 @@ export class Pair {
 
 	// Whoever is in the other is moved out sideways, in the same step.
 	solve(nth: number) {
+		if (this.calmP === this.p.contact.moves && this.calmQ === this.q.contact.moves) return false
+		if (this.parts(nth)) {
+			this.p.contact.stir()
+			this.q.contact.stir()
+			return true
+		}
+		this.calmP = this.p.contact.moves
+		this.calmQ = this.q.contact.moves
+		return false
+	}
+
+	private parts(nth: number) {
 		if (!this.rivals || this.covers || !this.p.firm || !this.q.firm) return false
 		const x = this.p.place.x - this.q.place.x
 		const z = this.p.place.z - this.q.place.z
 		if (exactHypot(x, z) > 3) return false
 		if (this.towers && this.treads(nth)) return true
+		const box = this.q.contact.outline
+		if (box.apart(this.p.contact.outline)) return false
 		this.deep = 0.001
-		this.q.rig.solid()
-		for (const part of this.p.rig.solid()) for (const other of this.q.rig.solids) this.press(part, other)
+		for (const part of this.p.rig.solids) {
+			if (box.holds(part)) for (const other of this.q.rig.solids) this.press(part, other)
+		}
 		if (this.deep <= 0.001) return false
 		const share = this.share(nth)
 		this.p.shove(this.x * share, this.z * share, 1)
