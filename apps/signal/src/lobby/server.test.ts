@@ -10,7 +10,6 @@ import {
 	Number,
 	Option,
 	Predicate,
-	Result,
 	Stream,
 	String,
 	Struct,
@@ -862,7 +861,7 @@ describe('one lobby', () => {
 		})
 		assert.isFalse(lobby.game.m.fighting(0))
 		assert.isFalse(lobby.game.v[0]?.on ?? true)
-		const next = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		assert.isFalse(next.game.m.fighting(0))
 		assert.deepStrictEqual(next.connect('friend-alpha', silent), Option.some(0))
 		assert.strictEqual(next.game.v[0]?.hp, 73)
@@ -880,7 +879,7 @@ describe('one lobby', () => {
 		lobby.hear(0, walking(1))
 		lobby.disconnect(0, silent, {lost: true})
 		assert.isTrue(Option.isNone(lobby.connect('new-player', silent)))
-		const next = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		assert.deepStrictEqual(next.connect('new-player', silent), Option.some(1))
 		assert.deepStrictEqual(next.connect('friend-number-0', silent), Option.some(0))
 		lobby.clock = 20 * HZ
@@ -987,12 +986,12 @@ describe('one lobby', () => {
 		const body = Option.getOrThrow(lobby.game.m.fighter(1))
 		body.hp = 71
 		const saved = archive(lobby)
-		const next = Result.getOrThrow(readLobby(createTestLand, saved))
+		const next = Option.getOrThrow(readLobby(createTestLand, saved))
 		assert.strictEqual(next.clock, lobby.game.m.tick)
 		assert.deepStrictEqual(next.connect('friend-bravo', silent), Option.some(1))
 		assert.deepStrictEqual(next.connect('friend-alpha', silent), Option.some(0))
 		assert.strictEqual(next.game.v[1]?.hp, 71)
-		assert.isTrue(Result.isFailure(readLobby(createTestLand, saved.subarray(0, 30))))
+		assert.isTrue(Option.isNone(readLobby(createTestLand, saved.subarray(0, 30))))
 	})
 
 	it('keeps the rest of the world when one body needs a fresh pose', () => {
@@ -1005,7 +1004,7 @@ describe('one lobby', () => {
 		const b = Option.getOrThrow(lobby.game.m.fighter(1))
 		b.hp = 77
 		a.place.y = Infinity
-		const next = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const next = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		next.connect('friend-alpha', silent)
 		next.connect('friend-bravo', silent)
 		for (const world of [lobby, next]) {
@@ -1269,7 +1268,7 @@ describe('one lobby', () => {
 		lobby.pulse()
 		assert.strictEqual(Option.getOrThrow(copy.m.fighter(other)).wetness, 0.8)
 		assert.strictEqual(Option.getOrThrow(lobby.game.m.fighter(other)).wetness, 0.8)
-		const restored = Result.getOrThrow(readLobby(createTestLand, archive(lobby)))
+		const restored = Option.getOrThrow(readLobby(createTestLand, archive(lobby)))
 		assert.deepStrictEqual(restored.game.sky, copy.sky)
 	})
 
@@ -1320,7 +1319,7 @@ describe('one lobby', () => {
 		lobby.hear(slotB, walking(Number.increment(lobby.clock)))
 		const raw = archive(lobby)
 		assert.isFalse(String.includes(Buffer.from(raw).toString('latin1'), 'ALEX'))
-		const restored = Result.getOrThrow(readLobby(createTestLand, raw))
+		const restored = Option.getOrThrow(readLobby(createTestLand, raw))
 		assert.strictEqual(restored.seats[slotA]?.name, '')
 		assert.strictEqual(restored.seats[slotB]?.name, '')
 	})
@@ -1546,7 +1545,7 @@ describe('one lobby', () => {
 		assert.isTrue(Option.getOrThrow(Array.get(remotePhone.closed.v, explorer)).on)
 
 		// Server checkpoint archive preserves cleared shrines across restarts.
-		const restored = Result.getOrThrow(readLobby(makeLand, archive(lobby)))
+		const restored = Option.getOrThrow(readLobby(makeLand, archive(lobby)))
 		assert.isTrue(restored.game.cleared(shrine.key))
 		assert.deepStrictEqual(restored.game.seals(), [shrine.key])
 	})
