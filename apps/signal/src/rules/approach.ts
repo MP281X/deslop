@@ -26,34 +26,34 @@ export class Approach {
 	private readonly chronicle: Chronicle
 	// Metres a second at which it comes round to him.
 	private readonly pace: number
-	private readonly home = new Vec()
-	private readonly from = new Vec()
-	private readonly to = new Vec(1e6, 1e6, 1e6)
-	private readonly tried = new Vec()
-	private readonly climbed = new Vec()
+	readonly home = new Vec()
+	readonly from = new Vec()
+	readonly to = new Vec(1e6, 1e6, 1e6)
+	readonly tried = new Vec()
+	readonly climbed = new Vec()
 	private readonly way = new Vec()
 	private readonly bars = new Float64Array(EMPTY)
 	private readonly road = new Float64Array(24)
 	private search = Option.none<Search>()
-	private housed = false
-	private hp = 100
-	private heroHp = 100
-	private judgeIn = 0
-	private seeks = 0
-	private failures = 0
-	private tries = 0
-	private doubt = 0
-	private direct = true
+	housed = false
+	hp = 100
+	heroHp = 100
+	judgeIn = 0
+	seeks = 0
+	failures = 0
+	tries = 0
+	doubt = 0
+	direct = true
 	can = true
-	private legs = 0
-	private leg = 0
-	private best = 1e9
-	private goal = 0
-	private idle = 0
-	private said = 0
-	private climbedAt = -1e9
-	private climbedHp = 0
-	private stalls = 0
+	legs = 0
+	leg = 0
+	best = 1e9
+	goal = 0
+	idle = 0
+	said = 0
+	climbedAt = -1e9
+	climbedHp = 0
+	stalls = 0
 
 	constructor(me: Fighter, dice: Dice, chronicle: Chronicle, pace: number) {
 		this.pace = pace
@@ -432,30 +432,8 @@ export class Approach {
 		if (tape.loads) this.search = Option.none()
 		tape.nums(this.bars)
 		tape.nums(this.road)
-		tape.vec(this.home)
-		tape.vec(this.from)
-		tape.vec(this.to)
-		tape.vec(this.tried)
-		tape.vec(this.climbed)
-		tape.vec(this.post)
-		this.housed = tape.flag({on: this.housed})
-		this.direct = tape.flag({on: this.direct})
-		this.can = tape.flag({on: this.can})
-		this.hp = tape.num(this.hp)
-		this.heroHp = tape.num(this.heroHp)
-		this.judgeIn = tape.num(this.judgeIn)
-		this.seeks = tape.num(this.seeks)
-		this.failures = tape.num(this.failures)
-		this.tries = tape.num(this.tries)
-		this.doubt = tape.num(this.doubt)
-		this.legs = tape.num(this.legs)
-		this.leg = tape.num(this.leg)
-		this.best = tape.num(this.best)
-		this.goal = tape.num(this.goal)
-		this.idle = tape.num(this.idle)
-		this.said = tape.num(this.said)
-		this.climbedAt = tape.num(this.climbedAt)
-		this.climbedHp = tape.num(this.climbedHp)
-		this.stalls = tape.num(this.stalls)
+		tape.keep(this, 'home', 'from', 'to', 'tried', 'climbed', 'post', 'housed', 'direct', 'can', 'hp', 'heroHp')
+		tape.keep(this, 'judgeIn', 'seeks', 'failures', 'tries', 'doubt', 'legs', 'leg', 'best', 'goal', 'idle', 'said')
+		tape.keep(this, 'climbedAt', 'climbedHp', 'stalls')
 	}
 }

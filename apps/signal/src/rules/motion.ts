@@ -42,13 +42,7 @@ export class Pose {
 	}
 
 	keep(tape: Tape) {
-		tape.vec(this.blade)
-		tape.vec(this.chest)
-		tape.vec(this.grip)
-		tape.vec(this.hips)
-		tape.vec(this.look)
-		tape.vec(this.palm)
-		tape.vec(this.place)
+		tape.keep(this, 'blade', 'chest', 'grip', 'hips', 'look', 'palm', 'place')
 	}
 }
 

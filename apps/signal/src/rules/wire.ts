@@ -111,13 +111,7 @@ export class ActorInput {
 	}
 
 	keep(tape: Tape) {
-		this.held = tape.num(this.held)
-		this.lock = tape.num(this.lock)
-		this.who = tape.num(this.who)
-		this.way = tape.num(this.way)
-		this.word = tape.num(this.word)
-		this.x = tape.num(this.x)
-		this.z = tape.num(this.z)
+		tape.keep(this, 'held', 'lock', 'who', 'way', 'word', 'x', 'z')
 	}
 
 	// Its word was heard; the stick and the lock go on.

@@ -156,11 +156,8 @@ export class Shapes {
 		for (const tint of [STONE, TRUNK]) {
 			const faces = new Path2D()
 			this.g.beginPath()
-			for (const solid of solids) {
-				if (material(solid) === tint && visible(solid, clip)) {
-					this.box(lens, solid, faces)
-				}
-			}
+			const seen = Array.filter(solids, solid => material(solid) === tint && visible(solid, clip))
+			for (const solid of seen) this.box(lens, solid, faces)
 			this.g.fillStyle = `${tint}28`
 			this.shade(faces)
 			this.stroke({colour: `${tint}bd`, width: 1.35})

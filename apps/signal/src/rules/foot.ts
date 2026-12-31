@@ -65,7 +65,7 @@ export class Foot {
 	readonly side: number
 	since = 1
 	slope = 0
-	private bank = 0
+	bank = 0
 	soon = false
 	strike = 0
 	stride = 0
@@ -159,39 +159,11 @@ export class Foot {
 			this.to,
 			this.toSpeed
 		]) {
-			tape.vec(place)
+			place.keep(tape)
 		}
-		this.down = tape.flag({on: this.down})
-		this.due = tape.flag({on: this.due})
-		this.fresh = tape.flag({on: this.fresh})
-		this.fromTilt = tape.num(this.fromTilt)
-		this.fromYaw = tape.num(this.fromYaw)
-		this.give = tape.num(this.give)
-		this.goal = tape.num(this.goal)
-		this.height = tape.num(this.height)
-		this.hung = tape.flag({on: this.hung})
-		this.hurry = tape.flag({on: this.hurry})
-		this.knee = tape.num(this.knee)
-		this.landed = tape.num(this.landed)
-		this.quick = tape.num(this.quick)
-		this.rem = tape.num(this.rem)
-		this.share = tape.num(this.share)
-		this.since = tape.num(this.since)
-		this.slope = tape.num(this.slope)
-		this.bank = tape.num(this.bank)
-		this.soon = tape.flag({on: this.soon})
-		this.strike = tape.num(this.strike)
-		this.stride = tape.num(this.stride)
-		this.swung = tape.num(this.swung)
-		this.swings = tape.flag({on: this.swings})
-		this.tilt = tape.num(this.tilt)
-		this.toe = tape.num(this.toe)
-		this.toYaw = tape.num(this.toYaw)
-		this.trail = tape.num(this.trail)
-		tape.quat(this.turn)
-		this.wide = tape.num(this.wide)
-		this.yaw = tape.num(this.yaw)
-		this.plan.keep(tape)
+		tape.keep(this, 'down', 'due', 'fresh', 'fromTilt', 'fromYaw', 'give', 'goal', 'height', 'hung', 'hurry')
+		tape.keep(this, 'knee', 'landed', 'quick', 'rem', 'share', 'since', 'slope', 'bank', 'soon', 'strike', 'stride')
+		tape.keep(this, 'swung', 'swings', 'tilt', 'toe', 'toYaw', 'trail', 'turn', 'wide', 'yaw', 'plan')
 	}
 
 	// If he would plant below reach, bring the foot in onto his own tread.

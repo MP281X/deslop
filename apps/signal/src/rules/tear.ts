@@ -26,9 +26,6 @@ export class Tear {
 	}
 
 	keep(tape: Tape) {
-		this.rip = tape.num(this.rip)
-		this.spread = tape.num(this.spread)
-		this.lies = tape.num(this.lies)
-		tape.vec(this.fall)
+		tape.keep(this, 'rip', 'spread', 'lies', 'fall')
 	}
 }

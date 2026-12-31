@@ -39,8 +39,7 @@ class Jab {
 	readonly place = new Vec()
 
 	keep(tape: Tape) {
-		this.left = tape.num(this.left)
-		for (const vec of [this.chest, this.head, this.hips, this.place]) tape.vec(vec)
+		tape.keep(this, 'left', 'chest', 'head', 'hips', 'place')
 	}
 }
 
@@ -96,7 +95,7 @@ export class Fighter extends Body {
 	// It has had enough of being struck: from this it answers.
 	bore = false
 	enough = false
-	private spare = false
+	spare = false
 	// Torn paper turned to a line, by the side it will open to: 1 its right, -1 its left. And whether a cut went through it.
 	thin = 0
 	pierced = false
@@ -104,7 +103,7 @@ export class Fighter extends Body {
 	pinned = false
 
 	// Which of the others a dash saved from this blow.
-	private readonly evaded = new Slots()
+	readonly evaded = new Slots()
 
 	// Hero: the way he wants to strike without a lock; whether the thumb rests; whose blow the loaded one is.
 	wish = 0
@@ -133,11 +132,11 @@ export class Fighter extends Body {
 	readonly rootBefore = new Vec()
 	readonly tipBefore = new Vec()
 	readonly partsBefore: readonly Part[] = Array.makeBy(12, () => new Part(0))
-	private readonly jab = new Jab()
+	readonly jab = new Jab()
 
 	private readonly chronicle: Chronicle
 	private readonly eye = new Vec()
-	private friends = 0
+	friends = 0
 	private readonly spot = new Vec()
 
 	constructor(ring: Ring, start: Start) {
@@ -758,51 +757,17 @@ export class Fighter extends Body {
 	}
 	override keep(tape: Tape) {
 		super.keep(tape)
-		this.evaded.keep(tape)
-		this.hook.keep(tape)
+		tape.keep(this, 'evaded', 'hook')
 		if (this.rig.build.weapon.claw) this.drawn.keep(tape)
-		this.denied = tape.num(this.denied)
-		this.pause = tape.num(this.pause)
-		tape.vec(this.stood)
-		this.chain = tape.num(this.chain)
-		this.chainAt = tape.num(this.chainAt)
-		this.sprint = tape.num(this.sprint)
-		this.hurry = tape.num(this.hurry)
-		this.fast = tape.num(this.fast)
-		this.flinch = tape.num(this.flinch)
-		this.friends = tape.num(this.friends)
-		this.full = tape.num(this.full)
-		this.hp = tape.num(this.hp)
-		this.immune = tape.num(this.immune)
-		this.ink = tape.num(this.ink)
-		this.last = tape.num(this.last)
-		this.quick = tape.num(this.quick)
-		this.quiet = tape.num(this.quiet)
-		this.rest = tape.num(this.rest)
-		this.scraped = tape.num(this.scraped)
-		this.slow = tape.num(this.slow)
-		this.steel = tape.num(this.steel)
-		this.struckBy = tape.num(this.struckBy)
-		this.taken = tape.num(this.taken)
-		this.vanish = tape.num(this.vanish)
-		this.thin = tape.num(this.thin)
-		this.wish = tape.num(this.wish)
-		this.aimed = tape.flag({on: this.aimed})
-		this.airdash = tape.flag({on: this.airdash})
-		this.bore = tape.flag({on: this.bore})
-		this.enough = tape.flag({on: this.enough})
-		this.locked = tape.flag({on: this.locked})
-		this.pierced = tape.flag({on: this.pierced})
-		this.rests = tape.flag({on: this.rests})
-		this.spare = tape.flag({on: this.spare})
-		this.wasted = tape.flag({on: this.wasted})
+		tape.keep(this, 'denied', 'pause', 'stood', 'chain', 'chainAt', 'sprint', 'hurry', 'fast', 'flinch', 'friends')
+		tape.keep(this, 'full', 'hp', 'immune', 'ink', 'last', 'quick', 'quiet', 'rest', 'scraped', 'slow', 'steel')
+		tape.keep(this, 'struckBy', 'taken', 'vanish', 'thin', 'wish', 'aimed', 'airdash', 'bore', 'enough', 'locked')
+		tape.keep(this, 'pierced', 'rests', 'spare', 'wasted')
 		this.keepAlive(tape.flag({on: this.least > 0}) ? 1 : -Infinity)
-		this.jab.keep(tape)
-		tape.vec(this.rootBefore)
-		tape.vec(this.tipBefore)
+		tape.keep(this, 'jab', 'rootBefore', 'tipBefore')
 		for (const part of this.partsBefore) {
-			tape.vec(part.a)
-			tape.vec(part.b)
+			part.a.keep(tape)
+			part.b.keep(tape)
 		}
 	}
 }

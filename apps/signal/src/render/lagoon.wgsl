@@ -1,7 +1,5 @@
-struct Step { at:vec4f, push:vec4f }
-struct Run { heels:array<Step,8>, front:array<vec4f,16>, motion:vec4f, surface:array<vec4f,2> }
 @group(1) @binding(0) var paint:texture_2d<f32>;
-@group(1) @binding(1) var<uniform> run:Run;
+@group(1) @binding(1) var<uniform> run:Air;
 @group(1) @binding(3) var brush:sampler;
 struct Vertex {
  @location(0) p:vec4i, @location(1) n:vec4f, @location(2) uv:vec2f, @location(3) colour:vec4f
@@ -20,14 +18,14 @@ struct Shade { @builtin(position) pos:vec4f,@location(0) uv:vec2f }
 // Read the same pressure strip as the cloth solver. The delay is the
 // time it takes a material to give, not a phase chosen for each object.
 fn gust(p:vec2f,delay:f32)->f32{
- let s=clamp(32.-dot(p,frame.wind.xy)*run.motion.z-delay*run.motion.y,0.,62.999);
+ let s=clamp(32.-dot(p,frame.wind)*run.pace-delay*run.rate,0.,62.999);
  let i=u32(s);
  let j=i+1u;
  return mix(run.front[i/4u][i%4u],run.front[j/4u][j%4u],fract(s));
 }
 fn bend(root:vec3f,lift:f32)->vec2f{
  var push=vec2f(0.);
- if(distance(root.xz,frame.me.xz)>5.){return push;}
+ if(distance(root.xz,frame.hero.xz)>5.){return push;}
  // The live two soles and blade, then the short elastic return. A boot
  // overhead can't press a tuft on the bank below the bridge.
  for(var j=0;j<12;j++){
@@ -43,14 +41,14 @@ fn bend(root:vec3f,lift:f32)->vec2f{
 }
 fn vertex(i:Vertex,inverted:bool)->BankVertex {
  var p=vec3f(i.p.xyz)/512.;
- if(i.uv.y>.25 && (i.uv.y<.75 || i.uv.x<.5) && run.motion.x>0.){
+ if(i.uv.y>.25 && (i.uv.y<.75 || i.uv.x<.5) && run.moves>0.){
   let tip=saturate((.988-fract(i.uv.y*4.))/.976);
   if(i.n.w>0.){
    let offset=vec3f((i.colour.gb*255.-128.)/128.,(i.n.w*127.-24.)/64.);
    let root=p-offset.xzy;
    let lift=max(0.,offset.z);
    let force=gust(root.xz,.036+.095*lift);
-   let wind=frame.wind.xy*force*(.17+.14*lift);
+   let wind=frame.wind*force*(.17+.14*lift);
    let flex=wind+.93*bend(root,lift);
    // Bend through an arc about the packed pivot shared with the flower.
    let angle=length(flex);
@@ -70,7 +68,7 @@ fn vertex(i:Vertex,inverted:bool)->BankVertex {
  // between uneven tongues, including in the reflected pass.
  if(i.uv.y>.75 && i.uv.x>.5){
   let t=(i.uv.y-.753)/.244;
-  let flight=t-frame.eye.w*run.motion.x*.67;
+  let flight=t-frame.time*run.moves*.67;
   let curl=sin(p.x*11.+flight*13.)+.46*sin(p.x*23.-flight*21.);
   let lift=smoothstep(.0,.08,t)*(1.-smoothstep(.15,.43,t));
   p.y+=.135*lift*curl;
@@ -92,14 +90,7 @@ const FLAGSTONE=-32768;
 }
 // Tile numbers are the Blender atlas slots, not mesh material IDs. Mirror
 // inside the gutter and take derivatives before folding the coordinates.
-const CEDAR=vec2f(0,0);
-const GRANITE=vec2f(1,0);
-const MOSS=vec2f(2,0);
 const LAGOON=vec2f(3,0);
-const PETALS=vec2f(0,2);
-const MEADOW=vec2f(2,2);
-const FALL=vec2f(2,3);
-const CROWN=vec2f(3,3);
 fn swatch(tile:vec2f,p:vec2f)->vec3f{
  let uv=1.-abs(fract(.5*p)*2.-1.);
  return textureSampleGrad(paint,brush,.25*tile+.0065+.237*uv,.237*dpdx(p),.237*dpdy(p)).rgb;
@@ -108,13 +99,13 @@ fn swatch(tile:vec2f,p:vec2f)->vec3f{
 // the mask on the light ray so it runs from rail to tread to water.
 fn dapple(w:vec3f)->f32{
  let q=w.xz-w.y*frame.sun.xz/frame.sun.y;
- let wind=frame.wind.xy*gust(q,.31);
+ let wind=frame.wind*gust(q,.31);
  let gap=noise4(q*1.14-wind*.19).g+.38*noise4(q*4.6-wind*.83).b+.12*noise4(q*13.).r;
  return .14+.86*smoothstep(.64,.74,gap);
 }
 const landings=array<vec2f,3>(vec2f(-9.22,-5.51),vec2f(-7.71,-6.31),vec2f(-5.9,-7.05));
 fn sun(w:vec3f,n:vec3f)->f32{
- return sunlight(w+frame.sun.xyz*.025,n);
+ return sunlight(w+frame.sun*.025,n);
 }
 fn contactTile(p:vec2f)->vec4u{
  let tile=vec2u(vec2i(floor(p*.5))&vec2i(15));
@@ -142,185 +133,67 @@ fn cavern(w:vec3f)->f32{
  let side=abs(dot(throat,vec2f(.66,-.75)));
  return smoothstep(-2.38,1.77,along+.66*side);
 }
-fn bankFace(i:BankVertex,mirror:bool)->vec3f{
+// The mirror turns every face about, so it asks for the other side of it.
+fn bankFace(i:BankVertex,side:f32)->vec3f{
  let flat=flatFace(i.w);
- // Hewn sides and end caps share vertices. Use the exposed face,
- // reversing the reflected winding, not the averaged bevel normals.
- if(i.fitting!=0){return select(flat,-flat,mirror);}
+ // Hewn sides and end caps share vertices. Use the exposed face, not the averaged bevel normals.
+ if(i.fitting!=0){return flat*side;}
  if(i.uv.x>.25){return normalize(i.n);}
  let plane=flat*sign(dot(flat,i.n));
  // Shallow turns share the broad face. A fault has split normals at its lip.
  let weight=smoothstep(.055,.4,1.-dot(plane,i.n));
  return normalize(mix(i.n,plane,.14+.72*weight));
 }
-fn mineral(i:BankVertex,n:vec3f)->vec3f{
- let w=i.w;
- if(i.uv.x>.75){return stitch(vec3f(1.,.91,.61),PAPER,w);}
- let timber=i.uv.x>.5;
- let sand=(i.uv.x>.25 && !timber) || i.fitting==FLAGSTONE;
- let top=abs(n.y)>.56;
- let d=distance(frame.eye.xyz,w);
- let pool=lamplight(w,n);
- let sunlight=sun(w,n)*dapple(w);
- let facing=smoothstep(-.08,.38,dot(n,frame.sun.xyz));
- let lit=sunlight*facing;
- var base=vec3f(0.);
- var contact=0.;
- if(n.y>.45 && d<13.){contact=bootContact(w)*(1.-smoothstep(10.,13.,d));}
- if(timber){
-  let deck=i.fitting==0 && n.y>.62 && abs(w.x+1.85)<1.32 && abs(w.z)<6.;
-  let board=floor(w.z/.3);
-  let u=w.x+1.85;
-  let height=w.y+.02667*w.z*w.z;
-  let post=i.bark>0. || (!top && i.fitting!=0 && abs(height-2.28)>.115);
-  var grain=select(vec2f(w.z*.36,(height+w.x*.24)*.88),vec2f(w.y*.38,(w.x+w.z)*1.3),post);
-  if(deck){
-   let seed=noise4(vec2f(board+.5,4.5));
-   grain=w.xz*vec2f(.34,.81)+seed.rg;
-   let socket=vec2f(abs(u)-1.03,w.z-1.5*round(w.z/1.5));
-   contact=max(contact,1.-smoothstep(.082,.178,length(socket)));
-   let gap=w.z-round(w.z/.3)*.3+.005*sin(3.1*u+board);
-   base=swatch(CEDAR,grain)*(.91+.15*seed.b)*(.75+.25*smoothstep(.0,.032,abs(gap)));
-   base=mix(base,vec3f(1.,.88,.69),.19);
-  }else{
-   base=swatch(CEDAR,grain)*select(vec3f(.79,.76,.73),vec3f(.49,.54,.6),i.bark>0.);
-  }
- }else{
-  let axes=pow(abs(n),vec3f(5.));
-  let weight=axes/max(.001,dot(axes,vec3f(1.)));
-  let rock=weight.x*swatch(GRANITE,vec2f(w.z,-w.y)*.21)+weight.y*swatch(GRANITE,w.xz*.26)+
-           weight.z*swatch(GRANITE,vec2f(w.x,-w.y)*.21);
-  let p=vec2f(.76*w.x-.63*w.z,-w.y+.34*w.x+.44*w.z);
-  let mass=noise4(w.xz*.84+w.y*.37).r+.18*noise4(p*4.).b;
-  if(sand){
-   let blades=swatch(MEADOW,w.xz*.51);
-   let path=1.-smoothstep(1.18,1.77,abs(w.x+1.85));
-   let verge=smoothstep(.61,.77,mass+.53*(blades.g-.6)-.48*path-.51*cavern(w));
-   base=mix(vec3f(.83,.719,.567)+.74*(rock-.54),blades,verge);
-  }else{
-   let moss=swatch(MOSS,p*.36);
-   let cover=mass+.33*(moss.g-.5)+.37*n.y;
-   base=mix(rock*vec3f(.93,1.,1.04),moss,smoothstep(.69,.82,cover));
-  }
- }
- let cut=cavern(w)*(1.-smoothstep(4.,8.,w.y));
- let occlusion=max(contact,1.-smoothstep(.18,.46,i.shade));
- let bounce=.14+.12*n.y-.19*cut;
- let light=saturate(bounce+(.98-bounce)*lit);
- let c=(gouache(base,light,w)*(.53+.54*i.shade)+gold*pool)*(1.-.49*occlusion);
- return c;
-}
-fn botanical(i:BankVertex)->vec3f{
- let pigment=textureSampleBias(paint,brush,i.uv,select(0.,.48,i.uv.y<.5));
- if(pigment.a<.42&&!(i.uv.y<.5&&i.uv.x<.75)){discard;}
- let w=i.w;
- let n=normalize(i.n);
- let key=sun(w,vec3f(0.,1.,0.));
- let canopy=i.uv.y<.5 && i.uv.x<.75;
- let flower=i.uv.y>.75 && i.uv.x<.25;
- let grass=i.uv.y>.5 && i.uv.y<.75 && i.uv.x>.25 && i.uv.x<.5;
- let uv=fract(i.uv*4.);
- let blot=noise4(w.xy*1.6+w.z*.6);
- let light=smoothstep(.24,.94,.31*i.shade+.34*key+.14*n.y+.28*blot.r+.27*(pigment.g-.4));
- let p=vec2f(.76*w.x-.63*w.z,-w.y+.34*w.x+.44*w.z);
- let tile=select(select(MOSS,CROWN,canopy),MEADOW,grass);
- var base=swatch(tile,uv*.91+p*.16)*(.82+.29*pigment.g);
- if(flower){
-  base=swatch(PETALS,uv);
-  if(length(uv-.5)<.104){base=vec3f(1.,.78,.28);}
- }
- let colour=gouache(base*mix(vec3f(.63,.77,.83),vec3f(1.03,1.,.85),light),light,w);
- return colour;
-}
-fn cascade(i:BankVertex)->vec3f{
+// Tears the free sheet into tongues, the same in the mirror. Let the rock show through the thin end of a run.
+fn froths(i:BankVertex)->f32{
  let uv=(i.uv-vec2f(.503,.753))/.244;
  let side=i.shade<.75;
  let span=select(3.06-.37*uv.y,.51,side);
- let pixel=clamp(fwidth(uv.x)*span,.002,.25);
  let t=uv.y;
- let time=frame.eye.w*run.motion.x;
-
- // t is time of flight in the mesh, not height. The same carved silhouette
- // appears in the mirror. Let the rock show through the thin end of a run.
  let left=uv.x*span;
- let right=span-left;
- let d=distance(i.w,frame.eye.xyz);
- let flight=t-.67*time;
+ let flight=t-.67*frame.time*run.moves;
  let fold=noise4(vec2f(left*2.7,flight*5.7))-.5;
  let strand=noise4(vec2f(left*13.+fold.g*.26,flight*9.3))-.5;
  let twist=.038*sin(t*7.-.4)+.036*fold.r+.021*strand.g;
- let sheet=select(right-.84+.26*t-.071*sin(3.*t)-twist,1.,side);
+ let sheet=select(span-left-.84+.26*t-.071*sin(3.*t)-twist,1.,side);
  let cleft=abs(sheet)-.142*smoothstep(.22,.96,t+.135*fold.g);
  let split=abs(left-.49+.17*t+twist)-.063*smoothstep(.06,.27,t+.09*fold.r);
  let fringe=.019+twist*.56+.061*t*t+.052*t*strand.r;
- let rim=min(min(min(left,right)-fringe,cleft),select(split,1.,side));
- if(rim<0.){discard;}
- let fade=1.-smoothstep(.81,1.,t);
- let track=t*637.;
- let ridge=left-1.42+.37*t-.062*sin(4.*t)-twist*.52;
- let tail=1.-smoothstep(.02,.18,abs(fract(flight+.48)-.5));
- var lead=pencil(track,(rim-.012)/pixel,d,.89,.98);
- let seam=left-.155+.073*t+twist*.47;
- lead=max(lead,pencil(track,seam/pixel,d,.27,.39+1.53*tail)*(.25+.75*tail));
- if(!side){
-  let rush=1.-smoothstep(.016,.14,abs(fract(t-.62*time+.16)-.5));
-  let flick=1.-smoothstep(.014,.11,abs(t-.19+.023*sin(time*3.)));
-  lead=max(lead,pencil(track,ridge/pixel,d,.16,.41+2.67*rush)*(.23+.77*rush));
-  lead=max(lead,pencil(track,(left-.88+.28*t+twist)/pixel,d,.63,.54+2.31*flick)*(.19+.81*flick));
-  lead=max(lead,pencil(track,(right-.125-.13*t+twist)/pixel,d,.71,.64+1.07*tail)*.62);
- }
-
- // Catch a few threads with the side of the pencil. Packets lengthen as
- // they accelerate and taper at each end, without scrolling a painted map.
- let ribbon=left+.049*sin(6.*t)+.013*strand.b+.028*fold.r;
- let lane=ribbon*6.6;
- let seed=fract(floor(lane)*.754+.48);
- let phase=t-(.63+.046*seed)*time+seed*3.1;
- let pulse=1.-smoothstep(.001,.117,abs(fract(phase)-.5));
- let along=(fract(lane)-.5)/(pixel*5.7);
- let stroke=pencil(track,along,d,seed,.41+1.85*pulse)*pulse;
- lead=max(lead,stroke*(.51+.49*seed));
- let skip=smoothstep(.05,.29,strand.b+.44*fold.g);
- let cool=saturate(.77*exp(-rim*9.)+.46*exp(-abs(ridge-.053)*16.)+
-    .29*skip*smoothstep(.32,.68,seed)+.16*fold.g+.11*strand.r+.18*pulse);
-
- let u=uv.x+.024*sin(15.*flight+uv.x*9.);
- let stream=swatch(FALL,vec2f(u,.32+flight));
- let fast=swatch(FALL,vec2f(u*1.71+.1,1.58+2.*flight));
- let foam=smoothstep(.87,1.,t+.093*(fast.r-.62))+.37*pulse;
- let water=mix(stream,fast,.42)*mix(vec3f(.91,1.,1.05),vec3f(.44,.81,.96),cool)+.092*strand.r;
- let body=mix(water,vec3f(.97,.99,.95),saturate(foam))*mix(frame.key.rgb,vec3f(1.),.44);
- return stitch(body,mix(PAPER*(1.-.078*cool),GRAPHITE,saturate(lead*fade*1.41)),i.w);
+ if(min(min(min(left,span-left)-fringe,cleft),select(split,1.,side))<0.){discard;}
+ return smoothstep(.819,.993,t+.1*fold.g);
 }
-@fragment fn stone(i:BankVertex)->Sheet{
+@fragment fn stone(i:BankVertex)->Sheet{return bank(i,1.);}
+fn bank(i:BankVertex,side:f32)->Sheet{
  let deck=i.uv.x>.5 && abs(i.w.x+1.85)<1.24 && abs(i.w.z)<6.02 && i.w.y<1.6;
 
- let n=bankFace(i,false);
+ let n=bankFace(i,side);
  // Do not outline each plank twice. The brush draws the join itself.
  let tread=deck && i.fitting==0 && abs(n.x)<.45;
  let w=i.w;
  let sand=(i.uv.x>.25 && i.uv.x<.5)||i.fitting==FLAGSTONE;
  let timber=i.uv.x>.5;
- let m=select(select(5.,18.,sand),select(6.,7.,i.bark>0.),timber);
- if(i.uv.x>.75){return sketch(w,n,0.,15.,0.,.71);}
+ let m=select(select(WETROCK,SAND,sand),select(TIMBER,LATH,i.bark>0.),timber);
+ if(i.uv.x>.75){return sketch(w,n,0.,WHITE,0.,.71);}
  let open=sun(w,n)*dapple(w);
  var shade=max(formShade(n),(1.-open)*.74);
  shade=max(shade,.68*(1.-saturate(i.shade))+.25*cavern(w));
  if(n.y>.45){shade=max(shade,bootContact(w));}
+ // The water blurs away what is cut into a face.
+ if(side<0.){return sketch(w,n,shade,m,0.,1.);}
  var sheet=hewn(w,n,m,shade,select(.91,.18,tread));
  if(tread){
   let gap=w.z-round(w.z/.3)*.3+.005*sin(3.1*(w.x+1.85)+floor(w.z/.3));
-  sheet.detail.b=pencil((w.x+1.85)*113.,gap/max(.001,fwidth(w.z)),distance(w,frame.eye.xyz),.37,1.19);
+  sheet.detail.b=pencil((w.x+1.85)*113.,gap/max(.001,fwidth(w.z)),distance(w,frame.eye),.37,1.19);
  }
- if(frame.mode.x>0.){
+ if(frame.style>0.){
   let light=gold*lamplight(w,n)+cageLight(w,n);
-  sheet.colour=vec4f(light*saturate(frame.mode.x),0.);
+  sheet.colour=vec4f(light*saturate(frame.style),0.);
  }
- if(n.y>.5 && distance(frame.me.xz,i.w.xz)<14.){
+ if(n.y>.5 && distance(frame.hero.xz,i.w.xz)<14.){
   for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
    let j=firstTrailingBit(bits);
    let step=run.heels[j].at;
-   let age=frame.eye.w-step.w;
+   let age=frame.time-step.w;
    if(run.heels[j].push.w==0. || step.z<0. || age>2. || abs(step.z-i.w.y)>.13){continue;}
    let along=run.heels[j].push.xy;
    let local=i.w.xz-step.xy;
@@ -334,26 +207,27 @@ fn cascade(i:BankVertex)->vec3f{
  if(!sand && i.bark==0){return wall(sheet,n);}
  return sheet;
 }
-@fragment fn leafCard(i:BankVertex)->Sheet{
+@fragment fn leafCard(i:BankVertex)->Sheet{return card(i);}
+fn card(i:BankVertex)->Sheet{
  let canopy=i.uv.y<.5&&i.uv.x<.75;
  // Tile 7 is a single hanging vine leaf, frond or flower stem. Keep
  // its original silhouette; a whole grass fan would hang upside down.
  let grass=i.uv.y>.5&&i.uv.y<.75&&i.uv.x>.25&&i.uv.x<.5;
  let flower=i.uv.y>.75&&i.uv.x<.25;
  let n=normalize(i.n);
- if(canopy){return foliage(i.w,n,9.,0.);}
+ if(canopy){return foliage(i.w,n,LEAF,0.);}
  if(grass){
   let uv=fract(i.uv*4.);
   let tex=cutout(floor(i.uv.x*4.)+4.,uv);
   if(tex.a<.27){discard;}
   let shade=max(tex.r*.62,shadowAt(i.w,n)*.43);
   let root=1.-smoothstep(.72,.975,uv.y);
-  return sketch(i.w,n,shade,20.,tex.g*root,.58*root);
+  return sketch(i.w,n,shade,GRASS,tex.g*root,.58*root);
  }
  let pigment=textureSample(paint,brush,i.uv);
  if(pigment.a<.42){discard;}
  let detail=.45*smoothstep(.04,.31,length(fwidth(pigment.rgb)));
- return sketch(i.w,n,.64*(1.-pigment.g),select(8.,22.,flower),detail,.58);
+ return sketch(i.w,n,.64*(1.-pigment.g),select(NEEDLE,PETAL,flower),detail,.58);
 }
 // Swim below the surface, then project onto the water depth. This keeps
 // parallax from the submerged mesh without cutting through a passing boot.
@@ -361,7 +235,7 @@ fn cascade(i:BankVertex)->vec3f{
  var v=vertex(i,false);
  if(i.uv.y<.25){
   let along=(i.uv.x-.003)/.244;
-  let phase=frame.eye.w*run.motion.x;
+  let phase=frame.time*run.moves;
   let orbit=phase*.64+i.uv.y*34.;
   let tail=sin(phase*6.-along*4.+orbit)*(1.-along);
   let axis=normalize(vec2f(.54*cos(orbit),-.32*sin(orbit)));
@@ -370,35 +244,25 @@ fn cascade(i:BankVertex)->vec3f{
   let fin=side+.093*tail;
   v.w.x+=.54*sin(orbit)+spine*(axis.x-1.)-fin*axis.y;
   v.w.z+=.32*cos(orbit)+spine*axis.y+fin*axis.x-side;
-  let ray=v.w-frame.eye.xyz;
-  let surface=frame.eye.xyz+ray*((frame.eye.y-.002)/max(.001,-ray.y));
+  let ray=v.w-frame.eye;
+  let surface=frame.eye+ray*((frame.eye.y-.002)/max(.001,-ray.y));
   v.pos=frame.viewProj*vec4f(surface,1.);
   v.w=vec3f(surface.x,v.w.y,surface.z);
  }
  return v;
 }
+fn curtain(i:BankVertex)->Sheet{return falling(i.w,i.w.x,froths(i),frame.time*run.moves);}
 @fragment fn torrent(i:BankVertex)->Sheet{
- if(i.uv.y>.75){
-  let water=cascade(i);
-  let t=(i.uv.y-.753)/.244;
-  let froth=smoothstep(.819,.993,t+.229*(water.g-.66));
-  return falling(i.w,i.w.x,froth,frame.eye.w*run.motion.x);
- }
+ if(i.uv.y>.75){return curtain(i);}
  return shallows(i,true);
 }
-fn clipReflection(w:vec3f){
- if(w.y<0.){discard;}
-}
-@fragment fn bankDepth(i:BankVertex){clipReflection(i.w);}
+@fragment fn bankDepth(i:BankVertex){if(i.w.y<0.){discard;}}
+// How much stands against the light tells the pool how dark to draw its strokes.
 @fragment fn inverted(i:BankVertex)->@location(0) vec4f{
- clipReflection(i.w);
- // Coverage comes from the material, not its brightness in either world.
- if(i.uv.y<.25){
-  let timber=i.uv.x>.5 && i.w.y<2.8;
-  return vec4f(mineral(i,bankFace(i,true)),select(.26,1.,timber));
- }
- if(i.uv.y>.75 && i.uv.x>.5){return vec4f(cascade(i),0.);}
- return vec4f(botanical(i),.37);
+ if(i.w.y<0.){discard;}
+ if(i.uv.y<.25){return vec4f(glance(bank(i,-1.),i.w),select(.26,1.,i.uv.x>.5 && i.w.y<2.8));}
+ if(i.uv.y>.75 && i.uv.x>.5){return vec4f(glance(curtain(i),i.w),0.);}
+ return vec4f(glance(card(i),i.w),.37);
 }
 // The reflected light breaks into a ribbon along the sightline to each lamp.
 fn column(w:vec3f,lamp:vec3f,wave:vec2f)->f32{
@@ -410,15 +274,32 @@ fn column(w:vec3f,lamp:vec3f,wave:vec2f)->f32{
  return lengthwise*exp(-delta*delta*17.)*(.21+smoothstep(.014,.157,wave.y));
 }
 @fragment fn poolPaint(i:BankVertex)->Sheet{return shallows(i,false);}
+// A moving foot parts the water: how much it froths, and how dark the line under that is.
+fn bows(w:vec3f,wobble:f32)->vec2f{
+ var most=vec2f(0.);
+ if(distance(w.xz,frame.hero.xz)>4. || run.moves==0.){return most;}
+ for(var j=0;j<2;j++){
+  let head=frame.brush[j];
+  let tail=frame.brush[j+6];
+  let delta=head.xz-tail.xz;
+  let span=dot(delta,delta);
+  if(head.w==0. || tail.w==0. || span<.0016 || max(head.y,tail.y)>w.y+.03 || head.y<w.y-.45){continue;}
+  let boot=bootSegment(w.xz-tail.xz,delta,span);
+  let lip=abs(boot.x-(.28-.17*boot.y)+wobble);
+  let pull=smoothstep(.0016,.037,span)*(.24+.76*boot.y);
+  most=max(most,(1.-smoothstep(vec2f(.012,.014),vec2f(.061,.047),vec2f(lip)))*pull);
+ }
+ return most;
+}
 // Koi replace the bed pigment, never the reflection, wake or foam above it.
 fn shallows(i:BankVertex,koi:bool)->Sheet{
  let w=vec3f(i.w.x,0.,i.w.z);
- let material=select(24.,29.,koi);
- if(frame.mode.x==0.){return sketch(w,vec3f(0.,1.,0.),0.,material,0.,.061);}
- let v=normalize(frame.eye.xyz-w);
- let t=frame.eye.w;
- let flow=t*run.motion.x;
- let axis=frame.wind.xy;
+ let material=select(SHALLOWS,KOI,koi);
+ if(frame.style==0.){return sketch(w,vec3f(0.,1.,0.),0.,material,0.,.061);}
+ let v=normalize(frame.eye-w);
+ let t=frame.time;
+ let flow=t*run.moves;
+ let axis=frame.wind;
  // Fix the reflection strokes to the water, not the camera heading.
  let away=normalize(vec2f(.24,1.));
  let q=vec2f(dot(w.xz,vec2f(away.y,-away.x)),dot(w.xz,away));
@@ -439,7 +320,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let paintWave=mix(washA,washB,smoothstep(.26,.65,noise4(w.xz*.53).r));
  let swellColour=paintWave.rg-vec2f(.22,.55);
  let wave=(.62*swellColour+f.rg+.61*g.gb+.074*hair.rb)*(.81+.42*gust(w.xz,.22));
- let uv=i.pos.xy/frame.screen.xy;
+ let uv=i.pos.xy/frame.screen;
  let depth=smoothstep(.0,1.52,-i.w.y);
  let key=sun(w,vec3f(0.,1.,0.))*mix(.69,1.,dapple(w));
  let poolColour=min(paintWave,vec3f(.63,.78,.73))*mix(vec3f(.91,1.17,1.09),vec3f(.72,1.03,1.02),depth);
@@ -454,28 +335,13 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
    (1.-smoothstep(.7,3.8,d))*smoothstep(-.16,.33,eddy.g+.77*ripple.r);
  }
 
- // A moving foot parts the water. A planted foot sends one crest out
- // from its impact, and the same slope displaces the reflected drawing.
- var froth=0.;
- var shadow=0.;
+ // A planted foot sends one crest out from its impact, and the same slope displaces the reflected drawing.
+ let bow=bows(w,wave.x*.095);
+ var froth=bow.x;
+ var shadow=bow.y*.68;
  var slope=vec2f(0.);
  let pixel=max(.003,.71*length(fwidth(w.xz)));
- let reach=distance(w,frame.eye.xyz);
- if(distance(w.xz,frame.me.xz)<4. && run.motion.x>0.){
-  for(var j=0;j<2;j++){
-   let head=frame.brush[j];
-   let tail=frame.brush[j+6];
-   let delta=head.xz-tail.xz;
-   let span=dot(delta,delta);
-   if(head.w==0. || tail.w==0. || span<.0016 || head.y>.03 || tail.y>.03){continue;}
-   let boot=bootSegment(w.xz-tail.xz,delta,span);
-   let a=boot.y;
-   let lip=abs(boot.x-(.28-.17*a)+wave.x*.095);
-   let pull=smoothstep(.0016,.037,span)*(.24+.76*a);
-   froth=max(froth,(1.-smoothstep(.012,.061,lip))*pull);
-   shadow=max(shadow,(1.-smoothstep(.014,.047,lip))*pull*.68);
-  }
- }
+ let reach=distance(w,frame.eye);
  for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
   let j=firstTrailingBit(bits);
   let step=run.heels[j].at;
@@ -501,7 +367,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  }
  let mirror=textureSampleLevel(glass,edgeSampler,uv+(wave+slope*.24)*vec2f(.051,.125),0.);
  let image=mirror.rgb;
- let bubbles=saturate(foam*(.88+g.r)+shore*.145+rings*.46+froth*run.motion.x);
+ let bubbles=saturate(foam*(.88+g.r)+shore*.145+rings*.46+froth*run.moves);
  let lights=column(w,lampA,wave)+column(w,lampB,wave)+column(w,lampC,wave);
  // Along the two stringers, every other post runs down through the pool.
  let pile=vec2f(abs(w.x+1.85)-1.03,w.z-3.*clamp(round(w.z/3.),-2.,2.));
@@ -513,10 +379,10 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  let reflected=.19+.36*pow(1.-saturate(v.y),3.);
  let skyLight=saturate((frame.key.r-frame.key.b-.15)*1.8);
  let skyRefl=skyPaint(reflect(-v,vec3f(wave.x*.18,1.,wave.y*.18))).rgb;
- let bounce=mix(mix(skyRefl,image,.68),frame.fog.rgb*frame.key.rgb,skyLight*(.35+.35*key));
+ let bounce=mix(mix(skyRefl,image,.68),frame.air*frame.key,skyLight*(.35+.35*key));
  let pool=mix(gouache(dye,.22+.78*key,w),bounce,reflected+skyLight*.28)+wave.x*.085+gold*lights*.18;
  let body=mix(pool*(1.-foot*.38-shadow*.41),vec3f(.96,.97,.91),max(bubbles,.78*contactFoam));
- let wake=max(contactFoam,max(shadow*run.motion.x,rings*(.48+g.x)));
+ let wake=max(contactFoam,max(shadow*run.moves,rings*(.48+g.x)));
 
  // A dark mark belongs to the post and its broken echo. Skip tangles
  // where ripples are narrower than a pixel. No outline at a box boundary.
@@ -539,107 +405,6 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
  sheet.dye=pack4x8unorm(vec4f(body,select(.36,.9,koi)));
  return sheet;
 }
-@vertex fn mist(@builtin(vertex_index) j:u32,@builtin(instance_index) index:u32)->Haze{
- let k=f32(index);
- let uv=quadUV(j);
- // Windborne pollen and torn leaves share the spray draw, not the
- // combat particle budget. Fade out at the ends of each short flight.
- if(index>=27u){
-  let seed=fract(vec3f(k*.618034,k*.754878,k*.56984));
-  let time=frame.eye.w*run.motion.x;
-  let age=fract(k*.4142+time*(.064+.053*seed.z));
-  // Wrap in a moving window, but anchor each trajectory in metres.
-  let cell=vec2f(26.,29.);
-  let root=(seed.xy+round(frame.me.xz/cell-seed.xy))*cell;
-  let force=gust(root,.12);
-  let xz=root+frame.wind.xy*((age-.5)*4.+.39*force);
-  let y=frame.me.y+.46+4.68*seed.z+.27*sin(k+age*8.)+.16*force;
-  let centre=vec3f(xz.x,y,xz.y);
-  let angle=time*(1.+seed.y)+k;
-  let axis=vec2f(cos(angle),sin(angle));
-  let right=billboardRight(centre);
-  let offset=axis*uv.x*.012+vec2f(-axis.y,axis.x)*uv.y*.034;
-  let w=centre+right*offset.x+vec3f(0.,offset.y,0.);
-  let fade=run.motion.x*smoothstep(.08,.27,age)*(1.-smoothstep(.65,.94,age))*(1.-smoothstep(8.,13.,distance(root,frame.me.xz)));
-  return Haze(frame.viewProj*vec4f(w,1.),uv,6.+fade,w);
- }
- let lamp=index>=24u;
- let source=select(select(lampA,lampB,index==25u),lampC,index==26u);
- // Six impact fans, six drifting wisps and twelve ballistic drops.
- let flow=index%3u;
- let bed=landings[flow]+vec2f(.19,.49);
- let fan=index<6u;
- let drop=index>=12u;
- let speed=select(select(.29,.64,fan),1.04,drop);
- let a=fract(frame.eye.w*run.motion.x*(speed+.027*sin(k*2.7))+k*.618);
- let spread=vec2f(sin(17.*k+2.),cos(7.*k));
- let drift=gust(bed,.13+.37*a)*select(select(1.48,.46,fan),.29,drop);
- let outflow=spread*select(1.11,1.58,drop);
- let wind=frame.wind.xy*drift;
- let xz=bed+.13*spread+a*outflow+wind*a*a;
- let height=select(select(.63,.77,flow==2u),1.,flow==1u);
- let arc=5.9;
- let rise=select(select(.18+1.48*a,.15+.39*a,fan)*height,.15+arc*a*(1.-a),drop);
- let centre=vec3f(xz.x,rise,xz.y);
- let p=select(centre,source+normalize(frame.eye.xyz-source)*.28,lamp);
- let reach=distance(frame.eye.xyz,centre);
- let extent=select(select(vec2f(1.47,.85),vec2f(.94,.53),fan),vec2f(.063,.134)*smoothstep(.0,11.,reach),drop);
- let size=select(extent*select((1.+.45*a)*height,1.,drop),vec2f(.92),lamp);
- let right=billboardRight(p);
- let dx=dot(outflow+wind*2.*a,right.xz);
- let dy=arc*(1.-2.*a);
- let tangent=normalize(vec2f(dx,dy)+vec2f(.01));
- let point=select(uv*size,vec2f(tangent.y,-tangent.x)*uv.x*size.x+tangent*uv.y*size.y,drop && !lamp);
- let w=p+right*point.x+vec3f(0.,point.y,0.);
- let fade=smoothstep(0.,.18,a)*(1.-smoothstep(.59,1.,a));
- // Let the camera pass through the plume without veiling the fight.
- let thin=mix(.37,1.,smoothstep(1.9,6.8,reach));
- let strength=select(select(.61,.91,fan)*thin,run.motion.x,drop);
- let opacity=fade*strength+select(select(0.,4.,fan),2.,drop);
- return Haze(frame.viewProj*vec4f(w,1.),uv,select(opacity,-1.,lamp),w);
-}
-// Composite the pencil over the wash before fading the whole wisp. Using
-// its coverage for both colour and alpha would square away the fine ends.
-fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
- let alpha=mix(body,1.,mark);
- return vec4f(mix(wash,GRAPHITE,mark/max(.001,alpha)),alpha*fade);
-}
-@fragment fn spray(i:Haze)->@location(0) vec4f{
- let r=dot(i.uv,i.uv);
- let pigment=coreWipe(i.w);
- if(i.opacity<0.){
-  return vec4f(.95,.48,.12,(.17*exp(-r*13.)+.044*exp(-r*4.))*pigment);
- }
- if(i.opacity>=6.){
-  let tint=mix(vec3f(.67,.689,.215),vec3f(1.,.831,.349),noise4(i.w.xz*.73).r);
-  return vec4f(tint,(i.opacity-6.)*pigment*(1.-smoothstep(.19,.97,r)));
- }
- if(i.opacity>=4.){
-  // The crest of each fan lifts in an open, tapering arc.
-  let x=i.uv.x;
-  let gap=i.uv.y-.32+1.46*x*x-.26*x+.33*(noise4(i.uv*5.7+i.w.xz).g-.5);
-  let crest=pencil(x*62.,gap/max(.001,fwidth(gap)),8.,.61,1.58-.72*x)*(1.-smoothstep(.42,.79,abs(x)));
-  let body=(1.-smoothstep(-.24,.0,gap))*(1.-smoothstep(.46,1.,r));
-  // A soft graphite underside separates white spray from white water.
-  let shade=.31*smoothstep(.04,.35,-gap)*(1.-smoothstep(.35,.68,-gap));
-  let froth=stitchAt(vec3f(1.02,1.06,1.11),PAPER*(1.-shade));
-  return sprayEdge(froth,body,crest*(1.-pigment),(i.opacity-4.)*smoothstep(0.,.11,i.w.y));
- }
- if(i.opacity>=2.){
-  // A hard, tapered white flick follows the arc, not a blurred mist sprite.
-  let edge=abs(i.uv.x)+.54*abs(i.uv.y)+.27*i.uv.y;
-  let coverage=1.-smoothstep(.63,.98,edge);
-  let tip=mix(stitchAt(vec3f(1.81,1.67,1.42),vec3f(1.)),GRAPHITE,(1.-pigment)*smoothstep(.14,.55,edge));
-  return vec4f(tip,(i.opacity-2.)*coverage);
- }
- let plume=(noise4(i.uv*3.7+i.w.xz*.87).rgb-.5)*.49+(noise4(i.uv*10.4).rgb-.5)*.19;
- let density=smoothstep(.03,.78,1.-r+plume.r*1.34+plume.g*.88)*(1.-smoothstep(.71,1.,r));
- let foam=stitchAt(vec3f(1.04,1.04,1.01)+plume.b*.25,PAPER*(.975+.23*plume.b));
-
- let curl=pencil(i.uv.x*72.,(r-.54-plume.r*.66)/max(.005,fwidth(r)),8.,.27,1.1);
- let edge=saturate(1.48*curl*smoothstep(-.09,.49,i.uv.y)*smoothstep(-.12,.15,plume.g));
- return sprayEdge(foam,density*.8,edge*(1.-pigment),i.opacity*smoothstep(.0,.21,i.w.y));
-}
 struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @vertex fn domeVertex(@builtin(vertex_index) j:u32)->Horizon{
  let xy=vec2f(select(-1.,3.,j==1u),select(-1.,3.,j==2u));
@@ -647,9 +412,9 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 }
 @fragment fn daylight(i:Horizon)->Sheet{
  let direction=viewRay(i.uv);
- let w=frame.eye.xyz+direction*1023.;
+ let w=frame.eye+direction*1023.;
  let cloud=skyPaint(direction);
- var sky=sketch(w,direction,0.,21.,cloud.a,0.);
+ var sky=sketch(w,direction,0.,SKY,cloud.a,0.);
  sky.dye=pack4x8unorm(cloud);
  return sky;
 }
@@ -667,13 +432,13 @@ struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
  var colour=vec3f(0.);
  for(var j=-1;j<=1;j++){
   for(var k=-1;k<=1;k++){
-   let c=textureSampleLevel(page,edgeSampler,i.uv+vec2f(f32(j),f32(k))*3./frame.screen.xy,0.).rgb;
+   let c=textureSampleLevel(page,edgeSampler,i.uv+vec2f(f32(j),f32(k))*3./frame.screen,0.).rgb;
    colour+=c*smoothstep(.94,1.,c.r)*smoothstep(.16,.42,c.r-c.b);
   }
  }
  // At quarter scale, integrate the actual sky gaps through the tracery.
  // Contour alpha is log depth; distant mountains must still occlude the sun.
- let sun=frame.viewProj*vec4f(frame.sun.xyz,0.);
+ let sun=frame.viewProj*vec4f(frame.sun,0.);
  var shafts=0.;
  if(sun.w>.18){
   let source=sun.xy/sun.w*vec2f(.5,-.5)+.5;

@@ -1,6 +1,8 @@
+// The painter's own tools, made or decoded once: the grain of paper and brush, the plates of strokes and the sky.
 import {Array, Effect} from 'effect'
 
 import {Held} from './meter.ts'
+import {withMips} from './mips.ts'
 import type {Levels, NibWork} from './nib-worker.ts'
 
 import {hire} from '#stretch/workers.ts'
@@ -21,17 +23,51 @@ export const synthesize = Effect.fn('Brushwork.synthesize')((plate: ArrayBuffer 
 	})
 )
 
-export function brushwork(device: GPUDevice, levels: Levels) {
+export type Plate = {readonly format: GPUTextureFormat; readonly height: number; readonly width: number}
+
+// A plate of numbers and its smaller levels.
+export function uploadLevels(
+	device: GPUDevice,
+	plate: Plate,
+	levels: readonly (ArrayBuffer | Uint8Array<ArrayBuffer>)[]
+) {
 	const texture = device.createTexture({
-		format: 'rg8unorm',
+		format: plate.format,
 		label: Held.Atlas,
 		mipLevelCount: levels.length,
-		size: [1024, 1024],
+		size: [plate.width, plate.height],
 		usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING
 	})
 	Array.forEach(levels, (pixels, mipLevel) => {
-		const width = 1024 / 2 ** mipLevel
-		device.queue.writeTexture({mipLevel, texture}, pixels, {bytesPerRow: width * 2}, [width, width])
+		const height = plate.height / 2 ** mipLevel
+		const size = [plate.width / 2 ** mipLevel, height]
+		device.queue.writeTexture({mipLevel, texture}, pixels, {bytesPerRow: pixels.byteLength / height}, size)
 	})
-	return {texture}
+	return texture
 }
+
+export function uploadPlate(device: GPUDevice, image: Blob) {
+	return withMips(image, chain => {
+		const [first] = chain
+		const texture = device.createTexture({
+			format: 'rgba8unorm',
+			label: Held.Atlas,
+			mipLevelCount: chain.length,
+			size: [first.width, first.height],
+			usage: GPUTextureUsage.COPY_DST + GPUTextureUsage.TEXTURE_BINDING + GPUTextureUsage.RENDER_ATTACHMENT
+		})
+		Array.forEach(chain, (source, mipLevel) => {
+			device.queue.copyExternalImageToTexture({source}, {mipLevel, texture}, [source.width, source.height])
+		})
+		return texture
+	})
+}
+
+// One parcel holds the seed of the nib and, behind it, the plate of strokes.
+export const uploadBook = Effect.fn('Brushwork.uploadBook')(function* (device: GPUDevice, bytes: ArrayBuffer) {
+	const plate = new Blob([new Uint8Array(bytes, 1024 * 1024)])
+	const [levels, strokes] = yield* Effect.all([synthesize(bytes), uploadPlate(device, plate)], {
+		concurrency: 'unbounded'
+	})
+	return {nib: uploadLevels(device, {format: 'rg8unorm', height: 1024, width: 1024}, levels), strokes}
+})

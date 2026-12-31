@@ -106,26 +106,26 @@ export class Ground {
 	rise = 0
 
 	private readonly body: Body
-	private edge = 0
+	edge = 0
 	private readonly face = new Vec()
-	private firm = 0
+	firm = 0
 	private readonly fit = new Fit()
 	private floor = 0
 	readonly land: Land
 	private readonly line = {c: 1, dx: 0, dz: 0, s: 0, way: 0}
 	private lift = 0
-	private mean = 0
+	mean = 0
 	returned = -1e9
-	private adrift = 0
+	adrift = 0
 	readonly foam = new Vec()
 	splash = -1e9
-	private readonly safe = new Vec()
-	private readonly caution = new Vec()
+	readonly safe = new Vec()
+	readonly caution = new Vec()
 	private readonly gap = new Way()
-	private readonly spot = new Vec(1e9, 0, 0)
+	readonly spot = new Vec(1e9, 0, 0)
 	private readonly tilt = new Quat()
 	private readonly was = new Vec()
-	private whole = 0
+	whole = 0
 
 	constructor(body: Body, land: Land) {
 		this.body = body
@@ -432,7 +432,7 @@ export class Ground {
 		this.along += (lies - this.along) * share
 		if (this.body.act.def.lying) this.edge += (this.bump() - this.edge) * share
 		const up = this.body.alt > 0 ? 0 : this.edge * this.along
-		this.body.rig.setGround(larger(y, this.mean) + up, this.rail.x, this.rail.z, this.body.place.x, this.body.place.z)
+		this.body.rig.setGround(larger(y, this.mean) + up, this.rail, this.body.place)
 		const steep = exactHypot(this.rail.x, this.rail.z)
 		const angle = (exactAtan2(steep, 1) * this.along) / 2
 		if (angle < 0.002) {
@@ -871,20 +871,7 @@ export class Ground {
 	}
 
 	keep(tape: Tape) {
-		this.along = tape.num(this.along)
-		this.edge = tape.num(this.edge)
-		this.firm = tape.num(this.firm)
-		this.mean = tape.num(this.mean)
-		tape.vec(this.rail)
-		this.ride = tape.num(this.ride)
-		this.rise = tape.num(this.rise)
-		this.returned = tape.num(this.returned)
-		this.adrift = tape.num(this.adrift)
-		this.splash = tape.num(this.splash)
-		tape.vec(this.foam)
-		tape.vec(this.safe)
-		tape.vec(this.caution)
-		tape.vec(this.spot)
-		this.whole = tape.num(this.whole)
+		tape.keep(this, 'along', 'edge', 'firm', 'mean', 'rail', 'ride', 'rise', 'returned', 'adrift', 'splash', 'foam')
+		tape.keep(this, 'safe', 'caution', 'spot', 'whole')
 	}
 }

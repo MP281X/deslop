@@ -61,16 +61,15 @@ export function isRevealed(marks: Option.Option<readonly Footprint[]>, x: number
 }
 
 export function exploredSeals(
-	country: Country,
+	world: {readonly cleared: readonly number[]; readonly country: Country},
 	trail: Trail,
 	view: AtlasView,
-	viewport: Viewport,
-	clearedKeys: readonly number[]
+	viewport: Viewport
 ): readonly Seal[] {
-	const clearedSet = MutableHashSet.fromIterable(clearedKeys)
+	const clearedSet = MutableHashSet.fromIterable(world.cleared)
 	const radius = Math.hypot(viewport.width, viewport.height) / (2 * view.scale) + FIELD
 	const found = Array.empty<Seal>()
-	country.nearby(view.x, view.z, radius, site => {
+	world.country.nearby(view.x, view.z, radius, site => {
 		if (!SETTLEMENTS[site.kind].trial) return
 		const page = address(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
 		if (!isRevealed(MutableHashMap.get(trail.pages, page), site.x, site.z)) return

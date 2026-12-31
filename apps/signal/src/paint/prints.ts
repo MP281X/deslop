@@ -10,8 +10,9 @@ import type {Warnings} from './warnings.ts'
 import type {World} from './world.ts'
 
 import type {Standing} from '#hands/subject.ts'
-import {SKIN_BUFFERS} from '#render/cast.ts'
 import type {Engine} from '#render/engine.ts'
+import {SKINNED} from '#render/figure-programs.ts'
+import {makeProgram} from '#render/programs.ts'
 import type {Shader} from '#render/shader.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {Vec} from '#rules/vector.ts'
@@ -127,21 +128,22 @@ export const makePrints = Effect.fnUntraced(function* (engine: Engine, drawn: Sh
 		]
 	})
 	const layout = device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, group]})
-	function program(entryPoint: string, fragment: string, cullMode: GPUCullMode) {
-		return Effect.promise(() =>
-			device.createRenderPipelineAsync({
-				depthStencil: {depthCompare: 'less-equal', depthWriteEnabled: true, format: engine.glass.depthFormat},
-				fragment: {...drawn.stage(fragment), targets: [{format: engine.glass.format}]},
-				label: fragment,
-				layout,
-				primitive: {cullMode},
-				vertex: {...drawn.stage(entryPoint), buffers: SKIN_BUFFERS}
-			})
-		)
-	}
-	const [flat, rim] = yield* Effect.all([program('flat_', 'flatInk', 'back'), program('rim', 'rimInk', 'front')], {
-		concurrency: 'unbounded'
-	})
+	const bench = {device, glass: engine.glass, shader: drawn}
+	const [flat, rim] = yield* Effect.all(
+		[
+			makeProgram(
+				bench,
+				{buffers: [SKINNED], cullMode: 'back', fragment: 'flatInk', onto: 'glass', vertex: 'flat_'},
+				layout
+			),
+			makeProgram(
+				bench,
+				{buffers: [SKINNED], cullMode: 'front', fragment: 'rimInk', onto: 'glass', vertex: 'rim'},
+				layout
+			)
+		],
+		{concurrency: 'unbounded'}
+	)
 	const words = new Float32Array(PRINTS * 64)
 	const buffer = hold(device, words.byteLength, GPUBufferUsage.UNIFORM)
 	const uniforms = device.createBindGroup({entries: [{binding: 0, resource: {buffer, size: 64}}], layout: group})

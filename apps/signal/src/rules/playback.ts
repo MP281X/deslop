@@ -17,7 +17,7 @@ export function catchUp(speed: number, dt: number) {
 
 export class Playback {
 	tick = -Infinity
-	jitter = 0
+	jitter: number
 	private late = 0
 	private newsAt = 0
 	private pictureAt = 0
@@ -26,18 +26,12 @@ export class Playback {
 	private quickestBefore = Infinity
 	private since = 0
 
-	get delay() {
-		return clamp(LEAST + this.late, LEAST, MOST)
+	constructor(jitter = 0) {
+		this.jitter = jitter
 	}
 
-	reset() {
-		this.tick = -Infinity
-		this.late = 0
-		this.newsAt = 0
-		this.pictureAt = 0
-		this.quickest = Infinity
-		this.quickestBefore = Infinity
-		this.since = 0
+	get delay() {
+		return clamp(LEAST + this.late, LEAST, MOST)
 	}
 
 	// News of the steps up to `head` has come.

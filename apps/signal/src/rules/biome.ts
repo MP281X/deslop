@@ -15,6 +15,8 @@ export type Falls = {
 	readonly x: number
 	readonly z: number
 }
+// What a knot is drawn round: the shore made by hand, and falls nearby.
+export type Round = {readonly falls: Option.Option<Falls>; readonly shore: Shore}
 // One knot of the lattice.
 export type Knot = {
 	bed: number
@@ -52,7 +54,50 @@ export type Biome = {
 	readonly folk: readonly [typeof EnemyName.Type, ...(typeof EnemyName.Type)[]]
 	readonly land: {
 		readonly falls: (i: number, j: number, seed: number) => Option.Option<Falls>
-		readonly sample: (i: number, j: number, seed: number, shore: Shore, falls: Option.Option<Falls>) => Knot
+		readonly sample: (i: number, j: number, seed: number, round: Round) => Knot
+	}
+	// How it is painted.
+	readonly look: {
+		// From the hollows to the ridges, 0 to 1.
+		readonly colours: {
+			// On rock the water reaches.
+			readonly algae: readonly [Colour]
+			readonly grass: readonly [Colour, Colour]
+			readonly leaf: readonly [Colour, Colour, Colour]
+			readonly moss: readonly [Colour]
+			// What needles take away from the leaves.
+			readonly needle: readonly [Colour]
+			// Shallow and deep water.
+			readonly pool: readonly [Colour, Colour]
+			readonly sand: readonly [Colour, Colour]
+			readonly slate: readonly [Colour, Colour]
+			readonly snow: readonly [Colour]
+			// What the tips of the grass and the seams of the rock add.
+			readonly tip: readonly [Colour]
+			readonly vein: readonly [Colour]
+		}
+		// How dense meadow and ferns stand, and how high the dice must fall for bushes, flowers and reeds.
+		readonly growth: {
+			readonly bush: number
+			// The share of the ground's dice under which a crown stands far away, and under which it is a spire.
+			readonly crown: number
+			readonly fern: number
+			readonly flower: number
+			readonly meadow: number
+			readonly reed: number
+			readonly spire: number
+		}
+		readonly rock: {
+			// How many beds of rock lie in a metre, and how they lean to the east and the south.
+			readonly beds: number
+			readonly east: number
+			// The height from which it shows bare, and the one where snow is whole.
+			readonly from: number
+			// How level ground must be to hold soil.
+			readonly level: number
+			readonly south: number
+			readonly white: number
+		}
 	}
 	// The colours of its meadows, groves and heights on the map, and between which heights the last take over.
 	readonly map: {readonly grove: Colour; readonly high: Colour; readonly meadow: Colour; readonly rise: Spread}

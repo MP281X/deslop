@@ -1,7 +1,7 @@
 // Folded ridges over river valleys: meadows and groves below, bare rock and snow above.
 import {Array, Option, Predicate} from 'effect'
 
-import type {Biome, Falls, Knot, Shore} from './biome.ts'
+import type {Biome, Knot, Round} from './biome.ts'
 import {exactHypot} from './exact.ts'
 import {larger, lerp, smaller, smooth} from './math.ts'
 import {noise, PITCH, SURVEY} from './watershed.ts'
@@ -22,12 +22,12 @@ function survey(x: number, z: number, seed: number) {
 // All changes are zero before the survey cell boundary. Collapse the
 // gradient of this short reach into a single lip; pinch the channel there
 // and erode a wider bowl at its foot. No height contours outside the gorge.
-function sample(i: number, j: number, seed: number, shore: Shore, gorge: Option.Option<Falls>) {
+function sample(i: number, j: number, seed: number, round: Round) {
 	const x = i * PITCH
 	const z = j * PITCH
 	const rim = larger(Math.abs(x), Math.abs(z))
-	if (rim <= 20) return {bed: shore(x, z), fall: 0, grove: 0, i, j, snow: 0, water: 0} satisfies Knot
-	const site = Option.getOrUndefined(gorge)
+	if (rim <= 20) return {bed: round.shore(x, z), fall: 0, grove: 0, i, j, snow: 0, water: 0} satisfies Knot
+	const site = Option.getOrUndefined(round.falls)
 	const p = survey(x, z, seed)
 	const fold = smooth(p.continent, 17, 63)
 	const ridge = 1 - Math.abs(noise(p.u, p.v, 104, seed + 5))
@@ -93,65 +93,104 @@ function sample(i: number, j: number, seed: number, shore: Shore, gorge: Option.
 	const height = flank + 7.6 * step * apron * exposed * (1 - reach) * (0.97 - 0.31 * channel)
 	const join = smooth(rim, 24, 78)
 	const meadow = 1.1 + 0.055 * (rim - 20) + knoll * 0.7 + grit * 0.28
-	const bank = rim >= 28 ? meadow : lerp(shore(x, z), meadow, smooth(rim, 20, 28))
+	const bank = rim >= 28 ? meadow : lerp(round.shore(x, z), meadow, smooth(rim, 20, 28))
 	const bed = lerp(bank, height, join)
 	const water = stream * join
 	return {bed, fall, grove, i, j, snow: smooth(bed + grove * 6 + grit * 2, ...SNOW), water} satisfies Knot
+}
+
+/** The point of a valley's stream beside a place, and the way the stream runs there; none where a fall could not stand. */
+function midstream(u: number, v: number, seed: number) {
+	const p = survey(u, v, seed)
+	if (larger(Math.abs(u), Math.abs(v)) < 110 || p.continent < 25 || Math.abs(p.axis) > 6) return Option.none()
+	const gx = (survey(u + 2, v, seed).axis - survey(u - 2, v, seed).axis) * 0.25
+	const gz = (survey(u, v + 2, seed).axis - survey(u, v - 2, seed).axis) * 0.25
+	const grade = exactHypot(gx, gz)
+	if (grade < 0.66 || Math.abs(p.axis) > grade * 2.7) return Option.none()
+	return Option.some({
+		a: gz / grade,
+		b: -gx / grade,
+		x: u - (gx * p.axis) / (grade * grade),
+		z: v - (gz * p.axis) / (grade * grade)
+	})
 }
 
 export const HIGHLANDS: Biome = {
 	folk: ['first', 'caged', 'half', 'torn'],
 	land: {
 		falls(i: number, j: number, seed: number) {
-			return Array.findFirst(Array.range(0, 24), k => {
-				const u = i * SURVEY + 50 + (k % 5) * 5
-				const v = j * SURVEY + 50 + Math.floor(k / 5) * 5
-				if (larger(Math.abs(u), Math.abs(v)) < 110) return Option.none()
-				const p = survey(u, v, seed)
-				if (p.continent < 25 || Math.abs(p.axis) > 6) return Option.none()
-				const gx = (survey(u + 2, v, seed).axis - survey(u - 2, v, seed).axis) * 0.25
-				const gz = (survey(u, v + 2, seed).axis - survey(u, v - 2, seed).axis) * 0.25
-				const grade = exactHypot(gx, gz)
-				if (grade < 0.66 || Math.abs(p.axis) > grade * 2.7) return Option.none()
-				const x = u - (gx * p.axis) / (grade * grade)
-				const z = v - (gz * p.axis) / (grade * grade)
-				const a = gz / grade
-				const b = -gx / grade
-				const head = survey(x + 17 * a, z + 17 * b, seed)
-				const foot = survey(x - 17 * a, z - 17 * b, seed)
-				const rise = head.continent - foot.continent
-				if (Math.abs(rise) < 6 || larger(Math.abs(head.axis), Math.abs(foot.axis)) > 9) return Option.none()
-				const dx = a * Math.sign(rise)
-				const dz = b * Math.sign(rise)
-				// Leave six metres on either side of the upstream crossing,
-				// plus the same clear margin as a dry landing.
-				if (
-					Math.abs(x + 4 * dx - i * SURVEY - 60) + 6 * Math.abs(dz) > 17.55 ||
-					Math.abs(z + 4 * dz - j * SURVEY - 60) + 6 * Math.abs(dx) > 17.55
-				) {
-					return Option.none()
-				}
-				// The falls spend only the head available between the two
-				// pool ends. Reject a bend that drains back towards the lip.
-				const source = survey(x + dx * 23, z + dz * 23, seed)
-				const mouth = survey(x - dx * 23, z - dz * 23, seed)
-				if (
-					source.continent < larger(head.continent, foot.continent) + 0.5 ||
-					mouth.continent > smaller(head.continent, foot.continent) - 0.5
-				) {
-					return Option.none()
-				}
-				return Option.some({
-					drop: smaller(8, Math.abs(rise) * 0.39),
-					dx,
-					dz,
-					level: (head.continent + foot.continent) * 0.195 - 3.5,
-					x,
-					z
+			return Array.findFirst(Array.range(0, 24), k =>
+				Option.flatMap(midstream(i * SURVEY + 50 + (k % 5) * 5, j * SURVEY + 50 + Math.floor(k / 5) * 5, seed), at => {
+					const head = survey(at.x + 17 * at.a, at.z + 17 * at.b, seed)
+					const foot = survey(at.x - 17 * at.a, at.z - 17 * at.b, seed)
+					const rise = head.continent - foot.continent
+					if (Math.abs(rise) < 6 || larger(Math.abs(head.axis), Math.abs(foot.axis)) > 9) return Option.none()
+					const dx = at.a * Math.sign(rise)
+					const dz = at.b * Math.sign(rise)
+					const source = survey(at.x + dx * 23, at.z + dz * 23, seed)
+					const mouth = survey(at.x - dx * 23, at.z - dz * 23, seed)
+					// Leave six metres on either side of the upstream crossing,
+					// plus the same clear margin as a dry landing. The falls spend
+					// only the head available between the two pool ends. Reject a
+					// bend that drains back towards the lip.
+					if (
+						larger(
+							Math.abs(at.x + 4 * dx - i * SURVEY - 60) + 6 * Math.abs(dz),
+							Math.abs(at.z + 4 * dz - j * SURVEY - 60) + 6 * Math.abs(dx)
+						) > 17.55
+					) {
+						return Option.none()
+					}
+					return Option.liftPredicate(
+						{
+							drop: smaller(8, Math.abs(rise) * 0.39),
+							dx,
+							dz,
+							level: (head.continent + foot.continent) * 0.195 - 3.5,
+							x: at.x,
+							z: at.z
+						},
+						() =>
+							source.continent >= larger(head.continent, foot.continent) + 0.5 &&
+							mouth.continent <= smaller(head.continent, foot.continent) - 0.5
+					)
 				})
-			})
+			)
 		},
 		sample
+	},
+	look: {
+		colours: {
+			algae: [[0.156, 0.29, 0.278]],
+			grass: [
+				[0.245, 0.353, 0.234],
+				[0.739, 0.601, 0.309]
+			],
+			leaf: [
+				[0.103, 0.273, 0.225],
+				[0.354, 0.502, 0.284],
+				[0.732, 0.677, 0.291]
+			],
+			moss: [[0.414, 0.475, 0.264]],
+			needle: [[0.66, 0.83, 0.94]],
+			pool: [
+				[0.267, 0.511, 0.467],
+				[0.103, 0.269, 0.347]
+			],
+			sand: [
+				[0.456, 0.325, 0.215],
+				[0.866, 0.735, 0.477]
+			],
+			slate: [
+				[0.295, 0.356, 0.41],
+				[0.65, 0.687, 0.666]
+			],
+			snow: [[0.96, 0.969, 0.916]],
+			tip: [[0.107, 0.079, 0.023]],
+			vein: [[0.13, 0.1, 0.07]]
+		},
+		growth: {bush: 0.74, crown: 0.052, fern: 1, flower: 0.61, meadow: 1, reed: 0.49, spire: 0.009},
+		rock: {beds: 0.48, east: 0.24, from: 43, level: 0.85, south: -0.17, white: 62}
 	},
 	map: {grove: [143, 163, 112], high: [212, 200, 191], meadow: [234, 208, 150], rise: [24, 59]},
 	settlements: [

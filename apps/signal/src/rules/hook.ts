@@ -32,26 +32,26 @@ export class Hook {
 	readonly course = new Course()
 
 	// Whose rope draws him, -1 for nobody's.
-	private by = -1
+	by = -1
 	private readonly fighter: Fighter
 	private readonly land: Land
 	// He lies there and is drawn as he lies.
-	private limp = false
+	limp = false
 	// Arm on jump. The clock starts on release, never while braking into the lip.
-	private coastTime = 0
+	coastTime = 0
 	private readonly other: (slot: number) => Option.Option<Fighter>
 	// It has bitten.
-	private out = false
+	out = false
 	readonly passage: Passage
 	// Somebody comes to him on the rope he has thrown.
 	pulls = false
-	private since = 0
-	private speed = 0
-	private readonly tilt = new Vec()
-	private readonly tiltSpeed = new Vec()
+	since = 0
+	speed = 0
+	readonly tilt = new Vec()
+	readonly tiltSpeed = new Vec()
 	// Which way the legs hang.
-	private readonly trail = new Vec(0, -1, 0)
-	private readonly trailSpeed = new Vec()
+	readonly trail = new Vec(0, -1, 0)
+	readonly trailSpeed = new Vec()
 	// Whom he has thrown it at, or which ring, -1 for nothing.
 	who = -1
 
@@ -637,17 +637,7 @@ export class Hook {
 	}
 
 	keep(tape: Tape) {
-		this.arm = tape.num(this.arm)
-		this.by = tape.num(this.by)
-		this.coastTime = tape.num(this.coastTime)
-		this.since = tape.num(this.since)
-		this.speed = tape.num(this.speed)
-		this.tip = tape.num(this.tip)
-		this.who = tape.num(this.who)
-		this.limp = tape.flag({on: this.limp})
-		this.out = tape.flag({on: this.out})
-		this.pulls = tape.flag({on: this.pulls})
-		for (const vec of [this.at, this.tilt, this.tiltSpeed, this.trail, this.trailSpeed]) tape.vec(vec)
-		this.course.keep(tape)
+		tape.keep(this, 'arm', 'by', 'coastTime', 'since', 'speed', 'tip', 'who', 'limp', 'out', 'pulls', 'at', 'tilt')
+		tape.keep(this, 'tiltSpeed', 'trail', 'trailSpeed', 'course')
 	}
 }

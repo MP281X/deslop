@@ -86,11 +86,14 @@ function atanFold(r: number) {
 	return (fold ? QUARTER : 0) + u * (lo + t4 * t4 * t2 * hi)
 }
 
+// On the axis the signs of the zeros count.
+function alongAxis(y: number, x: number) {
+	if (x < 0 || 1 / x === -Infinity) return 1 / y < 0 ? -Math.PI : Math.PI
+	return x <= Infinity ? y : 0 / 0
+}
+
 export function exactAtan2(y: number, x: number) {
-	if (y === 0) {
-		if (x < 0 || 1 / x === -Infinity) return 1 / y < 0 ? -Math.PI : Math.PI
-		return x <= Infinity ? y : 0 / 0
-	}
+	if (y === 0) return alongAxis(y, x)
 	const a = Math.abs(x)
 	const b = Math.abs(y)
 	const acute = b > a ? HALF - atanFold(a / b) : atanFold(b / a)
@@ -165,16 +168,14 @@ export function exactLog(raw: number) {
 
 export function exactPow(base: number, exp: number) {
 	if (exp === 0) return 1
-	if (Math.floor(exp) === exp && Math.abs(exp) < 2_147_483_648) {
-		const acc = MutableRef.make(1)
-		const factor = MutableRef.make(base)
-		const n = MutableRef.make(Math.abs(exp))
-		while (n.current > 0) {
-			if (n.current % 2 === 1) acc.current *= factor.current
-			factor.current *= factor.current
-			n.current = Math.floor(n.current / 2)
-		}
-		return exp < 0 ? 1 / acc.current : acc.current
+	if (Math.floor(exp) !== exp || Math.abs(exp) >= 2_147_483_648) return exactExp(exp * exactLog(base))
+	const acc = MutableRef.make(1)
+	const factor = MutableRef.make(base)
+	const n = MutableRef.make(Math.abs(exp))
+	while (n.current > 0) {
+		if (n.current % 2 === 1) acc.current *= factor.current
+		factor.current *= factor.current
+		n.current = Math.floor(n.current / 2)
 	}
-	return exactExp(exp * exactLog(base))
+	return exp < 0 ? 1 / acc.current : acc.current
 }

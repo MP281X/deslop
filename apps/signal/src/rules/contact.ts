@@ -5,6 +5,7 @@ import {Bounds, MARGIN} from './bounds.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Foot} from './foot.ts'
 import {clamp, larger, smaller} from './math.ts'
+import type {Flat} from './math.ts'
 import {Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
 import {Lean, MOST, Steering} from './steering.ts'
@@ -27,7 +28,6 @@ const AROUND = Array.flatMap(TENTHS, d =>
 )
 
 type Spot = {readonly ahead: Flat; readonly d: number} & Flat
-type Flat = {readonly x: number; readonly z: number}
 
 // Which limbs a round of coming out looks at: ever more of them.
 function stageOf(nth: number) {
@@ -41,17 +41,17 @@ export class Contact extends Steering {
 	private measured = -1
 	private calm = -1
 	private readonly box = new Bounds()
-	private bumped = -1
-	private dt = 0.008
-	private gave = 0
+	bumped = -1
+	dt = 0.008
+	gave = 0
 	// How far he may still be pushed in this step, and where it began.
-	private left = 0
+	left = 0
 	private readonly start = new Vec()
 	// The last place that was wide enough, and how long he has been kept from getting back to one.
-	private good = false
-	private readonly goodAt = new Vec()
-	private pent = 0
-	private readonly moved = new Vec()
+	good = false
+	readonly goodAt = new Vec()
+	pent = 0
+	readonly moved = new Vec()
 	private readonly push = {deep: 0, down: 0, x: 0, z: 0}
 	private readonly sole = new Part(0.02)
 	private readonly span = new Vec()
@@ -453,15 +453,9 @@ export class Contact extends Steering {
 	}
 
 	override keep(tape: Tape) {
-		this.bumped = tape.num(this.bumped)
+		tape.keep(this, 'bumped')
 		// On a rope nothing stops him, so these are the last step's that did.
-		this.dt = tape.num(this.dt)
-		this.gave = tape.num(this.gave)
-		this.left = tape.num(this.left)
-		tape.vec(this.moved)
-		this.good = tape.flag({on: this.good})
-		this.pent = tape.num(this.pent)
-		tape.vec(this.goodAt)
+		tape.keep(this, 'dt', 'gave', 'left', 'moved', 'good', 'pent', 'goodAt')
 		super.keep(tape)
 	}
 }

@@ -20,11 +20,11 @@ const EASED = 0.12
 
 // A standing friend does not go along for the ride. If both have
 // stopped in the same place, let them find their footing together.
-function yieldTo(body: Fighter, other: Fighter, x: number, z: number, by: number) {
+function yieldTo(body: Fighter, other: Fighter, x: number, z: number) {
 	if (body.alt > 0) return
 	if (body.want.x * x + body.want.z * z < 0) return
 	if (body.rests && !other.rests) return
-	body.apart.put(body.apart.x + x * by, 0, body.apart.z + z * by)
+	body.apart.put(body.apart.x + x, 0, body.apart.z + z)
 }
 
 // Check the combined shove, not the directions of individual friends.
@@ -101,10 +101,10 @@ export class Pair {
 			this.keepRoom(x, z, safe)
 		} else if (far < FRIENDLY) {
 			const by = smaller(2.2, (FRIENDLY - far) * 5)
-			const dx = far === 0 ? 1 : x / safe
-			const dz = z / safe
-			yieldTo(this.p, this.q, -dx, -dz, by)
-			yieldTo(this.q, this.p, dx, dz, by)
+			const x1 = (far === 0 ? 1 : x / safe) * by
+			const z1 = (z / safe) * by
+			yieldTo(this.p, this.q, -x1, -z1)
+			yieldTo(this.q, this.p, x1, z1)
 		}
 	}
 
@@ -169,8 +169,12 @@ export class Pair {
 		const box: Bounds = this.q.contact.outline
 		if (box.apart(this.p.contact.outline, 2 * MARGIN)) return
 		for (const part of this.p.rig.solids) {
-			if (box.holds(part)) for (const other of this.q.rig.solids) this.press(part, other)
+			if (box.holds(part)) this.presses(part)
 		}
+	}
+
+	private presses(part: Part) {
+		for (const other of this.q.rig.solids) this.press(part, other)
 	}
 
 	private treads(nth: number) {

@@ -628,8 +628,7 @@ function lieBack(head: number) {
 // His guard is gone, he reels, his feet look for him, and the leg behind gives in: on one side or the other. `soon` is how
 // much earlier than usual he is up again.
 export function reel(how: {readonly left: boolean; readonly soon: number}) {
-	const s = how.left ? 1 : -1
-	const hind = how.left ? 0 : 1
+	const side = how.left ? {blade: 40, grip: 0.1, hind: 0, s: 1} : {blade: -52, grip: -0.16, hind: 1, s: -1}
 	return {
 		bears: 0.7,
 		blend: 0.1,
@@ -643,7 +642,7 @@ export function reel(how: {readonly left: boolean; readonly soon: number}) {
 				blade: [-74, 60, 0],
 				chest: [-40, -8, -6],
 				grip: [-0.24, -0.06, 0.3],
-				hips: [14 * s, -6, 0],
+				hips: [14 * side.s, -6, 0],
 				look: [0, -14],
 				place: [0, -0.1, -0.06],
 				t: 0
@@ -652,7 +651,7 @@ export function reel(how: {readonly left: boolean; readonly soon: number}) {
 				blade: [-100, 34, 0],
 				chest: [-48, -6, -8],
 				grip: [-0.27, -0.2, 0.26],
-				hips: [18 * s, -6, 0],
+				hips: [18 * side.s, -6, 0],
 				look: [0, 4],
 				place: [0, -0.17, -0.06],
 				t: 0.2
@@ -661,25 +660,25 @@ export function reel(how: {readonly left: boolean; readonly soon: number}) {
 				blade: how.left ? [-30, 6, 0] : [-74, -4, 0],
 				chest: [-30, 12, 3],
 				grip: [how.left ? -0.08 : -0.22, -0.4, 0.34],
-				hips: [18 * s, 6, 0],
+				hips: [18 * side.s, 6, 0],
 				look: [0, 24],
 				place: [0, -0.3, 0],
 				t: 0.42
 			},
 			{
-				blade: [how.left ? 40 : -52, -26, 0],
-				chest: [14 * s, 42, 5],
-				grip: [how.left ? 0.1 : -0.16, -0.5, 0.34],
-				hips: [14 * s, 15, 0],
+				blade: [side.blade, -26, 0],
+				chest: [14 * side.s, 42, 5],
+				grip: [side.grip, -0.5, 0.34],
+				hips: [14 * side.s, 15, 0],
 				look: [0, 36],
 				place: [0, -0.46, 0],
 				t: 0.7
 			},
 			{
-				blade: [how.left ? 40 : -52, -28, 0],
-				chest: [12 * s, 50, 4],
-				grip: [how.left ? 0.1 : -0.16, -0.52, 0.34],
-				hips: [14 * s, 18, 0],
+				blade: [side.blade, -28, 0],
+				chest: [12 * side.s, 50, 4],
+				grip: [side.grip, -0.52, 0.34],
+				hips: [14 * side.s, 18, 0],
 				look: [0, 40],
 				place: [0, -0.48, 0],
 				t: 2.5 - how.soon
@@ -695,7 +694,7 @@ export function reel(how: {readonly left: boolean; readonly soon: number}) {
 			},
 			{...FOE_GUARD, t: 3.1 - how.soon}
 		],
-		kneel: hind,
+		kneel: side.hind,
 		loose: 0.34,
 		next: 2.9,
 		out: 0.35,
@@ -710,9 +709,9 @@ export function reel(how: {readonly left: boolean; readonly soon: number}) {
 					[-0.15, -0.62]
 				],
 		steps: [
-			{at: 0.02, foot: hind, high: 0.07, strike: 0, till: 0.2, trail: 30, x: 0.2 * s, z: -0.72},
-			{at: 0.19, foot: 1 - hind, high: 0.06, strike: 0, till: 0.36, trail: 16, x: -0.18 * s, z: 0.3},
-			{at: 0.33, foot: hind, high: 0.05, strike: 0, till: 0.48, trail: 40, x: 0.15 * s, z: -0.62}
+			{at: 0.02, foot: side.hind, high: 0.07, strike: 0, till: 0.2, trail: 30, x: 0.2 * side.s, z: -0.72},
+			{at: 0.19, foot: 1 - side.hind, high: 0.06, strike: 0, till: 0.36, trail: 16, x: -0.18 * side.s, z: 0.3},
+			{at: 0.33, foot: side.hind, high: 0.05, strike: 0, till: 0.48, trail: 40, x: 0.15 * side.s, z: -0.62}
 		],
 		stiff: 0.6,
 		track: 0
