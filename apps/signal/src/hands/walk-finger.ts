@@ -1,17 +1,11 @@
 // The walking thumb and the stick it draws: keep the landing point through a whole turn.
+import {feel} from './feel.ts'
 import {Finger, Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
 import type {Edges, Glass} from './glass.ts'
 
 import {clamp, larger, smaller} from '#rules/math.ts'
 import {RUN} from '#rules/wire.ts'
-
-// Points: nothing until the first, walking until the second, running until the third.
-const DEAD = 3
-const WALK = 27
-const EDGE = 54
-// Points past which he runs, back to which he goes on running, and the reach used beside the glass edge.
-const PAST = {least: 66, long: 92, most: 84} as const
 
 export class Stick {
 	x = 0
@@ -42,11 +36,11 @@ export class Stick {
 	resumes(landing: Landing) {
 		const gone = this.gone
 		const far = Math.hypot(landing.x - gone.x, landing.y - gone.y)
-		const regripMs = gone.runs ? 240 : 120
-		const regripFar = gone.runs ? 56 : 32
+		const own = gone.runs ? feel.walk.regrip.runs : feel.walk.regrip.walks
+		const within = gone.lost ? feel.walk.regrip.lost : own
 		const goesOn =
-			landing.at - gone.at < (gone.lost ? 450 : regripMs) &&
-			far < (gone.lost ? 90 : regripFar) &&
+			landing.at - gone.at < within.ms &&
+			far < within.far &&
 			far <= Math.hypot(landing.x - gone.fromX, landing.y - gone.fromY) + (gone.runs ? 12 : 0)
 		if (!goesOn) this.stop()
 		return {goesOn, runs: goesOn && gone.runs, x: gone.fromX + landing.x - gone.x, y: gone.fromY + landing.y - gone.y}
@@ -82,7 +76,9 @@ function roomOf(way: number, full: number) {
 
 // Half at the end of walking, all at the end of running.
 function paceOf(long: number) {
-	return long < WALK ? 0.1 + (0.4 * (long - DEAD)) / (WALK - DEAD) : 0.5 + (0.5 * (long - WALK)) / (EDGE - WALK)
+	return long < feel.walk.walk
+		? 0.1 + (0.4 * (long - feel.walk.dead)) / (feel.walk.walk - feel.walk.dead)
+		: 0.5 + (0.5 * (long - feel.walk.walk)) / (feel.walk.edge - feel.walk.walk)
 }
 
 export class WalkFinger extends Finger {
@@ -123,7 +119,7 @@ export class WalkFinger extends Finger {
 		const y = this.y - this.fromY
 		const length = Math.hypot(x, y)
 		// Ignore a landing thumb flattening without moving the pivot under it.
-		if (length < DEAD || (this.at - this.born < 34 && length < 5 && this.speed < 0.3)) {
+		if (length < feel.walk.dead || (this.at - this.born < 34 && length < 5 && this.speed < 0.3)) {
 			this.runs = false
 			this.stick.aim(0, 0)
 			return
@@ -135,8 +131,8 @@ export class WalkFinger extends Finger {
 		function reach(full: number) {
 			return Math.hypot(x * roomOf(wide, full), y * roomOf(high, full))
 		}
-		this.runs = reach(PAST.long) > (this.runs ? PAST.least : PAST.most)
-		const share = (this.runs ? RUN : paceOf(smaller(reach(EDGE), EDGE))) / length
+		this.runs = reach(feel.walk.runs.long) > (this.runs ? feel.walk.runs.least : feel.walk.runs.most)
+		const share = (this.runs ? RUN : paceOf(smaller(reach(feel.walk.edge), feel.walk.edge))) / length
 		this.stick.aim(x * share, -y * share)
 	}
 

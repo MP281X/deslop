@@ -2,6 +2,7 @@ import {Number, Option} from 'effect'
 
 import type {Aim, Aimed, Sighting} from './aim.ts'
 import type {Grip} from './chalk.ts'
+import {feel} from './feel.ts'
 import type {Edges} from './glass.ts'
 import type {Lens} from './lens.ts'
 import type {Dot, Strokes} from './strokes.ts'
@@ -14,15 +15,12 @@ import {clamp, larger, smaller, wrap} from '#rules/math.ts'
 import type {Vec} from '#rules/vector.ts'
 import {RINGS} from '#rules/wire.ts'
 
-const TOUCH = 64
-// Milliseconds a press waits for the throw to become possible again.
-const WAITS = 1200
 // Points from tip to tail.
 const LONG = 34
 
 export const GrabHit = {Button: 1, None: 0, Target: 2} as const
 function low(height: number) {
-	return smaller(340, height * 0.46)
+	return smaller(feel.glass.low.far, height * feel.glass.low.share)
 }
 
 function distance(a: Dot, b: Dot) {
@@ -73,12 +71,12 @@ export class Grab {
 	}
 	touch(at: Dot) {
 		const mark = this.seen()
-		if (distance(at, this.place) <= TOUCH) {
+		if (distance(at, this.place) <= feel.hook.touch) {
 			this.down = mark
 			this.held = true
 			return GrabHit.Button
 		}
-		if (Option.isSome(mark) && Option.exists(this.target, one => distance(one, at) <= TOUCH)) {
+		if (Option.isSome(mark) && Option.exists(this.target, one => distance(one, at) <= feel.hook.touch)) {
 			this.down = mark
 			return GrabHit.Target
 		}
@@ -95,7 +93,7 @@ export class Grab {
 	retry(at: number) {
 		return Option.flatMap(this.request, one => {
 			const takes = Option.exists(this.aim, aim => aim.takes(one.mark))
-			if (takes || at - one.start > WAITS) {
+			if (takes || at - one.start > feel.hook.waits) {
 				this.request = Option.none()
 				this.dry = !takes
 			}

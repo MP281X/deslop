@@ -1,26 +1,13 @@
 // The fighting thumb: a tap cuts, holding loads, a flick up jumps or parries, a flick to a side dodges.
 import {Number, Option, pipe} from 'effect'
 
+import {feel} from './feel.ts'
 import {Finger, Phase} from './finger.ts'
 import type {Landing, Point} from './finger.ts'
 import type {Glass} from './glass.ts'
 
 import {clamp, wrap} from '#rules/math.ts'
 import {Word} from '#rules/wire.ts'
-
-// Milliseconds until the arms begin to load.
-const CHARGE = 200
-// Milliseconds after which a press that is let go was no cut any more.
-const HEAVY = 260
-// What a stroke needs to be a flick, from landing and out of a rest: points away, those if it runs over the edge of the
-// glass, and points a millisecond. From landing a gentle one counts as well, for nothing else moves down here.
-const LEAST = {fresh: {far: 10, fast: 0.5, over: 4}, strict: {far: 17, fast: 0.7, over: 8}} as const
-// Milliseconds after setting out in which a stroke may still turn out to be a flick.
-const OPEN = 170
-// The same once it is over.
-const LATEST = 260
-// Half of what counts as up.
-const UP = 0.95
 
 // How a stroke is read after a rest: strictly, until its first point tells that the thumb never rested.
 const READING = {First: 2, Free: 0, Strict: 1} as const
@@ -149,15 +136,15 @@ export class FightFinger extends Finger {
 		if (this.phase === Phase.Ask && at - this.born < 34 && this.far < 5 && this.speed < 0.3) this.setOut()
 		const speed = this.along(this.far)
 		if (spent && this.isWayBack) return Option.none()
-		return Option.some({...(strict ? LEAST.strict : LEAST.fresh), speed})
+		return Option.some({...(strict ? feel.fight.flick.rested : feel.fight.flick.fresh), speed})
 	}
 
 	private stroke(at: number) {
 		Option.map(this.toFlick(at), least => {
 			const went = at - this.set
-			if (this.far >= least.far && least.speed >= least.fast && went < OPEN) {
+			if (this.far >= least.far && least.speed >= least.fast && went < feel.fight.open) {
 				this.believe(at)
-			} else if (this.phase === Phase.Ask && this.far > 30 && went > OPEN) {
+			} else if (this.phase === Phase.Ask && this.far > feel.fight.wander && went > feel.fight.open) {
 				// It only wanders: no blow, until it rests and sets off again.
 				this.say(Word.Drop, at)
 				this.spend(at, this.heading)
@@ -182,8 +169,10 @@ export class FightFinger extends Finger {
 
 	// Between up and the sides it looks a little longer.
 	private believe(at: number) {
-		const edge = Math.abs(Math.abs(wrap(this.heading - this.glass.lean)) - UP)
-		if (this.far >= LEAST.fresh.far + 26 * clamp(1 - edge / 0.42)) this.flick(at, this.heading)
+		const edge = Math.abs(Math.abs(wrap(this.heading - this.glass.lean)) - feel.fight.up)
+		if (this.far >= feel.fight.flick.fresh.far + feel.fight.doubt.far * clamp(1 - edge / feel.fight.doubt.wide)) {
+			this.flick(at, this.heading)
+		}
 	}
 
 	private spend(at: number, angle: number) {
@@ -196,7 +185,7 @@ export class FightFinger extends Finger {
 
 	private flick(at: number, angle: number) {
 		const off = wrap(angle - this.glass.lean)
-		const up = Math.abs(off) < UP
+		const up = Math.abs(off) < feel.fight.up
 		this.spend(at, angle)
 		this.reading = READING.Free
 		if (!up) this.letGo(at)
@@ -226,13 +215,13 @@ export class FightFinger extends Finger {
 
 	private ask(at: number, options: {readonly quiet: boolean}) {
 		// A short stroke that ended before it was believed, the thumb still down.
-		if (options.quiet && this.far >= 9 && this.peak > 0.3 && this.at - this.set < LATEST) {
+		if (options.quiet && this.far >= 9 && this.peak > 0.3 && this.at - this.set < feel.fight.late) {
 			this.flick(at, this.heading)
 			return
 		}
 		// A stuck page sees time pass before it sees the thumb leave: more than one picture must agree.
 		const holds = options.quiet || (this.far < 14 && this.speed < 0.09)
-		if (at - this.born < CHARGE || this.ticks <= 2 || !holds) return
+		if (at - this.born < feel.fight.charge || this.ticks <= 2 || !holds) return
 		this.setOut()
 		this.phase = Phase.Charge
 		this.say(Word.Charge, at)
@@ -249,7 +238,7 @@ export class FightFinger extends Finger {
 			this.flick(at, this.headingBeforeLifting)
 			this.letGo(at)
 			this.glass.learn(this.angle)
-		} else if (at - this.born < HEAVY) {
+		} else if (at - this.born < feel.fight.heavy) {
 			this.say(Word.Cut, at)
 		} else {
 			if (this.phase === Phase.Ask) this.say(Word.Charge, at)
@@ -271,11 +260,11 @@ export class FightFinger extends Finger {
 		}
 		if (went <= 16 && this.peak <= 0.6 && !over) return false
 		if (!fresh) return far >= 9 && this.peak > 0.4 && went < 130
-		return far >= (over ? 5 : 7.5) && this.peak > (went < 130 ? 0.16 : 0.28) && went < LATEST
+		return far >= (over ? 5 : 7.5) && this.peak > (went < 130 ? 0.16 : 0.28) && went < feel.fight.late
 	}
 }
 
 // How long a press was held before it is a loaded blow, for whoever shows it.
 export function loadOf(finger: Finger, now: number) {
-	return finger.phase === Phase.Charge ? clamp((now - finger.born - CHARGE) / 700) : 0
+	return finger.phase === Phase.Charge ? clamp((now - finger.born - feel.fight.charge) / 700) : 0
 }

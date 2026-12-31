@@ -1,23 +1,18 @@
 import {Option, Predicate} from 'effect'
 
-import {BASE_FOV, Framing, RAD} from './framing.ts'
+import {RAD, feel} from './feel.ts'
+import {Framing} from './framing.ts'
 import type {Player} from './hands.ts'
 import {Room} from './room.ts'
 import {Sight} from './sight.ts'
 import {SubjectPose} from './subject.ts'
 import type {Framed, Standing} from './subject.ts'
-import {PITCH_DOWN, PITCH_UP, Tracking} from './tracking.ts'
+import {Tracking} from './tracking.ts'
 
 import type {CameraTuple} from '#render/engine.ts'
 import type {Land, SpawnPoint} from '#rules/land.ts'
 import {clamp, larger, smaller, smooth} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
-
-const LENGTH = 5.5
-const SHORTEST = 2.45
-const FOV_SPRINT = 3.5 * RAD
-const FOV_DASH = 5 * RAD
-const FOV_GRAPPLE = 9 * RAD
 
 export class Camera {
 	readonly view = new Framing()
@@ -25,9 +20,9 @@ export class Camera {
 	readonly sight: Sight
 	private readonly room: Room
 	// Metres behind him, with nothing in the way.
-	private length = LENGTH
+	private length = feel.camera.arm.length
 	private shoulder = Option.none<SpawnPoint>()
-	private arm = LENGTH
+	private arm = feel.camera.arm.length
 	private height = 0
 	private shore = 0
 	private rise = 0
@@ -64,7 +59,7 @@ export class Camera {
 	face(yaw: number) {
 		this.returned = Option.none()
 		this.track.reset(yaw)
-		if (Option.exists(this.shoulder, start => start.yaw === yaw)) this.track.pitch = -0.027
+		if (Option.exists(this.shoulder, start => start.yaw === yaw)) this.track.pitch = feel.camera.opening.pitch
 	}
 
 	step(
@@ -115,11 +110,12 @@ export class Camera {
 	// shortest arm would leave him hidden. A passing corner does not qualify.
 	private protect(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const desiredLength = this.length + this.pullBack
-		const close = this.arm <= SHORTEST
+		const close = this.arm <= feel.camera.arm.shortest
 		const hidden =
-			(close || desiredLength * this.room.stop <= SHORTEST) &&
+			(close || desiredLength * this.room.stop <= feel.camera.arm.shortest) &&
 			this.sight.covered(hero, this.view.eye) &&
-			(close || this.sight.covered(hero, this.nearest.sum(this.room.at, this.delta, SHORTEST / desiredLength)))
+			(close ||
+				this.sight.covered(hero, this.nearest.sum(this.room.at, this.delta, feel.camera.arm.shortest / desiredLength)))
 		if (state.reset) this.behind = hidden ? 1 : 0
 		else this.behind = clamp(this.behind + dt * (hidden ? 10 : -12))
 	}
@@ -132,7 +128,7 @@ export class Camera {
 		this.pitchDrift = 0
 		this.wasAirborne = hero.alt > 0
 		this.peakFall = 0
-		this.view.fov = BASE_FOV
+		this.view.fov = feel.camera.fov.rest * RAD
 	}
 
 	private elasticDip(hero: Framed, dt: number, motion: number) {
@@ -140,24 +136,32 @@ export class Camera {
 		if (airborne) {
 			this.peakFall = larger(this.peakFall, -hero.vy)
 		} else if (this.wasAirborne) {
-			this.dipSpeed -= clamp(this.peakFall * 0.34, 0.45, 3.6) * motion
+			this.dipSpeed -=
+				clamp(this.peakFall * feel.camera.dip.share, feel.camera.dip.softest, feel.camera.dip.hardest) * motion
 			this.peakFall = 0
 		}
 		this.wasAirborne = airborne
-		this.dipSpeed += (-this.dip * 160 - this.dipSpeed * 22) * dt
-		this.dip = clamp(this.dip + this.dipSpeed * dt, -0.22, 0.08)
+		this.dipSpeed += (-this.dip * feel.camera.dip.spring - this.dipSpeed * feel.camera.dip.drag) * dt
+		this.dip = clamp(this.dip + this.dipSpeed * dt, feel.camera.dip.low, feel.camera.dip.high)
 	}
 
 	private elasticDrift(hero: Framed, dt: number, flatSpeed: number) {
-		const aheadStep = 1 - Math.exp(-dt * 4.2)
-		this.lookAhead.x += (clamp(hero.velocity.x * 0.045, -0.38, 0.38) - this.lookAhead.x) * aheadStep
-		this.lookAhead.z += (clamp(hero.velocity.z * 0.045, -0.38, 0.38) - this.lookAhead.z) * aheadStep
+		const aheadStep = 1 - Math.exp(-dt * feel.camera.ahead.rate)
+		this.lookAhead.x +=
+			(clamp(hero.velocity.x * feel.camera.ahead.share, -feel.camera.ahead.most, feel.camera.ahead.most) -
+				this.lookAhead.x) *
+			aheadStep
+		this.lookAhead.z +=
+			(clamp(hero.velocity.z * feel.camera.ahead.share, -feel.camera.ahead.most, feel.camera.ahead.most) -
+				this.lookAhead.z) *
+			aheadStep
 		const grade =
 			hero.alt <= 0 && flatSpeed > 1.2
 				? clamp((hero.velocity.x * hero.ground.rail.x + hero.velocity.z * hero.ground.rail.z) / flatSpeed, -0.6, 0.6)
 				: 0
-		const targetPitch = -grade * (grade >= 0 ? 5.5 : 6.5) * RAD * smooth(flatSpeed, 1.5, 5.5)
-		this.pitchDrift += (targetPitch - this.pitchDrift) * (1 - Math.exp(-dt * 3.5))
+		const targetPitch =
+			-grade * (grade >= 0 ? feel.camera.slope.up : feel.camera.slope.down) * RAD * smooth(flatSpeed, 1.5, 5.5)
+		this.pitchDrift += (targetPitch - this.pitchDrift) * (1 - Math.exp(-dt * feel.camera.slope.rate))
 	}
 
 	private elastic(hero: Framed, dt: number, state: {readonly calm: boolean; readonly reset: boolean}) {
@@ -166,20 +170,22 @@ export class Camera {
 			this.arm = smaller(this.arm, this.length)
 			return
 		}
-		const motion = state.calm ? 0.2 : 1
+		const motion = state.calm ? feel.camera.calm : 1
 		const flatSpeed = Math.hypot(hero.velocity.x, hero.velocity.z)
-		const sprintShare = smooth(flatSpeed, 4.8, 8.9)
+		const sprintShare = smooth(flatSpeed, feel.camera.speed.from, feel.camera.speed.to)
 
 		// Speed-coupled FOV breath (+3.5 deg sprint, +5 deg dash, +9 deg grapple), zeroed on lock-on.
-		const dashFov = hero.act.def.dash && hero.act.t < 0.22 ? FOV_DASH : 0
-		const grappleFov = hero.act.flies ? FOV_GRAPPLE : 0
-		const targetFov = larger(FOV_SPRINT * sprintShare, larger(dashFov, grappleFov)) * motion
-		this.fovOffset += (targetFov - this.fovOffset) * (1 - Math.exp(-dt * (targetFov > this.fovOffset ? 11 : 6.5)))
-		this.view.fov = BASE_FOV + this.fovOffset
+		const dashFov = hero.act.def.dash && hero.act.t < 0.22 ? feel.camera.fov.dash * RAD : 0
+		const grappleFov = hero.act.flies ? feel.camera.fov.flies * RAD : 0
+		const targetFov = larger(feel.camera.fov.runs * RAD * sprintShare, larger(dashFov, grappleFov)) * motion
+		this.fovOffset +=
+			(targetFov - this.fovOffset) *
+			(1 - Math.exp(-dt * (targetFov > this.fovOffset ? feel.camera.fov.in : feel.camera.fov.out)))
+		this.view.fov = feel.camera.fov.rest * RAD + this.fovOffset
 
 		// Subtle arm pull-back when unlocked.
-		const targetPull = larger(0.35 * sprintShare, hero.act.flies ? 0.55 : 0) * motion
-		this.pullBack += (targetPull - this.pullBack) * (1 - Math.exp(-dt * 5))
+		const targetPull = larger(feel.camera.pull.runs * sprintShare, hero.act.flies ? feel.camera.pull.flies : 0) * motion
+		this.pullBack += (targetPull - this.pullBack) * (1 - Math.exp(-dt * feel.camera.pull.rate))
 
 		this.elasticDip(hero, dt, motion)
 		if (state.calm) {
@@ -213,39 +219,54 @@ export class Camera {
 		this.elastic(hero, dt, state)
 		// Exact solution of a critically damped spring, vertical only.
 		const gap = this.height - level
-		const decay = Math.exp(-14 * dt)
-		const slope = this.rise + 14 * gap
-		this.height = level + clamp((gap + slope * dt) * decay, -0.55, 0.55)
-		this.rise = (this.rise - 14 * slope * dt) * decay
-		this.room.at.put(hero.place.x + this.lookAhead.x, this.height + 1.28 + this.dip, hero.place.z + this.lookAhead.z)
+		const decay = Math.exp(-feel.camera.height.rate * dt)
+		const slope = this.rise + feel.camera.height.rate * gap
+		this.height = level + clamp((gap + slope * dt) * decay, -feel.camera.height.most, feel.camera.height.most)
+		this.rise = (this.rise - feel.camera.height.rate * slope * dt) * decay
+		this.room.at.put(
+			hero.place.x + this.lookAhead.x,
+			this.height + feel.camera.height.above + this.dip,
+			hero.place.z + this.lookAhead.z
+		)
 		// Pull back from the establishing shot as he walks into the fight.
 		const start = Option.getOrUndefined(this.shoulder)
 		const close = Predicate.isUndefined(start)
 			? 0
-			: smooth(Math.hypot(hero.place.x - start.x, hero.place.z - start.z), 5.5, 0.4)
+			: smooth(
+					Math.hypot(hero.place.x - start.x, hero.place.z - start.z),
+					feel.camera.opening.to,
+					feel.camera.opening.from
+				)
 		const wading = Predicate.isUndefined(start) ? 0 : this.wading(hero, level, dt, state)
 		this.room.at.y -= wading * 0.29
-		this.length = LENGTH - close * 1.56 * (1 - wading)
+		this.length = feel.camera.arm.length - close * feel.camera.opening.closer * (1 - wading)
 		const desiredLength = this.length + this.pullBack
-		const pitch = clamp(this.track.pitch + this.pitchDrift + wading * 0.46, PITCH_UP, PITCH_DOWN)
+		const pitch = clamp(
+			this.track.pitch + this.pitchDrift + wading * 0.46,
+			feel.camera.pitch.up * RAD,
+			feel.camera.pitch.down * RAD
+		)
 		const back = -desiredLength * Math.cos(pitch)
 		// Offset the boom, not the aim: movement and lock-on keep their bearings.
-		const orbit = this.track.yaw + close * (1 - wading) * 0.235 * smaller(1, this.view.aspect ** 2 / 1.52)
+		const orbit =
+			this.track.yaw + close * (1 - wading) * feel.camera.opening.aside * smaller(1, this.view.aspect ** 2 / 1.52)
 		this.delta.put(back * Math.sin(orbit), desiredLength * Math.sin(pitch), back * Math.cos(orbit))
 		// A hillside can force us closer than a wall. Start braking for
 		// it at the same speed, before the lens reaches the ground.
 		const room = desiredLength * this.room.reach(this.delta, dt, state, desiredLength)
-		const shortest = smaller(this.room.shortest, SHORTEST + wading * 1.32)
+		const shortest = smaller(this.room.shortest, feel.camera.arm.shortest + wading * 1.32)
 		const reach = larger(shortest, room)
 		const limit = smaller(0.1, dt * 5)
 		if (state.reset || reach <= this.arm) {
 			this.clear = 0
-			const brake = (this.arm - reach) * (1 - Math.exp(-dt * 12))
+			const brake = (this.arm - reach) * (1 - Math.exp(-dt * feel.camera.clear.in))
 			const contact = this.arm - larger(shortest, this.room.stop * desiredLength)
 			this.arm = state.reset ? reach : this.arm - smaller(limit, larger(brake, contact))
 		} else {
 			this.clear += dt
-			if (this.clear > 0.3) this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * 2.7)))
+			if (this.clear > feel.camera.clear.wait) {
+				this.arm += smaller(limit, (reach - this.arm) * (1 - Math.exp(-dt * feel.camera.clear.out)))
+			}
 		}
 		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, desiredLength)
 		this.view.look(this.track.yaw, -pitch)

@@ -2,6 +2,7 @@
 import {Array, Effect, Function, HashMap, MutableHashSet, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {Press, clicks} from './asks.ts'
+import {feel} from './feel.ts'
 import {Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
 import {GrabHit} from './grab.ts'
@@ -14,8 +15,6 @@ import {hand} from '#menu/settings.ts'
 import {clamp, smaller} from '#rules/math.ts'
 import {RUN} from '#rules/wire.ts'
 
-// Do not let a resting controller take over from a keyboard or a thumb.
-const DEAD = 0.28
 // Nothing the system makes of a touch is meant.
 const REFUSED = [
 	'touchstart',
@@ -27,9 +26,6 @@ const REFUSED = [
 	'dblclick',
 	'selectstart'
 ] as const
-
-// Milliseconds a touch hold takes to throw the hook from the button vs on a ring or enemy, and tap slop in points.
-const HOOK_HOLD = {button: 90, slop: 10, target: 180} as const
 
 export const Device = Schema.Literals(['keys', 'pad', 'touch'])
 // Where each is on a controller, the last two under its sticks.
@@ -57,13 +53,13 @@ export type PressListener = (
 ) => void
 
 function axisScale(distance: number) {
-	return distance > DEAD ? smaller(1, (distance - DEAD) / (1 - DEAD)) / distance : 0
+	return distance > feel.pad.dead ? smaller(1, (distance - feel.pad.dead) / (1 - feel.pad.dead)) / distance : 0
 }
 
 function pressedOn(pad: Gamepad) {
 	return Array.map(PAD, one => {
 		const button = pad.buttons[one.at]
-		return button?.pressed === true || (button?.value ?? 0) > 0.35
+		return button?.pressed === true || (button?.value ?? 0) > feel.pad.pull
 	})
 }
 
@@ -324,13 +320,13 @@ export class Input {
 		if (
 			!this.pulls &&
 			mark?.id === one.pointerId &&
-			Math.hypot(one.clientX - mark.x, one.clientY - mark.y) > HOOK_HOLD.slop
+			Math.hypot(one.clientX - mark.x, one.clientY - mark.y) > feel.hook.slop
 		) {
 			this.taken = Option.none()
 			this.grab.leave()
 		}
 		const tap = Option.getOrUndefined(this.lockTap)
-		if (tap?.id === one.pointerId && Math.hypot(one.clientX - tap.x, one.clientY - tap.y) > HOOK_HOLD.slop) {
+		if (tap?.id === one.pointerId && Math.hypot(one.clientX - tap.x, one.clientY - tap.y) > feel.hook.slop) {
 			this.lockTap = Option.none()
 		}
 	}
@@ -349,8 +345,8 @@ export class Input {
 		const mark = Option.getOrUndefined(this.taken)
 		if (mark?.id !== event.pointerId) return
 		this.taken = Option.none()
-		const tap = !options.lost && Math.hypot(event.clientX - mark.x, event.clientY - mark.y) <= HOOK_HOLD.slop
-		const heldTarget = mark.mode === GrabHit.Target && tap && event.timeStamp - mark.at >= HOOK_HOLD.target
+		const tap = !options.lost && Math.hypot(event.clientX - mark.x, event.clientY - mark.y) <= feel.hook.slop
+		const heldTarget = mark.mode === GrabHit.Target && tap && event.timeStamp - mark.at >= feel.hook.held.target
 		if (mark.mode === GrabHit.Button || heldTarget) {
 			if (!this.pulls && tap) this.on(Press.Hook, {at: event.timeStamp, down: true, lost: options.lost})
 			if (this.pulls || tap) this.on(Press.Hook, {at: event.timeStamp, down: false, lost: options.lost})
@@ -368,8 +364,8 @@ export class Input {
 		this.lockTap = Option.none()
 		if (
 			!options.lost &&
-			Math.hypot(event.clientX - lock.x, event.clientY - lock.y) <= HOOK_HOLD.slop &&
-			event.timeStamp - lock.at < HOOK_HOLD.target
+			Math.hypot(event.clientX - lock.x, event.clientY - lock.y) <= feel.hook.slop &&
+			event.timeStamp - lock.at < feel.hook.held.target
 		) {
 			this.pick = lock.slot
 		}
@@ -379,7 +375,9 @@ export class Input {
 		// Discard a cursor warp, not the other samples delivered in this picture.
 		const samples = coalesced(event)
 		for (const sample of Array.isArrayNonEmpty(samples) ? samples : [event]) {
-			if (Math.hypot(sample.movementX, sample.movementY) <= 200) this.turn(sample.movementX, sample.movementY)
+			if (Math.hypot(sample.movementX, sample.movementY) <= feel.mouse.warp) {
+				this.turn(sample.movementX, sample.movementY)
+			}
 		}
 	}
 	// A mouse move can report the modifier before keydown. Only a
@@ -509,8 +507,8 @@ export class Input {
 			pick,
 			toggle,
 			wheel,
-			x: this.touch.view.x + turned.x * 0.5,
-			y: this.touch.view.y + turned.y * 0.5
+			x: this.touch.view.x + turned.x * feel.mouse.turn,
+			y: this.touch.view.y + turned.y * feel.mouse.turn
 		}
 	}
 
@@ -522,7 +520,7 @@ export class Input {
 			return false
 		})
 		const mark = Option.getOrUndefined(this.taken)
-		const holdMs = mark?.mode === GrabHit.Target ? HOOK_HOLD.target : HOOK_HOLD.button
+		const holdMs = mark?.mode === GrabHit.Target ? feel.hook.held.target : feel.hook.held.button
 		if (!this.pulls && Predicate.isNotUndefined(mark) && at - mark.at >= holdMs) {
 			this.pulls = true
 			if (Option.exists(this.lockTap, tap => tap.id === mark.id)) this.lockTap = Option.none()
@@ -537,7 +535,7 @@ export class Input {
 				: {x: 0, y: 0}
 		this.stood = this.moves ? 0 : this.stood + ms
 		// From one key to the next he stands for a moment.
-		if (this.stood > 150) this.runsOn = false
+		if (this.stood > feel.walk.stands) this.runsOn = false
 	}
 
 	// Right and ahead, to 1, and past it when he is to run: with Shift, the left stick's button, or when a dash is held on.
@@ -567,7 +565,7 @@ export class Input {
 		const x = clamp(Number.sumAll(Array.map(held, Struct.get('x'))), -1)
 		const y = clamp(Number.sumAll(Array.map(held, Struct.get('y'))), -1)
 		if (x !== 0 || y !== 0) {
-			const share = (this.walking ? 0.4 : 1) / Math.hypot(x, y)
+			const share = (this.walking ? feel.walk.slow : 1) / Math.hypot(x, y)
 			return {x: x * share, y: y * share}
 		}
 		return this.lean.x !== 0 || this.lean.y !== 0 ? this.lean : {x: this.touch.stick.x, y: this.touch.stick.y}
@@ -589,7 +587,7 @@ export class Input {
 					if (turn === 0 && share === 0 && !Array.some(pressedOn(pad), Function.identity)) this.centered = true
 					if (!this.centered) return {x: 0, y: 0}
 					if (turn > 0 || share > 0) this.device = 'pad'
-					const scale = turn * smaller(ms, 50) * 1.2
+					const scale = turn * smaller(ms, 50) * feel.pad.turn
 					this.turn(x * scale, y * scale)
 					this.lean = {x: (pad.axes[0] ?? 0) * share, y: -(pad.axes[1] ?? 0) * share}
 					this.buttons(pad, at)

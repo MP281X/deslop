@@ -1,5 +1,6 @@
 import {Array, Option} from 'effect'
 
+import {feel} from './feel.ts'
 import {FightFinger} from './fight-finger.ts'
 import {Finger, Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
@@ -12,12 +13,6 @@ import {Stick, WalkFinger} from './walk-finger.ts'
 import {hand} from '#menu/settings.ts'
 import {clamp, smaller} from '#rules/math.ts'
 
-// Points from the bottom of the glass above which all of it turns the view, as does what lies between the two sides.
-const LOWER = 340
-// How far in from its left edge the glass walks.
-const LEFT = 200
-// How far in from its right edge it fights.
-const RIGHT = 200
 // Thumbs at once.
 const MOST = 8
 
@@ -38,9 +33,11 @@ export class Touch {
 
 	private zoneOf(screenX: number, y: number) {
 		const x = hand.left ? this.glass.edges.wide - screenX : screenX
-		const left = smaller(LEFT, this.glass.edges.wide * 0.45)
-		const right = smaller(RIGHT, this.glass.edges.wide * 0.5)
-		if (y < this.glass.edges.high - smaller(LOWER, this.glass.edges.high * 0.46)) return ZONE.View
+		const left = smaller(feel.glass.left.far, this.glass.edges.wide * feel.glass.left.share)
+		const right = smaller(feel.glass.right.far, this.glass.edges.wide * feel.glass.right.share)
+		if (y < this.glass.edges.high - smaller(feel.glass.low.far, this.glass.edges.high * feel.glass.low.share)) {
+			return ZONE.View
+		}
 		if (x < left) return ZONE.Walk
 		if (x > this.glass.edges.wide - right) return ZONE.Fight
 		if (this.glass.edges.wide - left - right >= 60) return ZONE.View

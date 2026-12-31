@@ -10,6 +10,7 @@ import {company} from './company.ts'
 import {Cord, CordStrokes} from './cord.ts'
 import type {Held} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
+import {feel} from './feel.ts'
 import {Grab, visible} from './grab.ts'
 import {Input} from './input.ts'
 import {Lens} from './lens.ts'
@@ -30,11 +31,6 @@ import type {Fighter} from '#rules/fighter.ts'
 import type {Land} from '#rules/land.ts'
 import {Vec} from '#rules/vector.ts'
 import {ACTORS, ActorInput, FRIENDS, Word} from '#rules/wire.ts'
-
-// Points from an enemy's chest-to-head segment within which a touch tap locks on.
-const LOCK_TOUCH = 64
-// Metres within which an enemy can be locked on.
-const LOCK_RANGE = 14
 
 type LockTarget = {
 	readonly ax: number
@@ -283,7 +279,7 @@ export class Hands {
 						one.body.dead ||
 						one.ink >= 0.6 ||
 						player.me.dead ||
-						Math.hypot(one.body.place.x - player.me.place.x, one.body.place.z - player.me.place.z) > LOCK_RANGE
+						Math.hypot(one.body.place.x - player.me.place.x, one.body.place.z - player.me.place.z) > feel.lock.range
 					) {
 						return Result.failVoid
 					}
@@ -330,7 +326,7 @@ export class Hands {
 	}
 
 	private pickEnemy(at: {readonly x: number; readonly y: number}) {
-		const best = Array.reduce(this.lockTargets, {distance: LOCK_TOUCH, slot: -1}, (chosen, target) => {
+		const best = Array.reduce(this.lockTargets, {distance: feel.lock.touch, slot: -1}, (chosen, target) => {
 			const d = segmentDistance(at, target)
 			return d <= chosen.distance ? {distance: d, slot: target.slot} : chosen
 		})

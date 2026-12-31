@@ -3,7 +3,8 @@ import {assert, it} from '@effect/vitest'
 import {Option} from 'effect'
 
 import {Camera} from './camera.ts'
-import {RAD, bearing} from './framing.ts'
+import {RAD} from './feel.ts'
+import {bearing} from './framing.ts'
 import {Touch} from './touch.ts'
 
 import {Game} from '#rules/game.ts'

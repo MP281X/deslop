@@ -4,7 +4,7 @@ import {Array, Function, MutableRef, Option, Struct} from 'effect'
 
 import {Asks, Press, clicks} from './asks.ts'
 import {Camera} from './camera.ts'
-import {BASE_FOV, RAD} from './framing.ts'
+import {RAD, feel} from './feel.ts'
 import {Touch} from './touch.ts'
 import {coalesced, shortcut} from './waiting.ts'
 
@@ -132,7 +132,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		const player = Option.some({foe: (slot: number) => game.m.fighter(slot), land, me, untilRise: Infinity})
 		const camera = new Camera(land)
 		camera.step(1 / 60, player, 16 / 9)
-		assert.closeTo(camera.view.fov, BASE_FOV, 1e-4)
+		assert.closeTo(camera.view.fov, feel.camera.fov.rest * RAD, 1e-4)
 
 		// 1. Sprinting widens FOV up toward +3.5 deg and drifts uphill pitch without mutating track.pitch.
 		const startPitch: number = camera.track.pitch
@@ -143,8 +143,8 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 			game.step([input])
 			camera.step(1 / 60, player, 16 / 9)
 		})
-		assert.isAbove(camera.view.fov, BASE_FOV + 2.5 * RAD)
-		assert.isAtMost(camera.view.fov, BASE_FOV + 3.6 * RAD)
+		assert.isAbove(camera.view.fov, feel.camera.fov.rest * RAD + 2.5 * RAD)
+		assert.isAtMost(camera.view.fov, feel.camera.fov.rest * RAD + 3.6 * RAD)
 		assert.strictEqual(camera.track.pitch, startPitch)
 		// Uphill pitch drift tilts look slightly higher (less negative view.pitch).
 		assert.isAbove(camera.view.pitch, -startPitch + 0.5 * RAD)
@@ -152,7 +152,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		// 2. Manual camera input yields drift immediately.
 		camera.track.turn({toggle: false, wheel: 0, x: 5, y: 0})
 		camera.step(1 / 60, player, 16 / 9)
-		assert.strictEqual(camera.view.fov, BASE_FOV)
+		assert.strictEqual(camera.view.fov, feel.camera.fov.rest * RAD)
 		assert.strictEqual(camera.view.pitch, -camera.track.pitch)
 		forRange(0, 75, () => {
 			camera.step(1 / 60, player, 16 / 9)
@@ -167,12 +167,12 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 			game.step([input])
 			camera.step(1 / 60, player, 16 / 9)
 		})
-		assert.isAbove(camera.view.fov, BASE_FOV + 3.8 * RAD)
+		assert.isAbove(camera.view.fov, feel.camera.fov.rest * RAD + 3.8 * RAD)
 
 		// 4. Lock-on zeroes FOV breath and camera elasticity.
 		camera.track.lock = Option.some(foe)
 		camera.step(1 / 60, player, 16 / 9)
-		assert.strictEqual(camera.view.fov, BASE_FOV)
+		assert.strictEqual(camera.view.fov, feel.camera.fov.rest * RAD)
 
 		// 5. Reduced-motion (calm) tones down FOV breath and zeroes slope drift.
 		camera.track.lock = Option.none()
@@ -182,7 +182,7 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 		forRange(0, 45, () => {
 			calmCam.step(1 / 60, player, 16 / 9, [], {calm: true})
 		})
-		assert.isBelow(calmCam.view.fov, BASE_FOV + RAD)
+		assert.isBelow(calmCam.view.fov, feel.camera.fov.rest * RAD + RAD)
 		assert.closeTo(calmCam.view.pitch, -calmCam.track.pitch, 1e-3)
 
 		// 6. Vertical touchdown dip fires on landing when unlocked.
