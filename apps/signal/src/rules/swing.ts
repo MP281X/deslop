@@ -94,7 +94,7 @@ export class Swing {
 		if (act.told || !(heavy ? act.let : this.me.fast > 0)) return
 		act.told = true
 		if (heavy) this.chronicle.say('heavy', this.me, {at: this.me.blade.tip, power: 2 + act.level})
-		else this.chronicle.say('cut', this.me, {along: this.along, at: this.me.tipBefore, power: this.power, share: 0})
+		else this.chronicle.say('cut', this.me, {along: this.along, at: this.me.tipBefore, power: this.power})
 	}
 
 	// A great blow shakes the ground where it comes down.
@@ -125,7 +125,7 @@ export class Swing {
 			const where = new Vec(foe.place.x, foe.place.y + 1.4, foe.place.z)
 			const edge = this.me.local(new Vec(), 0, 0.3, this.me.tear.lies)
 			edge.y = -0.95
-			this.blow.land(this.me, foe, {edge, part: 2, share: 1, where})
+			this.blow.land(this.me, foe, {edge, part: 2, where})
 		} else if (foe.slipped && this.isUnder(foe, foe.stood) && this.isInTheOpen(foe.stood)) {
 			this.me.missed(foe)
 		}
@@ -200,7 +200,7 @@ export class Swing {
 		this.end = 2
 		this.wall = ''
 		this.best = 0
-		for (const solid of this.me.contact.close) if (!solid.prop) this.touch(solid, share)
+		for (const solid of this.me.contact.close) if (!solid.prop) this.touch(solid)
 		for (const foe of foes) this.meet(foe, share)
 	}
 
@@ -214,7 +214,7 @@ export class Swing {
 			return this.best < 0 || walled
 		}
 		if (this.best < 0) this.strike(share)
-		if (walled && this.me.act === act) this.crash(Number.decrement(nth) / parts, share)
+		if (walled && this.me.act === act) this.crash(Number.decrement(nth) / parts)
 		return this.best < 0 || walled
 	}
 
@@ -225,23 +225,22 @@ export class Swing {
 		const edge = new Vec().difference(this.a, this.b)
 		if (edge.length() > 1e-6) edge.unit()
 		const act: Act = this.me.act
-		this.blow.land(this.me, this.victim, {edge, part: this.part, share, where})
+		this.blow.land(this.me, this.victim, {edge, part: this.part, where})
 		if (this.me.act !== act || String.isNonEmpty(this.wall)) return
 		this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
 	}
 
-	private crash(before: number, share: number) {
+	private crash(before: number) {
 		const power: number = this.me.act.def.power
 		this.a.between(this.root, this.tip, this.end)
-		const event = this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power, share})
-		event.thing = this.wall
+		this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power}).thing = this.wall
 		this.me.blade.halt(before, 'rebound')
 		this.me.slow = larger(this.me.slow, power > 5 ? this.me.feel.hitPause.walls : this.me.feel.hitPause.knocks)
 		this.me.fast = 0
 	}
 
 	// It stops where it runs into something, and scrapes along the rest.
-	private touch(solid: Solid, share: number) {
+	private touch(solid: Solid) {
 		if (!this.cut.through(solid, this.root, this.tip) || this.cut.from >= this.end) return
 		this.normal.set(this.cut.normal)
 		if (-this.way.dot(this.normal) < 0.25 * this.gone || this.normal.length() === 0) {
@@ -259,8 +258,8 @@ export class Swing {
 		} else if (this.probe < 0 && this.chronicle.clock - this.me.scraped > 40) {
 			this.me.scraped = this.chronicle.clock
 			this.a.between(this.root, this.tip, this.cut.from)
-			const event = this.chronicle.say('scrape', this.me, {along: this.normal, at: this.a, power: this.power, share})
-			event.thing = solid.name
+			const said = {along: this.normal, at: this.a, power: this.power}
+			this.chronicle.say('scrape', this.me, said).thing = solid.name
 		}
 	}
 
@@ -287,7 +286,7 @@ export class Swing {
 		// A lunge can put even the hilt beyond a thin wall. The sweep starts at the hilt.
 		if (this.isWalled(this.me.rig.chest.at, this.root)) return
 		if (foe.isEdgeTo(this.me)) {
-			this.slip(foe, share)
+			this.slip(foe)
 			return
 		}
 		if (gap < this.best) {
@@ -299,12 +298,11 @@ export class Swing {
 	}
 
 	// Turned to a line a cut meets nothing of it. That is told once.
-	private slip(foe: Fighter, share: number) {
+	private slip(foe: Fighter) {
 		if (this.me.act.slipped || this.probe >= 0) return
 		this.me.act.slipped = true
 		foe.pierce()
 		this.a.between(this.root, this.tip, this.near.along)
-		const event = this.chronicle.say('through', this.me, {at: this.a, share})
-		event.target = foe.slot
+		this.chronicle.say('through', this.me, {at: this.a}).target = foe.slot
 	}
 }

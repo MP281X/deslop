@@ -157,7 +157,7 @@ export abstract class Mind<Own extends Ways = Ways> {
 	hops = 0
 	hopped = -9
 	readonly detour = new Detour()
-	protected readonly order = new Order()
+	readonly order = new Order()
 	// Where it stands while nobody is on its ground.
 	readonly post = new Vec()
 

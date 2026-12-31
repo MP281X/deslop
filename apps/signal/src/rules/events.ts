@@ -11,7 +11,6 @@ const KEPT = 512
 export class SimEvent {
 	readonly along = new Vec()
 	readonly at = new Vec()
-	yaw = 0
 	full = false
 	harm = 0
 	// The move it came from.
@@ -22,14 +21,9 @@ export class SimEvent {
 	rate = 1
 	source = -1
 	start = 0
-	// When it was, in milliseconds: a blow lands between two steps.
-	t = 0
 	target = -1
 	thing = ''
 	tick = 0
-	readonly to = new Vec()
-	// Whose body tells it.
-	who = -1
 }
 
 export type EventRing = {head: number; readonly list: SimEvent[]}
@@ -43,14 +37,7 @@ export type Teller = {
 	readonly yaw: number
 }
 
-export type SayOptions = {
-	readonly along?: Vec
-	readonly at?: Vec
-	readonly move?: string
-	readonly power?: number
-	// How much of the step had gone by.
-	readonly share?: number
-}
+export type SayOptions = {readonly along?: Vec; readonly at?: Vec; readonly move?: string; readonly power?: number}
 
 export class Chronicle {
 	readonly ring: EventRing = {head: 0, list: Array.makeBy(KEPT, () => new SimEvent())}
@@ -89,9 +76,7 @@ export class Chronicle {
 		const event = new SimEvent()
 		event.n = name
 		event.m = options.move ?? teller.act.name
-		event.who = teller.slot
 		event.tick = this.tick
-		event.t = this.clock - (1 - (options.share ?? 1)) * MS
 		event.power = options.power ?? 1
 		event.at.set(options.at ?? teller.rig.chest.at)
 		if (Predicate.isNotUndefined(options.along)) event.along.set(options.along)

@@ -5,7 +5,7 @@ import {Array, Function, MutableRef, Number, Option, pipe} from 'effect'
 import {exactAtan2, exactCos, exactHypot, exactSin, exactTan} from './exact.ts'
 import {Game} from './game.ts'
 import {ENEMY_KINDS, HERO_KIND} from './kinds.ts'
-import {STEP_HEIGHT, ironRing} from './land.ts'
+import {STEP_HEIGHT} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, wrap} from './math.ts'
 import {Slab} from './slab.ts'
@@ -14,7 +14,7 @@ import {Quat, UP, Vec} from './vector.ts'
 import {WIND_UNIT} from './weather.ts'
 import {ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
 
-import {createTestLand} from '#test/land.ts'
+import {createTestLand, ironRing} from '#test/land.ts'
 
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 // Steps from the start of a dash to the next one's.
@@ -591,8 +591,9 @@ describe('five physical surfaces and combat-neutral fade', () => {
 	})
 
 	it('reduces pivot braking grip by 15% on rain-wet stone out of combat', () => {
-		const dry = spawnHero(flatLand({rain: Function.constant(0)}))
-		const wet = spawnHero(flatLand({rain: Function.constant(1)}))
+		const dry = spawnHero(flatLand())
+		const wet = spawnHero(flatLand())
+		wet.game.sky.rain = 1
 		const run = new ActorInput()
 		run.z = RUN
 		stepAll(dry.game, HZ, run)
@@ -702,8 +703,8 @@ describe('five physical surfaces and combat-neutral fade', () => {
 		assert.strictEqual(stone.me.act.name, 'thud')
 
 		// Dry stone starts up faster than soft sand over the first 40 ms.
-		const sStart = spawnHero(flatLand({rain: Function.constant(0), surface: Function.constant('sand')}))
-		const rStart = spawnHero(flatLand({rain: Function.constant(0), surface: Function.constant('stone')}))
+		const sStart = spawnHero(flatLand({surface: Function.constant('sand')}))
+		const rStart = spawnHero(flatLand({surface: Function.constant('stone')}))
 		const go = new ActorInput()
 		go.z = 1
 		stepAll(sStart.game, 5, go)
@@ -745,11 +746,11 @@ describe('five physical surfaces and combat-neutral fade', () => {
 				exposure: Function.constant(1),
 				floor: (_x, z) => z * 0.4,
 				ground: (_x, z) => z * 0.4,
-				rain: Function.constant(1),
 				water: Function.constant(0.55),
 				wind: Function.constant(1)
 			})
 		)
+		run.game.sky.rain = 1
 		run.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 8}))
 		const input = new ActorInput()
 		input.lock = FRIENDS
@@ -772,12 +773,12 @@ describe('five physical surfaces and combat-neutral fade', () => {
 			exposure: Function.constant(0.8),
 			floor: (_x, z) => (z < 6 ? 2 + z * 0.2 : 0),
 			ground: (_x, z) => (z < 6 ? 2 + z * 0.2 : 0),
-			rain: Function.constant(0.8),
 			surface: Function.constant('sand'),
 			water: Function.constant(0.25),
 			wind: Function.constant(0.9)
 		})
 		const [a, b] = [new Game(land), new Game(land)]
+		a.sky.rain = 0.8
 		a.join(0, Option.some({x: 0, y: 2, yaw: 0, z: 3}))
 		const asked = makeInputs()
 		const input = Option.getOrThrow(Array.head(asked))
@@ -895,7 +896,6 @@ describe('enemy death grounding on 25-degree slopes', () => {
 				dir: new Vec(exactSin(one.yaw) * one.frontDot, 0, exactCos(one.yaw) * one.frontDot),
 				height: 0.6,
 				power: 4.5,
-				share: 1,
 				side: 1,
 				up: 0,
 				wear: 30
@@ -963,16 +963,7 @@ describe('enemy death grounding on 25-degree slopes', () => {
 				stepAll(game, ticks(elapsed), input)
 				const pelBefore = perpClearance(foe.rig.pelvis.at)
 				foe.hp = 0
-				foe.suffer({
-					as: Option.none(),
-					dir: new Vec(0, 0, 1),
-					height: 0.3,
-					power: 3.5,
-					share: 1,
-					side: 1,
-					up: 0,
-					wear: 20
-				})
+				foe.suffer({as: Option.none(), dir: new Vec(0, 0, 1), height: 0.3, power: 3.5, side: 1, up: 0, wear: 20})
 				forRange(0, ticks(1.5), () => {
 					game.step([input])
 					assert.strictEqual(foe.act.name, 'die')
@@ -991,16 +982,7 @@ describe('enemy death grounding on 25-degree slopes', () => {
 		const input = new ActorInput()
 		stepAll(wet, ticks(0.2), input)
 		drowned.hp = 0
-		drowned.suffer({
-			as: Option.none(),
-			dir: new Vec(0, 0, -1),
-			height: 0.5,
-			power: 5,
-			share: 1,
-			side: 1,
-			up: 0,
-			wear: 20
-		})
+		drowned.suffer({as: Option.none(), dir: new Vec(0, 0, -1), height: 0.5, power: 5, side: 1, up: 0, wear: 20})
 		forRange(0, ticks(2), () => {
 			wet.step([input])
 			assert.strictEqual(drowned.act.name, 'die')

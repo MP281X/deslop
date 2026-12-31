@@ -134,7 +134,7 @@ export class Gate {
 	private hit(act: Act, other: Fighter, share: number) {
 		act.answered.drop(other.slot)
 		this.spot.z += FORE
-		this.blow.land(this.me, other, {...this.door.met(this.spot, share), part: this.part, share})
+		this.blow.land(this.me, other, {...this.door.met(this.spot, share), part: this.part})
 		if (act.def.gate === 'down' && other.act.def.lying) this.hurl(other)
 	}
 
@@ -195,7 +195,7 @@ export class Gate {
 		const at = this.a.set(this.door.held)
 		at.y = this.me.ground.beneath(at.x, at.z) + 0.01
 		const yaw = exactAtan2(this.door.lies.x, this.door.lies.z)
-		this.chronicle.say('crack', this.me, {along: this.b.put(exactSin(yaw), 0, exactCos(yaw)), at}).yaw = yaw
+		this.chronicle.say('crack', this.me, {along: this.b.put(exactSin(yaw), 0, exactCos(yaw)), at})
 		this.me.bearing.liftSpeed -= 0.9
 	}
 

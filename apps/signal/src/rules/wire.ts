@@ -59,15 +59,6 @@ function stickByte(value: number) {
 	return unsigned(clamp(Number.round(value * 100, 0), -127, 127), BYTE)
 }
 
-// An angle in the 16 bits it travels with.
-export function shortAngle(angle: number) {
-	return (exactAtan2(exactSin(angle), exactCos(angle)) * 32_767) / Math.PI
-}
-
-export function fromShortAngle(value: number) {
-	return (value * Math.PI) / 32_767
-}
-
 export function wordOfGesture(gesture: number) {
 	return Math.floor(gesture / FLAGS) % 16
 }
@@ -154,7 +145,7 @@ export class ActorInput {
 
 	private get press() {
 		return (
-			unsigned(Number.round(shortAngle(this.way) * (16_383 / 32_767), 0), TURN) * BYTE +
+			unsigned(Number.round((exactAtan2(exactSin(this.way), exactCos(this.way)) * 16_383) / Math.PI, 0), TURN) * BYTE +
 			clamp(Number.round(this.held / 4, 0), 0, 255)
 		)
 	}

@@ -78,12 +78,10 @@ export class TornMind extends Mind<TornWays> {
 		this.settleOver(this.me.act, 1)
 		this.me.turnThin(0)
 		this.announce()
-		const event = this.table.chronicle.say('sheet', this.me, {
+		this.table.chronicle.say('sheet', this.me, {
 			along: new Vec(exactSin(this.to), 0, exactCos(this.to)),
 			at: this.me.tear.fall
 		})
-		event.yaw = this.to
-		event.ms = this.me.act.def.touch * 1000
 	}
 
 	// Where it will come down: its hind edge just before him. That edge does not come back to him any more once he runs

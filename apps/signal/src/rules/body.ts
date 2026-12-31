@@ -203,7 +203,7 @@ export abstract class Body {
 		this.snow = country?.map.read(x, z, 'snow') ?? 0
 		this.marsh = Predicate.isUndefined(country) ? 0 : smooth(this.land.water(x, z) - y, -0.94, 0.37)
 		const sheltered = this.land.roof(x, z, y) < Infinity
-		this.wetness = sheltered ? 0 : this.land.rain(this.clock)
+		this.wetness = sheltered ? 0 : this.land.rain()
 		this.slickness = this.surface === 'stone' ? this.wetness : 0
 		this.exposure = sheltered ? 0 : this.land.exposure(x, z, y)
 		this.windGust = this.land.wind(this.clock)

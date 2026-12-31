@@ -28,8 +28,6 @@ export type Field = {
 	readonly holds: readonly IronRing[]
 	readonly i: number
 	readonly j: number
-	readonly ledge: Option.Option<IronRing>
-	readonly rings: readonly IronRing[]
 	readonly roads: readonly Leg[]
 	readonly site: Option.Option<Site>
 	// What stops a body: the courses of all of them.
@@ -171,14 +169,13 @@ export function planField(land: Watershed, i: number, j: number) {
 	]
 	const rings = ringsOf(all.features)
 	const isIron = Array.isReadonlyArrayNonEmpty(rings)
-	const ledge = isIron ? Option.none<IronRing>() : cliffRing(land, all.cliffs, walls)
 	// Natural holds are not drawn as iron: the sign sits on the crown, parapet or break of slope that is there anyway.
 	const targets = isIron
 		? rings
 		: Array.take(
 				Array.getSomes([
 					Array.findFirst(walls, wall => crown(land, walls, wall)),
-					ledge,
+					cliffRing(land, all.cliffs, walls),
 					Array.findFirst([10, 20, 30], dx => brink(land, i * FIELD + dx, j * FIELD + 20))
 				]),
 				2
@@ -188,15 +185,5 @@ export function planField(land: Watershed, i: number, j: number) {
 		Array.filter(tree => structureOf(tree).hook === 'limb' && tree.y1 - tree.y0 >= 7),
 		Array.take(isIron ? 0 : 2 - targets.length)
 	)
-	return {
-		...all,
-		holds: [...targets, ...Array.map(trees, limb)],
-		i,
-		j,
-		ledge,
-		rings,
-		roads: plot.roads,
-		site,
-		walls
-	} satisfies Field
+	return {...all, holds: [...targets, ...Array.map(trees, limb)], i, j, roads: plot.roads, site, walls} satisfies Field
 }

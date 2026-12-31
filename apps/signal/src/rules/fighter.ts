@@ -49,7 +49,6 @@ export type Struck = {
 	readonly dir: Vec
 	readonly height: number
 	readonly power: number
-	readonly share: number
 	readonly side: number
 	readonly up: number
 	readonly wear: number
@@ -305,10 +304,8 @@ export class Fighter extends Body {
 
 	private tellDash() {
 		const angle = this.yaw + this.act.dir
-		const far = this.contact.runway(angle, this.act.def.lunge.far)
-		this.spot.put(exactSin(angle), 0, exactCos(angle))
-		const to = this.chronicle.say('dash', this, {along: this.spot, at: this.rig.pelvis.at}).to
-		to.put(this.place.x + this.spot.x * far, this.rig.pelvis.at.y, this.place.z + this.spot.z * far)
+		const along = this.spot.put(exactSin(angle), 0, exactCos(angle))
+		this.chronicle.say('dash', this, {along, at: this.rig.pelvis.at})
 	}
 
 	private tellDashEnd() {
@@ -694,7 +691,7 @@ export class Fighter extends Body {
 		this.start(name, this.dead ? this.deathStart(name, blow, was) : {as: this.motionOf(name, blow)})
 		// A hit already carries the impact. Only distinct reactions need another cue.
 		if (name !== 'hurt' && name !== 'fall') {
-			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2, share: blow.share})
+			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2})
 		}
 		const thrust: Handling['hitPush'] = this.feel.hitPush
 		const damp = this.dead && was.lies ? 0.2 : 1
