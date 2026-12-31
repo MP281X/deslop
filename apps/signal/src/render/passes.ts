@@ -39,7 +39,7 @@ export class Passes {
 				this.device.queue.submit([this.encoder.finish()])
 			},
 			onSome: one => {
-				one.submit(this.device.queue, this.encoder)
+				one.submit(this.encoder)
 			}
 		})
 	}
