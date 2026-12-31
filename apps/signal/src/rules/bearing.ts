@@ -18,15 +18,6 @@ const DOWN = new Quat().put(Math.SQRT1_2, 0, 0, Math.SQRT1_2)
 
 // What is still left of where a value was and how fast it went, when something else took it over: the smoothest curve to
 // nothing.
-class Trace {
-	readonly from = new Vec()
-	readonly speed = new Vec()
-
-	keep(tape: Tape) {
-		tape.keep(this, 'from', 'speed')
-	}
-}
-
 class Fade {
 	lasts = 1
 	time = 1
@@ -36,11 +27,7 @@ class Fade {
 		this.lasts = lasts
 	}
 
-	pass(dt: number) {
-		this.time += dt
-	}
-
-	add(out: Vec, trace: Trace) {
+	add(out: Vec, from: Vec, speed: Vec) {
 		const u = this.time / this.lasts
 		if (u >= 1) return out
 		const rest = 1 - u
@@ -48,9 +35,9 @@ class Fade {
 		const place = 1 + 3 * u + 6 * u * u
 		const turn = 1 + 3 * u
 		return out.put(
-			out.x + cube * (trace.from.x * place + trace.speed.x * this.lasts * u * turn),
-			out.y + cube * (trace.from.y * place + trace.speed.y * this.lasts * u * turn),
-			out.z + cube * (trace.from.z * place + trace.speed.z * this.lasts * u * turn)
+			out.x + cube * (from.x * place + speed.x * this.lasts * u * turn),
+			out.y + cube * (from.y * place + speed.y * this.lasts * u * turn),
+			out.z + cube * (from.z * place + speed.z * this.lasts * u * turn)
 		)
 	}
 
@@ -64,7 +51,8 @@ class Channel {
 	readonly now: Vec
 	readonly speed = new Vec()
 	private readonly fade: Fade
-	readonly trace = new Trace()
+	readonly from = new Vec()
+	readonly fast = new Vec()
 	private readonly was = new Vec()
 	private readonly wish: Vec
 
@@ -75,13 +63,13 @@ class Channel {
 	}
 
 	take() {
-		this.trace.from.difference(this.now, this.wish)
-		this.trace.speed.set(this.speed)
+		this.from.difference(this.now, this.wish)
+		this.fast.set(this.speed)
 	}
 
 	move(dt: number, options: {readonly first: boolean}) {
 		this.was.set(this.now)
-		this.fade.add(this.now.set(this.wish), this.trace)
+		this.fade.add(this.now.set(this.wish), this.from, this.fast)
 		if (options.first) {
 			this.speed.put(0, 0, 0)
 		} else {
@@ -90,7 +78,7 @@ class Channel {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'now', 'speed', 'trace')
+		tape.keep(this, 'now', 'speed', 'from', 'fast')
 	}
 }
 
@@ -151,8 +139,8 @@ export class Bearing {
 	// How the trunk turns on top of where he heads.
 	readonly sway = new Quat()
 
-	readonly bladeFade = new Fade()
-	readonly bladeTrace = new Trace()
+	readonly bladeFrom = new Vec()
+	readonly bladeFast = new Vec()
 	private readonly body: Body
 	carrySpeed = 0
 	private readonly chest = new Quat()
@@ -394,9 +382,8 @@ export class Bearing {
 		this.fade.start(this.takeover)
 		this.turn.product(this.bladeTurn, this.turn.inverse(this.wishTurn))
 		if (this.turn.w < 0) this.turn.put(-this.turn.x, -this.turn.y, -this.turn.z, -this.turn.w)
-		this.bladeTrace.from.log(this.turn)
-		this.bladeTrace.speed.set(this.bladeSpeed)
-		this.bladeFade.start(this.takeover)
+		this.bladeFrom.log(this.turn)
+		this.bladeFast.set(this.bladeSpeed)
 		this.takeover = 0
 	}
 
@@ -409,11 +396,10 @@ export class Bearing {
 			this.wishTurn.product(this.wishTurn, DOWN)
 		}
 		if (this.takeover > 0) this.takeOver()
-		this.fade.pass(dt)
-		this.bladeFade.pass(dt)
+		this.fade.time += dt
 		for (const part of this.parts) part.move(dt, {first: this.body.first})
 		this.now.blade.set(this.wish.blade)
-		this.bladeFade.add(this.place.put(0, 0, 0), this.bladeTrace)
+		this.fade.add(this.place.put(0, 0, 0), this.bladeFrom, this.bladeFast)
 		this.wishTurn.product(this.turn.exp(this.place), this.wishTurn)
 		if (!this.body.first) {
 			this.bladeSpeed.log(this.turn.product(this.wishTurn, this.turn.inverse(this.bladeTurn))).scale(1 / dt)
@@ -698,7 +684,7 @@ export class Bearing {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'bladeSpeed', 'bladeTurn', 'bladeFade', 'bladeTrace', 'carry', 'carrySpeed', 'coil', 'fade')
+		tape.keep(this, 'bladeSpeed', 'bladeTurn', 'bladeFrom', 'bladeFast', 'carry', 'carrySpeed', 'coil', 'fade')
 		tape.keep(this, 'heading', 'high', 'highSpeed', 'hipsFollow')
 		for (const part of [this.jolts.place, this.jolts.hips, this.jolts.chest, this.jolts.head]) part.keep(tape)
 		tape.keep(this, 'lean', 'leanSpeed', 'lift', 'liftSpeed', 'look')

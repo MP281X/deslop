@@ -845,10 +845,7 @@ export class Rig {
 		for (const bone of [this.pelvis, this.belly, this.chest, this.neck, this.head, this.weapon]) bone.keep(tape)
 		for (const limb of [...this.arms, ...this.legs]) limb.keep(tape)
 		tape.keep(this, 'palm', 'ground', 'lies')
-		this.slope.x = tape.num(this.slope.x)
-		this.slope.z = tape.num(this.slope.z)
-		this.slope.atX = tape.num(this.slope.atX)
-		this.slope.atZ = tape.num(this.slope.atZ)
+		tape.keep(this.slope, 'x', 'z', 'atX', 'atZ')
 		if (tape.loads) this.updatePlane()
 	}
 }

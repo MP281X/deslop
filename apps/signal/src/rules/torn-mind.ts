@@ -61,7 +61,7 @@ export class TornMind extends Mind<TornWays> {
 	private line(side = this.flip()) {
 		this.me.strike(side > 0 ? 'line0' : 'line1')
 		// Seconds it waits as a line.
-		this.me.act.reaches(this.draw(this.ways.line.waits) * (this.crowd > 0 ? this.ways.line.crowd : 1))
+		this.me.act.reach = this.draw(this.ways.line.waits) * (this.crowd > 0 ? this.ways.line.crowd : 1)
 		this.me.turnThin(side)
 		this.announce()
 	}
@@ -232,7 +232,7 @@ export class TornMind extends Mind<TornWays> {
 	private unfold(act: Act) {
 		const till = act.def.stretch[1]
 		if (act.t < act.def.track) this.me.faceTo(this.to - (this.me.thin === 0 ? 1 : this.me.thin) * QUARTER)
-		act.goesAt(this.pace(act))
+		this.me.act.rate = this.pace(act)
 		if (act.t > act.def.spin.from + 0.05) this.me.turnThin(0)
 		const off = this.range - this.ways.line.opens
 		if (act.t < till) this.heads(clamp((off - 0.5) * 5, -1.5, this.ways.drifts))

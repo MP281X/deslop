@@ -51,7 +51,7 @@ export class HalfMind extends Mind<HalfWays> {
 	private claw(at = 0) {
 		this.me.strike('claw')
 		this.me.act.t = at
-		this.me.act.goesAt(0.95 + this.dice.roll() * 0.1)
+		this.me.act.rate = 0.95 + this.dice.roll() * 0.1
 		this.heat = 0
 		this.commit('claw', this.table.chronicle.tick, this.me.act.rate)
 	}
@@ -115,12 +115,12 @@ export class HalfMind extends Mind<HalfWays> {
 		if (act.t < act.def.track) this.me.faceTo(this.to)
 		const off = wrap(this.to - this.me.yaw)
 		if (act.t < act.def.lunge.from) {
-			act.reaches(clamp(this.range - this.ways.stamp, 0.2, 2.1))
-			act.heads(0)
+			this.me.act.reach = clamp(this.range - this.ways.stamp, 0.2, 2.1)
+			this.me.act.dir = 0
 		} else if (act.t < act.def.lunge.to - 0.06 && off < 0.1) {
 			const left = larger(0.05, leftOf(act.def, act.reach, act.t))
-			act.reaches(larger(act.reach, smaller(2.6, (act.reach * (this.range - this.ways.stamp)) / left)))
-			act.heads(clamp(off, -1.1, 0.1))
+			this.me.act.reach = larger(act.reach, smaller(2.6, (act.reach * (this.range - this.ways.stamp)) / left))
+			this.me.act.dir = clamp(off, -1.1, 0.1)
 		}
 		if (act.t > 1.2 && act.t <= 1.2 + DT) this.again = this.dice.roll() < this.ways.again.chance
 	}

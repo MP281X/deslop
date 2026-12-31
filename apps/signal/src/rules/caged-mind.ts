@@ -109,7 +109,7 @@ export class CagedMind extends Mind<CagedWays> {
 		const [from] = act.def.roams
 		const time = act.t < from + 0.1 ? act.def.touch - from - 0.08 : left
 		const goes = him.velocity.x * exactSin(this.me.course) + him.velocity.z * exactCos(this.me.course)
-		act.reaches(clamp(along / time + goes, 4.5, this.ways.run.fastest))
+		this.me.act.reach = clamp(along / time + goes, 4.5, this.ways.run.fastest)
 		this.me.faceTo(this.me.course)
 	}
 
@@ -188,7 +188,7 @@ export class CagedMind extends Mind<CagedWays> {
 	}
 
 	private runPast(act: Act) {
-		if (act.t >= act.def.roams[0]) act.goesAt(1)
+		if (act.t >= act.def.roams[0]) this.me.act.rate = 1
 		if (act.t < this.ways.run.chosen) this.lead(act)
 		else if (!act.struck && act.t < this.ways.run.trails && act.waited < 0.5) this.runAfter(act)
 		if (act.t > 2 && act.t <= 2 + DT) this.again = this.dice.roll() < this.ways.again
@@ -207,8 +207,8 @@ export class CagedMind extends Mind<CagedWays> {
 		const flees = off > larger(2, Math.abs(aside))
 		if (on <= act.reach * (act.def.touch - act.t) || (!flees && act.waited === 0)) return
 		act.lingers(DT)
-		act.goesAt(0.02)
-		act.reaches(smaller(this.ways.run.fastest, act.reach + DT * 12))
+		this.me.act.rate = 0.02
+		this.me.act.reach = smaller(this.ways.run.fastest, act.reach + DT * 12)
 		if (this.range <= 1.7 || !flees) return
 		const by = wrap(this.to + exactAsin(this.ways.run.beside / this.range) - this.me.course)
 		this.me.course += clamp(by, -DT * 5, DT * 5)

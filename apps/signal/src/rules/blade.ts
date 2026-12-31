@@ -46,7 +46,7 @@ export class Blade {
 	dropped = false
 	// Where the hands have it, and where they had it before the step.
 	readonly held = new Vec()
-	protected readonly heldBefore = new Vec()
+	readonly heldBefore = new Vec()
 	// Seen from between the shoulders.
 	readonly grip = new Vec()
 	readonly gripSpeed = new Vec()
@@ -67,11 +67,11 @@ export class Blade {
 	private readonly cut = new Cut()
 	private deep = 0
 	private readonly elbow = new Vec()
-	private readonly fallA = new Vec()
-	private readonly fallB = new Vec()
+	readonly fallA = new Vec()
+	readonly fallB = new Vec()
 	// The hand that holds nothing, from between the shoulders, and how fast it goes.
-	private readonly freeAt = new Vec()
-	private readonly freeSpeed = new Vec()
+	readonly freeAt = new Vec()
+	readonly freeSpeed = new Vec()
 	private readonly front = new Vec()
 	private left = 0
 	private readonly line = new Vec()
@@ -85,19 +85,19 @@ export class Blade {
 	private readonly sunk = new Sunk()
 	private readonly turnedBack = new Quat()
 	private readonly wish = new Vec()
-	private readonly wishBefore = new Vec()
-	private readonly wishSpeed = new Vec()
-	private readonly wishSpin = new Vec()
+	readonly wishBefore = new Vec()
+	readonly wishSpeed = new Vec()
+	readonly wishSpin = new Vec()
 	private readonly wishTurn = new Quat()
 	readonly wishTurnBefore = new Quat()
 	private readonly wasA = new Vec()
 	private readonly wasB = new Vec()
 	private readonly wrist = new Vec()
 	private readonly yoke = new Vec()
-	private readonly yokeBefore = new Vec()
+	readonly yokeBefore = new Vec()
 	private readonly yokeGain = new Vec()
 	private readonly yokeSpeed = new Vec()
-	private readonly yokeSpeedBefore = new Vec()
+	readonly yokeSpeedBefore = new Vec()
 
 	constructor(body: Body) {
 		this.body = body
@@ -848,29 +848,9 @@ export class Blade {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'dropped', 'led')
-		for (const place of [
-			this.held,
-			this.heldBefore,
-			this.freeAt,
-			this.freeSpeed,
-			this.grip,
-			this.gripSpeed,
-			this.root,
-			this.spin,
-			this.tip,
-			this.tipSpeed,
-			this.fallA,
-			this.fallB,
-			this.wishBefore,
-			this.wishSpeed,
-			this.wishSpin,
-			this.yokeBefore,
-			this.yokeSpeedBefore,
-			...this.palms
-		]) {
-			place.keep(tape)
-		}
-		tape.keep(this, 'turn', 'turnBefore', 'wishTurnBefore')
+		tape.keep(this, 'dropped', 'led', 'held', 'heldBefore', 'freeAt', 'freeSpeed', 'grip', 'gripSpeed', 'root', 'spin')
+		tape.keep(this, 'tip', 'tipSpeed', 'fallA', 'fallB', 'wishBefore', 'wishSpeed', 'wishSpin', 'yokeBefore')
+		tape.keep(this, 'yokeSpeedBefore', 'turn', 'turnBefore', 'wishTurnBefore')
+		for (const palm of this.palms) palm.keep(tape)
 	}
 }

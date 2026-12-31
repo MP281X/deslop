@@ -49,7 +49,7 @@ export class GateMind extends Mind<GateWays> {
 		this.me.strike(move)
 		if (move === this.ways.across.blow) {
 			const how: GateWays['across']['arrives'] = this.ways.across.arrives
-			this.me.act.arrivesAt(clamp(how.from + how.metre * this.range, how.least, how.most))
+			this.me.act.contact = clamp(how.from + how.metre * this.range, how.least, how.most)
 		}
 		this.me.faceTo(this.to)
 		this.t = 0

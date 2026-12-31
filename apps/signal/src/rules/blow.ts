@@ -65,7 +65,7 @@ export class Blow {
 		this.chronicle.between(by.slot, on.slot)
 		this.dir.put(on.place.x - by.place.x, 0, on.place.z - by.place.z).unit()
 		act.meets(on.slot)
-		by.meant(on)
+		by.evaded.drop(on.slot)
 		this.answer(act, met).harm = hp - on.hp
 		this.chronicle.between(-1, -1)
 	}

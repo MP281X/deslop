@@ -91,7 +91,7 @@ export class Gate {
 		const parts = clamp(Math.ceil(this.door.gone / 0.06), 1, 24)
 		for (const other of others) {
 			if (this.me.act !== act) return
-			if (!other.dead && other.firm && !act.hasMet(other.slot) && this.door.held.distance(other.place) <= 5) {
+			if (!other.dead && other.firm && !act.met.has(other.slot) && this.door.held.distance(other.place) <= 5) {
 				this.meet(act, other, parts)
 			}
 		}
@@ -99,7 +99,7 @@ export class Gate {
 
 	private meet(act: Act, other: Fighter, parts: number) {
 		const away = other.awayFrom(act.def)
-		if (this.isAnswered(act, other)) act.misses(other.slot)
+		if (this.isAnswered(act, other)) act.answered.add(other.slot)
 		other.rig.hurt()
 		if (other.slipped) this.dodges(other, parts)
 		if (away && !other.act.def.dash) return
@@ -107,7 +107,7 @@ export class Gate {
 			Array.range(1, parts),
 			Array.findFirst(nth => this.finds(other, nth / parts)),
 			Option.map(nth => {
-				act.passes(other.slot)
+				act.met.add(other.slot)
 				if (away) this.pass(act, other)
 				else this.hit(act, other, nth / parts)
 			})
@@ -127,12 +127,12 @@ export class Gate {
 
 	private pass(act: Act, other: Fighter) {
 		if (other.act.t >= 0.2) return
-		act.misses(other.slot)
+		act.answered.add(other.slot)
 		this.me.missed(other)
 	}
 
 	private hit(act: Act, other: Fighter, share: number) {
-		act.catches(other.slot)
+		act.answered.drop(other.slot)
 		this.spot.z += FORE
 		this.blow.land(this.me, other, {...this.door.met(this.spot, share), part: this.part, share})
 		if (act.def.gate === 'down' && other.act.def.lying) this.hurl(other)

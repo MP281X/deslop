@@ -171,14 +171,15 @@ export class Swing {
 
 	private dodge(act: Act, others: readonly Fighter[], foe: Fighter) {
 		this.probe = foe.slot
-		if (!this.me.evadedBy(foe) && !act.hasMet(foe.slot) && this.reaches(foe)) this.through(act, others)
+		if (!this.me.evaded.has(foe.slot) && !act.met.has(foe.slot) && this.reaches(foe)) this.through(act, others)
 		this.probe = -1
 	}
 
 	private through(act: Act, others: readonly Fighter[]) {
 		const foes = Array.filter(
 			others,
-			other => (this.probe === other.slot || !other.awayFrom(act.def)) && !act.hasMet(other.slot) && this.reaches(other)
+			other =>
+				(this.probe === other.slot || !other.awayFrom(act.def)) && !act.met.has(other.slot) && this.reaches(other)
 		)
 		for (const foe of foes) foe.rig.hurt()
 		const root = this.me.blade.root.distance(this.me.rootBefore)
@@ -300,7 +301,7 @@ export class Swing {
 	// Turned to a line a cut meets nothing of it. That is told once.
 	private slip(foe: Fighter, share: number) {
 		if (this.me.act.slipped || this.probe >= 0) return
-		this.me.act.slips()
+		this.me.act.slipped = true
 		foe.pierce()
 		this.a.between(this.root, this.tip, this.near.along)
 		const event = this.chronicle.say('through', this.me, {at: this.a, share})

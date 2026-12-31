@@ -37,9 +37,9 @@ const DRAWN = 12
 export class Foot {
 	readonly ankle = new Vec()
 	// How far it is held back in the air.
-	private readonly back = new Vec()
+	readonly back = new Vec()
 	readonly ball = new Vec()
-	private readonly planted = new Vec(1e9)
+	readonly planted = new Vec(1e9)
 	down = true
 	due = false
 	fresh = false
@@ -148,19 +148,7 @@ export class Foot {
 	}
 
 	keep(tape: Tape) {
-		for (const place of [
-			this.ankle,
-			this.back,
-			this.ball,
-			this.from,
-			this.hanging,
-			this.hangingSpeed,
-			this.planted,
-			this.to,
-			this.toSpeed
-		]) {
-			place.keep(tape)
-		}
+		tape.keep(this, 'ankle', 'back', 'ball', 'from', 'hanging', 'hangingSpeed', 'planted', 'to', 'toSpeed')
 		tape.keep(this, 'down', 'due', 'fresh', 'fromTilt', 'fromYaw', 'give', 'goal', 'height', 'hung', 'hurry')
 		tape.keep(this, 'knee', 'landed', 'quick', 'rem', 'share', 'since', 'slope', 'bank', 'soon', 'strike', 'stride')
 		tape.keep(this, 'swung', 'swings', 'tilt', 'toe', 'toYaw', 'trail', 'turn', 'wide', 'yaw', 'plan')

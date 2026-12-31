@@ -114,7 +114,7 @@ export class Ground {
 	readonly caution = new Vec()
 	private readonly gap = new Way()
 	readonly spot = new Vec(1e9, 0, 0)
-	private readonly tilt = new Quat()
+	readonly tilt = new Quat()
 	private readonly was = new Vec()
 	whole = 0
 
@@ -356,10 +356,6 @@ export class Ground {
 		const follow = y + this.rise * dt
 		const lag = larger(0, mean - follow - 0.04)
 		this.ride = clamp(follow + lag * (1 - exactExp(-dt * this.feel.catches)) - this.body.place.y, -0.45, 0.45)
-	}
-
-	get slopeTilt() {
-		return this.tilt
 	}
 
 	// Lying, he lies along the slope and on the edges of the steps.

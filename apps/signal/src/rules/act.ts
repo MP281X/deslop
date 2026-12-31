@@ -189,26 +189,9 @@ export class Act {
 		return this.def.kneel >= 0
 	}
 
-	hasMet(slot: number) {
-		return this.met.has(slot)
-	}
-
 	meets(slot: number) {
 		this.met.add(slot)
 		this.struck = true
-	}
-
-	// Nobody it has gone past is caught by its trailing edge.
-	passes(slot: number) {
-		this.met.add(slot)
-	}
-
-	misses(slot: number) {
-		this.answered.add(slot)
-	}
-
-	catches(slot: number) {
-		this.answered.drop(slot)
 	}
 
 	missed(slot: number) {
@@ -220,30 +203,10 @@ export class Act {
 		return this.answered.any && this.t > this.def.bite[1]
 	}
 
-	hurl() {
-		this.hurled = true
-	}
-
-	arrivesAt(time: number) {
-		this.contact = time
-	}
-
 	// It waits for the other, going no further than a moment.
 	lingers(dt: number, till = Infinity) {
 		this.waited += dt
 		this.t = smaller(this.t, till)
-	}
-
-	goesAt(rate: number) {
-		this.rate = rate
-	}
-
-	reaches(far: number) {
-		this.reach = far
-	}
-
-	heads(dir: number) {
-		this.dir = dir
 	}
 
 	quakes() {
@@ -278,10 +241,6 @@ export class Act {
 
 	get liesFlat() {
 		return this.t > this.def.soars.lands && this.t < this.def.soars.up
-	}
-
-	slips() {
-		this.slipped = true
 	}
 
 	get leaves() {

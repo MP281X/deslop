@@ -35,7 +35,7 @@ export class Hook {
 	by = -1
 	private readonly fighter: Fighter
 	private readonly land: Land
-	// He lies there and is drawn as he lies.
+	// He lies there and is drawn as he lies, without a step or a pose of his own.
 	limp = false
 	// Arm on jump. The clock starts on release, never while braking into the lip.
 	coastTime = 0
@@ -82,11 +82,6 @@ export class Hook {
 	// On somebody's rope: nothing strikes him there.
 	get towed() {
 		return this.by >= 0 && (this.limp || this.fighter.act.flies)
-	}
-
-	// Drawn as he lies, without a step or a pose of his own.
-	get dragged() {
-		return this.limp
 	}
 
 	// His rope is out.

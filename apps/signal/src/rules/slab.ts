@@ -100,7 +100,7 @@ export class Slab extends Blade {
 		this.held.y += this.body.alt + this.body.ground.ride
 		this.loose = this.body.dead ? smooth(this.body.act.t, 0.1, 0.39) : 0
 		if (this.body.act.def.lying && this.body.ground.along > 0.002) {
-			const tilt = this.body.ground.slopeTilt
+			const tilt = this.body.ground.tilt
 			const y = this.body.place.y + this.body.ground.ride
 			this.held
 				.put(this.held.x - this.body.place.x, this.held.y - y, this.held.z - this.body.place.z)

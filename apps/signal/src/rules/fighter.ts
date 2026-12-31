@@ -278,7 +278,7 @@ export class Fighter extends Body {
 	// Thrown off its feet along the ground. The door hangs for the hit; the struck body leaves it first.
 	flies(x: number, z: number) {
 		this.slow = this.feel.hitPause.hurled
-		this.act.hurl()
+		this.act.hurled = true
 		this.velocity.x = x
 		this.velocity.z = z
 		this.gain.x = 0
@@ -484,28 +484,19 @@ export class Fighter extends Body {
 		this.evaded.clear()
 	}
 
-	evadedBy(other: Fighter) {
-		return this.evaded.has(other.slot)
-	}
-
 	// Told once in a blow.
 	missed(other: Fighter) {
-		if (this.evadedBy(other)) return
+		if (this.evaded.has(other.slot)) return
 		this.evaded.add(other.slot)
 		const event = this.chronicle.say('dodge', this, {at: other.rig.chest.at})
 		event.target = other.slot
 	}
 
-	// Its blow met him after all, or is over.
-	meant(other: Fighter) {
-		this.evaded.drop(other.slot)
-	}
-
 	// Its blow is over. Whom a dash saved from all of it can dash again at once.
 	spares(others: readonly Fighter[]) {
-		for (const other of Array.filter(others, one => this.evadedBy(one))) {
+		for (const other of Array.filter(others, one => this.evaded.has(one.slot))) {
 			other.pause = 0
-			this.meant(other)
+			this.evaded.drop(other.slot)
 		}
 	}
 

@@ -161,7 +161,7 @@ export abstract class Body {
 
 	backs = false
 	private readonly from = new Vec()
-	private readonly goal = new Vec()
+	readonly goal = new Vec()
 	heed = 0
 	leadSpeed = 0
 	pull = 0
@@ -376,7 +376,7 @@ export abstract class Body {
 		this.blade.remember()
 		this.time += dt
 		this.sense(dt)
-		if (this.hook.dragged) {
+		if (this.hook.limp) {
 			this.hook.drag(dt)
 			return
 		}
@@ -939,9 +939,7 @@ export abstract class Body {
 		tape.keep(this, 'rooted', 'same', 'slack', 'slowness', 'spin', 'swayX', 'swayZ', 'time', 'leaps', 'ledge')
 		tape.keep(this, 'lost', 'low', 'turned', 'twist', 'twistSpeed', 'vy', 'whirl', 'yaw', 'yawSpeed', 'backs')
 		tape.keep(this, 'guarding', 'dead', 'faces', 'first', 'ready', 'rollBuffered', 'sees', 'toeCaught')
-		for (const vec of [this.apart, this.felt, this.gain, this.goal, this.place, this.velocity, this.want]) {
-			vec.keep(tape)
-		}
+		tape.keep(this, 'apart', 'felt', 'gain', 'goal', 'place', 'velocity', 'want')
 		tape.keep(this, 'rig', 'ground', 'contact', 'feet', 'bearing', 'blade')
 		if (tape.loads) this.sampleEnv()
 	}
