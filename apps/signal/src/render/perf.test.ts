@@ -11,7 +11,7 @@ import type {Result} from '#dev/bench.ts'
 import {forRange} from '#rules/math.ts'
 import {Word} from '#rules/wire.ts'
 import {cadence} from '#stage/cadence.ts'
-import {computeCanvasSize, stepAdaptiveScale} from '#stage/play.ts'
+import {Sharpness, pixelsOf} from '#stage/canvas.ts'
 import {deedsOf} from '#stage/player.ts'
 import {passStats} from '#stage/watch.ts'
 
@@ -104,103 +104,41 @@ describe('canvas sizing, adaptive resolution scale and benchmark GPU sourcing', 
 		assert.deepStrictEqual(cadence([]), {missed120: 0, overBudget120: 0, rate: 0, slowest: 0})
 	})
 
-	it('preserves full native resolution on desktop while capping mobile pixel budget', () => {
-		const desktop = computeCanvasSize({clientHeight: 1440, clientWidth: 2560, dpr: 2, mobile: false, scale: 0.75})
-		assert.strictEqual(desktop.width, 5120)
-		assert.strictEqual(desktop.height, 2880)
-
-		// Unfolded Duo portrait at 3x DPR would be 1755x2601 (4.56M px); mobile cap keeps it <= 1.65M px.
-		const unfolded = computeCanvasSize({clientHeight: 867, clientWidth: 585, dpr: 3, mobile: true, scale: 1})
-		assert.isAtMost(unfolded.width * unfolded.height, 1_650_000)
-		assert.isAtLeast(unfolded.width, 900)
-
-		const scaled = computeCanvasSize({clientHeight: 867, clientWidth: 585, dpr: 3, mobile: true, scale: 0.8})
-		assert.isBelow(scaled.width, unfolded.width)
-		assert.isBelow(scaled.height, unfolded.height)
+	it('draws every pixel of a desktop, and no more on a phone than it can keep up with', () => {
+		assert.deepStrictEqual(pixelsOf({height: 1440, width: 2560}, {density: 2, device: 'desktop', scale: 1}), {
+			height: 2880,
+			width: 5120
+		})
+		// Unfolded it would be 1755 by 2601.
+		const unfolded = {height: 867, width: 585}
+		const whole = pixelsOf(unfolded, {density: 3, device: 'phone', scale: 1})
+		assert.isAtMost(whole.width * whole.height, 1_650_000)
+		assert.isAtLeast(whole.width, 900)
+		const scaled = pixelsOf(unfolded, {density: 3, device: 'phone', scale: 0.8})
+		assert.isBelow(scaled.width, whole.width)
+		assert.isBelow(scaled.height, whole.height)
 	})
 
-	it('scales down under GPU or thermal pressure and requires cooldown + cool streak to recover', () => {
-		const hot = stepAdaptiveScale({
-			coolStreak: 0,
-			drift: 1.05,
-			enabled: true,
-			gpuMs: 9.2,
-			lastChangedAt: 0,
-			lastCheckedAt: 0,
-			now: 4000,
-			scale: 1
-		})
-		assert.isTrue(hot.changed)
-		assert.strictEqual(hot.scale, 0.95)
+	it('takes pixels from a graphics chip or a processor that is too slow, and gives them back once it stays cool', () => {
+		const phone = new Sharpness('phone')
+		phone.look(4000, {drift: 1.05, gpuMs: 9.2})
+		assert.strictEqual(phone.scale, 0.95)
+		phone.look(6000, {drift: 1.4, gpuMs: 11})
+		assert.strictEqual(phone.scale, 0.95, 'the last change has to settle first')
+		phone.look(8000, {drift: 1.5, gpuMs: 2.8})
+		assert.strictEqual(phone.scale, 0.95, 'a noisy processor takes nothing from a cool chip')
+		phone.look(9500, {drift: 1.3, gpuMs: 5.5})
+		assert.strictEqual(phone.scale, 0.9)
+		for (const now of [13_000, 14_500, 16_000]) phone.look(now, {drift: 1.02, gpuMs: 3.8})
+		assert.strictEqual(phone.scale, 0.9)
+		phone.look(17_500, {drift: 1.02, gpuMs: 3.8})
+		assert.strictEqual(phone.scale, 0.95)
 
-		// Inside 3.5s cooldown: never oscillates.
-		const cooldown = stepAdaptiveScale({
-			coolStreak: 0,
-			drift: 1.4,
-			enabled: true,
-			gpuMs: 11,
-			lastChangedAt: 4000,
-			lastCheckedAt: 4000,
-			now: 6000,
-			scale: 0.95
-		})
-		assert.isFalse(cooldown.changed)
-		assert.strictEqual(cooldown.scale, 0.95)
-
-		// A noisy CPU sample cannot force a resize in the GPU recovery range.
-		const light = stepAdaptiveScale({
-			coolStreak: 0,
-			drift: 1.5,
-			enabled: true,
-			gpuMs: 2.8,
-			lastChangedAt: 4000,
-			lastCheckedAt: 6000,
-			now: 8000,
-			scale: 1
-		})
-		assert.isFalse(light.changed)
-
-		// Thermal drift still triggers step-down before the GPU exhausts its budget.
-		const thermal = stepAdaptiveScale({
-			coolStreak: 0,
-			drift: 1.3,
-			enabled: true,
-			gpuMs: 5.5,
-			lastChangedAt: 4000,
-			lastCheckedAt: 6000,
-			now: 8000,
-			scale: 0.95
-		})
-		assert.isTrue(thermal.changed)
-		assert.strictEqual(thermal.scale, 0.9)
-
-		// Recovery requires 4 consecutive cool checks.
-		const cool1 = stepAdaptiveScale({
-			coolStreak: 2,
-			drift: 1.02,
-			enabled: true,
-			gpuMs: 3.8,
-			lastChangedAt: 8000,
-			lastCheckedAt: 10_000,
-			now: 12_000,
-			scale: 0.9
-		})
-		assert.isFalse(cool1.changed)
-		assert.strictEqual(cool1.coolStreak, 3)
-
-		const cool4 = stepAdaptiveScale({
-			coolStreak: 3,
-			drift: 1.02,
-			enabled: true,
-			gpuMs: 3.8,
-			lastChangedAt: 8000,
-			lastCheckedAt: 12_000,
-			now: 13_500,
-			scale: 0.9
-		})
-		assert.isTrue(cool4.changed)
-		assert.strictEqual(cool4.scale, 0.95)
-		assert.strictEqual(cool4.coolStreak, 0)
+		const desktop = new Sharpness('desktop')
+		desktop.look(4000, {drift: 1, gpuMs: 25})
+		assert.strictEqual(desktop.scale, 1)
+		desktop.look(6000, {drift: 1, gpuMs: 40})
+		assert.strictEqual(desktop.scale, 0.95)
 	})
 
 	it('measures completed pictures, fences late samples and releases combat input', () => {
