@@ -1,6 +1,7 @@
 // What the country grows and who watches it, away from any settlement.
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
+import {beatAlong} from './beat.ts'
 import type {Biome, Stone} from './biome.ts'
 import type {Encounter} from './encounter.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
@@ -171,11 +172,12 @@ function marker(land: Watershed, plot: Plot, post: Post, k: number) {
 }
 
 // One of those who live there, alone on watch.
-export function sentry(land: Watershed, plot: {readonly i: number; readonly j: number}, at: SpawnPoint) {
+export function sentry(land: Watershed, plot: {readonly i: number; readonly j: number}, at: SpawnPoint): Encounter {
 	const folk = land.biomeAt(at.x, at.z).folk
 	return {
 		arena: Option.none(),
 		at,
+		beat: [],
 		clear: 8,
 		height: Infinity,
 		key: fieldKey(plot.i, plot.j),
@@ -183,7 +185,23 @@ export function sentry(land: Watershed, plot: {readonly i: number; readonly j: n
 		radius: 14,
 		site: Option.none(),
 		wakes: 16
-	} satisfies Encounter
+	}
+}
+
+// Two or three of them, walking the road that runs past a sentry's post. None where it lies too far off.
+export function patrol(plot: Plot, post: Encounter, off: number) {
+	return Option.map(
+		beatAlong(plot.roads, post.at, {off, side: 18}),
+		beat =>
+			({
+				...post,
+				at: {...beat.at, yaw: post.at.yaw},
+				beat: beat.path,
+				population: [post.population[0], ...Array.makeBy(plot.seed < 0.3 ? 2 : 1, () => post.population[0])],
+				radius: 22,
+				wakes: 34
+			}) satisfies Encounter
+	)
 }
 
 // A sentry and its marker are one encounter.

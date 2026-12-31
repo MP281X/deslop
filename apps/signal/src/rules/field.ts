@@ -23,8 +23,11 @@ import {holding} from './town.ts'
 import {Vec} from './vector.ts'
 import {viaducts} from './viaducts.ts'
 import type {Leg, Site, Watershed} from './watershed.ts'
-import {growth, isClearOf, sentry, watchpost} from './wilds.ts'
+import {growth, isClearOf, patrol, sentry, watchpost} from './wilds.ts'
 import type {Plot} from './wilds.ts'
+
+// Metres between those who walk a road and those who keep a court.
+const APART = 64
 
 export type Field = {
 	// Drawn by this field alone, however far they reach: the bare rock, then all else.
@@ -92,6 +95,28 @@ function ringsOf(features: readonly Feature[]) {
 	return Array.getSomes(Array.map(features, Struct.get('ring')))
 }
 
+// Whether a company that walks a road there would come to the aid of one that keeps a court.
+function isCrowded(land: Watershed, x: number, z: number) {
+	return Array.some([-APART, APART], dx =>
+		Array.some([-APART, APART], dz => {
+			const site = land.district(Math.floor((x + dx) / DISTRICT), Math.floor((z + dz) / DISTRICT))
+			return Predicate.isNotUndefined(site) && exactHypot(site.x - x, site.z - z) < APART
+		})
+	)
+}
+
+// Where a road runs far from any post, some of them walk it.
+function roadside(land: Watershed, plot: Plot) {
+	const at = {x: plot.i * FIELD + 20, z: plot.j * FIELD + 20}
+	if (plot.seed > 0.4 || land.reserved(at.x, at.z, 40) || larger(Math.abs(at.x), Math.abs(at.z)) < 60) {
+		return Option.none()
+	}
+	return Option.filter(
+		patrol(plot, sentry(land, plot, {...at, y: land.read(at.x, at.z, 'bed'), yaw: 0}), 12),
+		beat => !isCrowded(land, beat.at.x, beat.at.z)
+	)
+}
+
 function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	const site = Option.getOrUndefined(court)
 	if (Predicate.isNotUndefined(site)) {
@@ -124,7 +149,16 @@ function scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	const fight = pipe(
 		place,
 		Option.map(one => sentry(land, plot, one.guard)),
-		Option.orElse(() => Option.map(post, Struct.get('fight')))
+		Option.orElse(() =>
+			Option.map(post, one =>
+				pipe(
+					patrol(plot, one.fight, 14),
+					Option.filter(beat => plot.seed < 0.6 && !isCrowded(land, beat.at.x, beat.at.z)),
+					Option.getOrElse(() => one.fight)
+				)
+			)
+		),
+		Option.orElse(() => roadside(land, plot))
 	)
 	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
 	const elder = elderOf(land, plot, place)

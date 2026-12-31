@@ -2,10 +2,11 @@
 import {Array, Filter, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {ActorView} from './actor.ts'
+import {walkerAt} from './beat.ts'
 import type {Blade} from './blade.ts'
 import {Blow} from './blow.ts'
 import {Chronicle} from './events.ts'
-import {exactHypot} from './exact.ts'
+import {exactHypot, exactSin} from './exact.ts'
 import {Fighter} from './fighter.ts'
 import {Gate} from './gate.ts'
 import {ENEMY_KINDS, HERO_KIND, enemyAt, moveOf} from './kinds.ts'
@@ -29,13 +30,13 @@ const COUNTS = 20
 // Metres within which somebody is worth a look, and how much nearer another has to be to be looked at instead.
 const SIGHT = 32
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
-export const FIRST_POST: Post = {ground: 0, kind: 0}
-const TARGETS = 1 + ACTORS * 3 + ENEMIES
+export const FIRST_POST: Post = {ground: 0, kind: 0, nth: 0}
+const TARGETS = 1 + ACTORS * 4 + ENEMIES
 const SEATS = TARGETS + ACTORS
 const MS = 1000 / HZ
 const ROUNDS = Array.range(0, 15)
-// What an enemy is, by its place among the kinds, and which of the land's grounds it keeps.
-export type Post = {readonly ground: number; readonly kind: number}
+// What an enemy is, by its place among the kinds, which of the land's grounds it keeps, and its place in that company.
+export type Post = {readonly ground: number; readonly kind: number; readonly nth: number}
 
 function kindOf(slot: number, kind: number) {
 	return slot < FRIENDS ? HERO_KIND : enemyAt(kind)
@@ -91,6 +92,8 @@ export class Many {
 	readonly kinds = new Uint32Array(ACTORS)
 	// Which of the land's grounds it keeps.
 	readonly grounds = new Float64Array(ACTORS)
+	// The how manieth of those who keep it.
+	readonly ranks = new Uint32Array(ACTORS)
 	readonly size: number
 
 	readonly chronicle = new Chronicle()
@@ -168,18 +171,30 @@ export class Many {
 	ground(slot: number) {
 		return encounterAt(this.land, this.grounds[slot] ?? -1)
 	}
-	// Where on its beat the guard of a settlement begins, below 0 for whoever has none.
-	private patrol(slot: number) {
-		return Option.match(this.ground(slot)?.site ?? Option.none(), {
-			onNone: Function.constant(-1),
-			onSome: site => (site.seed + (slot - FRIENDS) * 0.17) % 1
-		})
+	// Where somebody is to be at this moment while nobody disturbs him, from where he was put. None if he stands still.
+	private errand(slot: number, home: Vec) {
+		const ground = this.ground(slot)
+		if (Predicate.isUndefined(ground)) return Option.none<{readonly x: number; readonly z: number}>()
+		const nth = u32(this.ranks, slot)
+		const seconds = this.tick / HZ
+		if (Array.isReadonlyArrayNonEmpty(ground.beat)) return walkerAt(ground.beat, nth, seconds)
+		return Option.map(ground.site, site => ({
+			x: home.x,
+			z: home.z + 3.2 * exactSin(seconds * 0.52 + ((site.seed + nth * 0.17) % 1) * 6.28)
+		}))
+	}
+	// Whoever walks a beat, and has seen nobody yet.
+	private strolls(slot: number) {
+		const ground = this.ground(slot)
+		return (
+			Predicate.isNotUndefined(ground) && (Option.isSome(ground.site) || Array.isReadonlyArrayNonEmpty(ground.beat))
+		)
 	}
 	private isWithin(foe: number, friend: Fighter) {
 		const ground = this.ground(foe)
 		// Sentries walk their beat before noticing somebody. Once engaged
 		// they keep the same leash and fighting rules as the other enemies.
-		if (this.patrol(foe) >= 0) {
+		if (this.strolls(foe)) {
 			const guard = Option.getOrUndefined(this.fighter(foe))
 			if (
 				Predicate.isNotUndefined(guard) &&
@@ -281,6 +296,7 @@ export class Many {
 		if (this.on[slot] === 1) return
 		this.kinds[slot] = post.kind
 		this.grounds[slot] = post.ground
+		this.ranks[slot] = post.nth
 		this.spawn(slot, at)
 	}
 
@@ -392,7 +408,7 @@ export class Many {
 			const near = Array.countBy(this.friends, friend => !friend.dead && floorDistance(me, friend) <= COUNTS * COUNTS)
 			me.share(Number.max(1, near))
 		}
-		mind.decide(this.patrol(me.slot))
+		mind.decide(this.errand(me.slot, mind.post))
 	}
 
 	// Reset the whole seat, including its joints and pilot. Never solve a pair
@@ -531,6 +547,9 @@ export class Many {
 		})
 		forRange(0, ACTORS, slot => {
 			this.grounds[slot] = tape.num(this.grounds[slot] ?? 0)
+		})
+		forRange(0, ACTORS, slot => {
+			this.ranks[slot] = tape.num(this.ranks[slot] ?? 0)
 		})
 		// Keep each enemy's stream, even between a departure and the next arrival.
 		for (const dice of this.dice) dice.keep(tape)

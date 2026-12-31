@@ -185,6 +185,7 @@ export function garrison(site: Site, folk: Biome['folk']) {
 	return {
 		arena: Option.none(),
 		at: site.at,
+		beat: [],
 		clear: trial ? 8 : 0,
 		height: Infinity,
 		key: site.key,

@@ -140,6 +140,7 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 			{
 				arena: Option.none(),
 				at: boss,
+				beat: [],
 				clear: 0,
 				height: 1.4,
 				key: 0,

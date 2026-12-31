@@ -6,6 +6,7 @@ import {Absences, isBoss, leaderOf} from './encounter.ts'
 import type {Encounter} from './encounter.ts'
 import {SimEvent} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+import {homesOf, steep, STEEP} from './homes.ts'
 import {NAMES, enemyAt, moveOf, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
@@ -18,17 +19,13 @@ import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {visible} from './terrain.ts'
 import {Vec} from './vector.ts'
-import type {Site} from './watershed.ts'
 import {CLEAR} from './weather.ts'
 import {ACTORS, COLOURS, ENEMIES, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x3b_91_c4_29, 0x58_0e_d2_6d] as const
-
-// Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace).
-const COURT = 12.6
+const RULES = [0x71_4d_0a_c3, 0x58_0e_d2_6d] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -37,8 +34,6 @@ const ALTAR_HEIGHT = 1.8
 
 // Metres nobody comes back within of an enemy.
 const APART = 15
-// How steep a place may be to be put there, on a slippery roof less.
-const STEEP = 0.84
 // Metres beyond which nobody is drawn.
 const UNSEEN = 130
 // Outside both the landmark array and the packed country keys.
@@ -249,7 +244,7 @@ export class Game {
 		const spot = this.placeAhead(slot, sourceSlot, size)
 		if (Option.isNone(spot)) return
 		if (this.m.on[slot] === 1) this.leave(slot)
-		this.join(slot, spot, {ground: DEV, kind})
+		this.join(slot, spot, {ground: DEV, kind, nth: 0})
 	}
 
 	read() {
@@ -260,7 +255,7 @@ export class Game {
 
 	// Flat enough to stand on, nothing stands in the way, and nobody.
 	private open(x: number, z: number, y: number, skip: number, limit = STEEP) {
-		if (!isFiniteNumber(y) || this.land.water(x, z) > y || this.steep(x, z, y, limit)) return false
+		if (!isFiniteNumber(y) || this.land.water(x, z) > y || steep(this.land, {x, y, z}, limit)) return false
 		return !this.isBarred(x, z, y) && !this.isTaken(x, z, skip)
 	}
 
@@ -277,16 +272,6 @@ export class Game {
 	private isTaken(x: number, z: number, skip: number) {
 		const spacing = skip < FRIENDS && this.m.on[skip] !== 1 ? 2.2 : 1.1
 		return Array.some(this.v, (view, slot) => slot !== skip && view.on && exactHypot(x - view.x, z - view.z) < spacing)
-	}
-
-	private steep(x: number, z: number, y: number, limit: number) {
-		const most = limit * 0.6
-		return !(
-			exactHypot(
-				this.land.floor(x + 0.3, z, y) - this.land.floor(x - 0.3, z, y),
-				this.land.floor(x, z + 0.3, y) - this.land.floor(x, z - 0.3, y)
-			) <= most
-		)
 	}
 
 	// The first free place on ever wider rings round a point.
@@ -681,22 +666,23 @@ export class Game {
 	}
 
 	private muster(fight: Encounter, players: readonly ActorView[]) {
-		const court = Option.getOrUndefined(fight.site)
-		if (Predicate.isNotUndefined(court) && fight.population.length > 1) {
-			Array.forEach(this.districtSpots(court, fight.at, fight.population.length, players), (spot, nth) => {
-				this.claimSlot(slot => {
-					const name = fight.population[nth] ?? fight.population[0]
-					this.join(slot, Option.some(spot), {ground: fight.key, kind: numberOfEnemy(name)})
+		function isOutOfReach(at: SpawnPoint) {
+			return !Array.some(players, one => exactHypot(at.x - one.x, at.z - one.z) < 2.5)
+		}
+		Array.forEach(homesOf(this.land, fight, this.m.tick / HZ), (home, nth) => {
+			this.claimSlot(slot => {
+				const isFree = isOutOfReach(home) && !this.isTaken(home.x, home.z, slot)
+				this.join(slot, isFree ? Option.some(home) : this.place(home, slot, {...NEARBY, accepts: isOutOfReach}), {
+					ground: fight.key,
+					kind: numberOfEnemy(fight.population[nth] ?? fight.population[0]),
+					nth
 				})
 			})
-		} else {
-			this.claimSlot(slot => {
-				const at = this.isTaken(fight.at.x, fight.at.z, slot)
-					? this.place(fight.at, slot, NEARBY)
-					: Option.some(fight.at)
-				this.join(slot, at, {ground: fight.key, kind: numberOfEnemy(fight.population[0])})
-			})
-		}
+		})
+	}
+
+	private homeOf(fight: Encounter, nth: number) {
+		return homesOf(this.land, fight, this.m.tick / HZ)[nth] ?? fight.at
 	}
 
 	private claimSlot(fill: (slot: number) => void) {
@@ -708,66 +694,6 @@ export class Game {
 				fill(slot)
 			})
 		)
-	}
-
-	// Deterministic open placements across a major district's flat +/-13 m court, avoiding buildings and crowding.
-	private districtSpots(site: Site, home: SpawnPoint, count: number, players: readonly ActorView[], skip = ACTORS) {
-		const walls = Array.filter(
-			this.land.near(site.x, site.z, COURT + 3),
-			solid => solid.y1 > site.y && solid.y0 <= site.y + 2.2
-		)
-		const way = this.way
-		function freeOfWalls(x: number, z: number, y: number, clearance: number) {
-			return !Array.some(
-				walls,
-				solid =>
-					solid.beside(x, z, clearance) &&
-					(solid.away(x, z, way).d < clearance || solid.gap(x, Number.increment(y), z, way).d < clearance)
-			)
-		}
-		const homeY = this.land.floor(home.x, home.z, site.y)
-		const initial: readonly SpawnPoint[] =
-			isFiniteNumber(homeY) &&
-			Math.abs(homeY - site.y) <= 0.08 &&
-			this.land.water(home.x, home.z) <= homeY &&
-			freeOfWalls(home.x, home.z, homeY, BODY_RADIUS) &&
-			!this.isTaken(home.x, home.z, skip) &&
-			!Array.some(players, one => exactHypot(home.x - one.x, home.z - one.z) < 8)
-				? [{...home, y: homeY}]
-				: []
-		const u0 = (site.seed * 13.7) % 1
-		const v0 = (site.seed * 29.3) % 1
-		// R2 low-discrepancy sequence across the flat square, relaxing clearances only if a crowded court needs fallback.
-		const candidates = Array.range(1, 96)
-		const spots = Array.fromIterable(initial)
-		for (const pass of [
-			{clearance: 1, gap: 3, playerGap: 8},
-			{clearance: 0.65, gap: 2, playerGap: 4.5},
-			{clearance: 0.45, gap: 1.4, playerGap: 2.5}
-		] as const) {
-			if (spots.length >= count) break
-			for (const nth of candidates) {
-				if (spots.length >= count) break
-				const u = (u0 + nth * 0.7548776662466927) % 1
-				const v = (v0 + nth * 0.5698402909980532) % 1
-				const x = site.x + Number.decrement(u * 2) * COURT
-				const z = site.z + Number.decrement(v * 2) * COURT
-				const y = this.land.floor(x, z, site.y)
-				if (
-					isFiniteNumber(y) &&
-					Math.abs(y - site.y) <= 0.08 &&
-					this.land.water(x, z) <= y &&
-					!this.steep(x, z, y, STEEP) &&
-					freeOfWalls(x, z, y, pass.clearance) &&
-					!this.isTaken(x, z, skip) &&
-					!Array.some(spots, placed => exactHypot(x - placed.x, z - placed.z) < pass.gap) &&
-					!Array.some(players, one => exactHypot(x - one.x, z - one.z) < pass.playerGap)
-				) {
-					spots[spots.length] = {x, y, yaw: exactAtan2(x - site.x, z - site.z), z}
-				}
-			}
-		}
-		return spots
 	}
 
 	// One whom nobody can see any more gives up his place: more live in the country than can be about at once.
@@ -898,16 +824,10 @@ export class Game {
 			if (foe.dead && (enemyAt(u32(this.m.kinds, slot)).role === 'boss' || this.cleared(this.m.grounds[slot] ?? DEV))) {
 				return
 			}
-			const spot = fight?.at ?? {x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z}
-			const court = Option.filter(fight?.site ?? Option.none(), site => Option.isNone(SETTLEMENTS[site.kind].trial))
-			this.raise(
-				slot,
-				pipe(
-					court,
-					Option.flatMap(site => Array.head(this.districtSpots(site, spot, 1, [], slot))),
-					Option.orElse(() => this.place(spot, slot, NEARBY))
-				)
-			)
+			const home = Predicate.isUndefined(fight)
+				? {x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z}
+				: this.homeOf(fight, u32(this.m.ranks, slot))
+			this.raise(slot, this.isTaken(home.x, home.z, slot) ? this.place(home, slot, NEARBY) : Option.some(home))
 		})
 	}
 

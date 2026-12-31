@@ -26,6 +26,11 @@ function activeFoes(game: Game) {
 	return Array.filter(ENEMY_SLOTS, slot => game.m.on[slot] === 1)
 }
 
+// How many of them keep that court.
+function keeping(game: Game, site: Site) {
+	return Array.countBy(activeFoes(game), slot => game.m.grounds[slot] === site.key)
+}
+
 function approachFor(land: Land, site: Site) {
 	const z = site.z - 13
 	return {x: site.x, y: land.floor(site.x, z, site.y + 4), yaw: 0, z}
@@ -279,7 +284,8 @@ describe('major district garrisons and wire capacity', () => {
 		forRange(0, 4, i => {
 			game.join(FRIENDS + i, Option.some({x: town.x + 300 + i * 10, y: 0, yaw: 0, z: town.z + 300}), {
 				ground: 0,
-				kind: 0
+				kind: 0,
+				nth: 0
 			})
 		})
 		game.encounter()
@@ -324,7 +330,7 @@ describe('major district garrisons and wire capacity', () => {
 		const respawn = new Game(land)
 		assert.isTrue(respawn.join(0, Option.some(approach)))
 		respawn.encounter()
-		const expectedCount: number = activeFoes(respawn).length
+		const expectedCount: number = keeping(respawn, town)
 		assert.isAtLeast(expectedCount, 8)
 		const first = Option.getOrThrow(respawn.m.fighter(FRIENDS))
 		first.hp = 0
@@ -333,7 +339,7 @@ describe('major district garrisons and wire capacity', () => {
 			respawn.step(asked)
 			respawn.encounter()
 		})
-		assert.strictEqual(activeFoes(respawn).length, expectedCount)
+		assert.strictEqual(keeping(respawn, town), expectedCount)
 
 		// Move hero >55m away so the garrison despawns cleanly.
 		const hero = Option.getOrThrow(respawn.m.fighter(0))
@@ -343,7 +349,7 @@ describe('major district garrisons and wire capacity', () => {
 			respawn.step(asked)
 			respawn.encounter()
 		})
-		assert.strictEqual(activeFoes(respawn).length, 0)
+		assert.strictEqual(keeping(respawn, town), 0)
 
 		// Returning respawns the exact same garrison count.
 		hero.place.put(approach.x, approach.y, approach.z)
@@ -352,7 +358,7 @@ describe('major district garrisons and wire capacity', () => {
 			respawn.step(asked)
 			respawn.encounter()
 		})
-		assert.strictEqual(activeFoes(respawn).length, expectedCount)
+		assert.strictEqual(keeping(respawn, town), expectedCount)
 
 		// 5) Party wipe raises nearby district guards onto open non-overlapping court spots without clipping buildings.
 		const wipe = new Game(land)

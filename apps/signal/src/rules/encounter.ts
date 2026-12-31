@@ -5,7 +5,7 @@ import {enemyAt, numberOfEnemy} from './kinds.ts'
 import type {EnemyName} from './kinds.ts'
 import type {SpawnPoint} from './land.ts'
 import type {Tape} from './tape.ts'
-import type {Site} from './watershed.ts'
+import type {Site, Waypoint} from './watershed.ts'
 
 // The ground of a great fight: a dry spot at its edge that looks at the middle, and the stones to run round.
 export type Arena = {readonly approach: SpawnPoint; readonly fins: readonly SpawnPoint[]}
@@ -14,6 +14,8 @@ export type Encounter = {
 	readonly arena: Option.Option<Arena>
 	// Where the first of them stands. All keep within `radius` metres of it.
 	readonly at: SpawnPoint
+	// The stretch of road they walk to and fro. Empty for whoever keeps to one spot.
+	readonly beat: readonly Waypoint[]
 	// Metres within which nobody may stand when they appear.
 	readonly clear: number
 	// Metres above or below at which somebody is no longer there.

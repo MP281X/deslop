@@ -36,6 +36,7 @@ function lair(
 			fins: Array.map(ground.fins, fin => ({x: fin.x, y: at.y, yaw: 0, z: fin.z}))
 		}),
 		at: {...at, yaw: yaw + Math.PI},
+		beat: [],
 		clear: 0,
 		height: 6,
 		key: fieldKey(Math.floor(at.x / FIELD), Math.floor(at.z / FIELD)),

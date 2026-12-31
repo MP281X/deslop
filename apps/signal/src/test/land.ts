@@ -108,6 +108,7 @@ export function testEncounter(at: SpawnPoint, more: Partial<Encounter> = {}): En
 	return {
 		arena: Option.none(),
 		at,
+		beat: [],
 		clear: 0,
 		height: Infinity,
 		key: 0,

@@ -191,6 +191,15 @@ export class Country {
 			})
 		})
 	}
+	// Who lives within `r` metres, as far as the land there has been surveyed: nobody waits for it.
+	inhabited(x: number, z: number, r: number, see: (fight: Encounter) => void) {
+		forRange(Math.floor((x - r) / FIELD), Number.increment(Math.floor((x + r) / FIELD)), i => {
+			forRange(Math.floor((z - r) / FIELD), Number.increment(Math.floor((z + r) / FIELD)), j => {
+				const known = this.fields[shelf(i, j)]
+				if (known?.i === i && known.j === j) Option.map(known.fight, see)
+			})
+		})
+	}
 	site(key: number) {
 		const at = fieldAt(key)
 		const site = this.map.district(Math.floor((at.i * FIELD) / DISTRICT), Math.floor((at.j * FIELD) / DISTRICT))
