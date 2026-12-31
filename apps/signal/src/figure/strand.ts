@@ -5,6 +5,7 @@ import {Array, Number, Option, Predicate} from 'effect'
 import type {Band, Tie} from './ribbon.ts'
 import type {Cut} from './sheet.ts'
 
+import {exactHypot} from '#rules/exact.ts'
 import {f32, forRange, larger, lerp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -71,10 +72,16 @@ export class Strand {
 		// Translate the solved shape intact. Only a band tied at both ends needs a varying correction.
 		this.reach(this.end.set(this.start), pieces, this.to, this.last)
 		this.end.add(this.start, -1).scale(1 / this.last)
+		const x: number = this.start.x
+		const y: number = this.start.y
+		const z: number = this.start.z
+		const dx: number = this.end.x
+		const dy: number = this.end.y
+		const dz: number = this.end.z
 		for (const i of this.nths) {
-			this.out[i * 4] = f32(this.src, i * 3) + this.start.x + this.end.x * i
-			this.out[Number.increment(i * 4)] = f32(this.src, Number.increment(i * 3)) + this.start.y + this.end.y * i
-			this.out[i * 4 + 2] = f32(this.src, i * 3 + 2) + this.start.z + this.end.z * i
+			this.out[i * 4] = f32(this.src, i * 3) + x + dx * i
+			this.out[Number.increment(i * 4)] = f32(this.src, Number.increment(i * 3)) + y + dy * i
+			this.out[i * 4 + 2] = f32(this.src, i * 3 + 2) + z + dz * i
 		}
 		if (this.rest > 0) this.trim((this.rest / this.last) * 1.04)
 	}
@@ -94,26 +101,23 @@ export class Strand {
 	// After both ties move, even a single skipped solve can leave one huge
 	// link. Carry a loose end along; never pull a tied end off its bone.
 	private trim(limit: number) {
-		if (Option.isNone(this.to)) {
-			forRange(1, this.nths.length, i => {
-				const before = Number.decrement(i)
-				const far = this.gap(before, i)
-				if (far > limit) for (const k of AXES) this.draw(i * 4 + k, f32(this.out, before * 4 + k), 1 - limit / far)
-			})
-			return
+		const longest = {gap: 0}
+		for (const i of this.nths) {
+			const before = Number.decrement(i)
+			const far = i === 0 ? 0 : this.gap(before, i)
+			if (Option.isSome(this.to)) longest.gap = larger(longest.gap, far)
+			else if (far > limit) for (const k of AXES) this.draw(i * 4 + k, f32(this.out, before * 4 + k), 1 - limit / far)
 		}
-		const longest = Array.reduce(this.nths, 0, (most, i) =>
-			i === 0 ? 0 : larger(most, this.gap(i, Number.decrement(i)))
-		)
+		if (longest.gap <= limit) return
 		// Blend toward the straight line just enough to bound every link by
 		// the larger of its rest length and the distance the joints require.
 		const chord = this.gap(0, this.last) / this.last
 		const most = larger(limit, chord * 1.06)
-		if (longest <= most) return
+		if (longest.gap <= most) return
 		forRange(1, this.last, i => {
 			for (const k of AXES) {
 				const straight = lerp(f32(this.out, k), f32(this.out, this.last * 4 + k), i / this.last)
-				this.draw(i * 4 + k, straight, (longest - most) / (longest - chord))
+				this.draw(i * 4 + k, straight, (longest.gap - most) / (longest.gap - chord))
 			}
 		})
 	}
@@ -123,10 +127,9 @@ export class Strand {
 	}
 
 	private gap(i: number, j: number) {
-		return Math.hypot(
-			f32(this.out, i * 4) - f32(this.out, j * 4),
-			f32(this.out, Number.increment(i * 4)) - f32(this.out, Number.increment(j * 4)),
-			f32(this.out, i * 4 + 2) - f32(this.out, j * 4 + 2)
-		)
+		const x = f32(this.out, i * 4) - f32(this.out, j * 4)
+		const y = f32(this.out, Number.increment(i * 4)) - f32(this.out, Number.increment(j * 4))
+		const z = f32(this.out, i * 4 + 2) - f32(this.out, j * 4 + 2)
+		return exactHypot(x, y, z)
 	}
 }
