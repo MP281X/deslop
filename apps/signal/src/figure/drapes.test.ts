@@ -5,9 +5,9 @@ import {Array, Function, Number, Option, Record} from 'effect'
 import {Drapes} from './drapes.ts'
 import {HERO_LOOK} from './looks.ts'
 
-import {ENEMY_KINDS} from '#rules/body.ts'
 import {exactCos, exactSin, exactTan} from '#rules/exact.ts'
 import {Game} from '#rules/game.ts'
+import {ENEMY_KINDS} from '#rules/kinds.ts'
 import {STEP_HEIGHT, ironRing} from '#rules/land.ts'
 import {f32, forRange} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
@@ -151,7 +151,6 @@ it('keeps dying enemy cloth and paper grounded on a 25-degree slope', () => {
 		},
 		ground: slopeHeight,
 		near: () => [],
-		slick: Function.constFalse,
 		water: () => -Infinity
 	}
 	const shift = new Vec()

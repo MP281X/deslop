@@ -3,7 +3,7 @@ import {Array, Effect, Function, MutableHashMap, Option, Schema, pipe} from 'eff
 
 import {extent} from './bounds.ts'
 import {Held} from './meter.ts'
-import {propBuckets} from './props.ts'
+import {PARTS} from './props.ts'
 
 import {shape} from '#paint/outdoors.ts'
 import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from '#rules/glb.ts'
@@ -69,10 +69,10 @@ export function uploadGrove(device: GPUDevice, parts: readonly GroveMeshData[]) 
 	})
 
 	return {
-		bounds: Array.map(propBuckets(Function.constVoid).all, p =>
+		bounds: Array.map(PARTS, p =>
 			extent(
 				...Array.flatMap(parts, part =>
-					part.name === p.mesh || part.name === p.leaf || part.name === p.far ? [part.vertices] : []
+					part.name === p.name || part.name === p.leaf || part.name === p.far ? [part.vertices] : []
 				)
 			)
 		),

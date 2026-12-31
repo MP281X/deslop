@@ -4,12 +4,24 @@ import {Number} from 'effect'
 
 import {ease, larger, lerp} from './math.ts'
 
+// Fields in a row of the country, so that a field's address is one number, exact in a double. 0 and 1 are left to the
+// encounters of a land made by hand.
+const ROWS = 67_108_864
 export const WORLD_SEED = 1655
 export const PITCH = 0.8
 export const FIELD = 40
 export const DISTRICT = 4 * FIELD
 // One realm holds whole towns; none crosses its border.
 export const REALM = 640
+
+// One fall at most in every such square of the open country.
+export const REACH = 3 * FIELD
+export const AXES = [
+	[-1, 0],
+	[1, 0],
+	[0, -1],
+	[0, 1]
+] as const
 
 export function basin(x: number, z: number) {
 	return larger(Math.abs(x), Math.abs(z)) <= 20
@@ -56,5 +68,9 @@ export function survey(x: number, z: number, seed: number) {
 }
 
 export function fieldKey(i: number, j: number) {
-	return (i + 33_554_432) * 67_108_864 + j + 33_554_432 + 2
+	return (i + ROWS / 2) * ROWS + j + ROWS / 2 + 2
+}
+export function fieldAt(key: number) {
+	const i = Math.floor((key - 2) / ROWS)
+	return {i: i - ROWS / 2, j: key - 2 - i * ROWS - ROWS / 2}
 }

@@ -1,8 +1,7 @@
 // Small places between the towns, each on a level shelf: what is left of a cloister, a camp, a lookout, the stumps of a
 // watercourse. The country decides which kinds there are; two neighbours are never the same.
-import {Array, Number, Option} from 'effect'
+import {Array, Number, Option, Schema, Struct} from 'effect'
 
-import {climateAt} from './climate.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Stamp} from './mason.ts'
 import {Facing, Frame} from './mason.ts'
@@ -13,12 +12,6 @@ import {distanceToRoad} from './watershed.ts'
 import type {Leg, Watershed} from './watershed.ts'
 import {Yard} from './yard.ts'
 
-const KINDS = {
-	comb: {small: ['banner', 'sign', 'image', 'pillar'], wide: ['refuge', 'lookout', 'tank', 'camp', 'course']},
-	open: {small: ['pillar', 'image', 'vault', 'sign'], wide: ['camp', 'course', 'lookout', 'cloister', 'market']},
-	root: {small: ['arch', 'vault', 'image', 'sign'], wide: ['cloister', 'gateway', 'hall', 'camp', 'lookout']},
-	split: {small: ['pillar', 'sign', 'vault', 'image'], wide: ['course', 'market', 'cloister', 'lookout', 'camp']}
-} as const
 export const ROOM = 8
 
 const BUILDERS = {
@@ -172,12 +165,7 @@ const BUILDERS = {
 		return {u: 0, v: -1.2}
 	}
 }
-function countryAt(x: number, z: number, seed: number) {
-	const climate = climateAt(x, z, seed)
-	if (climate.comb > 0.5) return 'comb'
-	if (climate.root > 0.5) return 'root'
-	return climate.split > 0.5 ? 'split' : 'open'
-}
+export const PlaceName = Schema.Literals(Struct.keys(BUILDERS))
 
 // Whole within its own field: only one field answers for what stands there.
 function fits(x: number, z: number) {
@@ -212,12 +200,12 @@ export function placeAt(
 	}
 	const wide = away > ROOM + 1.6 && level(6)
 	if (!fits(x, z) || !level(3)) return Option.none<Place>()
-	const kinds = KINDS[countryAt(x, z, land.seed)][wide ? 'wide' : 'small']
+	const kinds = land.biomeAt(x, z).places[wide ? 'wide' : 'small']
 	const turn = scatter(cell.i, cell.j, land.seed + 610) * Math.PI * 2
 	const m = new Yard(new Frame({x, z}, {x: exactSin(turn), z: exactCos(turn)}), [cell.i, cell.j, land.seed + 600])
 	// Stepping one field aside or two along changes the kind.
 	const nth = (cell.i + 2 * cell.j + land.seed) % kinds.length
-	const guard = BUILDERS[kinds[nth < 0 ? nth + kinds.length : nth] ?? 'camp'](m, y)
+	const guard = BUILDERS[kinds[nth < 0 ? nth + kinds.length : nth] ?? kinds[0]](m, y)
 	return Option.some<Place>({
 		guard: {x: m.frame.east(guard.u, guard.v), y, yaw: turn + Math.PI, z: m.frame.south(guard.u, guard.v)},
 		solids: m.solids,

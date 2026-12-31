@@ -6,6 +6,7 @@ import {stageField} from './props.ts'
 import type {Country} from '#rules/country.ts'
 import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
+import {structureOf} from '#rules/structures.ts'
 import {FIELD, PITCH, scatter} from '#rules/survey.ts'
 import {distanceToRoad} from '#rules/watershed.ts'
 
@@ -87,7 +88,7 @@ function elevation(country: Country, values: Float32Array, x: number, z: number,
 	const state = {crowns: Array.empty<number>(), foam: Array.empty<number>(), wet: false}
 	// A field spans two fine tiles. Keep grass out of the arch approach.
 	const field = step <= 2 ? country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)) : undefined
-	const decks = step === 1 ? Array.filter(field?.features ?? [], f => f.solid.name === 'causeway') : []
+	const decks = step === 1 ? Array.filter(field?.features ?? [], f => structureOf(f.solid).tread === 'deck') : []
 	forRange(0, GRID, k => {
 		const i = x + (k % 26) * step
 		const j = z + Math.floor(k / 26) * step

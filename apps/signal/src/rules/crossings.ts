@@ -1,0 +1,197 @@
+// The ways over a river: an arch of stone where the old gates stood, else two iron hoops to throw across at.
+import {Array, Number, Option, Predicate, pipe} from 'effect'
+
+import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {STEP_HEIGHT, gripOn} from './land.ts'
+import {forRange, larger} from './math.ts'
+import {LOW_BEND, shoulderOf} from './passage.ts'
+import {makeBox} from './solid.ts'
+import type {Feature} from './structures.ts'
+import {FIELD} from './survey.ts'
+import {Vec} from './vector.ts'
+import type {Watershed} from './watershed.ts'
+
+// A bank may rise across a tread even when its centre is clear.
+// Check the full block, including its rotated ends, against both surfaces.
+function deckLevel(
+	land: Watershed,
+	x: number,
+	z: number,
+	cos: number,
+	sin: number,
+	block: {readonly half: number; readonly width: number}
+) {
+	const high = {y: -Infinity}
+	for (const along of [-block.half, 0, block.half]) {
+		forRange(-5, 6, k => {
+			const side = (k * block.width) / 5
+			const u = x + along * cos - side * sin
+			const v = z + along * sin + side * cos
+			high.y = larger(high.y, larger(land.read(u, v, 'bed'), land.read(u, v, 'water')))
+		})
+	}
+	return high.y + 0.09
+}
+
+// A single arch at the old gates. Each voussoir is a walkable solid;
+// below the deck, the intrados rises more steeply than the paving.
+function gate(land: Watershed, from: Vec, to: Vec, angle: number, seed: number) {
+	const length = from.distance(to)
+	const cos = exactCos(angle)
+	const sin = exactSin(angle)
+	const n = Math.ceil(length / 0.52)
+	const half = exactHypot(to.x - from.x, to.z - from.z) / (2 * n) + 0.003
+	const width = 1.24
+	const blocks = Array.makeBy(n, index => {
+		const t = (index + 0.5) / n
+		const point = new Vec().between(from, to, t)
+		const high = deckLevel(land, point.x, point.z, cos, sin, {half, width})
+		const arc = 4 * t * (1 - t)
+		const top = larger(high, point.y + 0.08 + arc * 0.94)
+		return {
+			ring: Option.none(),
+			seed,
+			solid: makeBox({
+				a: angle,
+				hx: half,
+				hz: width,
+				name: 'causeway',
+				x: point.x,
+				y0: top - 0.38 - 1.6 * (1 - arc) ** 2,
+				y1: top,
+				z: point.z
+			})
+		}
+	})
+	if (
+		!Array.every(
+			blocks,
+			(block, k) =>
+				Math.abs(block.solid.y1 - (blocks[Number.decrement(k)]?.solid.y1 ?? from.y)) <= STEP_HEIGHT &&
+				(k !== Number.decrement(n) || Math.abs(block.solid.y1 - to.y) <= STEP_HEIGHT)
+		)
+	) {
+		return []
+	}
+	const columns = Array.flatMap([from, to], foot =>
+		Array.map([-1, 1], sign => {
+			const x = foot.x - 1.69 * sign * sin
+			const z = foot.z + 1.69 * sign * cos
+			return {
+				ring: Option.none(),
+				seed,
+				solid: makeBox({
+					a: angle,
+					hx: 0.4,
+					hz: 0.4,
+					name: 'column',
+					x,
+					y0: Number.decrement(land.read(x, z, 'bed')),
+					y1: foot.y + 3.6 + sign * seed,
+					z
+				})
+			}
+		})
+	)
+	return [...blocks, ...columns]
+}
+
+// A straight way over the water: through where, and in which direction.
+type Line = {
+	readonly angle: number
+	readonly cos: number
+	readonly sin: number
+	readonly water: number
+	readonly x: number
+	readonly z: number
+}
+
+function isWithin(value: number, field: number, margin: number) {
+	return Math.floor((value - margin) / FIELD) === field && Math.floor((value + margin) / FIELD) === field
+}
+
+// The nearest dry landing on one side. Both stay inside the field of the water: its neighbours grow their trees without
+// asking what crosses the border.
+function bank(land: Watershed, line: Line, sign: number) {
+	return Option.getOrUndefined(
+		Array.findFirst(Array.range(3, 10), r => {
+			const u = line.x + sign * line.cos * r
+			const v = line.z + sign * line.sin * r
+			if (
+				!isWithin(u, Math.floor(line.x / FIELD), 2.45) ||
+				!isWithin(v, Math.floor(line.z / FIELD), 2.45) ||
+				!land.clear(u, v, 0.86)
+			) {
+				return Option.none()
+			}
+			const y = land.read(u, v, 'bed')
+			return y > line.water + 0.24 && y < line.water + 5 ? Option.some(new Vec(u, y, v)) : Option.none()
+		})
+	)
+}
+
+// An iron hoop on a short pier beside the landing `to`, for whoever throws from the other bank.
+function anchor(land: Watershed, line: Line, way: {readonly from: Vec; readonly sign: number; readonly to: Vec}) {
+	const x = way.to.x - way.sign * line.sin * 1.35
+	const z = way.to.z + way.sign * line.cos * 1.35
+	const y = land.read(x, z, 'bed')
+	if (y < land.read(x, z, 'water') + 0.25 || Math.abs(y - way.to.y) > 0.48) return Option.none()
+	const solid = makeBox({
+		a: line.angle,
+		hx: 0.31,
+		hz: 0.31,
+		name: 'anchor',
+		stand: false,
+		x,
+		y0: y - 1.6,
+		y1: y + 1.96,
+		z
+	})
+	const out = new Vec(way.sign * line.cos, 0, way.sign * line.sin)
+	const at = gripOn(solid, out)
+	if (!land.clears(shoulderOf(way.from, new Vec()), at, 0)) return Option.none()
+	return Option.some({ring: {at, out, to: way.to}, solid})
+}
+
+function over(land: Watershed, line: Line, seed: number, options: {readonly gated: boolean}) {
+	const left = bank(land, line, -1)
+	const right = bank(land, line, 1)
+	if (Predicate.isUndefined(left) || Predicate.isUndefined(right)) return []
+	const slope = Math.abs(left.y - right.y)
+	// Leave room for the shoulders and the rope (on opposite sides
+	// of the flight line), in both directions. Reserve it before trees.
+	if (slope > 2.8 || !land.clears(left, right, LOW_BEND + slope * 0.5)) return []
+	const arch =
+		options.gated && left.distance(right) > 9 ? gate(land, left, right, line.angle, seed) : Array.empty<Feature>()
+	if (Array.isArrayNonEmpty(arch)) return arch
+	const pair = Array.getSomes([
+		anchor(land, line, {from: right, sign: 1, to: left}),
+		anchor(land, line, {from: left, sign: -1, to: right})
+	])
+	return pair.length === 2
+		? Array.map(pair, one => ({ring: Option.some(one.ring), seed, solid: one.solid}) satisfies Feature)
+		: []
+}
+
+// The first of six directions, from `angle` on, in which one can cross the water there.
+export function crossing(
+	land: Watershed,
+	at: {readonly angle: number; readonly x: number; readonly z: number},
+	seed: number,
+	options: {readonly gated: boolean}
+) {
+	const bed = land.read(at.x, at.z, 'bed')
+	const water = land.read(at.x, at.z, 'water')
+	if (water < bed + 0.18 || water - bed > 2.6 || water < 0.3) return []
+	return pipe(
+		Array.range(0, 5),
+		Array.findFirst(k => {
+			const angle = at.angle + (k * Math.PI) / 6
+			return Option.liftPredicate(
+				over(land, {angle, cos: exactCos(angle), sin: exactSin(angle), water, x: at.x, z: at.z}, seed, options),
+				Array.isReadonlyArrayNonEmpty
+			)
+		}),
+		Option.getOrElse(() => Array.empty<Feature>())
+	)
+}

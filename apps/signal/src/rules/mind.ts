@@ -2,7 +2,6 @@
 import {Array, Number, Option, Schema, String, pipe} from 'effect'
 
 import {Approach} from './approach.ts'
-import {wordOf} from './body.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
@@ -107,15 +106,34 @@ export class Order {
 		this.target = target
 	}
 
-	keep(tape: Tape) {
+	keep(tape: Tape, me: Fighter) {
 		this.active = tape.flag({on: this.active})
-		this.move = wordOf(tape, this.move)
+		this.move = me.word(tape, this.move)
 		this.rate = tape.num(this.rate)
 		this.reach = tape.num(this.reach)
 		this.start = tape.num(this.start)
 		this.target = tape.num(this.target)
 	}
 }
+
+// At least the first, and by chance up to the second more: seconds mostly.
+export type Roll = readonly [least: number, more: number]
+
+// What a mind is told of its kind, beside what only its own sort of mind asks for.
+export type Ways = {
+	// Metres a second on its way to him.
+	readonly pace: number
+	// Whether it steps in behind the spent swing of its own kind.
+	readonly pairs: boolean
+	// What it does first, and for how long.
+	readonly starts: {readonly mood: number; readonly wait: number}
+}
+
+// Out of a cut that has just begun it is gone: from how near, how often, and how much more often with little life left.
+export type Shies = {readonly chance: number; readonly range: number; readonly weak: number}
+
+// The third quick cut in a row is answered: how often, and how hard it is to throw out of that.
+export type Third = {readonly chance: number; readonly steel: number}
 
 // How enemies meet a friend.
 export const Manner = Schema.Literals(['still', 'guard', 'fight'])
@@ -129,10 +147,11 @@ export type Table = {
 	readonly notice: number
 }
 
-export abstract class Mind {
+export abstract class Mind<Own extends Ways = Ways> {
 	protected readonly dice: Dice
 	protected readonly me: Fighter
 	protected readonly table: Table
+	protected readonly ways: Own
 	readonly approach: Approach
 	protected heard = 0
 	protected openingIn = 0
@@ -143,12 +162,15 @@ export abstract class Mind {
 	// Where it stands while nobody is on its ground.
 	private readonly post = new Vec()
 
-	protected mood: number = MOOD.come
+	protected mood: number
 	protected t = 0
-	protected wait = 0.4
+	protected wait: number
 	protected side = 1
 	protected heat = 0
-	// The others who are after the same one.
+	// Another blow follows the one before.
+	protected again = false
+	// The others who are after the same one in this step, and how many there were when it last ranked them.
+	protected allies: readonly Mind[] = []
 	protected crowd = 0
 	// How well it knows a habit, how long it has seen him load, and whether it has just got out of something.
 	protected habit = 0
@@ -161,16 +183,17 @@ export abstract class Mind {
 	protected answerIn = 0
 	protected news = ''
 
-	constructor(me: Fighter, table: Table, dice: Dice, pace: number) {
+	constructor(me: Fighter, table: Table, dice: Dice, ways: Own) {
 		this.me = me
 		this.table = table
 		this.dice = dice
-		this.approach = new Approach(me, dice, table.chronicle, pace)
+		this.approach = new Approach(me, dice, table.chronicle, ways.pace)
 		this.post.set(me.place)
+		this.ways = ways
+		this.mood = ways.starts.mood
+		this.wait = ways.starts.wait
 	}
 
-	// Whether it steps in behind the spent swing of its own kind.
-	protected abstract readonly pairs: boolean
 	protected abstract carryOut(order: Order): void
 	protected abstract engage(range: number, to: number): void
 
@@ -189,7 +212,7 @@ export abstract class Mind {
 		this.wait = wait
 	}
 
-	protected get allies() {
+	private findAllies() {
 		return Array.filter(this.table.minds, mind => mind !== this && !mind.me.dead && mind.me.foe === this.me.foe)
 	}
 
@@ -200,13 +223,32 @@ export abstract class Mind {
 
 	// Whether another has to wait for it. The first enemy steps in behind the spent swing of one of his own.
 	busyFor(other: Mind) {
-		if (this.pairs && other.pairs && this.spent < DELAY) return true
+		if (this.ways.pairs && other.ways.pairs && this.spent < DELAY) return true
 		if (String.isEmpty(this.me.act.def.warn)) return this.order.active
 		return this.me.act.t < this.me.act.def.bite[1] + (this.me.act.runs ? 0 : 0.05)
 	}
 
 	protected get fights() {
 		return this.table.manner === 'fight'
+	}
+
+	protected draw(by: Roll) {
+		return by[0] + this.dice.roll() * by[1]
+	}
+
+	// He is dead, or lies there.
+	protected get isDown() {
+		return this.me.foe.dead || this.me.foe.act.def.lying
+	}
+
+	// One of its own kind is after him too.
+	protected get kin() {
+		return Array.some(this.allies, mind => mind.me.kind === this.me.kind)
+	}
+
+	// Whether it may go for him where he stands, so many metres up or down at most.
+	protected mayStrike(level: number) {
+		return !this.isDown && Math.abs(this.me.foe.place.y - this.me.place.y) < level && this.turn()
 	}
 
 	// Several on one do not all strike together: the next only when the first has gone through.
@@ -238,9 +280,18 @@ export abstract class Mind {
 		}
 	}
 
+	protected hopBack(wide: number) {
+		this.hop(Math.PI + (this.dice.roll() - 0.5) * wide)
+	}
+
+	protected hopAside(by: Roll) {
+		this.hop(this.flip() * this.draw(by))
+	}
+
 	// He hears a falling blow or a body flying in on a rope before he can see it.
 	private under() {
 		const hero: Fighter = this.me.foe
+		const gravity: number = hero.feel.fall.gravity
 		const d = this.me.range
 		const y = hero.place.y + hero.alt - this.me.place.y
 		const near = hero.velocity.x * (this.me.place.x - hero.place.x) + hero.velocity.z * (this.me.place.z - hero.place.z)
@@ -250,7 +301,7 @@ export abstract class Mind {
 			return false
 		}
 		if (this.heard < 0) return false
-		const t = flies ? (d * d) / near : (hero.vy + Math.sqrt(hero.vy * hero.vy + 40 * larger(0, y))) / 20
+		const t = flies ? (d * d) / near : (hero.vy + Math.sqrt(hero.vy * hero.vy + 2 * gravity * larger(0, y))) / gravity
 		const x = hero.place.x + hero.velocity.x * t - this.me.place.x
 		const z = hero.place.z + hero.velocity.z * t - this.me.place.z
 		if (
@@ -353,6 +404,7 @@ export abstract class Mind {
 			this.me.want.put(0, 0, 0)
 			if (this.order.start === this.table.chronicle.tick) this.carryOut(this.order)
 		} else {
+			this.allies = this.findAllies()
 			this.think()
 		}
 	}
@@ -419,9 +471,39 @@ export abstract class Mind {
 	// Once it has had enough, and then harder to throw out of what it answers with.
 	protected snaps(steel: number) {
 		if (!this.me.bore && !this.me.enough) return false
+		this.hardens(steel)
+		return true
+	}
+
+	// From here on it is harder to throw out of what it does.
+	protected hardens(steel: number) {
 		this.me.bore = false
 		this.me.enough = false
 		this.me.steel = larger(this.me.steel, steel)
+	}
+
+	protected shies(range: number, how: Shies) {
+		return (
+			String.includes(this.news, 'cut') &&
+			range < how.range &&
+			this.dice.roll() < how.chance + (this.me.hp < 40 ? how.weak : 0)
+		)
+	}
+
+	// He loads a blow and it sees that, sooner or later: once for each.
+	protected seesLoading(after: Roll) {
+		const blow: Fighter['act'] = this.me.foe.act
+		if (blow.name !== 'heavy' || blow.let || this.load > 0 || blow.held <= this.draw(after)) return false
+		this.load = 1
+		return true
+	}
+
+	// He lets go of it: once for each.
+	protected seesRelease() {
+		const blow: Fighter['act'] = this.me.foe.act
+		if (blow.name !== 'heavy') this.load = 0
+		if (blow.name !== 'heavy' || !blow.let || this.load > 1 || blow.struck) return false
+		this.load = 2
 		return true
 	}
 
@@ -436,11 +518,11 @@ export abstract class Mind {
 		this.openingIn = tape.num(this.openingIn)
 		this.hops = tape.num(this.hops)
 		this.hopped = tape.num(this.hopped)
-		this.order.keep(tape)
+		this.order.keep(tape, this.me)
 		tape.vec(this.post)
 		this.mood = tape.num(this.mood)
-		this.was = wordOf(tape, this.was)
-		this.answer = wordOf(tape, this.answer)
+		this.was = this.me.word(tape, this.was)
+		this.answer = this.me.word(tape, this.answer)
 		this.answerIn = tape.num(this.answerIn)
 		this.crowd = tape.num(this.crowd)
 		this.habit = tape.num(this.habit)
@@ -450,6 +532,7 @@ export abstract class Mind {
 		this.side = tape.num(this.side)
 		this.t = tape.num(this.t)
 		this.wait = tape.num(this.wait)
+		this.again = tape.flag({on: this.again})
 		this.wary = tape.flag({on: this.wary})
 	}
 }

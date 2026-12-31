@@ -2,7 +2,6 @@ import {assert, describe, it} from '@effect/vitest'
 
 import {Array, Function, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
-import {ENEMY_KINDS} from './body.ts'
 import {Commands} from './commands.ts'
 import {Country} from './country.ts'
 import {
@@ -17,21 +16,26 @@ import {
 	exactSin,
 	exactTan
 } from './exact.ts'
-import {PAUSE} from './fighter.ts'
 import type {Fighter} from './fighter.ts'
 import {Mark, writeFrame} from './frame.ts'
 import {AID, Game} from './game.ts'
+import type {Handling} from './handling.ts'
 import {Journal} from './journal.ts'
+import {ENEMY_KINDS, HERO_KIND} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
 import {Pilot} from './pilot.ts'
+import {lifeOf} from './puppet.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
 import {ACTORS, ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
 
-import {createTestLand} from '#test/land.ts'
+import {createTestLand, testEncounter} from '#test/land.ts'
+
+// Steps from the start of a dash to the next one's.
+const PAUSE = HERO_KIND.handling.dash.pause * HZ
 
 // Steps of a stair, up ahead.
 function stair(_: number, z: number) {
@@ -329,14 +333,14 @@ describe('a held stick and an upward flick', () => {
 			pilot.keep(new Tape(seed, {loads: false}))
 			const other = new Pilot(hero, () => [])
 			other.keep(new Tape(seed, {loads: true}))
-			assert.isTrue(other.jumpHeld)
+			assert.isTrue(hero.holdingJump)
 			other.input.word = word
 			other.listen(9)
-			assert.isFalse(other.jumpHeld)
+			assert.isFalse(hero.holdingJump)
 		}
 		hero.dead = true
 		pilot.settle(9)
-		assert.isFalse(pilot.jumpHeld)
+		assert.isFalse(hero.holdingJump)
 	})
 
 	it('rejects a checkpoint of the same size under different combat rules', () => {
@@ -345,6 +349,24 @@ describe('a held stick and an upward flick', () => {
 		game.save(seed)
 		seed[Number.decrement(seed.length)] = 0
 		assert.isFalse(game.load(seed))
+	})
+})
+
+describe('how a body feels in the hand', () => {
+	it('counts from the next step on, for its own kind alone', () => {
+		const game = new Game(createTestLand())
+		game.start(1, 1)
+		const hero = Option.getOrThrow(game.m.fighter(0))
+		const foe = Option.getOrThrow(game.m.fighter(FRIENDS))
+		const fall: Handling['fall'] = HERO_KIND.handling.fall
+		const usual: number = fall.gravity
+		hero.alt = 3
+		foe.alt = 3
+		fall.gravity = usual / 2
+		game.step(makeInputs())
+		fall.gravity = usual
+		assert.closeTo(hero.vy, -usual / 2 / HZ, 1e-9)
+		assert.closeTo(foe.vy, -usual / HZ, 1e-9)
 	})
 })
 
@@ -527,53 +549,19 @@ describe('meeting in the square', () => {
 		assert.strictEqual(friend.foe.slot, -1)
 	})
 
-	it('leaves room for friends and offers the next arrival a fight even with a friend still beside the ink', () => {
-		const land = createTestLand()
-		const game = new Game({...land, encounters: [{at: land.start.foe, kind: 0, radius: 7, sand: false, stays: true}]})
-		game.start(1)
-		game.encounter()
-		wait(game, 1)
-		fell(game, FRIENDS)
-		wait(game, HZ * 4)
-		game.encounter()
-		assert.isTrue(game.v[FRIENDS]?.dead)
-		assert.isTrue(game.join(1))
+	it('leaves room for friends', () => {
+		const game = new Game(createTestLand())
+		game.start(2, 0)
 		const first = Option.getOrThrow(Array.get(game.v, 0))
 		const next = Option.getOrThrow(Array.get(game.v, 1))
 		assert.isTrue(Number.between(Math.hypot(first.x - next.x, first.z - next.z), {maximum: 3, minimum: 2}))
-		game.encounter()
-		assert.isTrue(game.v[FRIENDS].on)
-		assert.isFalse(game.v[FRIENDS].dead)
-	})
-
-	it.each([
-		{foes: 1, stays: false},
-		{foes: 2, stays: true}
-	])('meets a newcomer with a second guard only when it is no boss: %o', one => {
-		const at = {x: 0, y: 0, yaw: 0, z: 0}
-		const game = new Game({
-			...createTestLand(),
-			encounters: [{at, kind: 4, radius: 13, sand: false, stays: one.stays}],
-			floor: Function.constant(0)
-		})
-		game.join(0, Option.some({...at, x: 9}))
-		game.encounter()
-		Option.getOrThrow(game.m.fighter(FRIENDS)).place.x = 14.5
-		game.read()
-		game.join(1, Option.some({...at, x: -9}))
-		game.encounter()
-		assert.strictEqual(pipe(game.v, Array.drop(FRIENDS), Array.countBy(Struct.get('on'))), one.foes)
 	})
 
 	it('gives more grounds than places their guards, taking them from where nobody is', () => {
 		const land = createTestLand()
-		const encounters = Array.makeBy(Number.increment(ENEMIES), nth => ({
-			at: {x: 0, y: 0, yaw: Math.PI, z: nth * 200},
-			kind: nth % ENEMY_KINDS.length,
-			radius: 7,
-			sand: false,
-			stays: true
-		}))
+		const encounters = Array.makeBy(Number.increment(ENEMIES), key =>
+			testEncounter({x: 0, y: 0, yaw: Math.PI, z: key * 200}, {key, population: ['doorman']})
+		)
 		const game = new Game({...land, encounters, floor: Function.constant(0)})
 		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 		const hero = Option.getOrThrow(game.m.fighter(0))
@@ -682,7 +670,7 @@ describe('friends help each other up', () => {
 	it('gets up away from every enemy, and none of them follows him out of its ground', () => {
 		const land = createTestLand()
 		const at = {x: 0, y: land.floor(0, 50, 99), yaw: 0, z: 50}
-		const game = new Game({...land, encounters: [{at, kind: 0, radius: 7, sand: false, stays: true}]})
+		const game = new Game({...land, encounters: [testEncounter(at)]})
 		game.join(0, Option.some({...at, z: 46}))
 		game.encounter()
 		wait(game, 1)
@@ -713,13 +701,7 @@ describe('friends help each other up', () => {
 	})
 
 	it('raises an enemy where he belongs, whichever place he took', () => {
-		const encounters = Array.map([400, 0], x => ({
-			at: {x, y: 0, yaw: 0, z: 0},
-			kind: 0,
-			radius: 7,
-			sand: false,
-			stays: true
-		}))
+		const encounters = Array.map([400, 0], (x, key) => testEncounter({x, y: 0, yaw: 0, z: 0}, {key}))
 		const game = new Game({...createTestLand(), encounters, floor: Function.constant(0)})
 		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 		game.encounter()
@@ -729,11 +711,40 @@ describe('friends help each other up', () => {
 		assert.isBelow(game.v[FRIENDS].x, 20)
 	})
 
+	it('keeps each boss away on his own time', () => {
+		const encounters = Array.map([0, 100], (x, key) =>
+			testEncounter({x, y: 0, yaw: 0, z: 0}, {key, population: ['doorman']})
+		)
+		const game = new Game({...createTestLand(), encounters, floor: Function.constant(0)})
+		game.join(0, Option.some({x: 5, y: 0, yaw: 0, z: 0}))
+		game.encounter()
+		fell(game, FRIENDS)
+		wait(game, 1)
+		game.encounter()
+		game.leave(FRIENDS)
+		game.encounter()
+		assert.isFalse(game.v[FRIENDS]?.on)
+		Option.getOrThrow(game.m.fighter(0)).place.x = 95
+		wait(game, 1)
+		game.encounter()
+		assert.isTrue(game.v[FRIENDS].on)
+		assert.strictEqual(game.m.grounds[FRIENDS], 1)
+		const page = new Float64Array(game.size)
+		game.save(page)
+		const copy = new Game(game.land)
+		assert.isTrue(copy.load(page))
+		copy.leave(FRIENDS)
+		Option.getOrThrow(copy.m.fighter(0)).place.x = 5
+		wait(copy, 1)
+		copy.encounter()
+		assert.isFalse(copy.v[FRIENDS]?.on)
+	})
+
 	it('leaves the ground of a defeated boss empty for three minutes, even after a wipe', () => {
 		const at = {x: 0, y: 0, yaw: 0, z: 0}
 		const game = new Game({
 			...createTestLand(),
-			encounters: [{at, kind: 4, radius: 13, sand: false, stays: false}],
+			encounters: [testEncounter(at, {population: ['doorman'], radius: 13, wakes: 15})],
 			floor: Function.constant(0)
 		})
 		game.join(0, Option.some({...at, x: 9}))
@@ -971,9 +982,9 @@ describe('whom a phone has', () => {
 		assert.isTrue(sight.look(game, 0))
 	})
 
-	it('keeps an enemy alive within the 120 m draw horizon even past 40 m from its ground', () => {
+	it('keeps a boss alive within the 120 m draw horizon even past 40 m from his ground', () => {
 		const land = createTestLand()
-		const fight = {at: {x: 0, y: 0, yaw: Math.PI, z: 0}, kind: 0, radius: 7, sand: false, stays: true}
+		const fight = testEncounter({x: 0, y: 0, yaw: Math.PI, z: 0}, {population: ['doorman']})
 		const game = new Game({...land, encounters: [fight], floor: Function.constant(0)})
 		game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 		game.encounter()
@@ -1090,20 +1101,20 @@ describe('a journal without changes', () => {
 		const puppet = Option.getOrThrow(phone.puppet(1))
 		const view = Option.getOrThrow(Array.get(phone.closed.v, 1))
 		const mark = new Mark()
-		puppet.record(2, remote, view, Option.none(), mark)
-		puppet.sample(2, 1 / 60, phone.closed.land)
+		puppet.record(2, remote, lifeOf(mark, view))
+		puppet.sample(2, 1 / 60)
 		assert.closeTo(puppet.body.fast, 0.9, 1e-4)
 		assert.strictEqual(puppet.body.begun, 3)
 		assert.strictEqual(puppet.body.mark, Number.increment(3 * 64))
 		assert.closeTo(puppet.body.act.dir, 1.5, 1e-4)
 		assert.closeTo(puppet.body.gust, 0.8, 1e-4)
 		puppet.body.gust = 0
-		puppet.record(4, remote, view, Option.none(), mark)
-		puppet.sample(4, 1 / 60, phone.closed.land)
+		puppet.record(4, remote, lifeOf(mark, view))
+		puppet.sample(4, 1 / 60)
 		assert.strictEqual(puppet.body.gust, 0)
 		// Dry coast while airborne must not snap alt to 0.
 		const altBefore: number = puppet.body.alt
-		puppet.sample(6, 1 / 60, phone.closed.land)
+		puppet.sample(6, 1 / 60)
 		assert.isAbove(puppet.body.alt, altBefore - 0.1)
 	})
 
@@ -1118,13 +1129,13 @@ describe('a journal without changes', () => {
 		const mark = new Mark()
 		remote.hp = 73
 		phone.closed.read()
-		puppet.record(2, remote, view, Option.none(), mark)
-		puppet.sample(HZ, 0.25, phone.closed.land)
+		puppet.record(2, remote, lifeOf(mark, view))
+		puppet.sample(HZ, 0.25)
 		assert.strictEqual(puppet.body.hp, 73)
 		remote.hp = 100
 		phone.closed.read()
-		puppet.record(HZ + 4, remote, view, Option.none(), mark)
-		puppet.sample(HZ + 2, 1 / 60, phone.closed.land)
+		puppet.record(HZ + 4, remote, lifeOf(mark, view))
+		puppet.sample(HZ + 2, 1 / 60)
 		assert.strictEqual(puppet.body.hp, 100)
 		assert.strictEqual(puppet.life, 1)
 	})

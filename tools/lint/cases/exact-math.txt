@@ -1,0 +1,18 @@
+// file: apps/signal/src/rules/course.ts
+const far = Math.hypot(x,z) // reported
+// file: apps/signal/src/rules/course.ts
+const side = Math.sin(yaw) // reported
+// file: apps/signal/src/rules/course.ts
+const tight = turn / speed ** 3 // reported
+// file: apps/signal/src/rules/course.ts
+const fade = base ** share // reported
+// file: apps/signal/src/rules/course.ts
+const far = exactHypot(x,z)
+// file: apps/signal/src/rules/course.ts
+const near = Math.sqrt(x ** 2 + z ** 2)
+// file: apps/signal/src/rules/course.ts
+const bit = 2 ** slot
+// file: apps/signal/src/render/palette.ts
+const side = Math.sin(yaw)
+// file: apps/signal/src/rules/rules.test.ts
+const side = Math.sin(yaw)

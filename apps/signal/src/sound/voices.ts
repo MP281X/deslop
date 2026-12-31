@@ -18,9 +18,19 @@ export type Voice = {
 	// What is heard as he meets the ground, after the sound of his fall.
 	readonly out: Option.Option<SoundKind>
 	readonly says: Readonly<Record<string, SoundKind>>
+	// A blow that strikes it, however hard, instead of what the edge meets.
+	readonly struck: Option.Option<SoundKind>
 }
 
-export const PLAIN: Voice = {drawn: Option.none(), land: CLOTH, leads: {}, out: Option.none(), says: {}}
+export const PLAIN: Voice = {
+	drawn: Option.none(),
+	land: CLOTH,
+	leads: {},
+	out: Option.none(),
+	says: {},
+	struck: Option.none()
+}
+export const HERO_VOICE: Voice = {...PLAIN, struck: Option.some('being_hit')}
 
 export const HALF_VOICE: Voice = {
 	drawn: Option.some({
@@ -45,7 +55,8 @@ export const HALF_VOICE: Voice = {
 		stagger: 'half_broken',
 		step: 'step_iron',
 		white: 'half_red'
-	}
+	},
+	struck: Option.none()
 }
 
 export const CAGED_VOICE: Voice = {
@@ -70,7 +81,8 @@ export const CAGED_VOICE: Voice = {
 		stagger: 'caged_broken',
 		step: 'step_claw',
 		white: 'caged_white'
-	}
+	},
+	struck: Option.none()
 }
 
 export const DOORMAN_VOICE: Voice = {
@@ -92,7 +104,8 @@ export const DOORMAN_VOICE: Voice = {
 		stagger: 'door_broken',
 		step: 'door_step',
 		turn: 'door_turn'
-	}
+	},
+	struck: Option.none()
 }
 
 export const TORN_VOICE: Voice = {
@@ -119,5 +132,6 @@ export const TORN_VOICE: Voice = {
 		step: 'torn_slide',
 		through: 'torn_through',
 		white: 'torn_white'
-	}
+	},
+	struck: Option.none()
 }

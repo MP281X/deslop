@@ -1,12 +1,15 @@
 // A body in a fight: whom it fights, what it can take, and what a blow does to it.
-import {Array, Equal, Number, Option, String} from 'effect'
+import {Array, Equal, Function, Number, Option, Predicate, String} from 'effect'
 
+import type {Hit} from './act.ts'
 import {Body} from './body.ts'
-import type {Kind, Start} from './body.ts'
+import type {Start} from './body.ts'
 import {Drawn} from './drawn.ts'
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+import type {Handling} from './handling.ts'
 import {Hook} from './hook.ts'
+import type {Kind} from './kinds.ts'
 import type {Land} from './land.ts'
 import {clamp, isFiniteNumber, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
@@ -16,47 +19,15 @@ import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
-// Metres between two bodies at which the outer half of the hero's blade meets.
-const MEETS = 1.75
-// The furthest a loaded blow carries him.
-const MOST = 1.8
-// An enemy's life and its hidden balance, against one friend. What blows took of the balance counts up in `posture`;
-// once all of it is gone it falls on a knee. Below nothing it counts the seconds in which nothing takes from it.
-const LIFE = 68
-// Of balance the first enemy, alone against one.
-const BALANCE = 80
-// Seconds without a blow until it fills up again.
-const CALM = 4
 // Seconds a fallen enemy lies before it goes into the ink.
 const LIES = 2.5
-// How far an enemy may turn while it winds up, how far a hero may to the one he is locked on, and how far to one near
-// the way his thumb points.
-const HELP = (12 * Math.PI) / 180
-const TURN = (45 * Math.PI) / 180
-const CONE = (60 * Math.PI) / 180
-// Steps from the start of a dash to the next one's. Two blows, whoever strikes them, are at least a second apart: no pair
-// needs a dash given back.
-export const PAUSE = 0.9 * HZ
-// Steps in which a blow through the place he dashed from was meant for him: longer, and he only walked away in time.
-const MEANT = 0.3 * HZ
+// What others hear or see just as it is told.
+const PLAIN = ['step', 'grasp', 'hook', 'bite', 'letgo'] as const
 
-// How far each part gives where a blow met it: along the blow, across it and round.
-type Give = {
-	readonly chest: Vec
-	readonly down: number
-	readonly head: readonly [number, number]
-	readonly hips: number
-}
-
-const INTO_HEAD: Give = {chest: new Vec(0.3, 0.24, 0.24), down: 0.01, head: [0.4, 0.4], hips: 0.05}
-const INTO_TOP: Give = {chest: new Vec(0.3, 0.24, 0.24), down: 0.01, head: [-0.12, -0.14], hips: 0.05}
-const INTO_LEG: Give = {chest: new Vec(0.08, -0.12, -0.1), down: 0.05, head: [-0.12, -0.14], hips: -0.1}
-const INTO_BELLY: Give = {chest: new Vec(0.3, -0.16, -0.14), down: 0.01, head: [-0.12, -0.14], hips: -0.1}
-
-function giveOf(part: number) {
-	if (part === 3) return INTO_HEAD
-	if (part < 2) return INTO_BELLY
-	return part > 3 && part < 8 ? INTO_LEG : INTO_TOP
+function partOf(part: number) {
+	if (part === 3) return 'head'
+	if (part < 2) return 'belly'
+	return part > 3 && part < 8 ? 'leg' : 'top'
 }
 
 // What the struck place still has to give. It does so at once, while the rest of the picture stands.
@@ -180,7 +151,7 @@ export class Fighter extends Body {
 		this.hook = new Hook(this, ring.land, ring.other)
 		this.weight = this.kind.weight
 		this.locked = this.kind.foe
-		if (this.kind.foe) this.share(1)
+		this.share(1)
 		this.hp = this.full
 	}
 
@@ -196,8 +167,8 @@ export class Fighter extends Body {
 	}
 	// With the long-drop gravity curve, 5 m lands at 22 m/s and 15 m at 52.
 	impact(speed: number) {
-		if (speed <= 22) return false
-		const fraction = clamp((speed - 22) / 30)
+		if (speed <= this.feel.fall.hurts) return false
+		const fraction = clamp((speed - this.feel.fall.hurts) / this.feel.fall.kills)
 		const roll = this.rollBuffered ? 0.45 + 0.55 * smooth(speed, 40, 52) : 1
 		this.spend(this.full * fraction * roll)
 		if (this.hp > 0) return false
@@ -224,6 +195,11 @@ export class Fighter extends Body {
 		return this.wayTo(this.foe)
 	}
 
+	// It is after him, and so near.
+	means(who: Fighter, within: number) {
+		return this.foe === who && !this.dead && this.range < within
+	}
+
 	wayTo(other: Fighter) {
 		return exactAtan2(other.place.x - this.place.x, other.place.z - this.place.z)
 	}
@@ -234,12 +210,12 @@ export class Fighter extends Body {
 
 	// The first fifth of a second of a dash goes through everything.
 	get dashes() {
-		return this.act.def.dash && this.act.t < 0.2
+		return this.act.def.dash && this.act.t < this.feel.dash.through
 	}
 
 	// He has only just dashed: a blow that goes through where he stood would have met him.
 	get slipped() {
-		return this.pause > PAUSE - MEANT
+		return this.pause > this.feel.dash.pause * HZ - this.feel.dash.meant * HZ
 	}
 
 	// Nothing touches it, nor on the ground until it is up again.
@@ -297,7 +273,7 @@ export class Fighter extends Body {
 
 	// Thrown off its feet along the ground. The door hangs for the hit; the struck body leaves it first.
 	flies(x: number, z: number) {
-		this.slow = 0.04
+		this.slow = this.feel.stop.hurled
 		this.act.hurl()
 		this.velocity.x = x
 		this.velocity.z = z
@@ -310,8 +286,9 @@ export class Fighter extends Body {
 	}
 
 	tell(name: string, at: Vec, power: number) {
-		if (name === 'step' || name === 'grasp' || name === 'hook' || name === 'bite' || name === 'letgo') {
-			this.chronicle.say(name, this, {at, power})
+		const plain = Option.getOrUndefined(Array.findFirst(PLAIN, one => one === name))
+		if (Predicate.isNotUndefined(plain)) {
+			this.chronicle.say(plain, this, {at, power})
 		} else if (name === 'heavy') {
 			this.chronicle.say('charge', this, {at: this.blade.tip, power: 0})
 		} else if (name === 'dodge' || name === 'hop') {
@@ -363,28 +340,29 @@ export class Fighter extends Body {
 		else if (at !== 0) this.act.t = at
 	}
 
-	// Whether the blow goes to its foe.
+	// Whether the blow goes to its foe: a loaded one belongs to one enemy, any other turns to whom it is meant for.
 	aim() {
+		const aim: Handling['aim'] = this.feel.aim
 		if (this.act.name === 'heavy') {
 			if (this.aimed && !this.foe.dead) this.course = this.toward
 			this.faceTo(this.course)
 			return true
 		}
 		const off = wrap(this.toward - this.course)
-		if (this.kind.foe) {
-			const helped = !this.foe.dead && this.range <= 5.5 && Math.abs(off) < 1
-			this.faceTo(this.course + (helped ? clamp(off, -HELP, HELP) : 0))
-			return true
-		}
-		const near = !this.foe.dead && this.foe.firm && this.reaches(off)
-		const by = this.locked ? clamp(off, -TURN, TURN) : off
-		this.faceTo(this.course + (near ? by : 0))
-		return near
+		const meets = this.reaches(off)
+		const most = this.kind.foe ? aim.helps : aim.turns
+		const turns = this.locked ? clamp(off, -most, most) : off
+		this.faceTo(this.course + (meets ? turns : 0))
+		return this.kind.foe || meets
 	}
 
 	private reaches(off: number) {
-		if (this.locked) return this.range < 5.5
-		return this.range < 3 && Math.abs(off) < (this.rests ? 4 : CONE)
+		const aim: Handling['aim'] = this.feel.aim
+		if (this.foe.dead) return false
+		if (this.kind.foe) return this.range <= aim.reach && Math.abs(off) < 1
+		if (!this.foe.firm) return false
+		if (this.locked) return this.range < aim.reach
+		return this.range < aim.near && Math.abs(off) < (this.rests ? 4 : aim.cone)
 	}
 
 	// Let go of: the longer it was held, the further the whole body goes. A foe who has stepped inside the blade's length
@@ -393,26 +371,29 @@ export class Fighter extends Body {
 		this.act.let = true
 		this.act.level = level
 		const [first] = this.act.steps
-		first?.further(0.12 * level)
+		if (Predicate.isNotUndefined(first)) first.z += 0.12 * level
 		this.aim()
-		const far = this.aimed && !this.foe.dead ? clamp(this.range + this.closing * 0.12 - MEETS, -0.5, MOST) : MOST
+		const far =
+			this.aimed && !this.foe.dead
+				? clamp(this.range + this.closing * 0.12 - this.feel.aim.meets, -0.5, this.feel.aim.most)
+				: this.feel.aim.most
 		this.act.reach = far / this.act.def.lunge.far
 	}
 
 	// So many fight it: neither eight nor one find it the wrong size. What share of life and balance it had, it keeps.
 	share(friends: number) {
-		if (friends === this.friends) return
+		if (!this.kind.foe || friends === this.friends) return
 		this.friends = friends
 		const size = 0.75 + 0.25 * friends
-		const full = LIFE * size * this.kind.lives
-		const balance = BALANCE * size * this.kind.holds
+		const full = this.feel.stagger.life * size * this.kind.life
+		const balance = this.feel.stagger.balance * size * this.kind.balance
 		this.hp *= full / this.full
 		this.full = full
 		if (this.posture > 0) this.posture *= balance / this.balance
 		this.balance = balance
 	}
 
-	private feel(dt: number) {
+	private giveIn(dt: number) {
 		if (this.jab.left <= 0) return
 		const share = smaller(1, dt / this.jab.left)
 		for (const name of ['place', 'hips', 'chest', 'head'] as const) {
@@ -430,7 +411,7 @@ export class Fighter extends Body {
 			return
 		}
 		this.rest -= dt
-		const back = this.kind.foe ? dt * 0.08 * this.balance : dt * 14
+		const back = this.kind.foe ? dt * this.feel.stagger.recovers * this.balance : dt * this.feel.stagger.recovers
 		if (this.rest < 0) this.posture = larger(0, this.posture - back)
 	}
 
@@ -451,10 +432,11 @@ export class Fighter extends Body {
 	advance(dt: number, clock = this.clock) {
 		this.last = dt
 		if (this.slow > 0) {
-			this.last *= this.slow > 0.016 ? 0.02 : lerp(1, 0.02, this.slow / 0.016)
+			const stop: Handling['stop'] = this.feel.stop
+			this.last *= this.slow > stop.ends ? stop.share : lerp(1, stop.share, this.slow / stop.ends)
 			this.slow -= dt
 		}
-		this.feel(dt)
+		this.giveIn(dt)
 		this.step(this.last, dt, clock)
 		this.steel -= this.last
 		this.steady(this.last)
@@ -527,10 +509,10 @@ export class Fighter extends Body {
 	// Takes from its balance: was it the blow that used it up?
 	tire(by: number) {
 		if (this.posture < 0 || this.dead) return false
-		this.rest = CALM
+		this.rest = this.feel.stagger.calm
 		this.posture += by
 		if (this.posture < this.balance) return false
-		this.posture = -CALM
+		this.posture = -this.feel.stagger.calm
 		this.steel = 0
 		this.flinch = 0
 		this.taken = 0
@@ -655,19 +637,22 @@ export class Fighter extends Body {
 		const rx = where.x - this.rig.chest.at.x
 		const rz = where.z - this.rig.chest.at.z
 		const round = clamp(((rx * s + rz * c) * x - (rx * c - rz * s) * z) / 0.2, -1, 1)
-		const by = giveOf(part)
-		const [turn, nod] = by.head
-		this.jab.place.put(x * 0.05 * power, (smaller(0, edge.y) * 0.06 - by.down) * power, z * 0.06 * power)
+		const jab: Handling['jab'] = this.feel.jab
+		const by = jab[partOf(part)]
+		this.jab.place.put(
+			x * jab.place.aside * power,
+			(smaller(0, edge.y) * 0.06 - by.down) * power,
+			z * jab.place.ahead * power
+		)
 		this.jab.hips.put(round * 0.1 * power, z * by.hips * power, -x * by.hips * power)
 		this.jab.chest.put(
-			round * by.chest.x * power,
-			(z * by.chest.y + larger(0, -edge.y) * 0.1) * power,
-			-x * by.chest.z * power
+			round * by.chestTurn * power,
+			(z * by.chestNod + larger(0, -edge.y) * 0.1) * power,
+			-x * by.chest * power
 		)
-		this.jab.head.put(round * turn * power, z * nod * power, -x * nod * power)
+		this.jab.head.put(round * by.headTurn * power, z * by.head * power, -x * by.head * power)
 		this.jab.left = 0.02
-		if (!this.kind.foe) return
-		for (const vec of [this.jab.place, this.jab.hips, this.jab.chest, this.jab.head]) vec.scale(1.35)
+		for (const vec of [this.jab.place, this.jab.hips, this.jab.chest, this.jab.head]) vec.scale(jab.gives)
 	}
 
 	private motionOf(name: string, blow: Struck) {
@@ -684,35 +669,37 @@ export class Fighter extends Body {
 		return this.kind.foe && name === 'hurt' ? blow.power * (1 + 0.3 * this.tired) : blow.power
 	}
 
-	private deathStart(
-		name: string,
-		blow: Struck,
-		state: {readonly wasFaceDown: boolean; readonly wasKneeling: boolean; readonly wasLying: boolean}
-	) {
-		if (!this.dead) return {as: this.motionOf(name, blow), t: 0}
+	// How he lay, knelt or stood when a blow met him.
+	private get lay() {
+		const flat = this.act.liesFlat
+		const low = this.act.def.lying && this.rig.above(this.rig.pelvis.at) < 0.35 * this.k
+		return {flat, kneels: this.act.kneels && this.act.halt, lies: flat || low}
+	}
+
+	// Which motion throws him over, and where in it he already is.
+	private deathStart(name: string, blow: Struck, was: Fighter['lay']) {
 		// Match the back-fall keys while still descending, not just once flat.
 		if (this.act.name === 'fall' && this.act.t < 0.33) {
 			return {as: 'dieback', t: smaller(0.72, 0.2 + this.act.t * 2.2)}
 		}
-		if (state.wasLying) {
-			return state.wasFaceDown ? {as: 'die', t: 0.92} : {as: 'dieback', t: 0.72}
-		}
+		if (was.lies) return was.flat ? {as: 'die', t: 0.92} : {as: 'dieback', t: 0.72}
 		const as = this.motionOf(name, blow)
-		if (state.wasKneeling) return {as, t: as === 'die' ? 0.34 : 0.32}
-		return {as, t: 0}
+		if (!was.kneels) return {as, t: 0}
+		return {as, t: as === 'die' ? 0.34 : 0.32}
 	}
 
 	private reaction(blow: Struck) {
-		if (!this.kind.foe) {
-			this.posture += blow.wear
-			this.rest = 1
+		if (this.kind.foe) {
+			const as = Option.getOrElse(blow.as, Function.constant('hurt'))
+			if (as !== 'hurt') this.taken = 0
+			return as
 		}
-		const gone = !this.kind.foe && (this.posture >= 100 || (blow.power >= 5.2 && this.steel <= 0))
+		const stagger: Handling['stagger'] = this.feel.stagger
+		this.posture += blow.wear
+		this.rest = 1
+		const gone = this.posture >= stagger.balanceOwn || (blow.power >= stagger.throws && this.steel <= 0)
 		const as = Option.getOrElse(blow.as, () => (gone ? 'fall' : 'hurt'))
-		if (as !== 'hurt') {
-			this.taken = 0
-			if (!this.kind.foe) this.posture = 0
-		}
+		if (as !== 'hurt') this.posture = 0
 		return as
 	}
 
@@ -720,44 +707,36 @@ export class Fighter extends Body {
 	suffer(blow: Struck) {
 		if (this.dead) return
 		const as = this.reaction(blow)
-		const wasLying = this.act.liesFlat || (this.act.def.lying && this.rig.above(this.rig.pelvis.at) < 0.35 * this.k)
-		const wasFaceDown = this.act.liesFlat
-		const wasKneeling = this.act.kneels && this.act.halt
+		const was = this.lay
 		this.dead = this.hp <= 0
 		const name = this.dead ? 'die' : as
 		const power = this.felled(name, blow)
-		this.start(name, this.deathStart(name, blow, {wasFaceDown, wasKneeling, wasLying}))
+		this.start(name, this.dead ? this.deathStart(name, blow, was) : {as: this.motionOf(name, blow)})
 		// A hit already carries the impact. Only distinct reactions need another cue.
 		if (name !== 'hurt' && name !== 'fall') {
 			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2, share: blow.share})
 		}
-		const damp = this.dead && wasLying ? 0.2 : 1
+		const thrust: Handling['thrust'] = this.feel.thrust
+		const damp = this.dead && was.lies ? 0.2 : 1
 		this.bend(name, blow, power * damp)
-		this.thrust(
-			blow.dir,
-			power * damp * ((this.kind.foe ? 0.92 : 1) * (as === 'hurt' ? 1 : 1.1)),
-			-blow.side,
-			blow.height
-		)
+		this.thrust(blow.dir, power * damp * (thrust.gives * (as === 'hurt' ? 1 : thrust.throws)), -blow.side, blow.height)
 		if (name !== 'stagger') return
-		this.bearing.leanSpeed.x += this.act.hit.z * 2.6
-		this.bearing.leanSpeed.z -= this.act.hit.x * 2.6
+		this.bearing.leanSpeed.x += this.act.hit.z * thrust.reels
+		this.bearing.leanSpeed.z -= this.act.hit.x * thrust.reels
 	}
 
 	// How his body gives way to it.
 	private bend(name: string, blow: Struck, power: number) {
 		const s = exactSin(this.yaw)
 		const c = exactCos(this.yaw)
-		this.act.hit.x = blow.dir.x * c - blow.dir.z * s
-		this.act.hit.z = blow.dir.x * s + blow.dir.z * c
-		this.act.hit.side = -blow.side
-		this.act.hit.up = blow.up
-		this.act.hit.power =
-			clamp(power / 3.6, 0.5, 1.5) *
-			(name === 'hurt' && this.kind.foe ? 1.4 : 1) *
-			(name === 'fall' || name === 'die' ? 0.4 : 1)
+		const hit: Hit = this.act.hit
+		hit.x = blow.dir.x * c - blow.dir.z * s
+		hit.z = blow.dir.x * s + blow.dir.z * c
+		hit.side = -blow.side
+		hit.up = blow.up
+		const falls = name === 'fall' || name === 'die'
+		hit.power = clamp(power / 3.6, 0.5, 1.5) * (name === 'hurt' ? this.feel.bends.hurt : 1) * (falls ? 0.4 : 1)
 	}
-
 	override keep(tape: Tape) {
 		super.keep(tape)
 		this.evaded.keep(tape)

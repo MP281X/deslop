@@ -38,21 +38,24 @@ const TRUNKS = {
 } as const satisfies Record<string, readonly Bole[]>
 // Centre, half sizes and turn of every root, knee and trunk, then where it begins and ends.
 type Bole = readonly [x: number, z: number, hx: number, hz: number, turn: number, low: number, high: number]
-export type Elder = {readonly solids: readonly Solid[]; readonly stamp: Stamp; readonly x: number; readonly z: number}
+export type Elder = {
+	readonly solids: readonly Solid[]
+	readonly stamps: readonly Stamp[]
+	readonly x: number
+	readonly z: number
+}
 
 export function elderOf(
 	land: Watershed,
-	i: number,
-	j: number,
-	roads: readonly Leg[],
+	cell: {readonly i: number; readonly j: number; readonly roads: readonly Leg[]},
 	place: Option.Option<{readonly x: number; readonly z: number}>
 ): Option.Option<Elder> {
 	return Array.findFirst(Array.range(0, 7), k => {
-		const x = i * FIELD + 10 + 20 * scatter(i, j, land.seed + 520 + k)
-		const z = j * FIELD + 10 + 20 * scatter(i, j, land.seed + 540 + k)
-		if (climateAt(x, z, land.seed).root < 0.5 + 0.3 * scatter(i, j, land.seed + 560)) return Option.none()
+		const x = cell.i * FIELD + 10 + 20 * scatter(cell.i, cell.j, land.seed + 520 + k)
+		const z = cell.j * FIELD + 10 + 20 * scatter(cell.i, cell.j, land.seed + 540 + k)
+		if (climateAt(x, z, land.seed).root < 0.5 + 0.3 * scatter(cell.i, cell.j, land.seed + 560)) return Option.none()
 		if (
-			distanceToRoad(roads, x, z) < 8 ||
+			distanceToRoad(cell.roads, x, z) < 8 ||
 			land.reserved(x, z, 11) ||
 			Option.exists(place, one => exactHypot(one.x - x, one.z - z) < 15)
 		) {
@@ -74,10 +77,10 @@ export function elderOf(
 		) {
 			return Option.none()
 		}
-		const seed = scatter(i, j, land.seed + 580)
-		const part = scatter(i, j, land.seed + 581) < 0.6 ? 'giant' : 'giant_b'
+		const seed = scatter(cell.i, cell.j, land.seed + 580)
+		const part = scatter(cell.i, cell.j, land.seed + 581) < 0.6 ? 'giant' : 'giant_b'
 		const angle = seed * Math.PI * 2
-		const size = 0.92 + 0.22 * scatter(i, j, land.seed + 582)
+		const size = 0.92 + 0.22 * scatter(cell.i, cell.j, land.seed + 582)
 		const y = low - 0.15
 		const c = exactCos(angle)
 		const s = exactSin(angle)
@@ -95,7 +98,7 @@ export function elderOf(
 					z: z + (bole[0] * s + bole[1] * c) * size
 				})
 			),
-			stamp: {at: [x, y, z], part, seed, size: [16 * size, 34 * size, 16 * size], turn: [c, s]},
+			stamps: [{at: [x, y, z], part, seed, size: [16 * size, 34 * size, 16 * size], turn: [c, s]}],
 			x,
 			z
 		})

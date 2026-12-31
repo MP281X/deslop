@@ -1,10 +1,10 @@
 // The weapon: a weight on two arms. It is led, comes late, runs on, and pulls the body.
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactSin} from './exact.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
-import type {Part} from './skeleton.ts'
+import type {Arm, Part} from './skeleton.ts'
 import type {Solid} from './solid.ts'
 import {Cut, Sunk, Way} from './solid.ts'
 import type {Tape} from './tape.ts'
@@ -92,6 +92,11 @@ export class Blade {
 
 	constructor(body: Body) {
 		this.body = body
+	}
+
+	// Whether it knows this blow, and nothing stands in its way.
+	hasRoomFor(name: string) {
+		return Predicate.isNotUndefined(this.body.kind.motions[name])
 	}
 
 	remember() {
@@ -546,22 +551,20 @@ export class Blade {
 
 	// An arm still in the trunk takes the grip out with it, in the same picture.
 	private inside(dt: number) {
-		return Array.reduce(this.body.rig.holders, false, (any, arm) =>
-			Array.reduce(this.body.rig.core, any, (some, part) => {
-				const trunk = part !== this.body.rig.core[3]
-				const inCage = part === this.body.rig.core[2] && Option.isSome(this.body.rig.build.cage) && !this.size.claw
-				const fore = this.outOf(part, arm.fore.at, arm.hand.at, {
-					dt,
-					margin: part.radius * 0.95 + 0.035 * this.body.k,
-					trunk
-				})
-				const upper =
-					trunk &&
-					!inCage &&
-					this.outOf(part, arm.upper.at, arm.fore.at, {dt, margin: part.radius * 0.95 + 0.04 * this.body.k, trunk})
-				return some || fore || upper
-			})
-		)
+		const met = {any: false}
+		for (const arm of this.body.rig.holders) {
+			for (const part of this.body.rig.core) if (this.armOut(arm, part, dt)) met.any = true
+		}
+		return met.any
+	}
+
+	private armOut(arm: Arm, part: Part, dt: number) {
+		const trunk = part !== this.body.rig.core[3]
+		const inCage = part === this.body.rig.core[2] && Option.isSome(this.body.rig.build.cage) && !this.size.claw
+		const wide = part.radius * 0.95
+		const fore = this.outOf(part, arm.fore.at, arm.hand.at, {dt, margin: wide + 0.035 * this.body.k, trunk})
+		if (!trunk || inCage) return fore
+		return this.outOf(part, arm.upper.at, arm.fore.at, {dt, margin: wide + 0.04 * this.body.k, trunk}) || fore
 	}
 
 	private outOf(
@@ -594,12 +597,17 @@ export class Blade {
 	// Neither hands nor blade go into what stands there: they are led round it, like the ground leads the point.
 	fence() {
 		if (Array.isReadonlyArrayEmpty(this.body.contact.close)) return false
-		for (const round of ROUNDS) {
-			if (!Array.reduce(this.body.contact.close, false, (some, solid) => this.leadRound(solid, round) || some)) {
-				return round > 0
-			}
-		}
+		this.point()
+		for (const round of ROUNDS) if (!this.leadOut(round)) return round > 0
 		return true
+	}
+
+	private leadOut(round: number) {
+		const led = {any: false}
+		for (const solid of this.body.contact.close) {
+			if (!solid.prop && this.reaches(solid) && this.leadRound(solid, round)) led.any = true
+		}
+		return led.any
 	}
 
 	private reaches(solid: Solid) {
@@ -612,9 +620,7 @@ export class Blade {
 	}
 
 	private leadRound(solid: Solid, round: number) {
-		this.point()
-		if (solid.prop || !this.reaches(solid)) return false
-		const hands = Array.reduce(THRICE, false, (some, nth) => this.handOut(solid, nth, round) || some)
+		const hands = this.handsOut(solid, round)
 		this.a.sum(this.held, this.line, this.size.end)
 		this.b.sum(this.held, this.line, this.size.to + 0.015)
 		if (!this.cut.through(solid, this.a, this.b, THIN)) return hands
@@ -623,6 +629,12 @@ export class Blade {
 		if (round > 8 && this.cut.from > 0.3) this.held.add(this.line, -smaller(0.08, (1 - this.cut.from) * length + 0.01))
 		else this.edgeOut(solid, round, length)
 		return true
+	}
+
+	private handsOut(solid: Solid, round: number) {
+		const led = {any: false}
+		for (const nth of THRICE) if (this.handOut(solid, nth, round)) led.any = true
+		return led.any
 	}
 
 	private handOut(solid: Solid, nth: number, round: number) {
@@ -803,13 +815,14 @@ export class Blade {
 		this.point()
 		this.a.sum(this.held, this.line, this.sharp)
 		this.b.sum(this.held, this.line, this.size.to)
-		const any = Array.reduce(this.body.rig.solids, false, (some, part) => this.partOff(part, dt) || some)
+		const met = {any: false}
+		for (const part of this.body.rig.solids) if (this.partOff(part, dt)) met.any = true
 		this.point()
 		const x = this.held.x + this.line.x * this.size.to
 		const z = this.held.z + this.line.z * this.size.to
 		const low = this.body.act.def.skim.high > 0 ? this.body.ground.beneath(x, z) : this.body.ground.under(x, z)
 		const y = this.held.y + this.line.y * this.size.to - low
-		if (y >= 0.035) return any
+		if (y >= 0.035) return met.any
 		const need = (0.035 - y) / this.size.to
 		this.across.cross(this.line, UP)
 		const length = larger(0.2, this.across.dot(this.across))

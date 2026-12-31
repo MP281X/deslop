@@ -6,6 +6,7 @@ import {Wardrobe} from './wardrobe.ts'
 
 import {DOORMAN_LOOK, PAVING_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
+import {testEncounter} from '#test/land.ts'
 
 it.effect(
 	'gives up on a boss whose files are gone instead of asking for ever',
@@ -13,7 +14,7 @@ it.effect(
 		const asked = Array.empty<Look>()
 		const gone = Array.empty<string>()
 		const wardrobe = new Wardrobe(
-			[{at: {x: 0, y: 0, yaw: 0, z: 0}, kind: 4, radius: 5, sand: true, stays: false}],
+			[testEncounter({x: 0, y: 0, yaw: 0, z: 0}, {population: ['doorman']})],
 			look => {
 				asked[asked.length] = look
 				return Effect.fail('404')

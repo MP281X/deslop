@@ -4,10 +4,11 @@ import {Array, Function, HashSet, MutableHashSet, Number, Option, pipe} from 'ef
 
 import {Country} from './country.ts'
 import {exactHypot} from './exact.ts'
+import {handlingOf} from './handling.ts'
 import {STOREY} from './house.ts'
 import {forRange} from './math.ts'
 import {FIELD, REALM} from './survey.ts'
-import {floors, passages, terrain} from './terrain.ts'
+import {terrain} from './terrain.ts'
 import type {Floor} from './terrain.ts'
 import {rowAt, signature} from './ward.ts'
 import type {Site} from './ward.ts'
@@ -31,7 +32,7 @@ function firstOf<A>(country: Country, pick: (place: readonly Site[]) => Option.O
 
 // Everywhere one can walk to from the lowest street without leaving the ward.
 function walk(country: Country, site: Site) {
-	const grid = terrain(country.land(createTestLand()))
+	const grid = terrain(country.land(createTestLand()), handlingOf({}).ground)
 	const seen = MutableHashSet.empty<Floor>()
 	const queue = {next: Array.empty<Floor>()}
 	function visit(floor: Floor) {
@@ -42,7 +43,7 @@ function walk(country: Country, site: Site) {
 	const x = Number.round(site.frame.east(site.options.length / 2, 2) * 2, 0)
 	const z = Number.round(site.frame.south(site.options.length / 2, 2) * 2, 0)
 	forRange(0, 49, k => {
-		for (const floor of floors(grid, x + (k % 7) - 3, z + Math.floor(k / 7) - 3)) {
+		for (const floor of grid.floors(x + (k % 7) - 3, z + Math.floor(k / 7) - 3)) {
 			if (Math.abs(floor.at.y - site.options.y) < 0.7) visit(floor)
 		}
 	})
@@ -50,7 +51,7 @@ function walk(country: Country, site: Site) {
 		const front = queue.next
 		queue.next = []
 		for (const floor of front) {
-			for (const way of passages(grid, floor)) if (way.kind === 0) visit(way.floor)
+			for (const way of grid.passages(floor)) if (way.kind === 0) visit(way.floor)
 		}
 	}
 	return Array.fromIterable(seen)

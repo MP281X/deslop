@@ -18,7 +18,7 @@ const FIRST = 0.55
 // In the frame of the fall: v upstream from its foot, u towards the ward.
 const WARD = {length: 46, u: 25, v: -41}
 const BRIDGE = {half: 8.4, v: 8}
-export const FLOOR_AT = {r: 16, u: 7, v: -25}
+export const FLOOR_AT = {r: 17.5, u: 7, v: -25}
 
 type Bank = typeof Bank.Type
 const Bank = Schema.Literals([1, -1])
@@ -249,7 +249,7 @@ export function settleFalls(i: number, j: number, seed: number) {
 				}
 			),
 			at: {x: east(turned, FLOOR_AT.u, FLOOR_AT.v), y: low + 0.4, z: south(turned, FLOOR_AT.u, FLOOR_AT.v)},
-			radius: 12
+			radius: FLOOR_AT.r
 		} satisfies Arena,
 		fall,
 		homes,

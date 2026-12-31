@@ -9,6 +9,7 @@ import {canvasOf} from '#menu/pen.ts'
 import type {Pen} from '#menu/pen.ts'
 import type {Country} from '#rules/country.ts'
 import {forRange} from '#rules/math.ts'
+import {SETTLEMENTS} from '#rules/settlements.ts'
 import {FIELD} from '#rules/survey.ts'
 
 const SEPIA = '#463329'
@@ -71,7 +72,7 @@ export function exploredSeals(
 	const radius = Math.hypot(viewport.width, viewport.height) / (2 * view.scale) + FIELD
 	const found = Array.empty<Seal>()
 	country.nearby(view.x, view.z, radius, site => {
-		if (site.kind !== 'shrine') return
+		if (!SETTLEMENTS[site.kind].trial) return
 		const page = address(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD))
 		if (!isRevealed(MutableHashMap.get(trail.pages, page), site.x, site.z)) return
 		found[found.length] = {cleared: MutableHashSet.has(clearedSet, site.key), key: site.key, x: site.x, z: site.z}

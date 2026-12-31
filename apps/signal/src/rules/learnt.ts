@@ -1,12 +1,12 @@
-// Reuse the compiled tracks. Only the body sampling one changes its own pose.
+// What every enemy can do, on a body of its own.
 import {Record} from 'effect'
 
 import {smaller} from './math.ts'
-import type {Motion, Pose} from './motion.ts'
+import type {Motion, MoveOptions, Pose} from './motion.ts'
 import {COMMON} from './motions.ts'
 
-export function learnt(fit: Motion['fit'], moves = COMMON) {
-	return Record.map(moves, move => ({...move, fit}))
+export function learnt(fit: Motion['fit'], common: typeof COMMON = COMMON) {
+	return Record.map(common, move => ({...move, fit}) satisfies MoveOptions)
 }
 
 // A sword in the right hand, the left free of the grip.

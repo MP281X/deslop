@@ -23,9 +23,9 @@ const MADE = {bed: 0, snow: 0}
 const NONE = {bed: 0, snow: 0}
 const HOLLOW = {bed: 0, snow: 0}
 // The bowl: its level floor, how far behind the crest its middle lies, and where the last trace of it ends.
-const FLOOR = 12.4
-const BEHIND = 31
-const FAR = 56
+const FLOOR = 17.5
+const BEHIND = 36
+const FAR = 62
 // tan(27°)
 const WAY = 0.5
 const WALL = 2.2
@@ -539,9 +539,9 @@ export function cirque(i: number, j: number, seed: number) {
 		// The floor runs out level where the slope outside meets it.
 		const y =
 			Number.sumAll(
-				Array.map([-9, 0, 9], u => {
-					const a = seat.x + down.x * 16 - down.z * u
-					const b = seat.z + down.z * 16 + down.x * u
+				Array.map([-12, 0, 12], u => {
+					const a = seat.x + down.x * 21 - down.z * u
+					const b = seat.z + down.z * 21 + down.x * u
 					return combAt({comb: 1, continent: survey(a, b, seed).continent, grit: 0, x: a, z: b}, seed).bed
 				})
 			) / 3
@@ -554,12 +554,12 @@ export function cirque(i: number, j: number, seed: number) {
 			down,
 			fins: Array.map([0, 1, 2], k => {
 				const roll = scatter(i * 3 + k, j, seed + 931)
-				const tall = 3.2 + 1.7 * scatter(i * 3 + k, j, seed + 932)
+				const tall = 3.6 + 1.7 * scatter(i * 3 + k, j, seed + 932)
 				const angle = (scatter(i, j, seed + 933) + k + 0.22 * (roll - 0.5)) * 2.0943951023931953
-				const half = {x: 0.8 + 0.3 * roll, y: (tall + 1.6) / 2, z: 1.5 + 0.5 * roll}
+				const half = {x: 1.1 + 0.3 * roll, y: (tall + 1.6) / 2, z: 1.8 + 0.4 * roll}
 				// A fin never stands across the border of a field.
 				const room = exactHypot(half.x, half.z) + 0.05
-				const at = toward(7.4 * exactCos(angle), 7.4 * exactSin(angle))
+				const at = toward(12.8 * exactCos(angle), 12.8 * exactSin(angle))
 				return {half, lean: leanOf(seed), x: within(seat.x + at.x, room), y: y + tall, z: within(seat.z + at.z, room)}
 			}),
 			radius: FLOOR,
@@ -602,5 +602,5 @@ export function hollows(c: Cirque, x: number, z: number, margin: number) {
 	const dx = x - c.at.x
 	const dz = z - c.at.z
 	const r = exactHypot(dx, dz)
-	return r < FLOOR + 0.6 + margin || (r < 38 + margin && open(c, dx, dz, r) > 0.3)
+	return r < FLOOR + 0.6 + margin || (r < 43 + margin && open(c, dx, dz, r) > 0.3)
 }

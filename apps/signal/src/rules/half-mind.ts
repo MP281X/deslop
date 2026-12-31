@@ -2,32 +2,51 @@
 // out of the claw, and whether he dares to strike the arm that comes for him.
 import type {Act} from './act.ts'
 import {exactCos, exactSin} from './exact.ts'
-import type {Fighter} from './fighter.ts'
 import {clamp, larger, smaller, wrap} from './math.ts'
 import {DT, Mind} from './mind.ts'
-import type {Dice, Table} from './mind.ts'
+import type {Roll, Third, Ways} from './mind.ts'
 import {leftOf} from './motion.ts'
-import type {Tape} from './tape.ts'
 
-// Radians a second it turns, metres a second it walks, and those while he is far.
-const TURNS = 1.7
-const WALKS = 1.35
-const LATE = 2.6
-// Metres from him at which the stamp of the claw ends.
-const STAMP = 1.3
+export type HalfWays = Ways & {
+	// Another blow follows the one before: how often, from how near the same one, and from where its hand.
+	readonly again: {
+		readonly chance: number
+		readonly claw: number
+		readonly far: number
+		readonly reach: readonly [number, number]
+	}
+	readonly fedUp: {readonly range: number; readonly steel: number}
+	// It comes up from the ground with its claw.
+	readonly getsUp: {readonly range: number; readonly steel: number}
+	// Its hand looks for him while it walks: from and till when, how much slower, how fast it turns.
+	readonly gropes: {readonly from: number; readonly pace: number; readonly range: number; readonly turns: number}
+	// How impatient it is before it strikes, and how fast that grows, near, further off, far, and beside others.
+	readonly heat: {
+		readonly crowd: number
+		readonly far: number
+		readonly mid: number
+		readonly near: number
+		readonly strikes: Roll
+	}
+	readonly level: number
+	// A loading that it sees, and how often it means to answer that.
+	readonly loading: {readonly after: Roll; readonly chance: number; readonly range: number}
+	// How often it strikes with its claw, next to him and further off, and from how near it does or reaches.
+	readonly picks: {readonly claw: number; readonly far: number; readonly near: number; readonly reach: number}
+	readonly seizes: {readonly chance: number; readonly range: number}
+	// Metres from him at which the stamp of its claw ends.
+	readonly stamp: number
+	readonly third: Third
+	// Radians a second it turns.
+	readonly turns: number
+	// Metres a second it walks near him, from how far on it hurries, and where it stops, alone and as the second.
+	readonly walk: {readonly far: number; readonly pace: number; readonly second: number; readonly stops: number}
+}
 
 type Turn = {readonly mine: boolean}
 
-export class HalfMind extends Mind {
-	protected readonly pairs = false
-	// Another blow follows the one before.
-	private again = false
-
-	constructor(me: Fighter, table: Table, dice: Dice) {
-		super(me, table, dice, LATE)
-	}
-
-	private turnTo(to: number, speed = TURNS) {
+export class HalfMind extends Mind<HalfWays> {
+	private turnTo(to: number, speed = this.ways.turns) {
 		const most = speed * 0.07
 		this.me.faceTo(this.me.yaw + clamp(wrap(to - this.me.yaw), -most, most))
 	}
@@ -49,12 +68,9 @@ export class HalfMind extends Mind {
 		this.claw()
 	}
 
-	// A loading that it sees, and means to answer: once for each.
+	// A loading that it sees, and means to answer.
 	private sees() {
-		const act: Act = this.me.foe.act
-		if (act.name !== 'heavy' || act.let || this.load > 0 || act.held <= 0.05 + this.dice.roll() * 0.4) return false
-		this.load = 1
-		return this.dice.roll() < 0.8
+		return this.seesLoading(this.ways.loading.after) && this.dice.roll() < this.ways.loading.chance
 	}
 
 	protected engage(range: number, to: number) {
@@ -64,17 +80,14 @@ export class HalfMind extends Mind {
 			this.during(this.me.act, range, to)
 			return
 		}
-		if (range < 3.9 && this.seizes(range, 0.5)) {
+		if (range < this.ways.seizes.range && this.seizes(range, this.ways.seizes.chance)) {
 			this.claw()
 			return
 		}
 		const nth = this.rank(range)
-		const him: Fighter = this.me.foe
-		const down = him.dead || him.act.def.lying
-		const level = Math.abs(him.place.y - this.me.place.y) < 1.6
-		const mine = !down && level && this.turn() && this.me.clear()
+		const mine = this.mayStrike(this.ways.level) && this.me.clear()
 		if (this.fedUp(range, {mine})) return
-		if (down) {
+		if (this.isDown) {
 			this.turnTo(to)
 			this.heat = smaller(this.heat, 0.4)
 			return
@@ -90,11 +103,9 @@ export class HalfMind extends Mind {
 		if (act.on && act.name !== 'hurt' && !(act.name === 'reach' && act.t < 0.5)) return false
 		if (!this.turn()) return false
 		this.me.quick = 0
-		if (this.dice.roll() >= 0.6) return false
+		if (this.dice.roll() >= this.ways.third.chance) return false
 		this.claw()
-		this.me.steel = larger(this.me.steel, 0.8)
-		this.me.bore = false
-		this.me.enough = false
+		this.hardens(this.ways.third.steel)
 		this.me.faceTo(to)
 		return true
 	}
@@ -111,14 +122,14 @@ export class HalfMind extends Mind {
 		if (act.t < act.def.track) this.me.faceTo(to)
 		const off = wrap(to - this.me.yaw)
 		if (act.t < act.def.lunge.from) {
-			act.reaches(clamp(range - STAMP, 0.2, 2.1))
+			act.reaches(clamp(range - this.ways.stamp, 0.2, 2.1))
 			act.heads(0)
 		} else if (act.t < act.def.lunge.to - 0.06 && off < 0.1) {
 			const left = larger(0.05, leftOf(act.def, act.reach, act.t))
-			act.reaches(larger(act.reach, smaller(2.6, (act.reach * (range - STAMP)) / left)))
+			act.reaches(larger(act.reach, smaller(2.6, (act.reach * (range - this.ways.stamp)) / left)))
 			act.heads(clamp(off, -1.1, 0.1))
 		}
-		if (act.t > 1.2 && act.t <= 1.2 + DT) this.again = this.dice.roll() < 0.35
+		if (act.t > 1.2 && act.t <= 1.2 + DT) this.again = this.dice.roll() < this.ways.again.chance
 	}
 
 	// Its arm is out: it walks after him, and rakes whoever it holds, or who loads before it.
@@ -129,24 +140,28 @@ export class HalfMind extends Mind {
 			if ((held > 0.5 && (range < 1.65 || held > 1.5)) || this.sees()) this.claw(0.3)
 			return
 		}
-		this.turnTo(to, 1.2)
-		if (act.t > 0.6 && act.t < act.def.grabs.till && range > 1.9) {
-			this.me.want.put(exactSin(to) * WALKS * 0.9, 0, exactCos(to) * WALKS * 0.9)
+		this.turnTo(to, this.ways.gropes.turns)
+		if (act.t > this.ways.gropes.from && act.t < act.def.grabs.till && range > this.ways.gropes.range) {
+			this.me.want.put(
+				exactSin(to) * this.ways.walk.pace * this.ways.gropes.pace,
+				0,
+				exactCos(to) * this.ways.walk.pace * this.ways.gropes.pace
+			)
 		}
-		if (range < 3.8 && this.sees()) this.claw()
+		if (range < this.ways.loading.range && this.sees()) this.claw()
 	}
 
 	// It comes up with the claw.
 	private getUp(act: Act, range: number, to: number) {
-		if (act.t < act.def.free || range >= 3.6 || this.me.foe.dead || !this.turn()) return
+		if (act.t < act.def.free || range >= this.ways.getsUp.range || this.me.foe.dead || !this.turn()) return
 		this.claw()
-		this.me.steel = larger(this.me.steel, 0.5)
+		this.me.steel = larger(this.me.steel, this.ways.getsUp.steel)
 		this.me.faceTo(to)
 	}
 
 	private fedUp(range: number, turn: Turn) {
-		if (!this.snaps(0.7)) return false
-		if (!turn.mine || range >= 3.6) return false
+		if (!this.snaps(this.ways.fedUp.steel)) return false
+		if (!turn.mine || range >= this.ways.fedUp.range) return false
 		this.claw()
 		return true
 	}
@@ -154,41 +169,37 @@ export class HalfMind extends Mind {
 	private strikes(range: number) {
 		if (this.followsUp(range)) return true
 		// It does not run from a loaded blow: it raises the claw against it, and is not thrown out of that.
-		if (range < 3.8 && this.sees()) {
+		if (range < this.ways.loading.range && this.sees()) {
 			this.claw()
 			return true
 		}
-		if (this.heat <= 0.5 + this.dice.roll() * 0.99) return false
-		if (range < 3.1 && this.dice.roll() < (range < 2.2 ? 0.7 : 0.5)) this.claw()
-		else if (range < 3.8 && this.me.foe.act.name !== 'heavy') this.reach()
+		if (this.heat <= this.draw(this.ways.heat.strikes)) return false
+		const picks = this.ways.picks
+		if (range < picks.claw && this.dice.roll() < (range < 2.2 ? picks.near : picks.far)) this.claw()
+		else if (range < picks.reach && this.me.foe.act.name !== 'heavy') this.reach()
 		return this.me.act.on
 	}
 
 	private followsUp(range: number) {
 		if (!this.again) return false
 		this.again = false
-		if (range < 3.4 && this.dice.roll() < 0.8) this.claw()
-		else if (range > 2 && range < 4) this.reach()
+		if (range < this.ways.again.far && this.dice.roll() < this.ways.again.claw) this.claw()
+		else if (range > this.ways.again.reach[0] && range < this.ways.again.reach[1]) this.reach()
 		return this.me.act.on
 	}
 
 	private grow(range: number) {
-		const far = range < 4 ? 1.1 : 0.2
-		this.heat += DT * (range < 3 ? 1.3 : far) * (this.crowd > 0 ? 1.15 : 1)
+		const far = range < 4 ? this.ways.heat.mid : this.ways.heat.far
+		this.heat += DT * (range < 3 ? this.ways.heat.near : far) * (this.crowd > 0 ? this.ways.heat.crowd : 1)
 	}
 
 	private walk(range: number, to: number, nth: number) {
 		this.grow(range)
 		// The second one waits further out.
-		const near = range > 1.75 + smaller(1, nth) * 1.85 ? WALKS : 0
-		const speed = range > 5 ? LATE : near
+		const near = range > this.ways.walk.stops + smaller(1, nth) * this.ways.walk.second ? this.ways.walk.pace : 0
+		const speed = range > this.ways.walk.far ? this.ways.pace : near
 		this.me.want.put(exactSin(to) * speed, 0, exactCos(to) * speed)
 		this.detour.bend(this.me, DT)
 		this.turnTo(to + 0.5)
-	}
-
-	override keep(tape: Tape) {
-		super.keep(tape)
-		this.again = tape.flag({on: this.again})
 	}
 }

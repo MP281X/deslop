@@ -2,9 +2,9 @@
 // is dry and lies well. Everything about them is read from the land alone, so it is the same from every side.
 import {Array, Option, Predicate, Struct, pipe} from 'effect'
 
+import {biomeAt} from './biomes.ts'
 import {hollows} from './blackcomb.ts'
 import type {Cirque} from './blackcomb.ts'
-import {climateAt} from './climate.ts'
 import {exactHypot} from './exact.ts'
 import {carve, clearing, outsideFalls, path, settleFalls} from './falls.ts'
 import type {Ground} from './falls.ts'
@@ -29,12 +29,6 @@ type Bare = {
 }
 // Far enough apart to be two places.
 const APART = 90
-
-function styleAt(x: number, z: number, seed: number) {
-	const climate = climateAt(x, z, seed)
-	if (climate.comb > 0.5) return 'comb'
-	return climate.root > 0.5 ? 'root' : 'split'
-}
 
 // Pauses between any two pieces of the work.
 export function* settle(i: number, j: number, seed: number, bare: Bare) {
@@ -68,7 +62,7 @@ export function* settle(i: number, j: number, seed: number, bare: Bare) {
 			...land,
 			dry: (x: number, z: number) => Array.every(standing, site => site.beyond(x, z) > APART) && land.dry(x, z)
 		}
-		for (const first of Option.toArray(yield* found({i, j, seed}, nth, (x, z) => styleAt(x, z, seed), open))) {
+		for (const first of Option.toArray(yield* found({i, j, seed}, nth, (x, z) => biomeAt(x, z, seed).style, open))) {
 			// The first place of a realm may be a hill town, the others are hamlets.
 			const roll = scatter(i, j, seed + 7000 + nth)
 			const most = nth === 0 ? 2 + Math.floor(roll * 4) : 1 + Math.floor(roll * 2)
@@ -80,7 +74,7 @@ export function* settle(i: number, j: number, seed: number, bare: Bare) {
 		: Option.none<Town>()
 }
 
-// What one field holds of a town: every solid that reaches in, each drawn part once.
+// What one field holds of a town: every solid and every drawn part whose middle lies there, and all that reaches in.
 type Built = {readonly solids: readonly Solid[]; readonly stamps: readonly Stamp[]}
 export function wardsAt(town: Town, i: number, j: number) {
 	return Array.filter(town.wards, site => site.beyond((i + 0.5) * FIELD, (j + 0.5) * FIELD) < FIELD * 0.75 + 5)
@@ -92,10 +86,12 @@ export function holding(town: Town, i: number, j: number) {
 		...(Predicate.isUndefined(town.falls) ? [] : [town.falls.works]),
 		...Array.map(wardsAt(town, i, j), Struct.get('ward'))
 	]
+	const near = Array.flatMap(built, one =>
+		Array.filter(one.solids, s => s.x1 >= x && s.x0 < x + FIELD && s.z1 >= z && s.z0 < z + FIELD)
+	)
 	return {
-		solids: Array.flatMap(built, one =>
-			Array.filter(one.solids, s => s.x1 >= x && s.x0 < x + FIELD && s.z1 >= z && s.z0 < z + FIELD)
-		),
+		near,
+		solids: Array.filter(near, s => Math.floor(s.centre.x / FIELD) === i && Math.floor(s.centre.z / FIELD) === j),
 		stamps: Array.flatMap(built, one =>
 			Array.filter(one.stamps, s => Math.floor(s.at[0] / FIELD) === i && Math.floor(s.at[2] / FIELD) === j)
 		)

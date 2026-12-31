@@ -1,30 +1,113 @@
-import {Array, Deferred, Effect, Layer, pipe, Number, Predicate, Stream} from 'effect'
+import {Array, Deferred, Effect, Function, Layer, pipe, Number, Predicate, Stream} from 'effect'
 
 import {REACH} from './trail.ts'
 import type {Request} from './trail.ts'
 
+import {Channel, tint} from '#rules/biomes.ts'
+import {climateAt} from '#rules/climate.ts'
 import {readLagoon} from '#rules/lagoon.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from '#rules/math.ts'
+import type {Solid} from '#rules/solid.ts'
+import {structureOf} from '#rules/structures.ts'
+import type {Structure} from '#rules/structures.ts'
 import {FIELD, scatter} from '#rules/survey.ts'
 import {serving} from '#stretch/serving.ts'
 
 const ready = Deferred.makeUnsafe<Effect.Success<ReturnType<typeof readLagoon>>>()
 
-function crown(g: OffscreenCanvasRenderingContext2D, kind: string) {
-	g.moveTo(-1, 0.1)
-	if (kind === 'pine') {
-		g.lineTo(-0.49, -0.79)
-		g.lineTo(-0.8, -0.68)
-		g.lineTo(0.07, -2.13)
-		g.lineTo(0.72, -0.72)
-		g.lineTo(0.46, -0.83)
-	} else {
-		g.quadraticCurveTo(-1.38, -0.84, -0.69, -1.01)
-		g.bezierCurveTo(-0.66, -1.97, 0.58, -1.8, 0.66, -1.13)
-		g.quadraticCurveTo(1.34, -0.89, 0.98, 0.04)
+// How each kind of structure is drawn on the map.
+class Signs {
+	private readonly g: OffscreenCanvasRenderingContext2D
+	constructor(g: OffscreenCanvasRenderingContext2D) {
+		this.g = g
 	}
-	g.lineTo(1, 0.09)
-	g.quadraticCurveTo(0.2, 0.39, -1, 0.1)
+
+	readonly draw = {
+		broadleaf: (solid: Solid) => {
+			this.tree(solid, '#65813866', '#637b41a6', () => {
+				this.g.quadraticCurveTo(-1.38, -0.84, -0.69, -1.01)
+				this.g.bezierCurveTo(-0.66, -1.97, 0.58, -1.8, 0.66, -1.13)
+				this.g.quadraticCurveTo(1.34, -0.89, 0.98, 0.04)
+			})
+		},
+		conifer: (solid: Solid) => {
+			this.tree(solid, '#36626066', '#345550a8', () => {
+				this.g.lineTo(-0.49, -0.79)
+				this.g.lineTo(-0.8, -0.68)
+				this.g.lineTo(0.07, -2.13)
+				this.g.lineTo(0.72, -0.72)
+				this.g.lineTo(0.46, -0.83)
+			})
+		},
+		deck: (solid: Solid) => {
+			this.footprint(solid, {fill: '#d2a56d', pen: 0.087, thinnest: 0.13})
+			this.g.restore()
+		},
+		fence: (solid: Solid) => {
+			this.footprint(solid, {fill: '#785243', pen: 0.23, thinnest: 0.36})
+			this.g.restore()
+		},
+		hold: (solid: Solid) => {
+			this.g.save()
+			this.g.beginPath()
+			this.g.arc(solid.centre.x, solid.centre.z, 0.72, 0, Math.PI * 2)
+			this.g.lineWidth = 0.49
+			this.g.stroke()
+			this.g.strokeStyle = '#eb6434'
+			this.g.lineWidth = 0.24
+			this.g.stroke()
+			this.g.restore()
+		},
+		none: Function.constVoid,
+		// Lit from the north.
+		wall: (solid: Solid) => {
+			const size = this.footprint(solid, {fill: '#785243', pen: 0.23, thinnest: 0.36})
+			this.g.fillStyle = '#f8e3b1'
+			this.g.fillRect(-size.a, -size.b, size.a * 2, smaller(0.4, size.b))
+			this.g.restore()
+		}
+	} satisfies Record<Structure['map'], (solid: Solid) => void>
+
+	private tree(solid: Solid, shade: string, leaf: string, crown: () => void) {
+		const r = 0.8 + solid.radius
+		this.g.save()
+		this.g.translate(solid.centre.x, solid.centre.z)
+		this.g.scale(r, r)
+		this.g.fillStyle = shade
+		this.g.beginPath()
+		this.g.ellipse(-0.2, -0.42, 1.46, 1.09, 0.41, 0, Math.PI * 2)
+		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Offscreen canvas path fill.
+		this.g.fill()
+		this.g.beginPath()
+		this.g.moveTo(-1, 0.1)
+		crown()
+		this.g.lineTo(1, 0.09)
+		this.g.quadraticCurveTo(0.2, 0.39, -1, 0.1)
+		this.g.fillStyle = leaf
+		// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Offscreen canvas path fill.
+		this.g.fill()
+		this.g.moveTo(0, 0.69)
+		this.g.lineTo(0.06, -0.97)
+		this.g.lineTo(0.02, -0.42)
+		this.g.lineTo(-0.49, -0.82)
+		this.g.strokeStyle = '#392d26d9'
+		this.g.lineWidth = 0.16
+		this.g.stroke()
+		this.g.restore()
+	}
+
+	private footprint(solid: Solid, style: {readonly fill: string; readonly pen: number; readonly thinnest: number}) {
+		this.g.save()
+		this.g.translate(solid.centre.x, solid.centre.z)
+		this.g.rotate(Math.atan2(solid.axes[0].z, solid.axes[0].x))
+		const a = larger(style.thinnest, solid.half.x)
+		const b = larger(0.4, solid.half.z)
+		this.g.fillStyle = style.fill
+		this.g.fillRect(-a, -b, a * 2, b * 2)
+		this.g.lineWidth = style.pen
+		this.g.strokeRect(-a, -b, a * 2, b * 2)
+		return {a, b}
+	}
 }
 
 const paint = Effect.fnUntraced(function* (world: Effect.Success<ReturnType<typeof readLagoon>>, request: Request) {
@@ -105,14 +188,15 @@ const paint = Effect.fnUntraced(function* (world: Effect.Success<ReturnType<type
 				pixels.data[index + 2] = lerp(184 - 31 * bank, 223, spray) + ripple
 			} else {
 				const grove = smooth(world.country.map.read(x, z, 'grove') + tide * 0.09 + puddle * 0.12, -0.17, 0.52)
-				const high = smooth(h + puddle * 4, 24, 59)
+				const climate = climateAt(x, z, world.country.map.seed)
 				const ridge = Math.abs(h - Number.round(h / 3, 0) * 3 + tooth * nib * 0.56)
 				const line = smooth(ridge, nib * 1.37, 0) * smooth(slope, 0.02, 0.13)
 				const hatch = smooth(Math.sin(x * 6 - z * 4 + tide) + grit, 0.64, 1) * smooth(dx + dz, -0.17, -0.74)
 				const shade = clamp((dx + dz) * 39, -43, 26) + stain - (62 + pressure * 62) * line - 88 * shore - 47 * hatch
-				pixels.data[index] = lerp(234 - 91 * grove, 212, high) + shade
-				pixels.data[Number.increment(index)] = lerp(208 - 45 * grove, 200, high) + shade
-				pixels.data[index + 2] = lerp(150 - 38 * grove, 191, high) + shade * 0.79
+				for (const channel of Channel.literals) {
+					pixels.data[index + channel] =
+						tint(climate, channel, grove, h + puddle * 4) + shade * (channel === 2 ? 0.79 : 1)
+				}
 			}
 			pixels.data[index + 3] = 255
 		})
@@ -123,68 +207,9 @@ const paint = Effect.fnUntraced(function* (world: Effect.Success<ReturnType<type
 
 	g.strokeStyle = '#49372a'
 	g.lineWidth = 0.21
+	const signs = new Signs(g)
 	Array.forEach(world.land.near(left + FIELD / 2, top + FIELD / 2, FIELD / 2 + 3), solid => {
-		if (solid.name === 'pine' || solid.name === 'oak' || solid.name === 'orchard' || solid.name === 'birch') {
-			const x: number = solid.centre.x
-			const z: number = solid.centre.z
-			const r = 0.8 + solid.radius
-			const pine = solid.name === 'pine'
-			g.save()
-			g.translate(x, z)
-			g.scale(r, r)
-			g.fillStyle = pine ? '#36626066' : '#65813866'
-			g.beginPath()
-			g.ellipse(-0.2, -0.42, 1.46, 1.09, 0.41, 0, Math.PI * 2)
-			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Offscreen canvas path fill.
-			g.fill()
-			g.beginPath()
-			crown(g, solid.name)
-			g.fillStyle = pine ? '#345550a8' : '#637b41a6'
-			// oxlint-disable-next-line @deslop/lint/no-native-method-call -- Offscreen canvas path fill.
-			g.fill()
-			g.moveTo(0, 0.69)
-			g.lineTo(0.06, -0.97)
-			g.lineTo(0.02, -0.42)
-			g.lineTo(-0.49, -0.82)
-			g.strokeStyle = '#392d26d9'
-			g.lineWidth = 0.16
-			g.stroke()
-			g.restore()
-			return
-		}
-		if (solid.name === 'anchor') {
-			g.save()
-			g.beginPath()
-			g.arc(solid.centre.x, solid.centre.z, 0.72, 0, Math.PI * 2)
-			g.lineWidth = 0.49
-			g.stroke()
-			g.strokeStyle = '#eb6434'
-			g.lineWidth = 0.24
-			g.stroke()
-			g.restore()
-			return
-		}
-		const bridge = solid.name === 'causeway'
-		if (
-			!bridge &&
-			!Array.contains(['ruin', 'column', 'rail', 'stele', 'tower', 'chalet', 'abbey', 'pier', 'arcade'], solid.name)
-		) {
-			return
-		}
-		g.save()
-		g.translate(solid.centre.x, solid.centre.z)
-		g.rotate(Math.atan2(solid.axes[0].z, solid.axes[0].x))
-		const a = larger(bridge ? 0.13 : 0.36, solid.half.x)
-		const b = larger(0.4, solid.half.z)
-		g.fillStyle = bridge ? '#d2a56d' : '#785243'
-		g.fillRect(-a, -b, a * 2, b * 2)
-		g.lineWidth = bridge ? 0.087 : 0.23
-		g.strokeRect(-a, -b, a * 2, b * 2)
-		if (!bridge && solid.name !== 'rail') {
-			g.fillStyle = '#f8e3b1'
-			g.fillRect(-a, -b, a * 2, smaller(0.4, b))
-		}
-		g.restore()
+		signs.draw[structureOf(solid).map](solid)
 	})
 	Array.forEach(world.land.places, place => {
 		if (place.name !== 'FALLS') return

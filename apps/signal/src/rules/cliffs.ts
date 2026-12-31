@@ -6,24 +6,26 @@ import beds from './beds.json' with {type: 'json'}
 import {Lie, leanOf, windOf} from './blackcomb.ts'
 import type {Heading} from './blackcomb.ts'
 import {climateAt} from './climate.ts'
-import type {Feature} from './country.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
 import {Cut, Solid, Way} from './solid.ts'
+import {STRUCTURES, structureOf} from './structures.ts'
+import type {Feature} from './structures.ts'
 import {FIELD, noise, PITCH, scatter} from './survey.ts'
 import {Vec} from './vector.ts'
-import type {Leg, Watershed} from './watershed.ts'
+import type {Watershed} from './watershed.ts'
 import {distanceToRoad} from './watershed.ts'
+import type {Free, Plot} from './wilds.ts'
 
 // tan(32°)
 const GRADE = 0.6248693519093275
 // Wide enough for a body to pass between two stones.
 const CLEFT = 1.4
 
-export const BEDS = Schema.Literals(['buttress', 'strata', 'cantilever', 'talus', 'fin', 'comb', 'scree', 'shard'])
-type Bed = typeof BEDS.Type
+type Bed = typeof Bed.Type
+const Bed = Schema.Literals(['buttress', 'cantilever', 'comb', 'fin', 'scree', 'shard', 'strata', 'talus'])
 const NORMAL = new Vec(0, 1, 0)
 
 function stone(name: Bed, centre: Vec, half: Vec, front: Vec) {
@@ -39,8 +41,7 @@ function stone(name: Bed, centre: Vec, half: Vec, front: Vec) {
 		rim: Array.map(beds[name], pair =>
 			new Vec().sum(centre, right, ((pair[0] ?? 0) * half.x) / 512).add(front, ((pair[1] ?? 0) * half.z) / 512)
 		),
-		// Slate splits to an edge that no foot holds on to.
-		stand: name !== 'fin' && name !== 'comb' && name !== 'shard'
+		stand: STRUCTURES[name].tread !== 'none'
 	})
 }
 
@@ -53,12 +54,6 @@ function bedding(land: Watershed, x: number, z: number, y: number) {
 	return dip + pair * 3.4 + (rest < 1.05 ? 0 : lie)
 }
 
-export type Plot = {
-	readonly i: number
-	readonly j: number
-	readonly reserved: (x: number, z: number, r: number) => boolean
-	readonly roads: readonly Leg[]
-}
 // Twenty-five cells of eight metres to a field.
 function eachCell(plot: Plot, visit: (i: number, j: number) => void) {
 	forRange(0, 25, k => {
@@ -172,7 +167,7 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 	})
 }
 
-export function escarpment(land: Watershed, plot: Plot) {
+export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 	// The three fins of a bowl stand where its own survey put them.
 	const pieces: Feature[] = pipe(
 		Option.toArray(land.cirqueAt(plot.i * FIELD + 20, plot.j * FIELD + 20)),
@@ -208,7 +203,7 @@ export function escarpment(land: Watershed, plot: Plot) {
 			fitted.z = half.z * ratio
 		}
 		const solid = extent > 0 ? stone(name, centre, fitted, front) : rock
-		if (plot.reserved(centre.x, centre.z, solid.far)) return false
+		if (!isFree(centre.x, centre.z, solid.far)) return false
 		if (
 			Array.some(plot.roads, leg =>
 				cut.through(solid, from.put(leg.x, centre.y, leg.z), to.put(leg.x + leg.dx, centre.y, leg.z + leg.dz), 1.55)
@@ -255,7 +250,7 @@ export function escarpment(land: Watershed, plot: Plot) {
 					const dx = land.node(a - 2, b).bed - land.node(a + 2, b).bed
 					const dz = land.node(a, b - 2).bed - land.node(a, b + 2).bed
 					const rise = exactHypot(dx, dz)
-					if (rise < 3.2 * GRADE || plot.reserved(x, z, 1.1)) return Option.none()
+					if (rise < 3.2 * GRADE || !isFree(x, z, 1.1)) return Option.none()
 					const room = distanceToRoad(plot.roads, x, z) - 1.48
 					if (room < 1) return Option.none()
 					return Option.some({out: new Vec(dx / rise, 0, dz / rise), p, rise: rise * 1.5, room, x, z})
@@ -315,7 +310,7 @@ export function cliffRing(land: Watershed, pieces: readonly Feature[], walls: re
 	const way = new Way()
 	const cut = new Cut()
 	return Array.findFirst(pieces, item => {
-		if (item.solid.name !== 'cantilever' || item.solid.half.z < 1.6) return Option.none<IronRing>()
+		if (structureOf(item.solid).hook !== 'lip' || item.solid.half.z < 1.6) return Option.none<IronRing>()
 		const out = item.solid.axes[2]
 		const to = new Vec().sum(item.solid.centre, out, 0.37 * item.solid.half.z)
 		to.y = item.solid.y1

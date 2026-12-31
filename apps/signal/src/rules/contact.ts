@@ -19,6 +19,8 @@ const GIVE = 0.01
 // How many limbs may lean at once, and how many things may stand near.
 const MOST = 6
 const TOUCHES = 12
+// Metres by which the bounds of a body are wider than it is.
+const MARGIN = 0.12
 const THRICE = [0, 1, 2] as const
 const HALVES = [0, 0.5, 1] as const
 // Along the step of a blow.
@@ -33,6 +35,12 @@ const TENTHS = Array.scan(Array.range(1, 21), 0.1, sum => sum + 0.1)
 const DASHES = Array.scan(Array.range(1, 59), 0.1, sum => sum + 0.1)
 // The ways round a corner, the side he slides to first, ever further back.
 const TURNS = Array.makeBy(14, index => ({nth: 2 + Math.floor(index / 2), side: index % 2 === 0 ? 1 : -1}))
+
+// Which limbs a round of coming out looks at: ever more of them.
+function stageOf(nth: number) {
+	if (nth > 10) return 2
+	return nth > 2 ? 1 : 0
+}
 
 // Something the body leans on, and how far it stands off there.
 export class Lean {
@@ -132,6 +140,31 @@ class Bounds {
 		this.z1 = larger(this.z1, place.z + radius)
 	}
 
+	// Two bodies whose bounds keep apart, each without its margin, touch nowhere.
+	apart(other: Bounds) {
+		return (
+			other.x0 + 2 * MARGIN > this.x1 ||
+			other.x1 - 2 * MARGIN < this.x0 ||
+			other.y0 + 2 * MARGIN > this.y1 ||
+			other.y1 - 2 * MARGIN < this.y0 ||
+			other.z0 + 2 * MARGIN > this.z1 ||
+			other.z1 - 2 * MARGIN < this.z0
+		)
+	}
+
+	// Some of a part may lie in it.
+	holds(part: Part) {
+		const by = part.radius - MARGIN
+		return (
+			smaller(part.a.x, part.b.x) - by <= this.x1 &&
+			larger(part.a.x, part.b.x) + by >= this.x0 &&
+			smaller(part.a.y, part.b.y) - by <= this.y1 &&
+			larger(part.a.y, part.b.y) + by >= this.y0 &&
+			smaller(part.a.z, part.b.z) - by <= this.z1 &&
+			larger(part.a.z, part.b.z) + by >= this.z0
+		)
+	}
+
 	misses(solid: Solid) {
 		return (
 			solid.x0 > this.x1 ||
@@ -158,6 +191,11 @@ export class Contact {
 	private barred = 0
 	private readonly body: Body
 	private readonly box = new Bounds()
+	// How often it was moved out of something, and when it was last measured and last found clear, in which stage.
+	moves = 0
+	private measured = -1
+	private calmAt = -1
+	private calm = -1
 	private bumped = -1
 	private readonly cut = new Cut()
 	// All he may reach, and of those the ones next to him.
@@ -244,12 +282,10 @@ export class Contact {
 		this.asked.put(x, 0, z)
 		this.listed.set(this.seen)
 		this.stale = false
-		// As far as his weapon comes.
-		const reach = this.body.rig.build.weapon.gate ? 5 : 3.4
 		this.close = Array.filter(this.walls, solid => {
 			const dx = solid.centre.x - x
 			const dz = solid.centre.z - z
-			const far = solid.far + reach
+			const far = solid.far + this.body.rig.build.weapon.reach
 			return dx * dx + dz * dz < far * far
 		})
 		this.beside = Array.filter(this.close, solid => solid.beside(x, z, 3.1))
@@ -318,6 +354,7 @@ export class Contact {
 
 	// The highest thing right before him that is neither a step nor a wall.
 	ledge(x: number, z: number, height: {readonly highest: number; readonly lowest: number; readonly speed: number}) {
+		const gravity: number = this.body.feel.fall.gravity
 		return Array.reduce(this.beside, {distance: Infinity, up: 0}, (lip, solid) => {
 			const up = solid.y1 - this.body.place.y
 			if (!Number.between(up, {maximum: height.highest, minimum: height.lowest})) return lip
@@ -325,7 +362,7 @@ export class Contact {
 			const into = -(way.x * x + way.z * z)
 			if (into < 0.6) return lip
 			// Start far enough ahead to clear the vertical face before it can cancel momentum.
-			const lead = (Math.sqrt(40 * (up + 0.06)) - Math.sqrt(40 * (STEP + 0.06))) / 20
+			const lead = (Math.sqrt(2 * gravity * (up + 0.06)) - Math.sqrt(2 * gravity * (STEP + 0.06))) / gravity
 			const distance = way.d / into
 			if (distance >= lip.distance || way.d > 0.46 + height.speed * lead * into) return lip
 			if (!solid.beside(this.body.place.x + x * distance, this.body.place.z + z * distance, 0.1)) return lip
@@ -581,7 +618,7 @@ export class Contact {
 	}
 
 	private stop(solid: Solid, nth: number) {
-		if (this.over(solid, this.body.alt) || this.apartFrom(solid, 0.4)) return
+		if (this.apartFrom(solid, 0.4) || this.over(solid, this.body.alt)) return
 		solid.away(this.body.place.x, this.body.place.z, this.out)
 		const d: number = this.out.d
 		const x: number = this.out.x
@@ -722,7 +759,7 @@ export class Contact {
 						this.goodAt.put(x, at.y + h, z)
 						this.pent = 0
 						this.body.alt = 0.001
-						this.body.vy = Math.sqrt(40 * (up + 0.05))
+						this.body.vy = Math.sqrt(2 * this.body.feel.fall.gravity * (up + 0.05))
 						this.body.velocity.put(0, 0, 0)
 						this.body.start('leap')
 						this.body.tell('jump', at, 1)
@@ -839,9 +876,11 @@ export class Contact {
 	// how many of the parts that are.
 	private deepest(solid: Solid, parts: readonly Part[], trunk: number) {
 		this.push.deep = 0.001
-		Array.forEach(parts, (part, index) => {
-			for (const share of HALVES) this.sink(solid, part, share, {trunk: index < trunk})
-		})
+		const nth = {at: 0}
+		for (const part of parts) {
+			for (const share of HALVES) this.sink(solid, part, share, {trunk: nth.at < trunk})
+			nth.at += 1
+		}
 		return this.push.deep > 0.001
 	}
 
@@ -873,34 +912,63 @@ export class Contact {
 		this.push.z = (this.out.z / length) * deep
 	}
 
+	// Something moved it: what is known of where it stands is old.
+	stir() {
+		this.moves += 1
+	}
+
+	get outline() {
+		if (this.measured !== this.moves) this.measure({arms: false})
+		return this.box
+	}
+
 	private measure(options: {readonly arms: boolean}) {
+		this.measured = this.moves
 		this.box.start()
 		for (const part of this.body.rig.solids) {
-			this.box.add(part.a, part.radius + 0.12)
-			this.box.add(part.b, part.radius + 0.12)
+			this.box.add(part.a, part.radius + MARGIN)
+			this.box.add(part.b, part.radius + MARGIN)
 		}
 		if (!options.arms) return
-		for (const arm of this.body.rig.arms) {
-			for (const part of [arm.hurtUpper, arm.hurtFore]) {
-				this.box.add(part.a, 0.2)
-				this.box.add(part.b, 0.2)
-			}
+		for (const part of this.body.rig.armHurts) {
+			this.box.add(part.a, 0.2)
+			this.box.add(part.b, 0.2)
 		}
 	}
 
-	// Head, trunk and legs out of what stands there. Thrown or lying, the arms are in the way too.
+	// Head, trunk and legs out of what stands there. Thrown or lying, the arms are in the way too. Nobody looks again
+	// where he was clear and has not been moved since. Afterwards his solid parts are where he is.
 	clean(nth: number) {
+		const stage = stageOf(nth)
+		if (nth === 0) {
+			this.stir()
+		} else if (this.calm === stage && this.calmAt === this.moves) {
+			return false
+		}
 		const arms = this.body.act.def.lying || this.body.act.def.grip > 0
 		if (arms) this.body.rig.hurt()
-		else this.body.rig.solid()
+		else if (nth === 0) this.body.rig.solid()
 		this.measure({arms})
-		return Array.reduce(this.close, false, (any, solid) => {
-			if (this.over(solid, this.body.alt) || this.box.misses(solid)) return any
-			const trunk = this.cleanTrunk(solid, nth)
-			const limbs = arms && this.cleanArms(solid)
-			const legs = nth <= 10 && this.cleanLegs(solid, nth)
-			return any || trunk || limbs || legs
-		})
+		const met = {any: false}
+		for (const solid of this.close) {
+			if (!this.box.misses(solid) && this.cleanOff(solid, nth, {arms})) met.any = true
+		}
+		if (met.any) {
+			if (arms) this.body.rig.solid()
+			this.stir()
+			return true
+		}
+		this.calm = stage
+		this.calmAt = this.moves
+		return false
+	}
+
+	private cleanOff(solid: Solid, nth: number, options: {readonly arms: boolean}) {
+		if (this.over(solid, this.body.alt)) return false
+		const trunk = this.cleanTrunk(solid, nth)
+		const arms = options.arms && this.cleanArms(solid)
+		const legs = nth <= 10 && this.cleanLegs(solid, nth)
+		return trunk || arms || legs
 	}
 
 	private cleanTrunk(solid: Solid, nth: number) {

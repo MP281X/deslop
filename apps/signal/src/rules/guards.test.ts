@@ -1,6 +1,6 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, MutableRef, Number, Option, Predicate} from 'effect'
+import {Array, Function, MutableRef, Number, Option, Predicate, pipe} from 'effect'
 
 import {Commands} from './commands.ts'
 import {Country} from './country.ts'
@@ -190,10 +190,16 @@ describe('major district garrisons and wire capacity', () => {
 	it('musters both neighbouring districts and still keeps a distant shrine defended', () => {
 		const country = new Country(Function.constant(1), 42_046)
 		const land = country.land(createTestLand())
-		const a = country.map.district(1, 2)
-		const b = country.map.district(1, 3)
-		assert.isDefined(a)
-		assert.isDefined(b)
+		// Two garrisons near enough for somebody between them to wake both.
+		const [a, b] = pipe(
+			Array.range(0, 440),
+			Array.map(k => country.map.district((k % 21) - 10, Math.floor(k / 21) - 10)),
+			Array.filter(Predicate.isNotUndefined),
+			Array.filter(site => site.kind !== 'shrine'),
+			homes => Array.cartesian(homes, homes),
+			Array.findFirst(pair => pair[1].z > pair[0].z && exactHypot(pair[0].x - pair[1].x, pair[0].z - pair[1].z) < 50),
+			Option.getOrThrow
+		)
 		const [shrine] = findSitesByKind(country, ['shrine'])
 		assert.isDefined(shrine)
 		const game = new Game(land)
@@ -235,7 +241,7 @@ describe('major district garrisons and wire capacity', () => {
 			if (Option.isSome(foundCamp.current)) break
 			const field = country.field(cell.i, cell.j)
 			const fight = Option.getOrUndefined(field.fight)
-			if (Predicate.isUndefined(field.site) && Predicate.isNotUndefined(fight)) {
+			if (Option.isNone(field.site) && Predicate.isNotUndefined(fight)) {
 				const nearSite = MutableRef.make(false)
 				country.nearby(cell.i * FIELD + 20, cell.j * FIELD + 20, 70, () => {
 					nearSite.current = true

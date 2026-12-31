@@ -3,17 +3,18 @@ import {Array, Option, Order, Predicate, pipe} from 'effect'
 
 import {gripOn} from './land.ts'
 import type {Solid} from './solid.ts'
+import {structureOf} from './structures.ts'
 import {Vec} from './vector.ts'
 
 const byHeight = Order.mapInput(Order.Number, (wall: Solid) => -wall.y1)
-export function perches(walls: readonly Solid[]) {
+export function perches(walls: readonly Solid[], near: readonly Solid[]) {
 	const tops = pipe(
 		walls,
 		Array.filter(
 			wall =>
-				(wall.name === 'roof' || wall.name === 'stump' || wall.name === 'perch') &&
+				structureOf(wall).hook === 'ridge' &&
 				wall.stand &&
-				!Array.some(walls, other => other.y1 > wall.y1 && other.covers(wall.centre.x, wall.centre.z))
+				!Array.some(near, other => other.y1 > wall.y1 && other.covers(wall.centre.x, wall.centre.z))
 		),
 		Array.sort(byHeight)
 	)

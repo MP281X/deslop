@@ -4,7 +4,7 @@ import {STAMP} from './bounds.ts'
 import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 import {Count, Held} from './meter.ts'
-import {propBuckets} from './props.ts'
+import {PARTS} from './props.ts'
 import reduction from './pyramid.wgsl?raw'
 import {TRAVEL_PAD, TURN_PAD} from './receivers.ts'
 import visibility from './visibility.wgsl?raw'
@@ -74,13 +74,13 @@ export function visibilityLists(engine: Engine, grove: GroveKit) {
 	function buffer(size: number, usage: number = GPUBufferUsage.STORAGE) {
 		return device.createBuffer({label: Held.Prop, size, usage: usage + GPUBufferUsage.COPY_DST})
 	}
-	const kit = propBuckets(() => ({chunks: Array.empty<Cluster>(), count: 0}))
-	const parts = Array.map(kit.all, (part, i) => {
-		const mesh = grove.get(part.mesh)
+	const parts = Array.map(PARTS, (part, i) => {
+		const bucket = {chunks: Array.empty<Cluster>(), count: 0}
+		const mesh = grove.get(part.name)
 		const leaf = grove.get(part.leaf)
 		const far = String.isEmpty(part.far) ? mesh : grove.get(part.far)
 		const split = mesh !== far || mesh.far > 0 || leaf.far > 0
-		return {...part, base: 0, command: i * RUN, far, leaf, mesh, split}
+		return {...part, base: 0, bucket, command: i * RUN, far, leaf, mesh, split}
 	})
 	const commands = new Uint32Array(parts.length * RUN * 5)
 	const template = buffer(commands.byteLength, GPUBufferUsage.COPY_SRC)
@@ -180,7 +180,7 @@ export function visibilityLists(engine: Engine, grove: GroveKit) {
 			part.mesh.far > 0 ? part.mesh.far : part.far.count,
 			part.mesh.far > 0 ? part.mesh.count : 0
 		)
-		command(index + 2, part.bucket === kit.buckets.ring ? 28 * 5 * 6 * 2 : part.leaf.count)
+		command(index + 2, part.name === 'ring' ? 28 * 5 * 6 * 2 : part.leaf.count)
 		command(index + 3, part.leaf.far > 0 ? part.leaf.far : part.leaf.count, part.leaf.far > 0 ? part.leaf.count : 0)
 		command(index + 4, part.mesh.count)
 		command(index + 5, part.mesh.count)
@@ -209,7 +209,7 @@ export function visibilityLists(engine: Engine, grove: GroveKit) {
 	}
 	const bed = pipe(
 		parts,
-		Array.findFirstIndex(p => p.bucket === kit.buckets.bed),
+		Array.findFirstIndex(p => p.name === 'bed'),
 		Option.getOrElse(Function.constant(-1))
 	)
 	return {
@@ -261,7 +261,7 @@ export function visibilityLists(engine: Engine, grove: GroveKit) {
 		},
 		ribbons(pass: GPURenderPassEncoder) {
 			Array.forEach(parts, part => {
-				if (part.bucket !== kit.buckets.ring || part.bucket.count === 0) return
+				if (part.name !== 'ring' || part.bucket.count === 0) return
 				for (const list of cache.dense ? [early, late] : [early]) {
 					pass.setVertexBuffer(0, list.stamps, part.base * INSTANCE)
 					pass.drawIndirect(list.args, (part.command + 2) * COMMAND)

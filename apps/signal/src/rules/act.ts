@@ -2,21 +2,22 @@
 import {Array, Predicate, String} from 'effect'
 
 import {larger, smaller} from './math.ts'
-import {motion} from './motion.ts'
+import {NOTHING} from './motion.ts'
 import type {Motion, StepOptions} from './motion.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
 
 // No move has more steps than these.
 const STEPS = [0, 1, 2, 3] as const
-const NOTHING = motion('', {
-	even: true,
-	keys: [
-		{blade: [0, 0, 0], chest: [0, 0, 0], grip: [0, 0, 0], hips: [0, 0, 0], look: [0, 0], place: [0, 0, 0], t: 0},
-		{t: 1}
-	]
-})
 
+// Which motion it is, where in it he begins, which way and how far it goes, and what it came out of.
+export type StartOptions = {
+	readonly as?: string
+	readonly dir?: number
+	readonly from?: string
+	readonly reach?: number
+	readonly t?: number
+}
 export class Step {
 	done = false
 	readonly plan: StepOptions
@@ -33,10 +34,7 @@ export class Step {
 
 	take() {
 		this.done = true
-	}
-
-	further(by: number) {
-		this.z += by
+		return this.plan
 	}
 
 	keep(tape: Tape) {
@@ -106,9 +104,9 @@ export class Act {
 	// When it arrives, for the sign before it.
 	contact: number
 	readonly def: Motion
-	dir = 0
+	dir: number
 	first = -1
-	from = ''
+	from: string
 	halt = false
 	// Thrown out from under a door: nothing slows him before he is clear of it.
 	hurled = false
@@ -121,25 +119,29 @@ export class Act {
 	readonly name: string
 	readonly on: boolean
 	rate = 1
-	reach = 1
+	reach: number
 	ring = 0
 	sign = false
 	// It went through one who stood as a line.
 	slipped = false
 	readonly steps: readonly Step[]
 	struck = false
-	t = 0
+	t: number
 	told = false
 	wait = false
 	// Seconds its beat waited for the other.
 	waited = 0
 
-	constructor(name: string, def: Motion = NOTHING) {
+	constructor(name: string, def: Motion = NOTHING, options: StartOptions = {}) {
 		this.contact = def.touch
 		this.def = def
 		this.name = name
 		this.on = String.isNonEmpty(name)
 		this.steps = Array.map(def.steps, plan => new Step(plan))
+		this.dir = options.dir ?? 0
+		this.from = options.from ?? ''
+		this.reach = options.reach ?? 1
+		this.t = options.t ?? 0
 	}
 
 	// A cut of the hero's chain, or the one out of a jump.
@@ -187,6 +189,11 @@ export class Act {
 	// A long blow that goes past the other.
 	get runs() {
 		return this.def.roams[1] < Infinity
+	}
+
+	// Its knee has begun to give.
+	get sinks() {
+		return this.kneels && this.t > this.def.gives - 0.04
 	}
 
 	get kneels() {
@@ -286,12 +293,6 @@ export class Act {
 
 	slips() {
 		this.slipped = true
-	}
-
-	// How fast it lets him turn. Loading, one sees him turn.
-	get swiftest() {
-		if (this.heavy) return this.let ? 11 : 7.5
-		return this.def.turn > 20 ? 17 : 11
 	}
 
 	get leaves() {

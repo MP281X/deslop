@@ -6,9 +6,10 @@ import {Lie, cirque, liftAt, windOf} from './blackcomb.ts'
 import {climateAt} from './climate.ts'
 import {Country} from './country.ts'
 import {exactHypot} from './exact.ts'
+import {handlingOf} from './handling.ts'
 import {forRange, larger, smaller} from './math.ts'
 import {PITCH} from './survey.ts'
-import {floors, passages, terrain} from './terrain.ts'
+import {terrain} from './terrain.ts'
 import type {Floor} from './terrain.ts'
 import {Watershed} from './watershed.ts'
 
@@ -22,7 +23,7 @@ function strolled(grid: ReturnType<typeof terrain>, from: readonly Floor[], insi
 	// oxlint-disable-next-line no-restricted-globals -- Floors are asked for by identity, and visited while they are added.
 	const seen = new Set(from)
 	for (const floor of seen) {
-		for (const path of passages(grid, floor)) {
+		for (const path of grid.passages(floor)) {
 			const rise = Math.abs(path.floor.at.y - floor.at.y)
 			if (path.kind === 0 && rise <= STEEP * path.cost && inside(path.floor.at)) seen.add(path.floor)
 		}
@@ -46,7 +47,7 @@ it('gives the same slate from whichever side one comes', () => {
 it('lets a walker over every saddle it opens', () => {
 	const seed = 777
 	const land = new Country(Function.constant(1), seed).land(createTestLand())
-	const grid = terrain(land)
+	const grid = terrain(land, handlingOf({}).ground)
 	const wind = windOf(seed)
 	const lie = new Lie()
 	const crossed = {n: 0}
@@ -57,7 +58,7 @@ it('lets a walker over every saddle it opens', () => {
 		if (lie.saddle > 5 || Math.abs(lie.behind) > 5) return
 		if (climateAt(at.x, at.z, seed).comb < 1 || liftAt(at.x, at.z, seed) < 0.5) return
 		const start = Array.flatMap(Array.range(0, 80), n =>
-			Array.take(floors(grid, Math.floor(at.x * 2) + (n % 9) - 4, Math.floor(at.z * 2) + Math.floor(n / 9) - 4), 1)
+			Array.take(grid.floors(Math.floor(at.x * 2) + (n % 9) - 4, Math.floor(at.z * 2) + Math.floor(n / 9) - 4), 1)
 		)
 		const nth = lie.nth
 		const reached = strolled(grid, start, p => {
@@ -81,28 +82,27 @@ it('clears a level floor between three fins, open on three sides', () => {
 	const seed = 1655
 	const country = new Country(Function.constant(1), seed)
 	const bowl = Option.getOrThrow(cirque(1, 0, seed))
-	const grid = terrain(country.land(createTestLand()))
-	for (const a of Array.range(-11, 11)) {
-		for (const b of Array.range(-11, 11)) {
+	const grid = terrain(country.land(createTestLand()), handlingOf({}).ground)
+	for (const a of Array.range(-17, 17)) {
+		for (const b of Array.range(-17, 17)) {
 			const height = country.map.read(bowl.at.x + a, bowl.at.z + b, 'bed')
-			if (exactHypot(a, b) < 12) assert.closeTo(height, bowl.at.y, 0.5)
+			if (exactHypot(a, b) < 17) assert.closeTo(height, bowl.at.y, 0.5)
 		}
 	}
 	Array.forEach(bowl.fins, (fin, k) => {
-		assert.isAtLeast(fin.y - bowl.at.y, 3)
-		assert.isAtMost(fin.y - bowl.at.y, 5)
+		assert.isTrue(Number.between(fin.y - bowl.at.y, {maximum: 6, minimum: 3}))
 		const other = bowl.fins[Number.increment(k) % 3] ?? fin
 		const between = exactHypot(fin.x - other.x, fin.z - other.z)
 		assert.isAbove(between - exactHypot(fin.half.x, fin.half.z) - exactHypot(other.half.x, other.half.z), 6)
 	})
 	const walked = strolled(
 		grid,
-		Array.take(floors(grid, Math.floor(bowl.at.x * 2), Math.floor(bowl.at.z * 2)), 1),
-		p => exactHypot(p.x - bowl.at.x, p.z - bowl.at.z) < 33
+		Array.take(grid.floors(Math.floor(bowl.at.x * 2), Math.floor(bowl.at.z * 2)), 1),
+		p => exactHypot(p.x - bowl.at.x, p.z - bowl.at.z) < 38
 	)
 	for (const way of bowl.ways) {
 		assert.isTrue(
-			Array.some(walked, f => exactHypot(f.at.x - bowl.at.x - way.x * 30, f.at.z - bowl.at.z - way.z * 30) < 2),
+			Array.some(walked, f => exactHypot(f.at.x - bowl.at.x - way.x * 35, f.at.z - bowl.at.z - way.z * 35) < 2),
 			`way ${way.x} ${way.z}`
 		)
 	}
