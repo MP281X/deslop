@@ -36,6 +36,7 @@ import {Telemetry} from './server.ts'
 import type {Origin} from '#ingestion/contract.ts'
 import {TracesWire} from '#ingestion/contract.ts'
 import {Ingestion} from '#ingestion/server.ts'
+import {ingestionStore} from '#ingestion/storage.ts'
 
 const MINUTE = 60_000
 const DAY = 24 * 60
@@ -66,7 +67,7 @@ function nanos(minute: number) {
 	return `${BigInt(Number.round(minute * MINUTE, 0)) * 1_000_000n}`
 }
 
-// The step before its route, as it ends first.
+// The step before its route, as it ends first, and beside it another that does just as it does.
 function spansOf(run: Run) {
 	const began = run.ended - run.took
 	const span = {
@@ -80,6 +81,7 @@ function spansOf(run: Run) {
 	return Option.match(run.step, {
 		onNone: () => [span],
 		onSome: name => [
+			{...span, name: 'Write', parentSpanId: span.spanId, spanId: '3333333333333333'},
 			{...span, name, parentSpanId: span.spanId, spanId: '2222222222222222'},
 			{...span, endTimeUnixNano: nanos(run.ended + 0.02), startTimeUnixNano: nanos(began - run.lead)}
 		]
@@ -318,7 +320,15 @@ const played = Effect.fnUntraced(function* (exports: readonly Export[]) {
 	yield* Effect.forEach(exports, send, {concurrency: 1, discard: true})
 	const incidents = yield* found
 	return {incidents, notices: yield* notices}
-}, onItsOwn)
+})
+
+// The same, where all came before and was deleted for room.
+const replayed = Effect.fnUntraced(function* (exports: readonly Export[]) {
+	yield* played(exports)
+	const store = ingestionStore(yield* SqlClient.SqlClient)
+	while (yield* store.deleteTraces({cutoff: Option.none(), strange: false}));
+	return yield* played(exports)
+})
 
 const SEEDS = Array.range(1, 40)
 
@@ -338,15 +348,15 @@ it.effect.each(SEEDS)('carries over by the migration what the exports came to: %
 
 const reordered = Effect.gen(function* () {
 	const runs = yield* history
-	const inOrder = yield* played(Array.map(runs, exportOf))
+	const inOrder = yield* onItsOwn(played(Array.map(runs, exportOf)))
 	const shuffled = pipe(
 		Effect.forEach(runs, scattered, {concurrency: 1}),
 		Effect.map(Array.flatten),
 		Effect.flatMap(Random.shuffle),
 		Effect.map(Array.map(Struct.get('sent')))
 	)
-	assert.deepStrictEqual(yield* Effect.flatMap(shuffled, played), inOrder)
-	assert.deepStrictEqual(yield* Effect.flatMap(shuffled, played), inOrder)
+	assert.deepStrictEqual(yield* onItsOwn(Effect.flatMap(shuffled, played)), inOrder)
+	assert.deepStrictEqual(yield* onItsOwn(Effect.flatMap(shuffled, replayed)), inOrder)
 })
 
 it.effect.each(SEEDS)(

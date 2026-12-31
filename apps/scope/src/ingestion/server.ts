@@ -24,6 +24,7 @@ import type {Step, Trace} from './sampling.ts'
 import {encodeIds, ingestionStore} from './storage.ts'
 
 import {TelemetryError} from '#telemetry/contract.ts'
+import type {Watched} from '#telemetry/incidents.ts'
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
 // Scope's live pages stay under 4 GiB: past it the oldest traces go first, and before any those only strangers wrote to, so no flood of theirs costs history.
@@ -89,7 +90,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 		// How it came out.
 		const save = Effect.fnUntraced(function* (
 			saved: readonly Step[],
-			sent: {readonly at: DateTime.Utc; readonly origin: Origin}
+			sent: {readonly at: DateTime.Utc; readonly failing: Watched['failing']; readonly origin: Origin}
 		) {
 			const groups = Array.groupBy(saved, Struct.get('origin'))
 			const seen: {moved: boolean; passed: readonly number[]} = {moved: false, passed: []}
@@ -106,7 +107,7 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				// A stranger's word changes nothing about how a run of ours went.
 				if (origin === 'identified' && Array.isReadonlyArrayNonEmpty(changed)) {
 					const ids = yield* encodeIds(Array.dedupe(Array.map(changed, Struct.get('trace'))))
-					const judged = yield* telemetry.judge(ids)
+					const judged = yield* telemetry.judge(ids, sent.failing)
 					seen.moved = judged.moved
 					seen.passed = judged.passed
 				}
@@ -122,15 +123,16 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 			receivedAt: DateTime.Utc
 		) {
 			const stored = yield* store.kept(Array.dedupe(Array.map(records, record => record.span.traceId)))
-			const watched = yield* telemetry.watched
+			const before = yield* telemetry.watched
 			// Said before any of it is dropped: that a newer release runs at all says what failed may be fixed.
 			const released =
-				origin === 'identified' && (yield* telemetry.hear(Array.map(records, Struct.get('span')), watched.steps))
+				origin === 'identified' && (yield* telemetry.hear(Array.map(records, Struct.get('span')), before.failing))
+			const watched = yield* released ? telemetry.watchAnew : Effect.succeed(before)
 			const result = sample(previous, records, origin, {
 				stored: HashSet.fromIterable(Array.map(stored, Struct.get('id'))),
 				watched: watched.routes
 			})
-			const sent = {at: receivedAt, origin}
+			const sent = {at: receivedAt, failing: watched.failing, origin}
 			const work = {held: result.next, news: released, saved: result.saved}
 			// What moves an incident can make quiet runs still held count, and those can move it again.
 			while (Array.isReadonlyArrayNonEmpty(work.saved)) {

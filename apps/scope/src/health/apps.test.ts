@@ -49,7 +49,6 @@ function incident(from: number, until: number, more: Partial<Incident> = {}) {
 		failures: 3,
 		name: 'notes.capture',
 		needed: 3,
-		newest: true,
 		open: false,
 		runtime: 'server',
 		service: ServiceName.make('@deslop/stash-server'),
@@ -177,7 +176,7 @@ it('keeps the hours of a failure red once it is solved', () => {
 	const tile = stash(
 		[use('read', 70, 30, 1)],
 		// Across the turn of an hour, with one failure on either side, then a later one within its own.
-		[incident(14.9, 15.1, {newest: false, state: 'solved'}), incident(24.3, 24.5, {state: 'solved'})]
+		[incident(14.9, 15.1, {state: 'solved'}), incident(24.3, 24.5, {state: 'solved'})]
 	).tile
 	assert.strictEqual(tile.health, 'fine')
 	assert.deepStrictEqual(

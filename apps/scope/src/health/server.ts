@@ -12,8 +12,7 @@ import {
 	Schema,
 	Stream,
 	String,
-	Struct,
-	pipe
+	Struct
 } from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
@@ -105,11 +104,7 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 			turned: Stream.fromPubSub(stands).pipe(
 				Stream.filter(Exit.isSuccess),
 				Stream.map(last =>
-					pipe(
-						last.value.incidents,
-						Array.filter(Struct.get('newest')),
-						Array.map(incident => `${routeId(incident)}:${incident.open}:${incident.state}`)
-					)
+					Array.map(last.value.incidents, incident => `${routeId(incident)}:${incident.open}:${incident.state}`)
 				),
 				Stream.changesWith(Array.makeEquivalence(String.Equivalence))
 			),

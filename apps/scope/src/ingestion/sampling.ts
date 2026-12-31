@@ -84,8 +84,8 @@ function active(step: Step) {
 }
 
 // One without a parent, then the earliest.
-const FIRST = Order.mapInput(Order.Tuple([Order.Boolean, DateTime.Order]), (step: Step) =>
-	Tuple.make(Option.isSome(step.span.parentSpanId), step.span.start)
+const FIRST = Order.mapInput(Order.Tuple([Order.Boolean, DateTime.Order, Order.String]), (step: Step) =>
+	Tuple.make(Option.isSome(step.span.parentSpanId), step.span.start, step.span.spanId)
 )
 
 // Whether a run counts for a route that failed, told by the step the failures are: its root, or its first known step where that is a stranger's or never came.
@@ -172,7 +172,8 @@ export function sample(
 		const clients = split.client ?? []
 		const steps = Record.values(
 			Record.fromIterableBy(
-				[...(prior[id]?.steps ?? []), ...(split.server ?? [])],
+				// Each as it was first dated.
+				[...(split.server ?? []), ...(prior[id]?.steps ?? [])],
 				step => `${step.origin}:${step.span.spanId}`
 			)
 		)

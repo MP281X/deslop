@@ -183,20 +183,21 @@ export const migrations = {
 		`
 		yield* sql`
 			CREATE TABLE failures (
-				trace INTEGER PRIMARY KEY NOT NULL,
+				trace BLOB PRIMARY KEY NOT NULL,
 				step INTEGER NOT NULL,
 				at REAL NOT NULL,
 				build INTEGER NOT NULL,
 				version TEXT,
 				error TEXT
-			) STRICT
+			) STRICT, WITHOUT ROWID
 		`
-		yield* sql`CREATE INDEX failures_by_step ON failures (step, at)`
+		yield* sql`CREATE INDEX failures_by_step ON failures (step, at, build)`
+		yield* sql`CREATE INDEX failures_by_build ON failures (step, build)`
 		yield* sql`CREATE INDEX failures_by_time ON failures (at, step)`
 		yield* sql`
 			CREATE TABLE passes (
 				step INTEGER NOT NULL,
-				trace INTEGER NOT NULL,
+				trace BLOB NOT NULL,
 				at REAL NOT NULL,
 				build INTEGER NOT NULL,
 				PRIMARY KEY (step, trace)
@@ -246,23 +247,23 @@ export const migrations = {
 			)
 		`
 
-		// What the last week shows is carried over, judged as an export is: each run that failed, whenever it began, and what passed since.
+		// What was kept is carried over, judged as an export is: each run that failed, and what passed since it did in the last week's incidents.
+		const failed =
+			yield* sql`SELECT DISTINCT trace AS id FROM spans INDEXED BY spans_by_trace_failure WHERE status = 1 AND identified`
+		yield* incidentReads(sql).judge(yield* Schema.encodeUnknownEffect(RowIds)(Array.map(failed, Struct.get('id'))), [])
+		// The builds newer than one that failed in that week, the only ones that say a failure may be over.
+		const from = DateTime.toEpochMillis(DateTime.subtract(yield* DateTime.now, {days: 8}))
 		yield* sql`
 			INSERT INTO builds (service, runtime, build, at)
-			SELECT service, runtime, build, max(at) FROM (
-				SELECT service, runtime, ${buildOf(sql, sql`version`)} AS build,
-					(SELECT max(ended) FROM (
-						SELECT start + duration AS ended FROM spans WHERE resource = resources.id AND identified ORDER BY start DESC LIMIT 20
-					)) AS at
-				FROM resources WHERE version IS NOT NULL
-			) WHERE at IS NOT NULL GROUP BY service, runtime, build
+			SELECT service, runtime, newer, max(at) FROM (
+				SELECT service, runtime, ${buildOf(sql, sql`version`)} AS newer,
+					(SELECT max(start + duration) FROM spans WHERE resource = resources.id AND identified) AS at
+				FROM (
+					SELECT sender, side, min(build) AS build FROM steps JOIN failures ON failures.step = steps.id
+					WHERE at >= ${from} GROUP BY sender, side
+				) AS failed JOIN resources ON service = sender AND runtime = side AND ${buildOf(sql, sql`version`)} > failed.build
+			) WHERE at IS NOT NULL GROUP BY service, runtime, newer
 		`
-		const from = DateTime.toEpochMillis(DateTime.subtract(yield* DateTime.now, {days: 8}))
-		const failed = yield* sql`
-			SELECT DISTINCT trace AS id FROM spans INDEXED BY spans_by_trace_failure
-			WHERE status = 1 AND identified AND start + duration >= ${from}
-		`
-		yield* incidentReads(sql).judge(yield* Schema.encodeUnknownEffect(RowIds)(Array.map(failed, Struct.get('id'))))
 		yield* sql`
 			INSERT INTO stale_quarters (quarter)
 			SELECT DISTINCT CAST(start / 900000 AS INTEGER) FROM traces

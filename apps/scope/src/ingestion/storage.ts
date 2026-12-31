@@ -141,14 +141,14 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 					WHERE true
 					ON CONFLICT (trace, span) DO UPDATE SET
 						parent = excluded.parent, resource = excluded.resource, name = excluded.name, kind = excluded.kind,
-						start = excluded.start, duration = excluded.duration, status = excluded.status, error = excluded.error,
+						start = CASE WHEN spans.identified = excluded.identified THEN spans.start ELSE excluded.start END, duration = excluded.duration, status = excluded.status, error = excluded.error,
 						exception = excluded.exception, statement = excluded.statement, attributes = excluded.attributes,
 						identified = excluded.identified
 					WHERE (excluded.identified OR NOT spans.identified)
-					-- A retry that changes nothing leaves the row and its search entry alone.
-					AND (spans.parent, spans.resource, spans.name, spans.start, spans.duration, spans.status,
+					-- A retry is dated as when it first came, whatever it comes with now, and one that changes nothing leaves the row and its search entry alone.
+					AND (spans.parent, spans.resource, spans.name, spans.duration, spans.status,
 						spans.error, spans.exception, spans.statement, spans.attributes, spans.identified)
-					IS NOT (excluded.parent, excluded.resource, excluded.name, excluded.start, excluded.duration,
+					IS NOT (excluded.parent, excluded.resource, excluded.name, excluded.duration,
 						excluded.status, excluded.error, excluded.exception, excluded.statement, excluded.attributes, excluded.identified)
 					RETURNING trace
 				`
@@ -167,14 +167,14 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				yield* sql`
 						UPDATE traces SET
 							root = coalesce((SELECT span FROM spans INDEXED BY spans_by_trace_parent_status
-								WHERE trace = traces.id AND parent IS NULL ORDER BY start, id LIMIT 1),
+								WHERE trace = traces.id AND parent IS NULL ORDER BY start, span LIMIT 1),
 								(SELECT candidate.span FROM spans AS candidate WHERE candidate.trace = traces.id
 								AND NOT EXISTS (SELECT 1 FROM spans AS parent WHERE parent.trace = traces.id AND parent.span = candidate.parent)
-								ORDER BY candidate.start, candidate.id LIMIT 1),
-								(SELECT span FROM spans WHERE trace = traces.id ORDER BY start, id LIMIT 1)),
+								ORDER BY candidate.start, candidate.span LIMIT 1),
+								(SELECT span FROM spans WHERE trace = traces.id ORDER BY start, span LIMIT 1)),
 							broken = (SELECT candidate.span FROM spans AS candidate WHERE candidate.trace = traces.id AND candidate.status = 1
 								AND NOT EXISTS (SELECT 1 FROM spans AS child WHERE child.trace = traces.id AND child.parent = candidate.span AND child.status = 1)
-								ORDER BY candidate.start, candidate.id LIMIT 1),
+								ORDER BY candidate.start, candidate.span LIMIT 1),
 							rooted = EXISTS (SELECT 1 FROM spans WHERE trace = traces.id AND parent IS NULL)
 						WHERE traces.id IN (SELECT value FROM json_each(${ids}))
 					`
@@ -273,7 +273,7 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				`
 		})
 	})
-	// The oldest traces, before a cutoff if one is given, or of strangers alone, that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace stays until another comes: a new one takes the id after the last, and that must never be one its spans still go by, or a failure kept beside the traces.
+	// The oldest traces, before a cutoff if one is given, or of strangers alone, that one batch can go through: as many as hold its number of spans together, or the first one when it holds more. The newest trace stays until another comes: a new one takes the id after the last, and that must never be one its spans still go by.
 	const findVictims = SqlSchema.findAll({
 		Request: Schema.Struct({cutoff: Schema.OptionFromNullOr(StoredTrace.fields.receivedAt), strange: Schema.Boolean}),
 		Result: TraceChange,

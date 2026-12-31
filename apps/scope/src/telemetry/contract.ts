@@ -157,7 +157,8 @@ export class StoredFailure extends Model.Class<StoredFailure>('StoredFailure')({
 	build: Schema.Int,
 	error: Model.FieldOption(Schema.String),
 	step: Schema.Int,
-	trace: Schema.Int,
+	// Its own id, which it keeps when it is deleted for room and sent again.
+	trace: Schema.Uint8Array,
 	version: Model.FieldOption(ReleaseVersion)
 }) {
 	static readonly table = 'failures'
@@ -168,7 +169,7 @@ export class StoredPass extends Model.Class<StoredPass>('StoredPass')({
 	at: DateTimeUtcFromFiniteMillis,
 	build: Schema.Int,
 	step: Schema.Int,
-	trace: Schema.Int
+	trace: Schema.Uint8Array
 }) {
 	static readonly table = 'passes'
 }

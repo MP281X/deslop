@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Option, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Order, Record, Tuple, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {countOf, momentOf} from '@deslop/components/format'
@@ -18,16 +18,19 @@ function over(incident: Incident) {
 		: Tuple.make('works again', 'passed since it last failed')
 }
 
-// Each route has one alert, of its latest incident, which says what the screen does: active while it fails, and until ten minutes passed without a failure where only an update or a clean run speaks for it; then for a day a passive word in its place, which never opens one. Quiet time alone takes nothing back.
+// The incident a route stands as: one that fails before one that may be over, and that before one solved, then the latest.
+const STANDING = Order.mapInput(Order.Tuple([Order.Boolean, Order.Boolean, DateTime.Order]), (incident: Incident) =>
+	Tuple.make(incident.state === 'failing', incident.state === 'unproven', incident.chainEnd)
+)
+
+// Each route has one alert, which says what the screen does: active while it fails, and until ten minutes passed without a failure where only an update or a clean run speaks for it; then a passive word in its place, which never opens one. Quiet time alone takes nothing back.
 export function scopeNotices(incidents: readonly Incident[], now: DateTime.Utc) {
-	const day = DateTime.subtract(now, {days: 1})
 	return pipe(
 		incidents,
-		Array.filter(
-			incident =>
-				incident.newest && (incident.state === 'failing' || DateTime.isGreaterThanOrEqualTo(incident.chainEnd, day))
-		),
-		Array.map(incident => {
+		Array.groupBy(incident => routeId(incident)),
+		Record.values,
+		Array.map(route => {
+			const incident = Array.max(route, STANDING)
 			const title = appTitle(appName(incident.service))
 			const shared = {
 				id: NoticeId.make(`failing:${routeId(incident)}`),

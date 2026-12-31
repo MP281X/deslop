@@ -335,13 +335,12 @@ it.layer(layer)(test =>
 					// A run fails as it ends, a second after it began.
 					DateTime.toEpochMillis(found.chainStart) - 1000,
 					DateTime.toEpochMillis(found.chainEnd) - 1000,
-					found.newest,
 					found.open
 				]),
 				[
-					['Often', 20 * hour - 60_000, 20 * hour + 30_000, true, false],
-					['Often', 10 * hour - 60_000, 10 * hour + 30_000, false, false],
-					['Often', 2 * hour - 60_000, 2 * hour + 30_000, false, false]
+					['Often', 20 * hour - 60_000, 20 * hour + 30_000, false],
+					['Often', 10 * hour - 60_000, 10 * hour + 30_000, false],
+					['Often', 2 * hour - 60_000, 2 * hour + 30_000, false]
 				]
 			)
 		})

@@ -1,18 +1,4 @@
-import {
-	Array,
-	DateTime,
-	Duration,
-	Effect,
-	HashSet,
-	Number,
-	Option,
-	Order,
-	Record,
-	Schema,
-	Struct,
-	flow,
-	pipe
-} from 'effect'
+import {Array, DateTime, Duration, Effect, Number, Option, Order, Record, Schema, Struct, flow, pipe} from 'effect'
 
 import type {SqlClient} from 'effect/sql'
 import {SqlSchema} from 'effect/sql'
@@ -29,6 +15,9 @@ export const RULES = {apart: Duration.seconds(30), failures: 3, quiet: Duration.
 // How sure a newer release has to make it that a step no longer fails. Without a failure in three times the runs one used to take, the odds that it still fails as often are under one in twenty.
 const PROOF = 3
 
+// A step that took a day or longer shows nothing of how it does now, so none is looked for further back than that.
+const LONGEST = Duration.toMillis(Duration.days(1))
+
 // How a failure stands: nothing says it is over, a newer release or a clean run says it may be, or enough clean runs of a newer release show it.
 const FailureState = Schema.Literals(['failing', 'unproven', 'solved'])
 
@@ -42,6 +31,8 @@ export class StepFailures extends Schema.Class<StepFailures, {readonly brand: un
 	...Struct.pick(FailedStep.fields, ['name', 'runtime', 'service']),
 	// Its runs that passed after it last failed.
 	again: Schema.Int,
+	// The newest it failed in.
+	build: Schema.Int,
 	chain: Schema.Int,
 	chainEnd: Schema.DateTimeUtcFromMillis,
 	chainStart: Schema.DateTimeUtcFromMillis,
@@ -54,7 +45,6 @@ export class StepFailures extends Schema.Class<StepFailures, {readonly brand: un
 	failedAt: Schema.DateTimeUtcFromMillis,
 	failingSpan: Schema.String,
 	failures: Schema.Int,
-	newest: Schema.BooleanFromBit,
 	noted: FailedStep.fields.noted,
 	// When it first failed in this incident.
 	since: DateTimeUtcFromFiniteMillis,
@@ -100,8 +90,6 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 		'version'
 	]),
 	needed: Schema.Int,
-	// The route's latest, the one its notice tells of.
-	newest: Schema.Boolean,
 	// Whether it failed within the last ten minutes.
 	open: Schema.Boolean,
 	state: FailureState
@@ -128,7 +116,6 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 					'failedAt',
 					'failingSpan',
 					'name',
-					'newest',
 					'runtime',
 					'service',
 					'trace',
@@ -144,6 +131,26 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 			})
 		})
 	)
+}
+
+// A step that fails now: since when, last when and in which build, and until when, in epoch milliseconds, one more failure goes on with them.
+export class Failing extends Schema.Class<Failing, {readonly brand: unique symbol}>('scope/Failing')({
+	at: DateTimeUtcFromFiniteMillis,
+	build: Schema.Int,
+	since: DateTimeUtcFromFiniteMillis,
+	step: Schema.Int,
+	until: DateTimeUtcFromFiniteMillis
+}) {
+	// Whether this failure, with none but such after it, joins no others to those known.
+	static readonly goesOn = (known: Failing, failure: {readonly at: DateTime.Utc}, last: DateTime.Utc) =>
+		DateTime.isLessThanOrEqualTo(known.since, failure.at) && DateTime.isLessThan(last, known.until)
+}
+
+// Those, the steps a pass is news of, and until when, in epoch milliseconds, the runs of a route count.
+export type Watched = {
+	readonly failing: readonly Failing[]
+	readonly routes: Readonly<Record<string, number>>
+	readonly steps: readonly number[]
 }
 
 // What failed, kept beside the traces: which step of which route, in which release, and what passed there since. An export says what its traces came to, so a look at how the apps stand reads this alone, never the traces.
@@ -166,29 +173,29 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 			const week = now - Duration.toMillis(Duration.weeks(1))
 			return sql`
 				WITH recent AS (
-					SELECT DISTINCT ${route} FROM ${steps} WHERE id IN (SELECT step FROM ${failures} WHERE at >= ${week})
+					SELECT DISTINCT ${route} FROM ${steps} WHERE EXISTS (SELECT 1 FROM ${failures} WHERE step = steps.id AND at >= ${week})
+				), own AS MATERIALIZED (
+					SELECT id, min(id) OVER (PARTITION BY ${route}) AS route FROM recent JOIN ${steps} USING (${route})
 				), spaced AS (
-					SELECT failed.*, ${route},
-						failed.at - lag(failed.at) OVER (PARTITION BY ${route} ORDER BY failed.at) < ${quiet} AS follows
-					FROM recent JOIN ${steps} AS steps USING (${route}) JOIN ${failures} AS failed ON failed.step = steps.id
+					SELECT route, step, at, build, row_number() OVER along AS place, at - lag(at) OVER along < ${quiet} AS follows
+					FROM own CROSS JOIN ${failures} ON step = own.id WINDOW along AS (PARTITION BY route ORDER BY at)
 				), chained AS (
 					SELECT *, sum(NOT ifnull(follows, 0)) OVER (
-						PARTITION BY ${route} ORDER BY at ROWS UNBOUNDED PRECEDING
+						PARTITION BY route ORDER BY at ROWS UNBOUNDED PRECEDING
 					) AS chain FROM spaced
 				), met AS MATERIALIZED (
-					SELECT *, count(*) OVER within >= ${RULES.failures}
-						AND at - min(at) OVER within >= ${Duration.toMillis(RULES.apart)} AS meets
+					-- A step can fail every second for days: the first of a window is found in one walk, a count or a minimum is not.
+					SELECT *, place - first_value(place) OVER within >= ${Number.decrement(RULES.failures)}
+						AND at - first_value(at) OVER within >= ${Duration.toMillis(RULES.apart)} AS meets
 					FROM chained WINDOW within AS (
-						PARTITION BY ${route}, chain ORDER BY at RANGE BETWEEN ${quiet} PRECEDING AND CURRENT ROW
+						PARTITION BY route, chain ORDER BY at RANGE BETWEEN ${quiet} PRECEDING AND CURRENT ROW
 					)
 				), chains AS MATERIALIZED (
-					SELECT ${route}, chain, min(at) AS chainStart, max(at) AS chainEnd,
-						row_number() OVER (PARTITION BY ${route} ORDER BY chain DESC) = 1 AS newest
-					FROM met GROUP BY ${route}, chain HAVING max(meets) AND max(at) >= ${week}
+					SELECT route, chain, min(at) AS chainStart, max(at) AS chainEnd
+					FROM met GROUP BY route, chain HAVING max(meets) AND max(at) >= ${week}
 				), failed AS MATERIALIZED (
-					SELECT ${route}, chain, chainStart, chainEnd, newest, step, count(*) AS failures,
-						min(at) AS since, max(at) AS failedAt, max(build) AS build
-					FROM chains JOIN met USING (${route}, chain) GROUP BY ${route}, chain, step
+					SELECT chain, chainStart, chainEnd, step, count(*) AS failures, min(at) AS since, max(at) AS failedAt, max(build) AS build
+					FROM chains JOIN met USING (route, chain) GROUP BY route, chain, step
 				), counted AS MATERIALIZED (
 					-- One walk over the passes of each.
 					SELECT failed.*, (
@@ -199,10 +206,10 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 						) FROM ${passes} WHERE step = failed.step AND at >= failed.since
 					) AS passed FROM failed
 				)
-				SELECT counted.service, counted.runtime, counted.name, counted.chain, counted.newest, counted.step, counted.failures,
+				SELECT ${route}, counted.build, counted.chain, counted.step, counted.failures,
 					steps.noted, counted.since, CAST(counted.chainStart AS INTEGER) AS chainStart, CAST(counted.chainEnd AS INTEGER) AS chainEnd,
 					CAST(counted.failedAt AS INTEGER) AS failedAt, steps.step AS failingSpan, last.error, last.version,
-					(SELECT lower(hex(traceId)) FROM traces WHERE id = last.trace) AS trace,
+					(SELECT lower(hex(traceId)) FROM traces WHERE traceId = last.trace) AS trace,
 					passed ->> 0 AS again, passed ->> 1 AS during, passed ->> 2 AS clean,
 					EXISTS (
 						SELECT 1 FROM ${builds} WHERE service = steps.sender AND runtime = steps.side
@@ -210,31 +217,37 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 					) AS updated
 				FROM counted JOIN ${steps} AS steps ON steps.id = counted.step
 				JOIN ${failures} AS last ON last.trace = (
-					SELECT trace FROM ${failures} WHERE step = counted.step AND at = counted.failedAt LIMIT 1
+					SELECT trace FROM ${failures} WHERE step = counted.step AND at = counted.failedAt ORDER BY trace LIMIT 1
 				)
-				ORDER BY counted.service, counted.runtime, counted.name, counted.chain DESC, counted.failedAt DESC
+				ORDER BY ${route}, counted.chain DESC, counted.failedAt DESC, counted.step
 			`
 		}
 	})
-	// Those a step may have come through since. No step but one held open lasts a day.
+	// Those a step may have come through since.
 	const listRunsSince = SqlSchema.findAll({
 		Request: Schema.Struct({since: StoredFailure.fields.at, step: Schema.Int}),
 		Result: Schema.Struct({id: Schema.Int}),
 		execute: asked => sql`SELECT DISTINCT span.trace AS id FROM ${steps} AS steps
 			CROSS JOIN spans AS span INDEXED BY spans_by_name ON span.name = steps.step
-				AND span.start >= ${asked.since} - ${Duration.toMillis(Duration.days(1))}
+				AND span.start >= ${asked.since} - ${LONGEST}
 			JOIN resources ON resources.id = span.resource AND resources.service = steps.sender AND resources.runtime = steps.side
 			WHERE steps.id = ${asked.step} AND span.identified AND ${cameOut} >= ${asked.since}`
+	})
+	const lastFailed = SqlSchema.findOne({
+		Request: Schema.Void,
+		Result: Schema.Struct({at: Schema.OptionFromNullOr(DateTimeUtcFromFiniteMillis)}),
+		execute: () => sql`SELECT max(at) AS at FROM ${failures}`
 	})
 	const listFailed = SqlSchema.findAll({
 		Request: Schema.Int,
 		Result: Schema.Struct({
 			...Struct.pick(FailedStep.fields, ['name', 'runtime', 'service']),
-			id: Schema.Int,
-			last: DateTimeUtcFromFiniteMillis
+			last: DateTimeUtcFromFiniteMillis,
+			step: Schema.Int
 		}),
-		execute: from => sql`SELECT steps.id, ${route}, max(failed.at) AS last FROM ${failures} AS failed
-			JOIN ${steps} AS steps ON steps.id = failed.step WHERE failed.at >= ${from} GROUP BY steps.id`
+		execute: from => sql`SELECT id AS step, ${route}, last FROM (
+			SELECT *, (SELECT max(at) FROM ${failures} WHERE step = steps.id) AS last FROM ${steps}
+		) WHERE last >= ${from}`
 	})
 	// Only what Gateway knows the sender of tells how a run went. Its root names it, or its first known step where that is a stranger's or never came: a guest's page, an agent that names a trace it exports nothing of.
 	const judged = sql`
@@ -243,7 +256,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 			(SELECT id FROM spans WHERE trace = traces.id AND span = traces.root AND parent IS NULL AND identified),
 			(SELECT top.id FROM spans AS top WHERE top.trace = traces.id AND top.identified AND NOT EXISTS (
 				SELECT 1 FROM spans AS above WHERE above.trace = traces.id AND above.span = top.parent AND above.identified
-			) ORDER BY top.parent IS NOT NULL, top.start, top.id LIMIT 1)
+			) ORDER BY top.parent IS NOT NULL, top.start, top.span LIMIT 1)
 		) AND root.duration IS NOT NULL AND root.name NOT LIKE '% (no route)'
 		JOIN resources ON resources.id = root.resource
 	`
@@ -253,7 +266,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 		JOIN spans AS span ON span.id = (
 			SELECT leaf.id FROM spans AS leaf WHERE leaf.trace = traces.id AND leaf.status = 1 AND leaf.identified AND NOT EXISTS (
 				SELECT 1 FROM spans AS child WHERE child.trace = traces.id AND child.parent = leaf.span AND child.status = 1 AND child.identified
-			) ORDER BY leaf.start, leaf.id LIMIT 1
+			) ORDER BY leaf.start, leaf.span LIMIT 1
 		)
 		JOIN resources AS actor ON actor.id = span.resource
 	`
@@ -266,13 +279,14 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 		)(
 			yield* sql`
 				INSERT INTO ${passes} (step, trace, at, build)
-				SELECT steps.id, traces.id, max(${cameOut}) AS at, max(${build}) FROM json_each(${ids}) AS changed ${judged}
+				SELECT steps.id, traces.traceId, max(${cameOut}) FILTER (WHERE span.status = 0) AS at,
+					max(${build}) FILTER (WHERE span.status = 0) FROM json_each(${ids}) AS changed ${judged}
 				JOIN ${steps} AS steps ON steps.service = resources.service AND steps.runtime = resources.runtime
 					AND steps.name = root.name AND steps.noted IS NOT NULL
 					${Option.match(only, {onNone: () => sql``, onSome: step => sql`AND steps.id = ${step}`})}
-				JOIN spans AS span ON span.trace = traces.id AND span.name = steps.step AND span.identified AND span.duration IS NOT NULL
+				JOIN spans AS span ON span.trace = traces.id AND span.name = steps.step AND span.identified AND span.duration < ${LONGEST}
 				JOIN resources AS actor ON actor.id = span.resource AND actor.service = steps.sender AND actor.runtime = steps.side
-				GROUP BY steps.id, traces.id HAVING max(span.status = 0) AND NOT max(span.status = 1) AND at >= steps.noted
+				GROUP BY steps.id, traces.id HAVING NOT max(span.status = 1) AND at >= steps.noted
 				ON CONFLICT DO NOTHING
 				RETURNING step, EXISTS (SELECT 1 FROM ${failures} AS failed WHERE failed.step = passes.step AND failed.at >= passes.at) AS before
 			`
@@ -298,25 +312,23 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 			yield* sql`DELETE FROM ${builds} WHERE at < ${millis}`
 			yield* sql`UPDATE ${steps} SET noted = NULL WHERE noted IS NOT NULL AND id NOT IN (SELECT step FROM ${failures})`
 		}),
-		// Notes that these builds were at work, and answers whether that is news of a step still watched: a newer one says its failures may be over.
-		hear: Effect.fnUntraced(function* (work: readonly Span[], watched: readonly number[]) {
+		// Notes that these builds were at work, and answers whether that is news of a step that fails: a newer one says its failures may be over.
+		hear: Effect.fnUntraced(function* (work: readonly Span[], failing: Watched['failing']) {
 			const arriving = sql`(
 				SELECT value ->> 'service' AS service, value ->> 'runtime' AS runtime, ${buildOf(sql, sql`(value ->> 'version')`)} AS build,
 					max((value ->> 'start') + (value ->> 'duration')) AS at
 				FROM json_each(${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.Struct(Struct.pick(Span.fields, ['duration', 'runtime', 'service', 'start', 'version'])))))(work)})
 				WHERE value ->> 'version' IS NOT NULL GROUP BY 1, 2, 3
 			) AS arriving`
-			const news = yield* Array.isReadonlyArrayEmpty(watched)
+			const news = yield* Array.isReadonlyArrayEmpty(failing)
 				? Effect.succeed([])
 				: sql`
-					SELECT 1 FROM ${steps} AS steps JOIN (
-						SELECT step, max(at) AS at, max(build) AS build FROM ${failures}
-						WHERE step IN (SELECT value FROM json_each(${yield* Schema.encodeEffect(RowIds)(watched)})) GROUP BY step
-					) AS failed ON failed.step = steps.id
+					SELECT 1 FROM json_each(${yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Failing)))(failing)}) AS failed
+					JOIN ${steps} AS steps ON steps.id = failed.value ->> 'step'
 					JOIN ${arriving} ON arriving.service = steps.sender AND arriving.runtime = steps.side
-						AND arriving.build > failed.build AND arriving.at > failed.at
+						AND arriving.build > failed.value ->> 'build' AND arriving.at > failed.value ->> 'at'
 					WHERE NOT EXISTS (SELECT 1 FROM ${builds} AS heard WHERE heard.service = steps.sender AND heard.runtime = steps.side
-						AND heard.build > failed.build AND heard.at > failed.at)
+						AND heard.build > failed.value ->> 'build' AND heard.at > failed.value ->> 'at')
 					LIMIT 1
 				`
 			yield* sql`
@@ -330,9 +342,9 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 			const found = yield* listSteps(yield* now)
 			return incidentsOf(found, yield* DateTime.now)
 		}),
-		// Notes how these traces came out, in place of what was noted of them: at which steps any passed, and whether that moved an incident: a failure, or a pass before one.
-		judge: Effect.fnUntraced(function* (ids: string) {
-			const those = sql`trace IN (SELECT value FROM json_each(${ids}))`
+		// Notes how these traces came out, in place of what was noted of them: at which steps any passed, and whether that moved an incident: a failure, or a pass before one. One more of a step known to fail moves nothing, so a step that fails every second costs no look at all it did before.
+		judge: Effect.fnUntraced(function* (ids: string, failing: Watched['failing']) {
+			const those = sql`trace IN (SELECT traceId FROM traces WHERE id IN (SELECT value FROM json_each(${ids})))`
 			yield* sql`DELETE FROM ${passes} WHERE ${those}`
 			yield* sql`DELETE FROM ${failures} WHERE ${those}`
 			yield* sql`
@@ -340,16 +352,33 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 				SELECT DISTINCT resources.service, resources.runtime, root.name, span.name, actor.service, actor.runtime ${broken(ids)}
 				WHERE true ON CONFLICT DO NOTHING
 			`
-			const failed = yield* sql`
+			const failed = yield* Schema.decodeUnknownEffect(
+				Schema.Array(Schema.Struct(Struct.pick(StoredFailure.fields, ['at', 'step'])))
+			)(
+				yield* sql`
 				INSERT INTO ${failures} (trace, step, at, build, version, error)
-				SELECT traces.id, steps.id, ${cameOut}, ${build}, actor.version, coalesce(span.error, span.exception) ${broken(ids)}
+				SELECT traces.traceId, steps.id, ${cameOut}, ${build}, actor.version, coalesce(span.error, span.exception) ${broken(ids)}
 				JOIN ${steps} AS steps ON steps.service = resources.service AND steps.runtime = resources.runtime
 					AND steps.name = root.name AND steps.step = span.name AND steps.sender = actor.service AND steps.side = actor.runtime
-				RETURNING trace
+				RETURNING at, step
 			`
+			)
 			const passed = yield* notePasses(ids, Option.none())
-			const seen = {moved: Array.some(passed, Struct.get('before')), passed: Array.map(passed, Struct.get('step'))}
-			if (Array.isReadonlyArrayEmpty(failed)) return seen
+			const known = Record.fromIterableBy(failing, step => `${step.step}`)
+			const seen = {
+				moved: Array.some(passed, pass => pass.before && !Record.has(known, `${pass.step}`)),
+				passed: Array.map(passed, Struct.get('step'))
+			}
+			const last = yield* lastFailed()
+			if (
+				Array.every(failed, failure =>
+					Option.exists(Option.all({at: last.at, step: Record.get(known, `${failure.step}`)}), found =>
+						Failing.goesOn(found.step, failure, found.at)
+					)
+				)
+			) {
+				return seen
+			}
 			yield* pipe(
 				yield* listSteps(yield* now),
 				Array.filter(step => !Option.exists(step.noted, DateTime.isLessThanOrEqualTo(step.since))),
@@ -360,37 +389,42 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 			)
 			return {...seen, moved: true}
 		}),
-		// The steps that failed lately, and until when their runs count: without end while they are not shown solved, and else for as long as a failure would still belong to the incident, however late either is heard of. Those runs are kept even where a quiet success otherwise is not, or nothing could ever show them solved.
+		// What failed lately, and until when its runs count: without end while it is not shown solved, and else for as long as a failure would still belong to the incident, however late either is heard of. Those runs are kept even where a quiet success otherwise is not, or nothing could ever show it solved.
 		watched: Effect.gen(function* () {
 			const millis = yield* now
-			const unsolved = pipe(
-				yield* listSteps(millis),
-				Array.filter(step => provenOf(step) < 1),
-				Array.map(Struct.get('step')),
-				HashSet.fromIterable
+			const unsolved = Array.filter(yield* listSteps(millis), step => provenOf(step) < 1)
+			const quiet = DateTime.subtractDuration(DateTime.makeUnsafe(millis), RULES.quiet)
+			const rows = pipe(
+				yield* listFailed(millis - Duration.toMillis(Duration.weeks(1))),
+				Array.map(step => ({...step, until: DateTime.toEpochMillis(DateTime.addDuration(step.last, RULES.quiet))})),
+				Array.appendAll(
+					Array.map(unsolved, step => ({...Struct.pick(step, ['name', 'runtime', 'service', 'step']), until: Infinity}))
+				)
 			)
-			const rows = Array.map(yield* listFailed(millis - Duration.toMillis(Duration.weeks(1))), step => ({
-				id: step.id,
-				route: routeId(step),
-				until: HashSet.has(unsolved, step.id)
-					? Infinity
-					: DateTime.toEpochMillis(DateTime.addDuration(step.last, RULES.quiet))
-			}))
 			return {
+				failing: pipe(
+					unsolved,
+					Array.filter(step => stateOf(step, quiet) === 'failing'),
+					Array.map(step =>
+						Failing.make({
+							at: step.failedAt,
+							until: DateTime.addDuration(step.chainEnd, RULES.quiet),
+							...Struct.pick(step, ['build', 'since', 'step'])
+						})
+					)
+				),
 				routes: pipe(
 					rows,
-					Array.groupBy(Struct.get('route')),
+					Array.groupBy(row => routeId(row)),
 					Record.map(flow(Array.map(Struct.get('until')), Array.max(Order.Number)))
 				),
 				steps: pipe(
 					rows,
 					Array.filter(row => row.until > millis),
-					Array.map(Struct.get('id'))
+					Array.map(Struct.get('step')),
+					Array.dedupe
 				)
 			}
 		})
 	}
 }
-
-// The steps a pass or a newer build is news of, and until when, in epoch milliseconds, the runs of a route count.
-export type Watched = {readonly routes: Readonly<Record<string, number>>; readonly steps: readonly number[]}
