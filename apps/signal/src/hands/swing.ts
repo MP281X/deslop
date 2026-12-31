@@ -61,6 +61,7 @@ export class Swing {
 		if (options.calm) {
 			this.ahead.put(0, 0, 0)
 			this.pitch = 0
+			this.lift -= this.lift * share(dt, feel.camera.slope.rate)
 			return
 		}
 		const lead = share(dt, feel.camera.ahead.rate)

@@ -565,7 +565,9 @@ export class Hook {
 		else fighter.velocity.scale(hook.last / larger(hook.last, this.flat))
 		fighter.gain.put(0, 0, 0)
 		fighter.contact.trust(fighter.place)
-		if (this.fixed) fighter.ground.reach(this.course.to)
+		fighter.kicked.put(0, 0, 0)
+		// Let go early he has not been there.
+		if (this.fixed && this.left <= 0) fighter.ground.reach(this.course.to)
 		// Leave haul before releasing the rope, or the leap would be refused as a pending throw.
 		if (launch) {
 			fighter.leave(fighter.feel.jump.rise * hook.vault, 0.05)

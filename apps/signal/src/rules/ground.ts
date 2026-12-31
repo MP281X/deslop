@@ -734,6 +734,7 @@ export class Ground {
 		this.body.rollBuffered = false
 		this.body.velocity.put(0, 0, 0)
 		this.body.gain.put(0, 0, 0)
+		this.body.kicked.put(0, 0, 0)
 		if (!this.body.dead) {
 			this.body.act = this.body.idle
 			this.body.feet.mode = 'stand'

@@ -364,9 +364,7 @@ fn parted(w:vec3f)->vec3f{
  return w+off*((1.45-l)/max(l,.05))*.9*(1.-smoothstep(.45*far,.9*far,t))*smoothstep(-2.,-.6,t);
 }
 
-// A tree by the lens may have to open: its depth is not known before it is painted.
 @vertex fn propDepth(v:Vertex,inst:PropInst)->@invariant @builtin(position) vec4f{
- if(isWood(inst.posKind.w)&&distance(inst.posKind.xz,frame.eye.xz)<12.){return vec4f(0.,0.,2.,1.);}
  return frame.viewProj*vec4f(propTransform(v,inst,false).xyz,1.);
 }
 
