@@ -1,4 +1,4 @@
-import {Array, Record} from 'effect'
+import {Array, Predicate, Record} from 'effect'
 
 import type {OxlintConfig} from 'vite-plus/lint'
 import {definePlugin} from 'vite-plus/lint/plugins'
@@ -6,7 +6,7 @@ import type {Plugin} from 'vite-plus/lint/plugins'
 
 import {restrictedGlobals, restrictedImports} from '#restricted.ts'
 
-import {matches, textOf, within} from '#lib/node.ts'
+import {isFunction, matches, readsOf, textOf, variableOf} from '#lib/node.ts'
 import {APP, rule} from '#lib/rule.ts'
 import {
 	appStyles,
@@ -223,7 +223,19 @@ export const LOCAL = {
 			message:
 				'Ask for a change with shell.write: an answer lost on the way then reads as one that may have been made, where shell.ask calls it a failure and invites a second try.',
 			selector: 'CallExpression[callee.property.name="ask"][arguments.0.name=/Client$/u]',
-			when: (node, context) => Array.some(within(context, node), part => CHANGES(textOf(part)))
+			when: (node, context) => {
+				const callback = node.type === 'CallExpression' ? node.arguments[1] : undefined
+				if (Predicate.isUndefined(callback) || !isFunction(callback) || Predicate.isUndefined(callback.params[0])) {
+					return false
+				}
+				return Array.some(
+					readsOf(variableOf(context, callback.params[0])),
+					read =>
+						read.parent.type === 'CallExpression' &&
+						read.parent.callee === read &&
+						CHANGES(textOf(read.parent.arguments[0]))
+				)
+			}
 		}
 	]),
 	'runtime-address': rule([

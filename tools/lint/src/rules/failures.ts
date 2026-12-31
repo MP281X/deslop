@@ -1,28 +1,25 @@
-import {Array, Option, Predicate, String} from 'effect'
+import {Array, Predicate} from 'effect'
 
 import type {Context, ESTree} from 'vite-plus/lint/plugins'
 
-import {
-	ancestors,
-	called,
-	globalOf,
-	isFunction,
-	lastOf,
-	matches,
-	propertyName,
-	textOf,
-	variableOf,
-	within
-} from '#lib/node.ts'
+import {lastOf, called, globalOf, readsOf, matches, propertyName, textOf, variableOf, within} from '#lib/node.ts'
 import {rule} from '#lib/rule.ts'
 
 // What lets go of something: a scope, a kept entry, a key of a collection or a file.
 const RELEASE = matches(/^Scope\.close$|^(?:Cache|LayerMap|RcMap|ScopedCache)\.invalidate$|\.remove$/u)
 
-// The name a new worker is reached by, `worker` or `this.worker`; empty when it is passed straight on.
-function boundName(node: ESTree.Node) {
-	if (node.parent?.type === 'VariableDeclarator') return textOf(node.parent.id)
-	return node.parent?.type === 'PropertyDefinition' ? `this.${propertyName(node.parent)}` : ''
+// Follow this binding only: a listener on another worker, even a namesake, cannot answer for it.
+function receivers(context: Context, node: ESTree.NewExpression) {
+	const owner = node.parent
+	if (owner.type === 'VariableDeclarator') return readsOf(variableOf(context, owner.id))
+	if (owner.type !== 'PropertyDefinition' || owner.parent.type !== 'ClassBody') return []
+	return Array.filter(
+		within(context, owner.parent),
+		part =>
+			part.type === 'MemberExpression' &&
+			part.object.type === 'ThisExpression' &&
+			propertyName(part) === propertyName(owner)
+	)
 }
 
 // The events a listener is added for: the one written out, or each of the list a `for` loop names it from.
@@ -37,9 +34,10 @@ export const cleanupOnExit = rule([
 		message:
 			'Release with Effect.onError, or with Effect.onExit when success releases too: tapError skips an interrupt and a defect, so what it would let go of stays held.',
 		selector: 'CallExpression[callee.object.name="Effect"][callee.property.name=/^tapError(?:Tag)?$/]',
-		when: (node, context) =>
-			node.type === 'CallExpression' &&
-			Array.some(node.arguments, argument => Array.some(within(context, argument), part => RELEASE(called(part))))
+		when: (node, context) => {
+			const handler = node.type === 'CallExpression' ? lastOf(node.arguments) : undefined
+			return Predicate.isNotUndefined(handler) && Array.some(within(context, handler), part => RELEASE(called(part)))
+		}
 	}
 ])
 
@@ -50,17 +48,15 @@ export const workerErrors = rule([
 		selector: 'NewExpression',
 		when: (node, context) => {
 			if (node.type !== 'NewExpression' || globalOf(context, node.callee) !== 'Worker') return false
-			const around = ancestors(node)
-			const scope = Option.getOrUndefined(Array.findFirst(around, isFunction)) ?? lastOf(around) ?? node
-			const bound = boundName(node)
-			const events = Array.flatMap(within(context, scope), part =>
-				part.type === 'CallExpression' &&
-				Predicate.isNotUndefined(part.arguments[0]) &&
-				matches(/\.addEventListener$/u)(called(part)) &&
-				(String.isEmpty(bound) || called(part) === `${bound}.addEventListener`)
-					? eventsOf(context, part.arguments[0])
+			const events = Array.flatMap(receivers(context, node), receiver => {
+				if (receiver.parent?.type !== 'MemberExpression' || propertyName(receiver.parent) !== 'addEventListener') {
+					return []
+				}
+				return receiver.parent.parent.type === 'CallExpression' &&
+					Predicate.isNotUndefined(receiver.parent.parent.arguments[0])
+					? eventsOf(context, receiver.parent.parent.arguments[0])
 					: []
-			)
+			})
 			return Array.isArrayNonEmpty(Array.difference(['error', 'messageerror'], events))
 		}
 	}

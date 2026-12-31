@@ -35,7 +35,14 @@ export class Safe {
 	private readonly held = new Worker('a.js')
 	constructor() { for (const name of ['error', 'messageerror'] as const) this.held.addEventListener(name, failed) }
 }
-export const passed = [new Worker('a.js')]
+export const passed = [new Worker('a.js')] // reported
+export function shadow() {
+	const worker = new Worker('a.js') // reported
+	return (worker: Worker) => {
+		worker.addEventListener('error', failed)
+		worker.addEventListener('messageerror', failed)
+	}
+}
 // file: loose.ts
 export const passed = [new Worker('a.js')] // reported
 // file: threads.ts
