@@ -5,6 +5,7 @@ import type {Land} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 import {Cut, Way} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
+import {structureOf} from '#rules/structures.ts'
 import {Vec} from '#rules/vector.ts'
 
 const CLEARANCE = 0.22
@@ -24,6 +25,11 @@ export function large(wall: Solid) {
 		(wall.half.y > 0.3 && wall.half.z > 0.3) ||
 		(wall.half.x > 0.3 && wall.half.z > 0.3)
 	)
+}
+
+// A trunk is thicker in the picture than in the way, and nothing can be seen through one before the lens.
+function isTrunk(wall: Solid) {
+	return structureOf(wall).sort === 'tree' && wall.radius > 0.15
 }
 
 function apart(wall: Solid, at: Vec) {
@@ -191,7 +197,7 @@ export class Room {
 		this.groundLimit = this.stop
 		this.shortest = larger(1.65, length * this.groundLimit)
 		for (const wall of this.close) {
-			if (this.ray.touches(wall) && large(wall)) {
+			if (this.ray.touches(wall) && (large(wall) || isTrunk(wall))) {
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
 			}
 		}
