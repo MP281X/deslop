@@ -151,7 +151,9 @@ export const STALKER_SOUNDS: Record<StalkerSound, (variant: number) => Float32Ar
 			return t => {
 				const arc = rise(t, 0.4, 0.95)
 				return (
-					opens(t) * 0.75 + claw(arc ** 0.7 * smaller(1, (0.95 - t) / 0.03), 0.7 + 0.8 * Math.sin(Math.PI * arc)) * 0.6
+					flare(t) * 0.75 +
+					opens(t) * 0.75 +
+					claw(arc ** 0.7 * smaller(1, (0.95 - t) / 0.03), 0.7 + 0.8 * Math.sin(Math.PI * arc)) * 0.6
 				)
 			}
 		}),

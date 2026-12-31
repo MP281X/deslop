@@ -156,6 +156,7 @@ export const SENTINEL_SOUNDS: Record<SentinelSound, (variant: number) => Float32
 			return (t, u) => {
 				const catches = 0.5 + 0.5 * Math.sin(TAU * (9 + 16 * u) * t)
 				return (
+					flare(t) * 0.75 +
 					(iron((170 + 430 * u ** 1.6) * by) * 0.5 +
 						body.bpDyn(r(), (650 + 1500 * u * u) * by, 3) * (0.4 + 0.6 * catches) * 0.8) *
 						(0.3 + 0.8 * u) *
