@@ -33,7 +33,7 @@ class ShareAndForget: UIViewController {
       // One the other app never hands over does not hold the sheet for good, nor does a sheet that never came up.
       try? await Task.sleep(for: .seconds(29))
       appeared = true
-      queueing.cancel()
+      if !ended { queueing.cancel() }
       await settle(NotHandedOver(), in: context)
       close(context)
     }
@@ -90,8 +90,16 @@ public enum ShareFailure {
     UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in if !waits() { settled(id) } }
   }
 
+  // iOS takes an alert in within milliseconds, or never answers at all; waiting for that would leave the sheet standing for good.
   static func post(_ id: String, title: String, cause: String) async {
-    try? await UNUserNotificationCenter.current().add(request(id, title: title, cause: cause))
+    let answered = AsyncStream<Void> { answer in
+      UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in answer.finish() }
+      Task {
+        try? await Task.sleep(for: .seconds(2))
+        answer.finish()
+      }
+    }
+    for await _ in answered {}
   }
 
   // It arrived after all, or the person let it go; called once the share is gone, so no later alert finds it waiting.
