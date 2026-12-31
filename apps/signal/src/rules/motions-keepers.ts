@@ -155,7 +155,7 @@ const broadside = strike(
 const bound = strike(
 	'bound',
 	PROWL,
-	{active: 0.125, harm: 28, opening: 1, step: [0.6, 0.88, 2.28], touch: 0.675, warn: 'white'},
+	{active: 0.125, harm: 28, opening: 1, step: [0.55, 0.82, 2.28], touch: 0.675, warn: 'white'},
 	{...COIL, t: 0.47},
 	{...COIL, t: 0.565},
 	{
@@ -179,7 +179,7 @@ const bound = strike(
 const crossing = strike(
 	'crossing',
 	PROWL,
-	{active: 0.175, harm: 34, opening: 0.85, step: [0.725, 0.93, 5.57], touch: 0.725, warn: 'red'},
+	{active: 0.175, harm: 34, opening: 0.85, step: [0.725, 0.93, 5.85], touch: 0.725, warn: 'red'},
 	{...COIL, grip: [-0.57, 0.22, 0.85], t: 0.22},
 	{grip: [-0.44, 0.38, 1.3], t: 0.35},
 	{chest: [-13, 6, 9], grip: [-0.51, 0.17, 0.81], t: 0.49},

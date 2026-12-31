@@ -26,6 +26,10 @@ The Blender 4.3 recipe bakes contact AO in Cycles, packs a WebP brush and cutout
 
 The reader accepts the recipe's interleaved KHR_mesh_quantization layout, not arbitrary uploads. Its three primitives share one colour and cutout atlas. The submerged grid drives collision and the water surface. The walker reads the eight rim vertices of each limestone cap from the same mesh. The planks and obstacles carry their collision measurements in glTF extras. Blender marks pencil creases on the quantized terrain, one bit per directed triangle edge. Unsigned 16-bit offsets back to the first vertex at each position preserve the stroke seeds across UV seams.
 
+### Sculpting the keepers
+
+Run `blender -b --factory-startup --python-exit-code 1 -P apps/signal/src/dev/blender/keepers.py` from the repository root with Blender 4.3. Keep the two compressed bodies and their counts in `src/figure/carvings.json` together. The recipe packs each smooth vertex with its rigid joint and wash, and records the two adjacent normals of each ink crease. Joint numbers follow `Rig.bones`; the rest positions in `src/figure/keeper-bind.ts` are in metres, Y up, Z forward.
+
 ### Painting a stretch
 
 Use the same 20-byte vertex layout and 4×4 atlas as the Lagoon. The Blender recipe packs the supplied CC0 sheets in reading order: `art/atlas.webp` (cedar, granite, moss, pool) into slots 0–3, `art/nature.webp` (falls, crown, meadow, petals) into 14, 15, 10, 8. Slots count from the top left. Sample those colours with `swatch` in metres, not stretched over each triangle. Its inset and mirrored gradients keep adjacent tiles out of the mip footprint.
