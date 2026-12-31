@@ -9,7 +9,6 @@ import type {Sight} from './sight.ts'
 import type {Framed} from './subject.ts'
 import {share} from './swing.ts'
 
-import {STALKER} from '#rules/builds.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {RAD, clamp, larger, smooth} from '#rules/math.ts'
 import {ACTORS, FRIENDS} from '#rules/wire.ts'
@@ -176,9 +175,9 @@ export class Tracking {
 	}
 
 	private stays(player: Player, held: Fighter, dt: number) {
-		// Once sighted, follow the hunter through cover and its pass back out.
+		// Once sighted, stay with the boss through a pass behind stone.
 		// A lock still cannot be acquired through a fin, or kept after it leaves.
-		const hunt = held.kind.build === STALKER && held.foe.slot >= 0
+		const hunt = held.carved && held.foe.slot >= 0
 		this.hid = !hunt && (this.sight.between(player.me, held) || this.sight.wall) ? this.hid + dt : 0
 		return (
 			Option.exists(player.foe(held.slot), foe => foe === held) &&

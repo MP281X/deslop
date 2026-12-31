@@ -12,7 +12,7 @@ import {makeBox} from './solid.ts'
 import type {Feature} from './structures.ts'
 import {Vec} from './vector.ts'
 import type {Watershed} from './watershed.ts'
-import {FIELD, fieldKey, WORLD_SEED} from './watershed.ts'
+import {FIELD, fieldKey, SADDLE, WORLD_SEED} from './watershed.ts'
 
 // Metres of floor round the middle that nothing stands on, and how far off the way in begins: beyond the leash of a boss.
 const FLOOR = 12
@@ -58,8 +58,8 @@ const GROUNDS: readonly Ground[] = [
 			[-2.18, 14.6, 2.7, 1.6, 3.5],
 			[-0.69, 14.45, 3.2, 1.2, 2.5]
 		],
-		i: 292,
-		j: -98,
+		i: SADDLE.i,
+		j: SADDLE.j,
 		pillars: [],
 		way: (3 * Math.PI) / 8
 	}
@@ -154,13 +154,14 @@ export function besideArena(land: Watershed, plot: {readonly i: number; readonly
 		Option.filter(() => land.seed === WORLD_SEED),
 		Option.map(ground => {
 			const at = middle(ground)
+			const clear = ground.boss === 'stalker' ? 25 : FLOOR + 5
 			const dx = exactSin(ground.way)
 			const dz = exactCos(ground.way)
 			return (x: number, z: number, r: number) => {
 				const u = x - at.x
 				const v = z - at.z
 				const along = clamp((u * dx + v * dz) / AWAY) * AWAY
-				return exactHypot(u, v) > FLOOR + 5 + r && exactHypot(u - along * dx, v - along * dz) > LANE + r
+				return exactHypot(u, v) > clear + r && exactHypot(u - along * dx, v - along * dz) > LANE + r
 			}
 		})
 	)

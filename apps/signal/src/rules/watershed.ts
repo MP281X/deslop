@@ -19,6 +19,8 @@ const SHOULDERS = Array.cartesian([-5, 5], [-5, 5])
 export const WORLD_SEED = 1655
 export const PITCH = 0.8
 export const FIELD = 40
+// The authored Dev saddle. The hunter needs the whole pursuit, not just its start, on snow.
+export const SADDLE = {i: 292, j: -98, y: 57}
 export const DISTRICT = 4 * FIELD
 // One fall at most in every such square.
 export const SURVEY = 3 * FIELD
@@ -381,6 +383,11 @@ export class Watershed {
 		if (Predicate.isNotUndefined(site)) {
 			const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
 			if (radius < 20) fresh.bed = lerp(site.y, fresh.bed, smooth(radius, 14, 20))
+		}
+		if (this.seed === WORLD_SEED) {
+			const dx = x - (SADDLE.i + 0.5) * FIELD
+			const dz = z - (SADDLE.j + 0.5) * FIELD
+			if (dx * dx + dz * dz < 38 * 38) fresh.bed = lerp(SADDLE.y, fresh.bed, smooth(exactHypot(dx, dz), 26, 38))
 		}
 		this.samples[key] = fresh
 		return fresh
