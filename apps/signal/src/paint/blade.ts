@@ -10,7 +10,7 @@ import {Trail} from './trail.ts'
 import type {ActorPose} from '#render/cast.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {NAMES} from '#rules/many.ts'
+import {NAMES} from '#rules/kinds.ts'
 import {clamp, forRange, larger, lerp} from '#rules/math.ts'
 import {Vec} from '#rules/vector.ts'
 

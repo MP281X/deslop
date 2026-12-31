@@ -2,14 +2,14 @@
 import {Array, Function, MutableHashSet, Number, Option, Predicate, Result, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
-import {ENEMY_KINDS, enemyAt} from './body.ts'
-import type {EnemyName} from './body.ts'
 import {SimEvent} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
+import {NAMES, enemyAt, moveOf, numberOfEnemy} from './kinds.ts'
+import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Encounter, Land, SpawnPoint} from './land.ts'
-import {FIRST_POST, LEASH, Many, moveOf} from './many.ts'
-import {clamp, forRange, isFiniteNumber, larger, smaller} from './math.ts'
+import {FIRST_POST, Many} from './many.ts'
+import {clamp, forRange, isFiniteNumber, larger, smaller, u32} from './math.ts'
 import {Manner} from './mind.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
@@ -22,7 +22,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x6f_6a_76_93, 0x62_7b_51_eb] as const
+const RULES = [0x6f_6a_76_95, 0x62_7b_51_ed] as const
 
 // Flat +/-13 m court half-extent (leaving margin inside the 14 m terrace) and minimum major-district garrison.
 const COURT = 12.6
@@ -69,6 +69,12 @@ type Spot = {readonly x: number; readonly y: number; readonly z: number}
 
 function far(a: Spot, b: Spot) {
 	return exactHypot(a.x - b.x, a.y - b.y, a.z - b.z)
+}
+
+// Whoever keeps this ground would come for him there.
+function reaches(fight: Encounter, at: {readonly x: number; readonly z: number}) {
+	const kind = enemyAt(fight.kind)
+	return exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + kind.leash + kind.wakes
 }
 
 // How a friend is off, beside what his body does.
@@ -233,13 +239,13 @@ export class Game {
 	}
 
 	private replaceable(slot: number) {
-		return this.m.grounds[slot] !== DEV && this.m.ground(slot)?.stays !== false
+		return this.m.grounds[slot] !== DEV && enemyAt(u32(this.m.kinds, slot)).role !== 'boss'
 	}
 	get canSpawn() {
 		return Array.some(POSTS, slot => this.m.on[slot] !== 1 || this.replaceable(slot))
 	}
 	spawnAhead(sourceSlot: number, name: typeof EnemyName.Type) {
-		const kind = Array.takeWhile(ENEMY_KINDS, one => one.name !== name).length
+		const kind = numberOfEnemy(name)
 		const size = enemyAt(kind).build.k
 		// A Dev foe has no patrol ground. Never evict another one or a landmark boss.
 		const slot = pipe(
@@ -541,18 +547,9 @@ export class Game {
 	private isPeaceful(at: {readonly x: number; readonly z: number}) {
 		const near = {fight: false}
 		Option.getOrUndefined(this.land.country)?.watch(at.x, at.z, (fight, key) => {
-			if (!this.cleared(key) && exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + LEASH + 2) {
-				near.fight = true
-			}
+			if (!this.cleared(key) && reaches(fight, at)) near.fight = true
 		})
-		return (
-			!near.fight &&
-			!this.hasEnemyNear(at) &&
-			!Array.some(
-				this.land.encounters,
-				fight => exactHypot(fight.at.x - at.x, fight.at.z - at.z) < fight.radius + LEASH + 2
-			)
-		)
+		return !near.fight && !this.hasEnemyNear(at) && !Array.some(this.land.encounters, fight => reaches(fight, at))
 	}
 
 	// Nearest safe ground ~15 m away when reconnecting into an active fight, without resetting to world origin.
@@ -889,7 +886,7 @@ export class Game {
 			friend.lie()
 			return
 		}
-		const move = this.m.names[view.move] ?? ''
+		const move = NAMES[view.move] ?? ''
 		if (Array.some(BUSY, name => String.includes(move, name))) friend.hinder()
 		if (Array.some(this.v, (other, slot) => slot >= FRIENDS && other.on && !other.dead && far(other, view) < CALM)) {
 			friend.met()
@@ -939,7 +936,8 @@ export class Game {
 			const ground = this.groundOf(slot)
 			const key = this.m.grounds[slot] ?? -1
 			// A wipe does not bring back the boss or shrine guardian they had beaten.
-			if (foe.dead && (ground?.stays === false || this.cleared(key))) return
+			const beaten = enemyAt(u32(this.m.kinds, slot)).role === 'boss' || this.cleared(key)
+			if (foe.dead && beaten && Predicate.isNotUndefined(ground)) return
 			const site = key >= 2 ? country?.site(key) : undefined
 			const spot = Predicate.isUndefined(ground) ? {x: foe.x, y: foe.y, yaw: foe.yaw, z: foe.z} : ground.at
 			const at =

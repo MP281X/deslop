@@ -489,7 +489,7 @@ export class Slab extends Blade {
 
 	// Whether the way of a blow is free before he commits to it. A thrust fits under a balcony or beside a wall where a lift
 	// or a sweep would hit it on the way up.
-	hasRoomFor(name: string) {
+	override hasRoomFor(name: string) {
 		const def = this.body.kind.motions[name]
 		if (Predicate.isUndefined(def)) return false
 		if (Array.isReadonlyArrayEmpty(this.solids)) return true

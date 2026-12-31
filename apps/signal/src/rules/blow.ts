@@ -9,17 +9,6 @@ import {clamp, larger, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
 import {Nearest, Vec} from './vector.ts'
 
-// What a blow still counts, of life and of balance, on one who bears it.
-const BORNE = 0.2
-// The least one takes who is down on its knee.
-const DEEP = 27
-// What a parry takes of the balance.
-const PARRY = 40
-// What a cut at a drawn arm takes of it.
-const CUT = 14
-// Seconds held from which a light blow hurts the hero but does not throw him out of loading.
-const HALF = 0.45
-
 export type Met = {readonly edge: Vec; readonly part: number; readonly share: number; readonly where: Vec}
 
 // All that is known of the two before anything has changed.
@@ -84,7 +73,7 @@ export class Blow {
 		const said = {along: this.dir, at: met.where, share: met.share}
 		const told = this.chronicle.say('block', this.on, said)
 		this.by.blade.halt(1, 'rebound')
-		this.by.slow = 0.045
+		this.by.slow = this.by.feel.stop.knocks
 		return told
 	}
 
@@ -94,7 +83,7 @@ export class Blow {
 			((this.on.faces && Math.abs(wrap(from - this.on.face)) < 1.5) || Math.abs(wrap(from - this.on.yaw)) < 1.5) &&
 			def.warn !== 'red' &&
 			this.on.act.t > this.on.act.def.ward[0] &&
-			this.on.act.t + this.on.act.held < 3
+			this.on.act.t + this.on.act.held < this.on.feel.press.wards
 		)
 	}
 
@@ -110,10 +99,10 @@ export class Blow {
 			cuts,
 			drawn,
 			full: act.level > 0.97 && this.on.steel <= 0,
-			harm: act.def.harm * (1 + 0.5 * act.level) * (bears ? BORNE : 1),
+			harm: act.def.harm * (1 + 0.5 * act.level) * (bears ? this.on.feel.stagger.borne : 1),
 			kneels: this.on.act.knelt,
 			light,
-			loss: act.def.wear * (1 + 0.6 * act.level) + (cuts ? CUT : 0),
+			loss: act.def.wear * (1 + 0.6 * act.level) + (cuts ? this.on.feel.stagger.cut : 0),
 			open: this.on.open,
 			power: act.def.power * (1 + 0.35 * act.level),
 			reels: this.on.act.reels,
@@ -124,7 +113,8 @@ export class Blow {
 	private meet(act: Act, met: Met) {
 		const weighed = this.weigh(act)
 		const hardened = weighed.bears || this.on.steel > 0
-		const broke = this.on.kind.foe && !weighed.kneels && this.on.tire(weighed.loss * (hardened ? BORNE : 1))
+		const broke =
+			this.on.kind.foe && !weighed.kneels && this.on.tire(weighed.loss * (hardened ? this.on.feel.stagger.borne : 1))
 		if (this.on.kind.foe) this.on.counts({light: weighed.light && !weighed.kneels})
 		if (weighed.light && !weighed.open && !weighed.drawn && !broke && this.on.steel > 0 && !this.on.act.def.lying) {
 			return this.bounce(act.def, met, weighed.power)
@@ -151,8 +141,8 @@ export class Blow {
 		this.on.give(met.part, met.where, met.edge, 0.4)
 		this.by.blade.halt(1, 'rebound')
 		this.by.act.rate = 0.55
-		this.by.slow = 0.06
-		this.on.slow = 0.06
+		this.by.slow = this.by.feel.stop.turned
+		this.on.slow = this.on.feel.stop.turned
 		return told
 	}
 
@@ -172,16 +162,20 @@ export class Blow {
 		return (
 			!this.on.kind.foe &&
 			this.on.act.name === 'heavy' &&
-			this.on.act.held >= HALF &&
+			this.on.act.held >= this.on.feel.stagger.loads &&
 			this.on.act.early &&
 			def.warn !== 'red' &&
-			this.on.posture + wear < 100
+			this.on.posture + wear < this.on.feel.stagger.balanceOwn
 		)
 	}
 
 	private armoured(wear: number) {
 		const [from, to] = this.on.act.def.armour
-		return this.on.act.t > from && this.on.act.t < to && (this.on.kind.foe || this.on.posture + wear < 100)
+		return (
+			this.on.act.t > from &&
+			this.on.act.t < to &&
+			(this.on.kind.foe || this.on.posture + wear < this.on.feel.stagger.balanceOwn)
+		)
 	}
 
 	// It is not thrown out of what it does.
@@ -189,7 +183,7 @@ export class Blow {
 		if (this.on.hp <= 0) return false
 		if (hurt.reels) return true
 		if (hurt.broke || hurt.kneels || hurt.drawn) return false
-		if (this.on.rig.build.weapon.gate) return true
+		if (this.on.kind.role === 'boss') return true
 		// A blow already on its way with all that weight goes on through a fully loaded one.
 		if (hurt.full) return this.on.act.def.iron && this.armoured(hurt.wear)
 		return hurt.bears || (hurt.open && act.name !== 'heavy') || this.on.steel > 0 || this.armoured(hurt.wear)
@@ -202,7 +196,7 @@ export class Blow {
 		// Loading he guards nothing, so it costs him more.
 		const firm = this.loadsOn(act.def, hurt.wear)
 		const harm = hurt.harm * (firm ? 1.5 : 1)
-		this.on.hp -= hurt.kneels ? larger(hurt.harm, DEEP) : harm
+		this.on.hp -= hurt.kneels ? larger(hurt.harm, this.on.feel.stagger.kneels) : harm
 		if (hurt.drawn) this.on.loosen()
 		const hard = (firm && this.on.hp > 0) || this.stands(act, hurt)
 		const counts = this.on.kind.foe && !hurt.broke && !hurt.kneels && !hurt.reels
@@ -210,9 +204,9 @@ export class Blow {
 		this.throwBack(act.def, met, {...hurt, hard})
 		if ((hurt.full || hurt.crit) && this.on.act.name === 'fall') this.on.act.rate = 0.72
 		this.on.give(met.part, met.where, met.edge, hard ? 0.5 : clamp(hurt.power / 3.2, 0.8, 1.7))
-		const stop = hurt.crit || hurt.kneels ? 0.12 : act.def.stop
-		this.on.slow = stop
-		this.by.slow = stop
+		const deep = hurt.crit || hurt.kneels
+		this.on.slow = deep ? this.on.feel.stop.crit : act.def.stop
+		this.by.slow = deep ? this.by.feel.stop.crit : act.def.stop
 		// The weight meets something: the blade loses speed and the arms feel it.
 		this.by.blade.spin.scale(0.78)
 		if (!act.runs) this.by.velocity.scale(0.4)
@@ -246,7 +240,7 @@ export class Blow {
 
 	// Blade on blade. In time it throws the blow back; late or held it only bears it.
 	private clash(def: Motion, met: Met) {
-		const fine = this.on.act.t + this.on.act.held < 0.3
+		const fine = this.on.act.t + this.on.act.held < this.on.feel.press.throws
 		this.near.between(this.by.blade.root, this.by.blade.tip, this.on.blade.root, this.on.blade.tip)
 		this.where.between(this.by.blade.root, this.by.blade.tip, this.near.along)
 		this.other.between(this.on.blade.root, this.on.blade.tip, this.near.other)
@@ -255,19 +249,19 @@ export class Blow {
 		if (String.isNonEmpty(def.gate)) this.where.set(met.where)
 		const said = {along: this.dir, at: this.where, power: def.power / 3.2, share: met.share}
 		const told = this.chronicle.say(fine ? 'parry' : 'block', this.on, said)
-		this.by.slow = fine ? 0.12 : 0.06
-		this.on.slow = fine ? 0.1 : 0.05
+		this.by.slow = fine ? this.by.feel.stop.crit : this.by.feel.stop.turned
+		this.on.slow = fine ? this.on.feel.stop.parries : this.on.feel.stop.bears
 		if (!fine) {
 			this.withstand(def)
 			return told
 		}
 		if (this.by.act.runs) this.by.velocity.scale(0.25)
-		const broke = this.by.tire(PARRY)
+		const broke = this.by.tire(this.by.feel.stagger.parry)
 		if (broke) {
 			this.chronicle.say('crit', this.on, said)
 			this.by.struckBy = this.on.slot
-			this.by.slow = 0.12
-			this.on.slow = 0.12
+			this.by.slow = this.by.feel.stop.crit
+			this.on.slow = this.on.feel.stop.crit
 		}
 		this.by.suffer({
 			as: Option.some(broke ? 'stagger' : 'broken'),
@@ -289,7 +283,7 @@ export class Blow {
 		this.on.posture += def.wear * 0.8
 		this.on.rest = 1
 		this.on.hp -= def.harm * 0.12
-		if (this.on.posture >= 100 || this.on.hp <= 0) {
+		if (this.on.posture >= this.on.feel.stagger.balanceOwn || this.on.hp <= 0) {
 			this.on.suffer({
 				as: Option.none(),
 				dir: this.dir,

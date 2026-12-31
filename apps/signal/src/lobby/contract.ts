@@ -5,7 +5,7 @@ import {Rpc, RpcGroup} from 'effect/rpc'
 
 import {RpcGuest} from '@deslop/runtime/shared/auth'
 
-import {EnemyName} from '#rules/body.ts'
+import {EnemyName} from '#rules/kinds.ts'
 import {Manner} from '#rules/mind.ts'
 import {SkyKind} from '#rules/weather.ts'
 import {FRIENDS} from '#rules/wire.ts'

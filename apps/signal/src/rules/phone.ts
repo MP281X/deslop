@@ -9,8 +9,8 @@ import type {WireEvent} from './frame.ts'
 import {EnemyPlan} from './game.ts'
 import type {Friend, Game} from './game.ts'
 import {JOURNAL, Replica} from './journal.ts'
-import {SIGNS} from './many.ts'
-import {clamp, forRange, larger, smaller} from './math.ts'
+import {enemyAt, signOf} from './kinds.ts'
+import {clamp, forRange, larger, smaller, u32} from './math.ts'
 import {DrawnSteps, Puppet} from './puppet.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs} from './wire.ts'
@@ -807,7 +807,7 @@ export class Phone {
 		const striking =
 			slot >= FRIENDS &&
 			(Number.between(this.now, {maximum: shown.plan.until, minimum: shown.plan.start - BLOCK}) ||
-				String.isNonEmpty(SIGNS[move.move] ?? ''))
+				this.isSigned(slot, move.move))
 		const towed = this.isSelfTowed(slot)
 		shown.follow({closed, friend: Array.get(this.closed.friends, slot), live, mark, move, striking, towed})
 		shown.path.record(this.now, shown)
@@ -820,6 +820,10 @@ export class Phone {
 		return active || this.now <= this.towGraceUntil
 	}
 
+	private isSigned(slot: number, move: number) {
+		return String.isNonEmpty(signOf(enemyAt(u32(this.live.m.kinds, slot)), move))
+	}
+
 	// An enemy's blow is shown as announced, and none that was not.
 	private move(slot: number, live: ActorView) {
 		const plan = this.shown[slot]?.plan
@@ -829,6 +833,6 @@ export class Phone {
 			if (live.move === plan.move) return live
 			return {move: plan.move, t: ((this.now - plan.start) * plan.rate) / HZ}
 		}
-		return String.isNonEmpty(SIGNS[live.move] ?? '') ? {move: 0, t: 0} : live
+		return this.isSigned(slot, live.move) ? {move: 0, t: 0} : live
 	}
 }

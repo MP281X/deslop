@@ -3,10 +3,10 @@
 import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import type {Act} from './act.ts'
-import {MAX_JUMP_REDIRECT, RISE} from './body.ts'
 import {Course} from './course.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
+import type {Handling} from './handling.ts'
 import {FIELD_RINGS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
@@ -14,38 +14,14 @@ import type {Pose} from './motion.ts'
 import {Passage, ROPE, shoulderOf} from './passage.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {ACTORS, FRIENDS, RINGS, SPRINT_SPEED} from './wire.ts'
+import {ACTORS, FRIENDS, RINGS} from './wire.ts'
 
-// Seconds the rope waits for a friend to finish his blow.
-const PATIENCE = 1.5
-// Metres a second when he stands again, and full sprint carry off an iron ring.
-const LAST = 3
-// Seconds of hands-free momentum after the vault.
-const COAST = 0.48
-// Metres a second squared until he is that fast, and in a turn: the picture follows him, thrown about less than by a dash.
-const GROWS = 120
-// Metres a second squared until he stands.
-const BRAKE = 100
-// Metres of an arm and a blade, at which he stops before an enemy.
-const ARM = 2.3
-// Metres from him at which a friend stands again.
-const SIDE = 1.2
-// Metres before him at which a light enemy does.
-const FRONT = 1.8
 // Metres beyond which an enemy is no danger to who lands there.
 const DANGER = 8
 // Where he may stand before an enemy, from his own side of it round to its flanks.
 const ROUND = [0, 0.5, -0.5, 1, -1] as const
 const EIGHTHS = Array.makeBy(8, index => (index * Math.PI) / 4)
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
-
-// Seconds until the hook bites.
-export const OUT = 0.045
-// Metres a second at most.
-export const HOOK_SPEED = 64
-function zipSpeed(length: number) {
-	return clamp(28 + (length - 40) * 0.4, 28, HOOK_SPEED)
-}
 
 export class Hook {
 	// How far the left arm has gone to the rope, and how far the hook has flown.
@@ -150,8 +126,14 @@ export class Hook {
 	// Jump releases a long pull early; near the lip, buffer it through landing.
 	queueLaunch() {
 		if (!this.fixed) return
-		this.coastTime = COAST
-		if (this.out && this.left > 8) this.arrive()
+		this.coastTime = this.fighter.feel.hook.coast
+		if (this.out && this.left > this.fighter.feel.hook.lets) this.arrive()
+	}
+
+	// Metres a second on a rope that long.
+	private zip(length: number) {
+		const hook: Handling['hook'] = this.fighter.feel.hook
+		return clamp(hook.speed + (length - hook.short) * hook.metre, hook.speed, hook.speedMost)
 	}
 
 	private get left() {
@@ -184,13 +166,20 @@ export class Hook {
 			const x = (here.x - one.place.x) / flat
 			const z = (here.z - one.place.z) / flat
 			if (this.comes(who)) {
-				return this.lands(this.fighter.place, -x * FRONT, -z * FRONT) && this.passage.leads(one.place, this.goal)
+				return (
+					this.lands(this.fighter.place, -x * this.fighter.feel.hook.front, -z * this.fighter.feel.hook.front) &&
+					this.passage.leads(one.place, this.goal)
+				)
 			}
 			return Array.some(ROUND, turn => {
 				const c = exactCos(turn)
 				const s = exactSin(turn)
 				return (
-					this.lands(one.place, (x * c + z * s) * ARM, (z * c - x * s) * ARM) && this.passage.leads(here, this.goal)
+					this.lands(
+						one.place,
+						(x * c + z * s) * this.fighter.feel.hook.arm,
+						(z * c - x * s) * this.fighter.feel.hook.arm
+					) && this.passage.leads(here, this.goal)
 				)
 			})
 		})
@@ -229,8 +218,8 @@ export class Hook {
 		const foes = Array.getSomes(Array.map(ENEMY_SLOTS, slot => Option.filter(this.other(slot), foe => !foe.dead)))
 		const me = this.fighter
 		const sides = Array.map(EIGHTHS, turn => {
-			const x = exactSin(me.yaw + turn) * SIDE
-			const z = exactCos(me.yaw + turn) * SIDE
+			const x = exactSin(me.yaw + turn) * this.fighter.feel.hook.side
+			const z = exactCos(me.yaw + turn) * this.fighter.feel.hook.side
 			return {
 				calm: Array.reduce(foes, DANGER + 0.3 * Math.abs(exactSin(turn)), (least, foe) =>
 					smaller(least, exactHypot(foe.place.x - me.place.x - x, foe.place.z - me.place.z - z))
@@ -314,7 +303,7 @@ export class Hook {
 
 	private tug(dt: number) {
 		this.since += dt
-		this.tip = smaller(1, this.since / OUT)
+		this.tip = smaller(1, this.since / this.fighter.feel.hook.out)
 		const prey = Option.getOrUndefined(this.other(this.who))
 		if (Predicate.isUndefined(prey)) {
 			this.slip()
@@ -325,7 +314,7 @@ export class Hook {
 			if (prey.hook.by !== this.fighter.slot || !prey.hook.towed) this.drop()
 			return
 		}
-		if (this.since < OUT) return
+		if (this.since < this.fighter.feel.hook.out) return
 		if (prey.hook.towed || prey.hook.taut || prey.hook.refuses(this.since)) this.slip()
 		else if (!prey.hook.busy) this.draw(prey)
 	}
@@ -344,7 +333,7 @@ export class Hook {
 	refuses(since: number) {
 		const act: Act = this.fighter.act
 		if (this.fighter.kind.foe) return this.fighter.steel > 0 || act.def.dash || this.strikes
-		return since > PATIENCE || (act.def.dash && act.t < since)
+		return since > this.fighter.feel.hook.patience || (act.def.dash && act.t < since)
 	}
 
 	private get strikes() {
@@ -407,14 +396,14 @@ export class Hook {
 		const x: number = this.fighter.want.x
 		const z: number = this.fighter.want.z
 		this.since += dt
-		this.tip = smaller(1, this.since / OUT)
+		this.tip = smaller(1, this.since / this.fighter.feel.hook.out)
 		this.fighter.act.t = time - dt
 		this.fighter.want.put(0, 0, 0)
 		this.fighter.travel(dt)
 		this.fighter.want.put(x, 0, z)
 		if (this.fighter.act !== act) return
 		this.fighter.act.t = time
-		if (this.since >= OUT) this.lift()
+		if (this.since >= this.fighter.feel.hook.out) this.lift()
 	}
 
 	// What hangs from him feels the pull: legs and trunk swing the other way.
@@ -496,7 +485,7 @@ export class Hook {
 		this.set(this.passage, this.goal)
 		const way = this.spot.difference(this.passage.bend, this.passage.from).unit()
 		const v: Vec = this.fighter.velocity
-		this.speed = clamp(v.x * way.x + this.fighter.vy * way.y + v.z * way.z, 0, zipSpeed(this.course.all))
+		this.speed = clamp(v.x * way.x + this.fighter.vy * way.y + v.z * way.z, 0, this.zip(this.course.all))
 		if (this.fighter.alt <= 0) {
 			this.fighter.alt = 0.001
 			this.fighter.tell('jump', this.fighter.place, 1)
@@ -506,14 +495,15 @@ export class Hook {
 
 	// One step along the curve: evenly faster, evenly slower, and no faster than its tightest turn is comfortable.
 	private advance(dt: number) {
-		const carry = this.coastTime > 0 ? 18 : SPRINT_SPEED
-		const endSpeed = this.fixed ? carry : LAST
+		const hook: Handling['hook'] = this.fighter.feel.hook
+		const carry = this.coastTime > 0 ? hook.launch : this.fighter.feel.run.sprint
+		const endSpeed = this.fixed ? carry : hook.last
 		this.speed = smaller(
 			smaller(
-				smaller(zipSpeed(this.course.all), Math.sqrt(GROWS / larger(this.course.tight, 1e-6))),
-				this.speed + GROWS * dt
+				smaller(this.zip(this.course.all), Math.sqrt(hook.grows / larger(this.course.tight, 1e-6))),
+				this.speed + hook.grows * dt
 			),
-			Math.sqrt(endSpeed * endSpeed + 2 * BRAKE * larger(0, this.left))
+			Math.sqrt(endSpeed * endSpeed + 2 * hook.brakes * larger(0, this.left))
 		)
 		return this.course.move(smaller(this.left, this.speed * dt), this.spot)
 	}
@@ -531,7 +521,11 @@ export class Hook {
 	// A closing enemy may reach the end of the rope before we do. Only land early on safe footing.
 	private metEnemy() {
 		const foe = Option.getOrUndefined(this.hauled)
-		if (Predicate.isUndefined(foe) || this.fighter.alt > 0.4 || this.fighter.place.distance(foe.place) > ARM) {
+		if (
+			Predicate.isUndefined(foe) ||
+			this.fighter.alt > 0.4 ||
+			this.fighter.place.distance(foe.place) > this.fighter.feel.hook.arm
+		) {
 			return false
 		}
 		this.passage.gather(this.fighter.place)
@@ -540,41 +534,45 @@ export class Hook {
 
 	// Follow the rope out over the lip, with at most the same redirect as a running jump.
 	private flow(options: {readonly launch: boolean}) {
+		const hook: Handling['hook'] = this.fighter.feel.hook
+		const jump: Handling['jump'] = this.fighter.feel.jump
+		const run: Handling['run'] = this.fighter.feel.run
 		const wish = exactHypot(this.fighter.want.x, this.fighter.want.z)
 		const v = this.fighter.velocity
 		const flight = this.flat > 0.2 ? exactAtan2(v.x, v.z) : this.fighter.yaw
 		const turn = wish > 0.3 ? wrap(exactAtan2(this.fighter.want.x, this.fighter.want.z) - flight) : 0
-		const heading = flight + clamp(turn, -MAX_JUMP_REDIRECT, MAX_JUMP_REDIRECT)
+		const heading = flight + clamp(turn, -jump.redirect, jump.redirect)
 		this.fighter.hurry = 1
 		this.fighter.sprint = larger(this.fighter.sprint, 0.7)
-		const carry = options.launch ? clamp(this.speed, SPRINT_SPEED, 18) : SPRINT_SPEED
+		const carry = options.launch ? clamp(this.speed, run.sprint, hook.launch) : run.sprint
 		v.x = exactSin(heading) * carry
 		v.z = exactCos(heading) * carry
 	}
 
 	private arrive() {
+		const last: number = this.fighter.feel.hook.last
 		const launch = this.fixed && (this.coastTime > 0 || this.fighter.alt > 0.4)
 		const opens = this.by >= 0 && this.fighter.kind.foe
 		if (this.fixed) this.flow({launch})
 		else if (Option.isSome(this.hauled)) this.fighter.velocity.put(0, 0, 0)
-		else this.fighter.velocity.scale(LAST / larger(LAST, this.flat))
+		else this.fighter.velocity.scale(last / larger(last, this.flat))
 		this.fighter.gain.put(0, 0, 0)
 		this.fighter.contact.trust(this.fighter.place)
 		// Leave haul before releasing the rope, or the leap would be refused as a pending throw.
 		if (launch) {
 			this.fighter.alt = larger(this.fighter.alt, 0.05)
-			this.fighter.vy = RISE * 1.15
+			this.fighter.vy = this.fighter.feel.jump.rise * this.fighter.feel.hook.vault
 			this.fighter.coyote = 0
 			this.fighter.toeCaught = false
 			this.fighter.start('leap')
 			this.fighter.tell('jump', this.fighter.place, 1)
 		} else {
-			this.fighter.vy = -LAST
+			this.fighter.vy = -last
 			this.fighter.touchdown()
 		}
 		this.fighter.ground.alight()
 		this.drop()
-		if (launch) this.coastTime = COAST
+		if (launch) this.coastTime = this.fighter.feel.hook.coast
 		if (opens) this.fighter.start('broken')
 	}
 

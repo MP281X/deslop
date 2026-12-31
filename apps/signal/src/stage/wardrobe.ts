@@ -1,18 +1,18 @@
 import {Array, Effect, Function, MutableHashMap, Number, Option, pipe} from 'effect'
 import type {Cause} from 'effect'
 
-import {FOE_LOOK, PAVING_LOOK} from '#figure/looks.ts'
+import {FOE_LOOK} from '#figure/looks.ts'
 import type {Look} from '#figure/looks.ts'
 // The bodies of the enemies, sent for while whoever wears them is still out of sight.
 import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
-import {enemyAt} from '#rules/body.ts'
-import type {KindName} from '#rules/body.ts'
+import {enemyAt} from '#rules/kinds.ts'
+import type {KindName} from '#rules/kinds.ts'
 import type {Encounter} from '#rules/land.ts'
 
 function looksOf(name: KindName) {
-	const look = ROSTER[name].look
-	return name === 'doorman' ? [look, PAVING_LOOK] : [look]
+	const role = ROSTER[name]
+	return [role.look, ...role.also]
 }
 
 export class Wardrobe<E> {

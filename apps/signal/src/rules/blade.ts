@@ -1,5 +1,5 @@
 // The weapon: a weight on two arms. It is led, comes late, runs on, and pulls the body.
-import {Array, Option} from 'effect'
+import {Array, Option, Predicate} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactAtan2, exactCos, exactExp, exactSin} from './exact.ts'
@@ -92,6 +92,11 @@ export class Blade {
 
 	constructor(body: Body) {
 		this.body = body
+	}
+
+	// Whether it knows this blow, and nothing stands in its way.
+	hasRoomFor(name: string) {
+		return Predicate.isNotUndefined(this.body.kind.motions[name])
 	}
 
 	remember() {

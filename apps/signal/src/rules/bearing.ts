@@ -245,7 +245,7 @@ export class Bearing {
 
 	// Of nothing: he stands or walks, never quite still.
 	private rest() {
-		this.body.kind.carry.keys.write(this.wish, this.carry)
+		this.body.kind.carry.write(this.wish, this.carry)
 		if (this.body.guarding) {
 			this.wish.place.y -= 0.13
 			this.wish.chest.x += 0.24

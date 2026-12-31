@@ -23,15 +23,21 @@ export class Run {
 	private readonly last = new Vec()
 	private long = 0
 	private most = 0
+	// The one it lights the way for.
+	private readonly move: string
 	private parts = Array.empty<Place>()
 	private readonly shift = new Vec()
 	private time = 0
 	private readonly tip = new Vec()
 	private readonly way = new Vec()
 
+	constructor(move: string) {
+		this.move = move
+	}
+
 	step(one: Standing, ground: Ground, dt: number, options: {readonly calm: boolean}) {
 		const act: Act = one.body.act
-		if (act.name !== 'pass' || one.body.dead) {
+		if (act.name !== this.move || one.body.dead) {
 			for (const part of this.parts) part.close()
 			this.parts = []
 			this.act = Option.none()
