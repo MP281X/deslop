@@ -36,7 +36,7 @@ import type {Spot} from '#rules/math.ts'
 import {Phone} from '#rules/phone.ts'
 import type {Puppet} from '#rules/puppet.ts'
 import type {Vec} from '#rules/vector.ts'
-import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word} from '#rules/wire.ts'
+import {ActorInput, BLOCK, FRIENDS, HZ, LANES, RUN, Word, wordOfGesture} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
 
 // The connection nothing gets through on.
@@ -756,6 +756,42 @@ describe('one lobby', () => {
 			assert.strictEqual(me.alt, 0)
 		})
 		assert.isAbove(Math.hypot(me.place.x - from.x, me.place.z - from.z), 0.05)
+	})
+
+	it('keeps both of two presses in a row when the first came too late for its step', () => {
+		const input = new ActorInput()
+		const mine = new Commands()
+		const heard = new Commands()
+		function press(tick: number, word: number) {
+			input.word = word
+			mine.put(tick, input)
+			heard.hear(mine.packet(tick), tick, 300)
+		}
+		press(300, Word.Charge)
+		press(301, Word.Heavy)
+		press(302, Word.None)
+		const words = Array.map([301, 302], tick => wordOfGesture(heard.asked(tick).gesture))
+		assert.deepStrictEqual(words, [Word.Charge, Word.Heavy])
+	})
+
+	it('sends a press with the picture it was made in', () => {
+		const game = new Game(createTestLand())
+		game.start(1)
+		const state = new Float64Array(game.size)
+		game.save(state)
+		const phone = new Phone(() => new Game(createTestLand()), 0, state)
+		const input = new ActorInput()
+		const sent = new Commands()
+		const now = game.m.tick + 4
+		input.word = Word.Cut
+		phone.play(
+			{clock: game.m.tick, estimate: now, heard: game.m.tick, woke: false},
+			() => input,
+			(_, bytes) => {
+				sent.hear(bytes, now, game.m.tick)
+			}
+		)
+		assert.strictEqual(wordOfGesture(sent.asked(now).gesture), Word.Cut)
 	})
 
 	it.each([

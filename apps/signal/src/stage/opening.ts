@@ -6,6 +6,8 @@ import {Score} from './score.ts'
 import type {Wait} from './sitting.ts'
 import {makeSitting} from './sitting.ts'
 
+import {pictured} from '#stretch/signs.ts'
+
 const GPU_RE = /WebGPU (?:is unavailable|adapter unavailable|shader-f16 feature unavailable)/iu
 
 // The cover goes up once, after the opening. Once it is over, only a fresh page helps.
@@ -20,6 +22,8 @@ export type OpeningScreen = {
 	readonly progress: (ratio: number) => void
 	readonly recovering: (now: Recovering) => void
 	readonly rest: (wait: typeof Wait.Type) => void
+	// The figure sits there and waits.
+	readonly rests: () => boolean
 }
 
 export const startOpening = Effect.fnUntraced(function* () {
@@ -130,11 +134,14 @@ export const startOpening = Effect.fnUntraced(function* () {
 			lost.current = now.lost
 			if (now.lost) {
 				grace(
-					Effect.andThen(
-						Effect.sleep(now.line ? '350 millis' : '1 second'),
-						Effect.sync(() => {
-							rest(now.line ? 'line' : 'ours')
-						})
+					Effect.sleep(now.line ? '350 millis' : '1 second').pipe(
+						// The page itself may have stood still: only its next picture knows whether the line is back.
+						Effect.andThen(pictured),
+						Effect.andThen(
+							Effect.sync(() => {
+								rest(now.line ? 'line' : 'ours')
+							})
+						)
 					)
 				)
 			} else {
@@ -142,6 +149,7 @@ export const startOpening = Effect.fnUntraced(function* () {
 				rises()
 			}
 		},
-		rest
+		rest,
+		rests: () => Option.isSome(state.current.wait)
 	} satisfies OpeningScreen
 })

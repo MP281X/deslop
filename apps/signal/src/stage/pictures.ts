@@ -168,6 +168,8 @@ export class Pictures {
 				? (session?.link.lost ?? false)
 				: performance.now() - this.started > SEATS && Option.isNone(heroOf(session?.standing() ?? []))
 		})
+		// What he presses under the cover would all come at once, long after.
+		if (this.on.opening.rests()) this.on.world.hands.leave()
 		return full
 	}
 

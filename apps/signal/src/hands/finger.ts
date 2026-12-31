@@ -170,9 +170,9 @@ export class Finger {
 
 	// Taken by the system, it says nothing half done.
 	lift(to: Point, ending: typeof Ending.Type) {
+		// An end with the time of an older point came just now. One that is only late, as after a hold-up, tells the truth.
+		const heard = to.at > this.raw ? to.at : this.glass.now
 		if (ending === 'released' && !this.still && (to.x !== this.x || to.y !== this.y)) this.move(to.x, to.y, to.at)
-		// An end with an old time came just now.
-		const heard = to.at < this.glass.now - 30 ? this.glass.now : to.at
 		this.left(this.still ? to.at : larger(heard, this.at), ending)
 	}
 }
