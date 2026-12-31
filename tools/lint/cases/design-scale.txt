@@ -29,3 +29,6 @@ export const view = {style: `#out summary::before{content:'▸' / '';padding:8px
 import type {WebHost} from '@deslop/components/web/page'
 
 export function label(h: WebHost) { return h.span.style({fontSize: '12px'}) } // reported
+// file: packages/components/src/web/row.ts
+export const hover = {transition: 'background-color 80ms ease'} // reported
+export const move = {transitionProperty: 'opacity, transform'}

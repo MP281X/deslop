@@ -40,3 +40,13 @@ it(TITLE, () => assert.strictEqual(answer(), 'ok')) // reported
 // file: unrelated.test.ts
 export const rest = Array.map(rows, row => send(row, {skip: 1}))
 export const last = rows.only
+// file: tables.test.ts
+import {it} from '@effect/vitest'
+const cases = [] as const
+it.each([])('runs for every app', () => {}) // reported
+it.effect.each(cases)('checks every table', () => {}) // reported
+it.for([])('checks every rule', () => {}) // reported
+// file: examples.test.ts
+import {it} from '@effect/vitest'
+it.each([1])('runs for every app', () => {})
+other.each([])

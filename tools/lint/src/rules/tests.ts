@@ -204,6 +204,15 @@ export const testBoundaries = rule([
 
 export const testRegistration = rule([
 	{
+		message: 'Give the test at least one case: an empty table registers no tests.',
+		selector: 'CallExpression[callee.property.name=/^(?:each|for)$/]',
+		when: (node, context) => {
+			if (!registers(context, node) || Predicate.isUndefined(node.arguments[0])) return false
+			const cases = resolve(context, node.arguments[0])
+			return cases.type === 'ArrayExpression' && Array.isArrayEmpty(cases.elements)
+		}
+	},
+	{
 		message: 'State the current rule in the present tense; delete scenarios about superseded code.',
 		selector: 'CallExpression > .arguments:first-child',
 		when: (node, context) =>
