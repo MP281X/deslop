@@ -129,6 +129,7 @@ export const VALUES = {
 		out: {open: 1.1, whole: 0.25},
 		pixels: 2.6,
 		reddens: 0.55,
+		scatter: {from: 0.5, to: 1.5},
 		shrinks: 0.7,
 		slows: 0.35,
 		up: {from: 0.5, to: 1.6},
@@ -183,6 +184,7 @@ export const VALUES = {
 		},
 		life: LIVES,
 		parry: {
+			flick: {lift: 0.48, out: 0.08, outline: 1.5, step: 0.15, tip: 0.24},
 			flicks: [
 				{angle: -0.29, length: 0.72, width: 0.035},
 				{angle: -0.07, length: 0.43, width: 0.021},
@@ -200,8 +202,12 @@ export const VALUES = {
 			far: [0.04, 0.3, 0.62],
 			lift: 0.44,
 			long: [0.55, 0.5, 0.26],
+			// How much wider its dark rim is.
+			rim: 1.9,
 			scatter: 0.18,
+			spread: {from: 0.7, to: 1.3},
 			tip: 0.7,
+			uneven: {from: 0.45, to: 1.25},
 			width: [0.0095, 0.007, 0.0045]
 		},
 		splash: {falls: 0.144, lift: 0.5},
@@ -211,6 +217,8 @@ export const VALUES = {
 	},
 	// The light in the Doorman's head.
 	keyhole: {
+		// It burns from this much of his life down, and is dark again above that.
+		burns: 0.5,
 		burst: {
 			count: 13,
 			each: 0.06,
@@ -220,6 +228,7 @@ export const VALUES = {
 			size: 1.12,
 			wide: {from: 0.7, to: 1.3}
 		},
+		dark: 0.6,
 		// How deep in his head it shines, seen from before and from behind.
 		deep: {before: 0.24, behind: -0.19},
 		glow: {amber: 0.72, beat: 12, count: 5, long: {from: 0.33, to: 0.43}, starts: 0.2, white: 0.42, width: 0.024},
@@ -234,6 +243,7 @@ export const VALUES = {
 			[-0.18, 0.135],
 			[-0.342, 0.186]
 		],
+		lift: 0.35,
 		plate: [
 			[0.657, 0.05],
 			[0.587, 0.27],
@@ -255,6 +265,7 @@ export const VALUES = {
 	lane: {
 		// The share of his run in which it has gone the whole way.
 		calm: 0.12,
+		eases: 1.6,
 		goes: 0.45,
 		light: {...FLAT, deep: 0.32, kind: STAIN.lane, strength: 1, wide: 0.42},
 		over: 0.12,
@@ -313,6 +324,9 @@ export const VALUES = {
 		closes: 1.5,
 		// Dead, he has to lie first.
 		falls: 1.05,
+		flinch: 0.6,
+		// How far off a blow throws it: at least, for each part of his life, and at most.
+		jolt: {each: 4, least: 0.45, most: 1.4},
 		// He never stands nearer to the edge.
 		keeps: 1.5,
 		// He counts as so much nearer while it is his.
@@ -320,9 +334,13 @@ export const VALUES = {
 		lag: 0.3,
 		least: 5,
 		opens: 1.1,
+		settles: 0.15,
 		soaks: 0.5,
-		// Until the edge is there after a blow, and after one of over a fifth of his life.
-		time: {big: 0.5, small: 0.4},
+		// By several blows, at most.
+		thrown: 1.8,
+		// Until the edge is there after a blow, and after one of `over` this much of his life; the colour comes later.
+		time: {big: 0.5, over: 0.2, small: 0.4, wet: 0.55},
+		wash: 1.5,
 		whole: 11
 	},
 	// Torn paper drops as a sheet.
@@ -358,6 +376,7 @@ export const VALUES = {
 		slip: {
 			bright: 0.05,
 			count: 9,
+			fades: 0.45,
 			falls: 3.2,
 			lasts: 0.7,
 			lift: 0.1,
@@ -420,12 +439,15 @@ export const VALUES = {
 	},
 	// White closes round the jaws, red opens into teeth.
 	warning: {
+		from: 0.55,
 		lift: 1.6,
 		outline: 2.4,
 		over: 0.05,
 		red: {side: {from: 0.08, to: 0.19}, teeth: 9, width: 0.074},
 		ringOutline: 2.2,
+		shake: 0.03,
 		shortest: 0.08,
+		to: {from: 0.45, to: 1.04},
 		white: {ring: {from: 0.62, to: 0.2}, ringWidth: {from: 0.03, to: 0.052}, tip: 0.72, width: 0.096}
 	},
 	// How heavy a blow lands, by its move. Of the rest an enemy's are strong and a hero's light.

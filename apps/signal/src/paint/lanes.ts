@@ -46,7 +46,7 @@ class Lane {
 		}
 		this.time += frame.seconds
 		const goes = frame.calm ? VALUES.lane.calm : VALUES.lane.goes
-		const far = 0.001 + (this.long + 0.3) * (1 - (1 - clamp(this.time / (this.most * goes))) ** 1.6)
+		const far = 0.001 + (this.long + 0.3) * (1 - (1 - clamp(this.time / (this.most * goes))) ** LANE.eases)
 		for (const part of this.parts) part.grown = far
 		this.drag(one, act)
 	}

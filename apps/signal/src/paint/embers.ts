@@ -66,7 +66,7 @@ export class Embers implements FightEffect {
 		for (const nth of Array.range(1, count)) {
 			const seed = this.embers.count + nth * 0.31
 			const side = (grain(seed, 2) - 0.5) * lerp(EMBERS.aside.whole, EMBERS.aside.open, rip)
-			const speed = lerp(EMBERS.out.whole, EMBERS.out.open, rip) * (0.5 + grain(seed, 3))
+			const speed = lerp(EMBERS.out.whole, EMBERS.out.open, rip) * within(EMBERS.scatter, grain(seed, 3))
 			this.at.between(one.body.rig.pelvis.at, one.body.rig.chest.at, 1.3 * grain(seed, 1))
 			this.at.x += one.at.x - one.body.place.x + s * 0.14 + c * side
 			this.at.y += one.at.y - one.body.place.y

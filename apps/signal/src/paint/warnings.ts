@@ -64,7 +64,7 @@ export class Warnings implements FightEffect {
 		})
 	}
 	draw(frame: Picture) {
-		const shake = (tick(frame.wall) % 2) * 0.03
+		const shake = (tick(frame.wall) % 2) * WARNING.shake
 		for (const one of frame.standing) {
 			const sign = this.of(one.body)
 			if (sign.dye !== 0) this.warn(sign, this.edges.of(one.body), shake)
@@ -72,8 +72,8 @@ export class Warnings implements FightEffect {
 	}
 	private warn(sign: Sign, sweep: Sweep, shake: number) {
 		const run: number = sign.run
-		const start = 0.55 * run
-		const end = lerp(0.45, 1.04, run)
+		const start = WARNING.from * run
+		const end = within(WARNING.to, run)
 		this.from.between(sweep.base, sweep.tip, -0.5)
 		this.way.difference(sweep.tip, this.from)
 		this.pen.choose(ink(MARK.piece, sign.dye), 0.4 + shake, WARNING.lift, WARNING.outline)

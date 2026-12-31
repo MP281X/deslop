@@ -92,8 +92,8 @@ export class Keyhole implements FightEffect {
 	private burn(one: Standing, pose: ActorPose, frame: Picture) {
 		const kept = this.turned.of(one.body)
 		// Raised, he is dark again. Who comes later finds it burning.
-		if (one.left > 0.6) kept.since = Infinity
-		else if (one.left <= 0.5 && kept.since === Infinity) kept.since = frame.wall - KEYHOLE.burst.lasts
+		if (one.left > KEYHOLE.dark) kept.since = Infinity
+		else if (one.left <= KEYHOLE.burns && kept.since === Infinity) kept.since = frame.wall - KEYHOLE.burst.lasts
 		const t = frame.wall - kept.since
 		if (t < 0) return
 		const deep = this.look(pose)
@@ -107,7 +107,7 @@ export class Keyhole implements FightEffect {
 		this.hole(pose, DYE.amber, deep, KEYHOLE.glow.amber)
 		this.hole(pose, DYE.white, deep, KEYHOLE.glow.white)
 		forRange(0, KEYHOLE.glow.count, i => {
-			this.pen.choose(ink(MARK.line, DYE.amber), grain((i + tick) % 50, 3), 0.35)
+			this.pen.choose(ink(MARK.line, DYE.amber), grain((i + tick) % 50, 3), KEYHOLE.lift)
 			this.ray(
 				Math.PI * (0.12 + 0.19 * i) + 0.2 * (grain(tick, i) - 0.5),
 				{
@@ -161,7 +161,7 @@ export class Keyhole implements FightEffect {
 			forRange(0, KEYHOLE.burst.count, i => {
 				const angle = ((i + 0.75 * grain(tick + 5, i)) / KEYHOLE.burst.count) * 2 * Math.PI
 				const long = within(KEYHOLE.burst.long, grain(tick + 6, i) ** 2) * size
-				this.pen.choose(ink(MARK.line, ray.dye), grain(i + tick * 13, 3), 0.35)
+				this.pen.choose(ink(MARK.line, ray.dye), grain(i + tick * 13, 3), KEYHOLE.lift)
 				this.ray(
 					angle,
 					{from: 0.06, to: 0.2 + long * ray.long, width: within(KEYHOLE.burst.wide, grain(tick + 7, i)) * ray.width},

@@ -188,7 +188,7 @@ export class Sheet implements FightEffect {
 				SLIP.lift,
 				SLIP.outline
 			)
-			this.pen.fade(clamp((t - 0.45) / 0.25) * 0.9)
+			this.pen.fade(clamp((t - SLIP.fades) / (SLIP.lasts - SLIP.fades)) * 0.9)
 			this.floor.scrap(this.at, {
 				ground: slip.at.y + 0.02,
 				long: within(SLIP.long, grain(slip.seed + 3, i)),

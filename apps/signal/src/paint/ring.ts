@@ -63,13 +63,13 @@ class Tide {
 		if (one.left < this.low - 1e-6) this.lose(this.low - one.left, blow)
 		this.since += dt
 		const to = sizeAt(this.low)
-		const u = smaller(1, this.since / (this.took + 0.15))
-		const flinch = 0.6 * this.jolt * Math.sin(Math.PI * Math.sqrt(u)) ** 2
+		const u = smaller(1, this.since / (this.took + RING.settles))
+		const flinch = RING.flinch * this.jolt * Math.sin(Math.PI * Math.sqrt(u)) ** 2
 		this.radius = larger(
 			VALUES.ring.least - 0.6,
 			this.from + (to - this.from) * smooth(this.since, 0, this.took) - flinch
 		)
-		this.wash = larger(0, this.wet + (to - this.wet) * smooth(this.since, 0, this.took + 0.55) - this.radius)
+		this.wash = larger(0, this.wet + (to - this.wet) * smooth(this.since, 0, this.took + RING.time.wet) - this.radius)
 	}
 
 	// Nobody was there for a while, and he has all of it again.
@@ -83,11 +83,11 @@ class Tide {
 	}
 
 	private lose(lost: number, blow: Vec) {
-		this.jolt = blow.length() > 0 ? smaller(1.4, 0.45 + 4 * lost) : 0
+		this.jolt = blow.length() > 0 ? smaller(RING.jolt.most, RING.jolt.least + RING.jolt.each * lost) : 0
 		this.way.add(blow, this.jolt * pull())
 		const speed = this.way.length()
-		if (speed > 1.8 * pull()) this.way.scale((1.8 * pull()) / speed)
-		this.took = lost > 0.2 ? VALUES.ring.time.big : VALUES.ring.time.small
+		if (speed > RING.thrown * pull()) this.way.scale((RING.thrown * pull()) / speed)
+		this.took = lost > RING.time.over ? VALUES.ring.time.big : VALUES.ring.time.small
 		this.from = this.radius
 		this.wet = this.radius + this.wash
 		this.since = 0
@@ -100,7 +100,7 @@ class Tide {
 		this.dead += dt
 		const dries = 1 - smooth(this.dead, RING.closes, RING.closes + RING.soaks)
 		this.radius = this.had.radius * (1 - clamp(this.dead / RING.closes) ** 1.9) + 0.01
-		this.wash = (this.had.wash + (1.5 - this.had.wash) * smooth(this.dead, 0, 0.4)) * dries + 0.03
+		this.wash = (this.had.wash + (RING.wash - this.had.wash) * smooth(this.dead, 0, 0.4)) * dries + 0.03
 	}
 
 	// Critically damped and solved exactly: the same path at 30 pictures a second as at 120.

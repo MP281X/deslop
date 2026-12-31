@@ -156,12 +156,12 @@ export class BlowPen {
 				angle + ((i + 0.5) / how.count - 0.5) * how.opens + (grain(seed, i) - 0.5) * SPARKS.scatter,
 				this.dir
 			)
-			this.spot.sum(blow.at, this.dir, (SPARKS.far[k] ?? 0) * how.scale * (0.7 + 0.6 * grain(seed, i + 5)))
+			this.spot.sum(blow.at, this.dir, (SPARKS.far[k] ?? 0) * how.scale * within(SPARKS.spread, grain(seed, i + 5)))
 			this.spot.y -= SPARKS.falls * k * k * grain(seed, i + 3)
-			this.dir.scale((SPARKS.long[k] ?? 0) * how.scale * (0.45 + 0.8 * grain(seed, i + 9)))
+			this.dir.scale((SPARKS.long[k] ?? 0) * how.scale * within(SPARKS.uneven, grain(seed, i + 9)))
 			const wide = (SPARKS.width[k] ?? 0) * larger(1, how.scale * 0.8)
 			this.pen.choose(ink(MARK.line, DYE.ink), seed + i * 0.17, SPARKS.lift)
-			this.pen.dart(this.spot, this.dir, wide * 1.9, SPARKS.tip)
+			this.pen.dart(this.spot, this.dir, wide * SPARKS.rim, SPARKS.tip)
 			this.pen.choose(ink(MARK.line, i % 3 === 0 ? DYE.amber : DYE.white), seed + i * 0.17, SPARKS.lift + 0.03)
 			this.pen.dart(this.spot, this.dir, wide, SPARKS.tip)
 		})
@@ -243,9 +243,14 @@ export class BlowPen {
 		const size = share * blow.scale
 		for (const flick of PARRY.flicks) {
 			this.pen.direction(blow.angle + flick.angle, this.dir)
-			this.spot.sum(blow.at, this.dir, 0.08 + 0.15 * k)
-			this.pen.choose(ink(MARK.piece, DYE.paper, DYE.ink), blow.seed + flick.angle, 0.48, 1.5)
-			this.pen.dart(this.spot, this.dir.scale(flick.length * size), flick.width * size, 0.24)
+			this.spot.sum(blow.at, this.dir, PARRY.flick.out + PARRY.flick.step * k)
+			this.pen.choose(
+				ink(MARK.piece, DYE.paper, DYE.ink),
+				blow.seed + flick.angle,
+				PARRY.flick.lift,
+				PARRY.flick.outline
+			)
+			this.pen.dart(this.spot, this.dir.scale(flick.length * size), flick.width * size, PARRY.flick.tip)
 		}
 	}
 	private block(blow: Blow) {
