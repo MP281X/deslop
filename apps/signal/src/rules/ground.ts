@@ -346,7 +346,7 @@ export class Ground {
 		const speed = clamp((dx * this.rail.x + dz * this.rail.z) / dt, -most, most)
 		const y = this.body.place.y - up + this.ride
 		const gains = clamp(
-			(speed + (mean - y) * 7 - this.rise) * (1 - exactExp(-dt * 15)),
+			(speed + (mean - y) * this.feel.settles - this.rise) * (1 - exactExp(-dt * this.feel.answers)),
 			-soft * dt,
 			(this.body.act.def.dash ? 3 * soft : soft) * dt
 		)
@@ -355,7 +355,7 @@ export class Ground {
 		// the next stair. Leave the action's own crouch and bob untouched.
 		const follow = y + this.rise * dt
 		const lag = larger(0, mean - follow - 0.04)
-		this.ride = clamp(follow + lag * (1 - exactExp(-dt * 32)) - this.body.place.y, -0.45, 0.45)
+		this.ride = clamp(follow + lag * (1 - exactExp(-dt * this.feel.catches)) - this.body.place.y, -0.45, 0.45)
 	}
 
 	get slopeTilt() {
@@ -426,7 +426,7 @@ export class Ground {
 		const fast = smaller(preSpeed, body.feel.run.sprint)
 		const up = this.ledge(x, z, fast)
 		if (up === 0) return
-		const vault = larger(climb.vault, fast * lerp(climb.keeps, climb.keepsLeast, smooth(up, 0.65, climb.highest)))
+		const vault = larger(climb.vault, fast * lerp(climb.keeps, climb.keepsLeast, smooth(up, climb.low, climb.highest)))
 		body.leave(Math.sqrt(2 * body.feel.fall.gravity * (up + climb.clears)))
 		body.gain.put(0, 0, 0)
 		body.velocity.x = x * vault
@@ -437,7 +437,13 @@ export class Ground {
 
 	private get mayCatch() {
 		const body: Body = this.body
-		return !body.kind.foe && !body.toeCaught && body.alt > 0.05 && body.act.name === 'leap' && body.vy <= 1.6
+		return (
+			!body.kind.foe &&
+			!body.toeCaught &&
+			body.alt > 0.05 &&
+			body.act.name === 'leap' &&
+			body.vy <= body.feel.climb.catchBelow
+		)
 	}
 
 	// If a jump barely clips under a lip he could stand on, his toes catch it, once: up he goes and on over it.
@@ -559,7 +565,7 @@ export class Ground {
 			this.foam.put(body.place.x, sea + 0.07, body.place.z)
 			this.splash = body.time
 		}
-		if (wet || this.adrift >= 0.69) this.returnToLand()
+		if (wet || this.adrift >= body.feel.fall.lost) this.returnToLand()
 	}
 
 	private dry(x: number, y: number, z: number) {

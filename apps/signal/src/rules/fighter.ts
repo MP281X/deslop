@@ -169,7 +169,7 @@ export class Fighter extends Body {
 	impact(speed: number) {
 		if (speed <= this.feel.fall.hurts) return false
 		const fraction = clamp((speed - this.feel.fall.hurts) / this.feel.fall.kills)
-		const roll = this.rollBuffered ? 0.45 + 0.55 * smooth(speed, 40, 52) : 1
+		const roll = this.rollBuffered ? lerp(this.feel.fall.rollHurts, 1, smooth(speed, 40, 52)) : 1
 		this.spend(this.full * fraction * roll)
 		if (this.hp > 0) return false
 		this.dead = true
@@ -271,9 +271,14 @@ export class Fighter extends Body {
 		return this.foe.velocity.x * exactSin(this.face) + this.foe.velocity.z * exactCos(this.face)
 	}
 
+	// How far off the foe will be when a blow gets there.
+	private get ahead() {
+		return this.range + this.closing * this.feel.aim.leads
+	}
+
 	// Thrown off its feet along the ground. The door hangs for the hit; the struck body leaves it first.
 	flies(x: number, z: number) {
-		this.slow = this.feel.stop.hurled
+		this.slow = this.feel.hitPause.hurled
 		this.act.hurl()
 		this.velocity.x = x
 		this.velocity.z = z
@@ -332,11 +337,12 @@ export class Fighter extends Body {
 		this.course = name === 'heavy' || this.locked ? this.yaw : this.wish
 		const near = this.aim()
 		if (this.kind.foe) return
+		const cut: Handling['cut'] = this.feel.cut
 		if (this.act.cuts && name !== 'fallcut') {
-			this.act.reach = near ? clamp(this.range + this.closing * 0.12 - 1.45, 0.25, 1.1) : 0.6
+			this.act.reach = near ? clamp(this.ahead - cut.meets, cut.least, cut.most) : cut.free
 		}
 		const far = name === 'heavy' ? 0 : Math.abs(wrap(this.face - this.yaw))
-		if (far > 0.9) this.act.t = -smaller(0.12, (far - 0.9) / 17)
+		if (far > cut.waitsFrom) this.act.t = -smaller(cut.waits, (far - cut.waitsFrom) / this.feel.turn.most)
 		else if (at !== 0) this.act.t = at
 	}
 
@@ -368,15 +374,13 @@ export class Fighter extends Body {
 	// Let go of: the longer it was held, the further the whole body goes. A foe who has stepped inside the blade's length
 	// is met by its edge all the same, by a shorter step or one back.
 	loose(level: number) {
+		const load: Handling['load'] = this.feel.load
 		this.act.let = true
 		this.act.level = level
 		const [first] = this.act.steps
-		if (Predicate.isNotUndefined(first)) first.z += 0.12 * level
+		if (Predicate.isNotUndefined(first)) first.z += load.steps * level
 		this.aim()
-		const far =
-			this.aimed && !this.foe.dead
-				? clamp(this.range + this.closing * 0.12 - this.feel.aim.meets, -0.5, this.feel.aim.most)
-				: this.feel.aim.most
+		const far = this.aimed && !this.foe.dead ? clamp(this.ahead - load.meets, -load.mostBack, load.most) : load.most
 		this.act.reach = far / this.act.def.lunge.far
 	}
 
@@ -405,7 +409,7 @@ export class Fighter extends Body {
 
 	private steady(dt: number) {
 		this.quiet += dt
-		if (this.quiet > 1.7) this.flinch = 0
+		if (this.quiet > this.feel.stagger.flinches) this.flinch = 0
 		if (this.posture < 0) {
 			if (!this.act.def.lying && !this.act.kneels) this.posture = smaller(0, this.posture + dt)
 			return
@@ -432,7 +436,7 @@ export class Fighter extends Body {
 	advance(dt: number, clock = this.clock) {
 		this.last = dt
 		if (this.slow > 0) {
-			const stop: Handling['stop'] = this.feel.stop
+			const stop: Handling['hitPause'] = this.feel.hitPause
 			this.last *= this.slow > stop.ends ? stop.share : lerp(1, stop.share, this.slow / stop.ends)
 			this.slow -= dt
 		}
@@ -522,7 +526,7 @@ export class Fighter extends Body {
 	}
 
 	counts(blow: {readonly light: boolean}) {
-		const after = this.quiet < 0.8 ? Number.increment(this.quick) : 1
+		const after = this.quiet < this.feel.stagger.quick ? Number.increment(this.quick) : 1
 		this.quick = blow.light ? after : 0
 	}
 
@@ -544,7 +548,7 @@ export class Fighter extends Body {
 			if (this.taken > 2 && met.light) this.enough = true
 		} else if (met.bears) {
 			if (this.steel <= 0) this.bore = true
-			this.steel = larger(this.steel, 0.5)
+			this.steel = larger(this.steel, this.feel.stagger.hardens)
 		} else {
 			this.flinch = Number.increment(this.flinch)
 		}
@@ -637,7 +641,7 @@ export class Fighter extends Body {
 		const rx = where.x - this.rig.chest.at.x
 		const rz = where.z - this.rig.chest.at.z
 		const round = clamp(((rx * s + rz * c) * x - (rx * c - rz * s) * z) / 0.2, -1, 1)
-		const jab: Handling['jab'] = this.feel.jab
+		const jab: Handling['hitJolt'] = this.feel.hitJolt
 		const by = jab[partOf(part)]
 		this.jab.place.put(
 			x * jab.place.aside * power,
@@ -651,7 +655,7 @@ export class Fighter extends Body {
 			-x * by.chest * power
 		)
 		this.jab.head.put(round * by.headTurn * power, z * by.head * power, -x * by.head * power)
-		this.jab.left = 0.02
+		this.jab.left = jab.lasts
 		for (const vec of [this.jab.place, this.jab.hips, this.jab.chest, this.jab.head]) vec.scale(jab.gives)
 	}
 
@@ -696,8 +700,8 @@ export class Fighter extends Body {
 		}
 		const stagger: Handling['stagger'] = this.feel.stagger
 		this.posture += blow.wear
-		this.rest = 1
-		const gone = this.posture >= stagger.balanceOwn || (blow.power >= stagger.throws && this.steel <= 0)
+		this.rest = stagger.calmBorne
+		const gone = this.posture >= stagger.balance || (blow.power >= stagger.throws && this.steel <= 0)
 		const as = Option.getOrElse(blow.as, () => (gone ? 'fall' : 'hurt'))
 		if (as !== 'hurt') this.posture = 0
 		return as
@@ -716,7 +720,7 @@ export class Fighter extends Body {
 		if (name !== 'hurt' && name !== 'fall') {
 			this.chronicle.say(name, this, {along: blow.dir, power: power / 3.2, share: blow.share})
 		}
-		const thrust: Handling['thrust'] = this.feel.thrust
+		const thrust: Handling['hitPush'] = this.feel.hitPush
 		const damp = this.dead && was.lies ? 0.2 : 1
 		this.bend(name, blow, power * damp)
 		this.thrust(blow.dir, power * damp * (thrust.gives * (as === 'hurt' ? 1 : thrust.throws)), -blow.side, blow.height)
@@ -735,7 +739,7 @@ export class Fighter extends Body {
 		hit.side = -blow.side
 		hit.up = blow.up
 		const falls = name === 'fall' || name === 'die'
-		hit.power = clamp(power / 3.6, 0.5, 1.5) * (name === 'hurt' ? this.feel.bends.hurt : 1) * (falls ? 0.4 : 1)
+		hit.power = clamp(power / 3.6, 0.5, 1.5) * (name === 'hurt' ? this.feel.hitPose.hurt : 1) * (falls ? 0.4 : 1)
 	}
 	override keep(tape: Tape) {
 		super.keep(tape)

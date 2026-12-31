@@ -5,7 +5,6 @@ import type {Act} from './act.ts'
 import type {Body} from './body.ts'
 import {exactAsin, exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import {bySpeed} from './gait.ts'
-import type {Curve} from './gait.ts'
 import type {Handling} from './handling.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import {Pose} from './motion.ts'
@@ -13,14 +12,6 @@ import type {Tape} from './tape.ts'
 import {Quat, Vec} from './vector.ts'
 
 const G = 9.81
-// Lean of the trunk in degrees, height of the hips, how far they bob, and how far hips and chest turn, by speed.
-const LEAN: Curve = [1, 5, 9, 13, 17, 30, 34]
-// With the blade on the shoulder the trunk stands taller, so a walk leans in by more.
-const CARRIED: Curve = [9, 14, 17, 19, 20, 30, 34]
-const HIGH: Curve = [-0.05, -0.045, -0.05, -0.05, -0.05, -0.09, -0.1]
-const BOB: Curve = [0.006, 0.014, 0, -0.018, -0.028, -0.03, -0.03]
-const HIPS: Curve = [3, 6, 8, 11, 13, 14, 15]
-const CHEST: Curve = [2, 6, 10, 15, 18, 17, 18]
 const RAD = Math.PI / 180
 // The blade level ahead, its edge to the ground.
 const DOWN = new Quat().put(Math.SQRT1_2, 0, 0, Math.SQRT1_2)
@@ -332,7 +323,7 @@ export class Bearing {
 		const lasts = act.def.bears === 0 ? act.def.dur : act.def.bears
 		const early = ease(act.t / 0.075) * (1 - ease((act.t - 0.17) / larger(0.2, lasts - 0.2))) * act.hit.power
 		const late = ease((act.t - 0.03) / 0.1) * (1 - ease((act.t - 0.24) / larger(0.2, lasts - 0.26))) * act.hit.power
-		const by: Handling['bends'] = this.body.feel.bends
+		const by: Handling['hitPose'] = this.body.feel.hitPose
 		const back = larger(0, -act.hit.z)
 		const on = larger(0, act.hit.z)
 		const down = larger(0, -act.hit.up)
@@ -439,8 +430,11 @@ export class Bearing {
 	// feet catch him, and only slowly held.
 	private reel(dt: number, ahead: number, aside: number) {
 		const loose = this.body.act.halt ? 1.6 : 1
-		this.leanSpeed.x += (-ahead * G * 0.55 - this.lean.x * 34 * loose - this.leanSpeed.x * 4.6 * loose) * dt
-		this.leanSpeed.z += (aside * G * 0.55 - this.lean.z * 34 * loose - this.leanSpeed.z * 4.6 * loose) * dt
+		const lean: Handling['lean'] = this.body.feel.lean
+		this.leanSpeed.x +=
+			(-ahead * G * 0.55 - this.lean.x * lean.reels * loose - this.leanSpeed.x * lean.reelsDamps * loose) * dt
+		this.leanSpeed.z +=
+			(aside * G * 0.55 - this.lean.z * lean.reels * loose - this.leanSpeed.z * lean.reelsDamps * loose) * dt
 		this.lean.x = clamp(this.lean.x + this.leanSpeed.x * dt, -0.6, 0.6)
 		this.lean.z = clamp(this.lean.z + this.leanSpeed.z * dt, -0.6, 0.6)
 	}
@@ -457,17 +451,17 @@ export class Bearing {
 	// Into speed and turns.
 	private leanInto(dt: number, ahead: number, aside: number) {
 		const lean: Handling['lean'] = this.body.feel.lean
+		const leans: number = this.body.feel.dash.leans
 		const s = exactSin(this.body.yaw)
 		const c = exactCos(this.body.yaw)
 		const flat = exactHypot(this.body.velocity.x, this.body.velocity.z)
 		const forward = (this.body.velocity.x * s + this.body.velocity.z * c) / (flat === 0 ? 1 : flat)
-		const curve = this.body.kind.foe ? LEAN : CARRIED
 		const runs = this.body.act.on
 			? 0
-			: bySpeed(this.body.feet.pace, curve) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
+			: bySpeed(this.body.feet.pace, lean.runs) * RAD * smooth(forward, -0.5, 0.8) * this.body.feet.gone
 		const towards =
 			this.body.contact.press * -(this.body.contact.pressed.x * s + this.body.contact.pressed.z * c) * 0.14 +
-			this.body.dash * larger(-0.12, exactCos(this.body.act.dir) * 0.5) +
+			this.body.dash * larger(-0.12, exactCos(this.body.act.dir) * leans) +
 			(1 - this.body.dash) *
 				clamp(
 					runs + this.slopeLean(flat) + (ahead < 0 ? ahead * lean.brakes : smaller(ahead, 1.3) * lean.ahead),
@@ -476,7 +470,7 @@ export class Bearing {
 				)
 		const over =
 			this.body.contact.press * (this.body.contact.pressed.x * c - this.body.contact.pressed.z * s) * 0.3 -
-			this.body.dash * exactSin(this.body.act.dir) * 0.5 +
+			this.body.dash * exactSin(this.body.act.dir) * leans +
 			(1 - this.body.dash) * clamp(-aside * lean.aside, -lean.aside, lean.aside)
 		this.leanSpeed.x += ((towards - this.lean.x) * lean.stiff - this.leanSpeed.x * lean.damps) * dt
 		this.leanSpeed.z += ((over - this.lean.z) * lean.stiff - this.leanSpeed.z * lean.damps) * dt
@@ -520,7 +514,7 @@ export class Bearing {
 		this.walkAlong(pace)
 		this.turnTrunk(dt, pace)
 		this.raise(dt, this.reachable(ahead, aside, pace))
-		this.liftSpeed += (-this.lift * 260 - this.liftSpeed * 19) * dt
+		this.liftSpeed += (-this.lift * this.body.feel.fall.dipsStiff - this.liftSpeed * this.body.feel.fall.dipsDamps) * dt
 		this.lift += this.liftSpeed * dt
 		this.shift.x = clamp(this.shift.x + this.shiftSpeed.x * dt, -0.2, 0.2)
 		this.shift.z = clamp(this.shift.z + this.shiftSpeed.z * dt, -0.24, 0.24)
@@ -533,7 +527,7 @@ export class Bearing {
 			this.now.place.z * this.body.k + this.jolts.place.at.z + this.shift.z
 		)
 		this.place.add(this.body.place)
-		const bob = bySpeed(pace, BOB) * this.gait.bob * this.gait.goes * this.body.k
+		const bob = bySpeed(pace, this.body.feel.gait.bob) * this.gait.bob * this.gait.goes * this.body.k
 		this.place.y =
 			this.body.place.y +
 			this.body.ground.ride +
@@ -558,8 +552,8 @@ export class Bearing {
 		this.gait.goes = this.body.kind.glides ? 0 : this.body.feet.gone
 		this.gait.bob = exactCos(2 * (phase - middle))
 		this.gait.sway = exactCos(phase - middle)
-		this.gait.hips = -bySpeed(pace, HIPS) * RAD * exactCos(phase - 0.12) * this.gait.goes
-		this.gait.chest = bySpeed(pace, CHEST) * RAD * exactCos(phase - 0.42) * this.gait.goes
+		this.gait.hips = -bySpeed(pace, this.body.feel.gait.hips) * RAD * exactCos(phase - 0.12) * this.gait.goes
+		this.gait.chest = bySpeed(pace, this.body.feel.gait.chest) * RAD * exactCos(phase - 0.42) * this.gait.goes
 		this.gait.nod = exactCos(2 * (phase - middle) - 0.8)
 		this.gait.late = exactCos(phase - middle - 0.35)
 	}
@@ -596,7 +590,7 @@ export class Bearing {
 		const nominal =
 			1.03 * this.body.k +
 			this.now.place.y * this.body.k +
-			lerp(-0.045, bySpeed(pace, HIGH), this.gait.goes) * this.body.k -
+			lerp(-0.045, bySpeed(pace, this.body.feel.gait.high), this.gait.goes) * this.body.k -
 			smaller(1.6, exactHypot(ahead < 0 ? ahead * 1.7 : ahead, aside)) *
 				0.078 *
 				this.body.k *
@@ -674,8 +668,9 @@ export class Bearing {
 			: 0
 		const aside = wrap(middle + clamp(wrap(yaw - middle), -1.1, 1.1) + this.now.look.x - this.look.x)
 		const down = clamp(pitch, -0.4 - 0.35 * this.body.low, 0.5) + this.now.look.y + 0.06 - this.look.y
-		this.lookSpeed.x += (aside * 190 - this.lookSpeed.x * 25) * dt
-		this.lookSpeed.y += (down * 190 - this.lookSpeed.y * 25) * dt
+		const turn: Handling['turn'] = this.body.feel.turn
+		this.lookSpeed.x += (aside * turn.head - this.lookSpeed.x * turn.headDamps) * dt
+		this.lookSpeed.y += (down * turn.head - this.lookSpeed.y * turn.headDamps) * dt
 		this.look.add(this.lookSpeed, dt)
 		// A trunk that turns faster than the head follows takes it along: it never comes round the other side.
 		const lag = wrap(this.look.x - middle)

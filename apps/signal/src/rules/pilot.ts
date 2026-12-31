@@ -46,10 +46,10 @@ export class Pilot {
 		return Array.findFirst(
 			this.foes(),
 			foe =>
-				foe.means(this.me, this.me.feel.aim.parries) &&
+				foe.means(this.me, this.me.feel.parry.reach) &&
 				foe.act.def.warn === 'white' &&
 				!foe.act.struck &&
-				foe.act.t < foe.act.def.touch + 0.08
+				foe.act.t < foe.act.def.touch + this.me.feel.parry.past
 		)
 	}
 
@@ -58,10 +58,10 @@ export class Pilot {
 		return Array.some(
 			this.foes(),
 			foe =>
-				foe.means(this.me, this.me.feel.aim.dashes) &&
+				foe.means(this.me, this.me.feel.dash.reach) &&
 				String.isNonEmpty(foe.act.def.warn) &&
 				foe.act.t < foe.act.def.bite[1] &&
-				foe.act.t > foe.act.def.bite[0] - 0.45
+				foe.act.t > foe.act.def.bite[0] - this.me.feel.dash.early
 		)
 	}
 
@@ -155,10 +155,10 @@ export class Pilot {
 
 	// What met nothing is paid for: a cut, a loaded blow, and a dash before an enemy who was not striking.
 	private late(act: Act) {
-		if (act.name === 'dodge') return this.me.wasted ? this.me.feel.press.lateDash : 0
+		if (act.name === 'dodge') return this.me.wasted ? this.me.feel.dash.late : 0
 		if (act.struck) return 0
-		if (act.cuts) return this.me.feel.press.lateCut
-		return act.name === 'heavy' ? this.me.feel.press.lateHeavy : 0
+		if (act.cuts) return this.me.feel.cut.late
+		return act.name === 'heavy' ? this.me.feel.load.late : 0
 	}
 
 	private canDefendAir(word: number) {
@@ -173,7 +173,7 @@ export class Pilot {
 	private canBreak(word: number) {
 		const act: Act = this.me.act
 		if (act.name === 'thud' && word === Word.Dodge && this.me.rollBuffered) return true
-		if (act.name === 'parry' && word === Word.Parry) return act.t + act.held >= this.me.feel.press.parries
+		if (act.name === 'parry' && word === Word.Parry) return act.t + act.held >= this.me.feel.parry.again
 		if (act.struck) return this.me.slow <= 0.03
 		// Jumping out of a completed dash lunge never drops past the buffer near a non-attacking locked enemy.
 		if (act.def.dash && word === Word.Jump) return act.t >= larger(act.def.lock[1], act.def.lunge.to)
@@ -220,7 +220,7 @@ export class Pilot {
 	// The blow he asked for, unless he waited too long for it.
 	private strikes(now: number) {
 		if (this.attack === Word.None) return false
-		const keeps = this.me.act.cuts ? this.me.feel.press.cut : this.me.feel.press.keeps + MS
+		const keeps = this.me.act.cuts ? this.me.feel.cut.keeps : this.me.feel.press.keeps + MS
 		if (now - this.attackAt <= keeps) return this.strike(now)
 		this.attack = Word.None
 		return false
@@ -255,8 +255,8 @@ export class Pilot {
 		this.me.airdash = this.me.alt > 0
 		this.me.pause = this.me.feel.dash.pause * HZ
 		this.me.stood.put(this.me.place.x, this.me.place.y + this.me.alt, this.me.place.z)
-		this.me.wasted = this.me.locked && this.me.range < 6 && !this.due
-		const slips = this.me.alt <= 0 && now < this.cutAt + this.me.feel.press.slips
+		this.me.wasted = this.me.locked && this.me.range < this.me.feel.dash.lateNear && !this.due
+		const slips = this.me.alt <= 0 && now < this.cutAt + this.me.feel.dash.slips
 		this.me.start('dodge', {as: slips ? 'slip' : 'dodge', dir: wrap(this.way - this.me.yaw)})
 		this.me.faceTo(this.me.locked ? this.me.toward : this.me.yaw)
 	}
@@ -266,8 +266,8 @@ export class Pilot {
 		const held = this.attackAt - this.attackFrom
 		const heavy = this.attack === Word.Heavy
 		if (heavy && act.winds) {
-			this.me.loose(clamp(act.held / 0.9))
-		} else if (this.me.alt > 0.25 && !heavy && act.name !== 'fallcut') {
+			this.me.loose(clamp(act.held / this.me.feel.load.full))
+		} else if (this.me.alt > this.me.feel.cut.falls && !heavy && act.name !== 'fallcut') {
 			this.me.strike('fallcut')
 		} else if (this.canAttack() && (heavy || now >= this.cutAt)) {
 			this.begin(now, held / 1000)
@@ -282,20 +282,20 @@ export class Pilot {
 		if (this.attack === Word.Heavy) {
 			this.load()
 			this.me.loose(0)
-			this.me.act.t = smaller(0.16, held * 0.4)
+			this.me.act.t = smaller(this.me.feel.load.tapsMost, held * this.me.feel.load.taps)
 			this.me.chain = 0
 			return
 		}
-		this.me.chain = now - this.me.chainAt < this.me.feel.press.chain ? Number.increment(this.me.chain % 3) : 1
-		this.me.strike(`cut${this.me.chain}`, this.me.chain === 1 ? smaller(0.036, held) : 0)
+		this.me.chain = now - this.me.chainAt < this.me.feel.cut.chain ? Number.increment(this.me.chain % 3) : 1
+		this.me.strike(`cut${this.me.chain}`, this.me.chain === 1 ? smaller(this.me.feel.cut.skips, held) : 0)
 	}
 
 	// A loaded blow belongs to one enemy, chosen at the press: whom he is locked on, else the nearest on any side, unless
 	// the stick is held clearly another way. Nobody there: where he looks. After that the stick moves only the feet.
 	private load() {
 		const other =
-			this.long > this.me.feel.stick.walks && Math.abs(wrap(this.me.toward - this.to)) > this.me.feel.aim.loadsOff
-		const near = !this.me.foe.dead && this.me.foe.firm && this.me.range < this.me.feel.aim.loads
+			this.long > this.me.feel.stick.walks && Math.abs(wrap(this.me.toward - this.to)) > this.me.feel.load.off
+		const near = !this.me.foe.dead && this.me.foe.firm && this.me.range < this.me.feel.load.reach
 		this.me.aimed = this.me.locked || (near && !other)
 		this.me.strike('heavy')
 	}
@@ -312,16 +312,17 @@ export class Pilot {
 			run.pace + (long - stick.walks) * run.paceMore + run.long * smooth(this.me.sprint, run.longFrom, run.longTo)
 		const free = long < stick.walks ? run.creep + run.creepMore * long : runs
 		const pace = lerp(smaller(free, this.backwards), run.sprint, smooth(this.me.hurry, 0, 1))
-		return this.me.act.winds ? smaller(pace, run.winds) : pace
+		return this.me.act.winds ? smaller(pace, this.me.feel.load.runs) : pace
 	}
 
 	// How long he has run with nobody near. In the air it stands still.
 	private runsOn(long: number) {
-		const runs = long > this.me.feel.stick.runs && (this.me.foe.dead || this.me.range > this.me.feel.run.alone)
+		const run: Handling['run'] = this.me.feel.run
+		const runs = long > this.me.feel.stick.runs && (this.me.foe.dead || this.me.range > run.alone)
 		if (runs && !this.me.act.on) {
-			this.me.sprint = smaller(1.5, this.me.sprint + 1 / HZ)
+			this.me.sprint = smaller(run.longMost, this.me.sprint + 1 / HZ)
 		} else if (!runs || !(this.me.act.name === 'leap' || this.me.hook.fixed)) {
-			this.me.sprint = larger(0, this.me.sprint - (1 / HZ) * 5)
+			this.me.sprint = larger(0, this.me.sprint - (1 / HZ) * run.longFades)
 		}
 	}
 

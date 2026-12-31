@@ -16,9 +16,6 @@ export const STEP_HEIGHT = 0.35
 export type SpawnPoint = {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}
 export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 
-// What carries whoever stands there: how far it went in the last step, how it turned, and its speed. `id` is above 0.
-export type Ride = {dx: number; dy: number; dz: number; id: number; turn: number; vx: number; vy: number; vz: number}
-
 // Where a hold takes the hook, on the face of something solid, which way that looks, and where whoever throws lands.
 export type IronRing = {readonly at: Vec; readonly out: Vec; readonly to: Vec}
 
@@ -71,8 +68,6 @@ export type Land = {
 	readonly start: LandStart
 	// Physical ground material underfoot.
 	readonly surface: (x: number, z: number, y: number) => SurfaceKind
-	readonly sweep: (at: Vec, alt: number) => void
-	readonly tick: (tick: number) => void
 	// The height of the water there, minus infinity where there is none.
 	readonly water: (x: number, z: number) => number
 	// Deterministic wind gust intensity (0..1) on the shared weather clock.

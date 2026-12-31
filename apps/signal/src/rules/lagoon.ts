@@ -156,8 +156,6 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		roof: Function.constant(Infinity),
 		start: {foe: boss, hero: places[0].spot},
 		surface: Function.constant('stone'),
-		sweep: Function.constVoid,
-		tick: Function.constVoid,
 		water: Function.constant(0),
 		wind: Function.constant(0.35)
 	}
