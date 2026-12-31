@@ -436,6 +436,14 @@ export class Pilot {
 		this.me.chainAt = now
 	}
 
+	// Gone, he lets go of all he holds. A blow already on its way goes on.
+	leaves() {
+		this.letGo()
+		this.drop()
+		this.forget()
+		this.input.clear()
+	}
+
 	// Up again, he has nothing in mind.
 	forget() {
 		this.charging = false

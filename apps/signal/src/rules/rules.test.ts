@@ -21,7 +21,7 @@ import {Mark, writeFrame} from './frame.ts'
 import {AID, Game} from './game.ts'
 import type {Handling} from './handling.ts'
 import {Journal} from './journal.ts'
-import {ENEMY_KINDS, HERO_KIND} from './kinds.ts'
+import {ENEMY_KINDS, HERO_KIND, moveOf} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
@@ -536,6 +536,23 @@ describe('meeting in the square', () => {
 		game.m.heard(0, input)
 		assert.strictEqual(input.lock, -1)
 		assert.strictEqual(friend.foe.slot, -1)
+	})
+
+	it.each([
+		{ask: Word.Charge, does: 'lets go of a blow he loads', left: ''},
+		{ask: Word.Cut, does: 'goes on with a cut', left: 'cut1'}
+	])('a friend who leaves $does', row => {
+		const game = twoFriends()
+		const asked = makeInputs()
+		Option.getOrThrow(Array.get(asked, 0)).word = row.ask
+		wait(game, 12, asked)
+		assert.isAbove(game.v[0]?.move ?? 0, 0)
+		game.leave(0)
+		game.resume(0, {arrives: false})
+		wait(game, 1)
+		assert.strictEqual(game.v[0]?.move, moveOf(row.left))
+		wait(game, 2 * HZ)
+		assert.strictEqual(game.v[0]?.move, 0)
 	})
 
 	it('leaves room for friends', () => {
