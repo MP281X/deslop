@@ -22,6 +22,8 @@ export type OpeningScreen = {
 	readonly progress: (ratio: number) => void
 	readonly recovering: (now: Recovering) => void
 	readonly rest: (wait: typeof Wait.Type) => void
+	// The figure sits there and waits.
+	readonly rests: () => boolean
 }
 
 export const startOpening = Effect.fnUntraced(function* () {
@@ -147,6 +149,7 @@ export const startOpening = Effect.fnUntraced(function* () {
 				rises()
 			}
 		},
-		rest
+		rest,
+		rests: () => Option.isSome(state.current.wait)
 	} satisfies OpeningScreen
 })
