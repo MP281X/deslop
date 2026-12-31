@@ -357,6 +357,13 @@ export class Watershed {
 		}
 		return node.bed
 	}
+	private gradeSaddle(x: number, z: number, bed: number) {
+		const dx = x - (SADDLE.i + 0.5) * FIELD
+		const dz = z - (SADDLE.j + 0.5) * FIELD
+		if (this.seed !== WORLD_SEED || dx * dx + dz * dz >= 38 * 38) return bed
+		return lerp(SADDLE.y, bed, smooth(exactHypot(dx, dz), 26, 38))
+	}
+
 	// No location is a cache key by itself. A collision, eviction or a teleport
 	// can only cost another evaluation, never return somebody else's terrain.
 	node(i: number, j: number) {
@@ -384,11 +391,7 @@ export class Watershed {
 			const radius = larger(Math.abs(x - site.x), Math.abs(z - site.z))
 			if (radius < 20) fresh.bed = lerp(site.y, fresh.bed, smooth(radius, 14, 20))
 		}
-		if (this.seed === WORLD_SEED) {
-			const dx = x - (SADDLE.i + 0.5) * FIELD
-			const dz = z - (SADDLE.j + 0.5) * FIELD
-			if (dx * dx + dz * dz < 38 * 38) fresh.bed = lerp(SADDLE.y, fresh.bed, smooth(exactHypot(dx, dz), 26, 38))
-		}
+		fresh.bed = this.gradeSaddle(x, z, fresh.bed)
 		this.samples[key] = fresh
 		return fresh
 	}
