@@ -503,7 +503,13 @@ fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
  return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,kind,vec2f(inst.scaleSeed.w,f32(v.p.w)));
 }
 
+@vertex fn trunk(v:Vertex,inst:PropInst)->PropVertex{return standing(v,inst);}
 @vertex fn propSolid(v:Vertex,inst:PropInst)->PropVertex{
+ var vertex=standing(v,inst);
+ if(blocks(inst.posKind,inst.scaleSeed.x)){vertex.pos=vec4f(0.,0.,-1.,1.);}
+ return vertex;
+}
+fn standing(v:Vertex,inst:PropInst)->PropVertex{
  let kind=inst.posKind.w;
  let env=select(inst.rotEnv.z,floor(saturate(inst.rotEnv.w)*255.+.5)*4.+2.+clamp(inst.rotEnv.z,-1.,1.),kind>RING);
  var uv=v.uv;
@@ -539,15 +545,18 @@ fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
 // travelling leaves, cloth, heroes or water can ever catch the reclaim fire.
 // What the kit's masks ask for that is no plain material.
 const SHINGLE=20.;const PLASTER=21.;const WINDOW=22.;const BRAZIER=23.;const RUNE=24.;const FIRE=25.;const CORE=26.;const FLAGS=27.;
-fn isWood(kind:f32)->bool{return kind>=OAK&&kind<=BIRCH;}
 // Wood between the lens and the fight is torn open along the strokes of a dry brush.
 fn opens(w:vec3f)->bool{
  let way=max(between(w),1.-smoothstep(.5,1.3,distance(w,frame.eye)));
  let q=vec2f(w.x+.51*w.z,w.y-.36*w.x-.63*w.z);
  return way>.01&&.7*noise4(q*vec2f(2.1,5.3)).r+.3*noise4(q*11.).g<1.25*way-.12;
 }
+// Trunks alone may open: a program that can throw a point away draws all that is hidden as well.
+@fragment fn trunkPaint(i:PropVertex)->Sheet{
+ if(opens(i.w)){discard;}
+ return propSurface(i);
+}
 @fragment fn propPaint(i:PropVertex)->Sheet{
- if(isWood(i.kind)&&opens(i.w)){discard;}
  var sheet=propSurface(i);
  let tag=round(i.extra.y);
  if(i.kind>=ARCADE&&i.kind<=VIGIL&&(tag<=MOSSY||tag==RUNE)){

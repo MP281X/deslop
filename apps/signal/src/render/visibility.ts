@@ -3,13 +3,14 @@
 import {Array, Effect, Function, Number, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import {groupOf} from './bindings.ts'
+import blocks from './blocks.wgsl?raw'
 import {STAMP} from './bounds.ts'
 import {bufferOf} from './buffers.ts'
 import type {Engine} from './engine.ts'
 import type {GroveKit} from './grove.ts'
 import {Count, Held} from './meter.ts'
 import type {Passes} from './passes.ts'
-import {PARTS} from './props.ts'
+import {PARTS, wardMesh} from './props.ts'
 import {Pyramid} from './pyramid.ts'
 import reduction from './pyramid.wgsl?raw'
 import {Shader} from './shader.ts'
@@ -48,7 +49,9 @@ export const buildCulling = Effect.fn('World.buildCulling')(function* (device: G
 	}
 	return yield* Effect.all(
 		{
-			compact: program(new Shader(device, 'Prop visibility', numbers(KIND) + visibility).stage('compact')),
+			compact: program(
+				new Shader(device, 'Prop visibility', Array.join([numbers(KIND), blocks, visibility], '\n')).stage('compact')
+			),
 			first: program({entryPoint: 'first', module: depth}),
 			reduce: program({entryPoint: 'reduce', module: depth})
 		},
@@ -85,6 +88,7 @@ type Part = {
 	readonly mesh: ReturnType<GroveKit['get']>
 	readonly name: string
 	readonly split: boolean
+	readonly wood: boolean
 }
 
 function submit(
@@ -138,7 +142,18 @@ export class Props {
 			const leaf = grove.get(part.leaf)
 			const far = String.isEmpty(part.far) ? mesh : grove.get(part.far)
 			const split = mesh !== far || mesh.far > 0 || leaf.far > 0
-			return {...part, base: 0, bucket, command: i * 6, far, farLeaf: leaf, leaf, mesh, split} satisfies Part
+			return {
+				...part,
+				base: 0,
+				bucket,
+				command: i * 6,
+				far,
+				farLeaf: leaf,
+				leaf,
+				mesh,
+				split,
+				wood: part.sort === 'tree' || part.name === wardMesh('bent_pine_wood')
+			} satisfies Part
 		})
 		this.device = device
 		this.engine = engine
@@ -308,8 +323,18 @@ export class Props {
 		}
 	}
 
+	// The trees before the lens, which tear open there. What they hide is not painted afterwards.
+	trees(pass: GPURenderPassEncoder, options: {readonly isLate: boolean}) {
+		for (const part of this.parts) {
+			if (part.wood && part.bucket.count > 0) {
+				part.mesh.bind(pass)
+				submit(pass, options.isLate ? this.late : this.early, part, {draw: DRAW.seed, run: 2})
+			}
+		}
+	}
+
 	private front(pass: GPURenderPassEncoder, part: Part, band: number) {
-		if (part.kind === 0 || part.bucket.count === 0) return
+		if (part.kind === 0 || part.wood || part.bucket.count === 0) return
 		part.mesh.bind(pass)
 		submit(pass, this.early, part, {draw: DRAW.seed + band, run: 2 + band})
 	}

@@ -3,6 +3,7 @@
 import {Array, Effect} from 'effect'
 
 import {groupOf} from './bindings.ts'
+import blocks from './blocks.wgsl?raw'
 import {uploadBook, uploadLevels, uploadPlate} from './brushwork.ts'
 import {bufferOf} from './buffers.ts'
 import type {Cast} from './cast.ts'
@@ -118,6 +119,8 @@ export class Scenery {
 		props.recall(passes)
 		drawSheet(passes, page, 'late', pass => {
 			pass.setBindGroup(1, this.air.group)
+			pass.setPipeline(programs.wood)
+			props.trees(pass, {isLate: true})
 			pass.setPipeline(programs.solid)
 			props.recalled(pass, 'solid')
 			this.land.growth(pass, programs)
@@ -137,7 +140,10 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 	const shader = new Shader(
 		device,
 		'Signal landscape',
-		Array.join([commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), HAZE_WGSL, lagoon, hills, haze, sketchbook], '\n')
+		Array.join(
+			[commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), blocks, HAZE_WGSL, lagoon, hills, haze, sketchbook],
+			'\n'
+		)
 	)
 	const loaded = yield* Effect.all(
 		{

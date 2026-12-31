@@ -174,6 +174,8 @@ export class Land {
 
 	solids(pass: GPURenderPassEncoder, programs: Programs) {
 		this.count()
+		pass.setPipeline(programs.wood)
+		this.props.trees(pass, {isLate: false})
 		pass.setPipeline(programs.seed)
 		this.props.seed(pass)
 		// What stands on the ground hides much of it.
