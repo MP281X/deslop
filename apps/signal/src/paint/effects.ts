@@ -1,5 +1,5 @@
 // Everything the fight draws, in the order it is drawn. One more is a file and a line in this list.
-import {Array, Effect} from 'effect'
+import {Array, Effect, Predicate} from 'effect'
 
 import {Blades} from './blades.ts'
 import {Brush} from './brush.ts'
@@ -70,6 +70,7 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, bank: La
 		new Health(),
 		kit.world
 	]
+	const whole = Array.filter(effects, one => Predicate.isNotUndefined(one.state))
 	const draw = yield* makeProgram(engine, pen, prints, kit.ground)
 	return {
 		draw,
@@ -78,7 +79,7 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, bank: La
 			for (const one of effects) one.step?.(frame)
 			for (const event of frame.events) for (const one of effects) one.hear?.(event, frame)
 			for (const one of effects) one.draw?.(frame)
-			return Array.reduce(effects, {}, (all: RenderStateOptions, one) => ({...all, ...one.state?.(frame)}))
+			return Array.reduce(whole, {}, (all: RenderStateOptions, one) => ({...all, ...one.state?.(frame)}))
 		}
 	} satisfies Effects
 })

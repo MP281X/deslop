@@ -132,10 +132,9 @@ export class Health implements FightEffect {
 		this.tide = pipe(
 			frame.standing,
 			Array.filter(one => VALUES.bodies[one.body.kind.name].boss),
-			Array.map(one => ({far: this.farOf(one, self), one})),
 			Option.liftPredicate(Array.isArrayNonEmpty),
-			Option.map(Array.min(Order.mapInput(Order.Number, boss => boss.far))),
-			Option.flatMap(boss => this.turn(boss.one, frame))
+			Option.map(Array.min(Order.mapInput(Order.Number, (one: Standing) => this.farOf(one, self)))),
+			Option.flatMap(one => this.turn(one, frame))
 		)
 		return Option.match(this.tide, {onNone: () => ({}), onSome: tide => ({zone: tide.shape})})
 	}

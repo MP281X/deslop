@@ -87,9 +87,10 @@ export class Prints implements FightEffect {
 		}
 	}
 	private rim(one: Standing) {
-		if (this.warnings.of(one.body).dye === 0 && !this.world.redFor(one.body.slot)) return
-		const warns = this.warnings.of(one.body).dye === DYE.red ? RIM.red : RIM.white
-		const light = this.warnings.of(one.body).dye === 0 ? DYE.red : this.warnings.of(one.body).dye
+		const dye: number = this.warnings.of(one.body).dye
+		if (dye === 0 && !this.world.redFor(one.body.slot)) return
+		const warns = dye === DYE.red ? RIM.red : RIM.white
+		const light = dye === 0 ? DYE.red : dye
 		this.list[this.list.length] = {
 			amount: 0,
 			dark: light,
@@ -99,7 +100,7 @@ export class Prints implements FightEffect {
 			pull: NOWHERE,
 			rim: true,
 			seed: (one.nth * 0.618) % 1,
-			width: this.warnings.of(one.body).dye === 0 ? RIM.ink : warns
+			width: dye === 0 ? RIM.ink : warns
 		}
 	}
 	private sink(one: Standing) {
