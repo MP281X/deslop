@@ -160,19 +160,23 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			Option.filter(one => one.peer === peerOf(socket))
 		)
 	}
+	// Does `act` for whoever this connection has a seat for, if it still has one.
+	function seated<A>(key: SeatKey, socket: Socket, act: (active: Connection) => A) {
+		return Effect.sync(() => Option.map(connection(key, socket), act))
+	}
 	return {
 		admin: Effect.fnUntraced(function* (payload: LobbyAdmin, socket: Socket, guest: CurrentGuest['Service']) {
 			if (!guest.isAdmin) return yield* LobbyError.make({message: ADMIN_ONLY})
-			Option.map(connection(payload.key, socket), active => {
+			yield* seated(payload.key, socket, active => {
 				lobby.admin(active.slot, payload.action)
 			})
 		}),
 		again: (key: SeatKey, socket: Socket) =>
-			Effect.sync(() => {
-				Option.map(connection(key, socket), active => {
+			Effect.asVoid(
+				seated(key, socket, active => {
 					lobby.again(active.slot)
 				})
-			}),
+			),
 		input: Effect.fn('WorldLobby.input', {sampled: false})(function* (payload: LobbyInput) {
 			if (
 				pipe(
@@ -194,17 +198,15 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 				Stream.unwrap
 			),
 		leave: (key: SeatKey, socket: Socket) =>
-			Effect.sync(() => {
-				Option.map(connection(key, socket), active => {
+			Effect.asVoid(
+				seated(key, socket, active => {
 					lobby.disconnect(active.slot, active.line, {lost: false})
 				})
-			}),
+			),
 		meet: (key: SeatKey, socket: Socket, visit: number) =>
-			Effect.sync(() =>
-				Option.match(connection(key, socket), {
-					onNone: Function.constant('offline' as const),
-					onSome: active => lobby.meet(active.slot, visit)
-				})
+			Effect.map(
+				seated(key, socket, active => lobby.meet(active.slot, visit)),
+				Option.getOrElse(Function.constant('offline' as const))
 			),
 		ping: Effect.sync(() => lobby.clock),
 		rename: Effect.fnUntraced(function* (payload: LobbyName, socket: Socket) {
@@ -215,11 +217,9 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 			lobby.rename(active.slot, payload.name)
 		}),
 		travel: (key: SeatKey, socket: Socket, shrine: number) =>
-			Effect.sync(() =>
-				Option.match(connection(key, socket), {
-					onNone: Function.constant('offline' as const),
-					onSome: active => lobby.travel(active.slot, shrine)
-				})
+			Effect.map(
+				seated(key, socket, active => lobby.travel(active.slot, shrine)),
+				Option.getOrElse(Function.constant('offline' as const))
 			)
 	}
 })
