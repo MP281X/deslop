@@ -243,13 +243,10 @@ function appOf(
 				onSome: jump =>
 					Tile.make({
 						...shared,
-						facts: [
-							{label: 'Day', value: jump.date},
-							{label: 'Usually', value: durationOf(jump.usual)}
-						],
+						facts: [{label: 'Usually', value: durationOf(jump.usual)}],
 						figure: durationOf(jump.background),
 						health: 'odd',
-						words: 'in iPhone background'
+						words: `in iPhone background on ${jump.date}`
 					})
 			}),
 		onSome: route =>

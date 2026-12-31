@@ -1,11 +1,11 @@
-import {Clock, Context, Effect, Layer, Schema} from 'effect'
+import {Context, DateTime, Effect, Layer, Schema} from 'effect'
 
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import type {BatteryExport} from '@deslop/runtime/shared/battery'
 
 import {BatteryDay} from './contract.ts'
-import {KEPT_DAYS, dayOf, dayAt} from './days.ts'
+import {dayOf, goneBy} from './days.ts'
 
 import {Telemetry, asTelemetryError} from '#telemetry/server.ts'
 
@@ -36,10 +36,10 @@ export class Battery extends Context.Service<Battery>()('@deslop/scope/battery/s
 					processor = coalesce(excluded.processor, processor), graphics = coalesce(excluded.graphics, graphics),
 					background = coalesce(excluded.background, background)`
 			}
-			yield* sql`DELETE FROM ${table} WHERE day <= ${dayAt(yield* Clock.currentTimeMillis) - KEPT_DAYS}`
+			yield* sql`DELETE FROM ${table} WHERE day <= ${goneBy(yield* DateTime.now)}`
 		}, sql.withTransaction)
 		return {
-			days: Effect.flatMap(Clock.currentTimeMillis, now => listDays(dayAt(now) - KEPT_DAYS)),
+			days: Effect.flatMap(DateTime.now, now => listDays(goneBy(now))),
 			save: Effect.fn('Battery.save')(function* (sent: BatteryExport) {
 				yield* Effect.annotateCurrentSpan({app: sent.app, reports: sent.reports.length})
 				yield* store(sent)

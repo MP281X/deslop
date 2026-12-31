@@ -2,6 +2,7 @@ import {Array, DateTime, Duration, Function, Number, Option, Record, Struct, pip
 
 import {dayOf as dateOf, durationOf} from '@deslop/components/format'
 import {Hour} from '@deslop/components/wall'
+import {BATTERY_DAYS} from '@deslop/runtime/shared/battery'
 import type {BatteryReport} from '@deslop/runtime/shared/battery'
 
 import type {BatteryDay} from './contract.ts'
@@ -9,18 +10,27 @@ import type {BatteryDay} from './contract.ts'
 import {usualBefore} from '#telemetry/quarters.ts'
 import {BASELINE_DAYS, isReliablySlow} from '#telemetry/shared.ts'
 
-// How many days a chart draws, today the last.
-const DRAWN_DAYS = 30
+// How many days a chart draws, today the last: all but the week the first is held against.
+const DRAWN_DAYS = BATTERY_DAYS - BASELINE_DAYS
 // A report covers yesterday, and comes once the app next runs.
 const RECENT_DAYS = 2
 const DAY_MS = Duration.toMillis('1 day')
-// The first day drawn is held against those before it.
-export const KEPT_DAYS = DRAWN_DAYS + BASELINE_DAYS
 // Less than this over its usual warms no phone, however many times the usual it is.
 const LEAST = Duration.minutes(1)
 
-export function dayAt(millis: number) {
+function dayAt(millis: number) {
 	return Math.floor(millis / DAY_MS)
+}
+
+// By the machine's clock, as its owner's day begins before or after the one in UTC.
+function todayAt(now: DateTime.Utc) {
+	const here = DateTime.setZone(now, DateTime.zoneMakeLocal())
+	return dayAt(DateTime.toEpochMillis(now) + DateTime.zonedOffset(here))
+}
+
+// The last day too long ago for any chart.
+export function goneBy(now: DateTime.Utc) {
+	return todayAt(now) - BATTERY_DAYS
 }
 
 // The day a report covers most of: that of its middle, so one from midnight to midnight is the phone's own day in any zone.
@@ -35,7 +45,7 @@ function noonOf(day: number) {
 
 // One app's last thirty days, and the newest of them where it was at work unseen far longer than in the week before.
 export function batteryOf(told: readonly BatteryDay[], now: DateTime.Utc) {
-	const today = dayAt(DateTime.toEpochMillis(now))
+	const today = todayAt(now)
 	const byDay = Record.fromIterableBy(told, found => `${found.day}`)
 	const unseen = Record.getSomes(Record.map(byDay, Struct.get('background')))
 	function jumpOf(day: number) {
@@ -60,14 +70,18 @@ export function batteryOf(told: readonly BatteryDay[], now: DateTime.Utc) {
 			Array.last,
 			Option.filter(newest => newest.day >= today - RECENT_DAYS),
 			Option.flatMap(newest =>
-				Option.map(jumpOf(newest.day), found => ({...found, date: dateOf(noonOf(newest.day), now)}))
+				Option.map(jumpOf(newest.day), found => {
+					const day = noonOf(newest.day)
+					// Days ago at most, so its year goes unsaid.
+					return {...found, date: dateOf(day, day)}
+				})
 			)
 		),
 		measures: Array.flatMap(
 			[
 				{key: 'background', words: 'iPhone background'},
-				{key: 'processor', words: 'iPhone processor'},
-				{key: 'graphics', words: 'iPhone graphics'}
+				{key: 'processor', words: 'iPhone CPU'},
+				{key: 'graphics', words: 'iPhone GPU'}
 			] as const,
 			measure => {
 				const spent = Array.map(days, day =>

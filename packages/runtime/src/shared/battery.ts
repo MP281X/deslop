@@ -4,6 +4,8 @@ import {DateTimeUtcFromFiniteMillis} from '#shared/time.ts'
 
 // Where Scope takes them.
 export const BATTERY_PATH = '/api/battery'
+// How long Scope keeps them, the month it draws and the week the first of its days is held against, so a phone keeps none for longer.
+export const BATTERY_DAYS = 37
 
 const Time = Schema.OptionFromOptionalKey(Schema.DurationFromMillis)
 
