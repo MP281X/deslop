@@ -135,6 +135,18 @@ it('keeps the lock behind a trunk on who fights him close by, and lets go of who
 	assert.strictEqual(seen.pictures(3 * HZ), -1)
 })
 
+it('locks on to who stands before him with a wall right behind him, and to nobody beside him', () => {
+	const wall = makeBox({hx: 6, hz: 0.5, stand: false, x: 0, y0: 0, y1: 6, z: -1})
+	for (const row of [
+		{slot: FRIENDS, x: 0, z: 2.6},
+		{slot: -1, x: 2.6, z: 0}
+	]) {
+		const seen = watching(() => [wall], {x: row.x, y: 0, z: row.z})
+		seen.pictures(HZ)
+		assert.strictEqual(seen.pictures(5, {toggle: true}), row.slot)
+	}
+})
+
 it('keeps both of them in the picture with a wall right behind him', () => {
 	const wall = makeBox({hx: 6, hz: 0.5, stand: false, x: 0, y0: 0, y1: 6, z: -1.2})
 	const stands = MutableRef.make(Array.empty<Solid>())

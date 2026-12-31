@@ -78,7 +78,6 @@ const CIRCLE: MoveOptions = {
 		{...GUARD, t: 2.2}
 	],
 	loose: 9,
-	low: true,
 	next: 1.96,
 	out: 0.4,
 	power: 5.3,

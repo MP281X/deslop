@@ -259,9 +259,18 @@ export class Fighter extends Body {
 		return this.immune > 0 || this.dashes || this.hook.towed || (this.act.def.lying && this.act.t < this.act.def.free)
 	}
 
-	// Nor does this blow: a dash saves from no blow close to the ground.
+	// Off the ground by a jump of his own.
+	get aloft() {
+		return this.alt > 0 && this.act.name === 'leap' && this.act.from === 'jump'
+	}
+
+	// A red blow says dash or jump, and means either: the start of a jump goes through it as a dash does.
+	get springs() {
+		return this.aloft && this.act.t < this.feel.dash.through
+	}
+
 	awayFrom(blow: Motion) {
-		return this.away && !(blow.low && this.dashes && this.immune === 0)
+		return this.away || (blow.warn === 'red' && this.springs)
 	}
 
 	// Which move it is in, unlike every other move of anybody.
@@ -517,8 +526,9 @@ export class Fighter extends Body {
 		event.ms = larger(0, left * 1000)
 	}
 
-	// Told once in a blow.
+	// Told once in a blow. Out of a red one in time he is out of all of it, however long it lasts.
 	missed(other: Fighter) {
+		if (this.act.def.warn === 'red') this.act.met.add(other.slot)
 		if (this.evaded.has(other.slot)) return
 		this.evaded.add(other.slot)
 		const event = this.chronicle.say('dodge', this, {at: other.rig.chest.at})

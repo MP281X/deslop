@@ -91,10 +91,14 @@ export class Gate {
 
 	private meet(act: Act, other: Fighter, parts: number) {
 		const away = other.awayFrom(act.def)
-		if (this.isAnswered(act, other)) act.answered.add(other.slot)
+		if (this.isAnswered(act, other)) {
+			act.answered.add(other.slot)
+			this.me.missed(other)
+			if (act.met.has(other.slot)) return
+		}
 		other.rig.hurt()
 		if (other.slipped) this.dodges(other, parts)
-		if (away && !other.act.def.dash) return
+		if (away && !other.act.def.dash && !other.springs) return
 		pipe(
 			Array.range(1, parts),
 			Array.findFirst(nth => this.finds(other, nth / parts)),
@@ -128,7 +132,13 @@ export class Gate {
 
 	// He got out of its way at the right moment, wherever he went.
 	private isAnswered(act: Act, other: Fighter) {
-		if (!other.dashes || act.t < act.contact - 0.025 || act.t >= act.contact + 0.09) return false
+		if (
+			!(other.dashes || (act.def.warn === 'red' && other.springs)) ||
+			act.t < act.contact - 0.025 ||
+			act.t >= act.contact + 0.09
+		) {
+			return false
+		}
 		const x = other.place.x - this.me.place.x
 		const z = other.place.z - this.me.place.z
 		return x * x + z * z < 22 && this.me.seen(this.a, x, z).z > -0.55

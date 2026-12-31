@@ -21,6 +21,8 @@ import {FRIENDS} from '#rules/wire.ts'
 
 // Metres from the eye where actors begin to fade out, and beyond which nobody is drawn (130 m).
 const HORIZON = 120
+// Metres from the eye to his chest under which his back is torn open.
+const BACK = 2.1
 
 function distanceSq(a: Spot, b: Spot) {
 	return (a.x - b.x) ** 2 + (a.z - b.z) ** 2
@@ -55,9 +57,10 @@ function across(eye: Spot, hero: Spot, part: {readonly at: Spot; readonly deep: 
 	return Number.max(near, 0.95 * clamp((1.13 * part.size - gap) / 0.42) * clamp(before / 0.4))
 }
 
-// How far he is torn open. A door he swings can cross the view alone.
+// How far he is torn open. A door he swings can cross the view alone. With no room behind him his own back is before the
+// lens, and all there would be to see.
 function opens(eye: Spot, hero: Spot, actor: Standing) {
-	if (actor.nth === 0) return 0
+	if (actor.nth === 0) return clamp((BACK - Math.hypot(hero.x - eye.x, hero.y + 1.15 - eye.y, hero.z - eye.z)) / 0.8)
 	// A boss may stand behind him and still hold a paw or a fist before him.
 	const large: number = ROSTER[actor.body.kind.name].size
 	const size = Number.max(large, actor.body.rig.build.k / 1.14)

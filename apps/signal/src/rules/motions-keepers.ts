@@ -38,7 +38,6 @@ const PLANT = {
 type TimingOptions = {
 	readonly active: number
 	readonly harm: number
-	readonly low?: boolean
 	readonly opening: number
 	readonly step?: readonly [number, number, number]
 	readonly touch: number
@@ -60,7 +59,6 @@ function strike(name: string, rest: WholeKey, timing: TimingOptions, ...keys: re
 		harm,
 		iron: true,
 		keys: [rest, ...keys, {...rest, t: dur}],
-		low: timing.low ?? false,
 		lunge: {far, flat: name === 'crossing', from, to},
 		next: dur,
 		power: harm / 7,
@@ -87,7 +85,7 @@ const rivet = strike(
 const sluice = strike(
 	'sluice',
 	BRACE,
-	{active: 0.2, harm: 32, low: true, opening: 0.95, step: [0.52, 0.83, 1.15], touch: 0.675, warn: 'red'},
+	{active: 0.2, harm: 32, opening: 0.95, step: [0.52, 0.83, 1.15], touch: 0.675, warn: 'red'},
 	{chest: [-32, 14, 24], grip: [-2.45, 0.52, 0.45], palm: [0.8, 2.5, 1.52], place: [-0.22, 1.49, 0], t: 0.45},
 	{chest: [-42, 21, 34], grip: [-2.78, 0.32, 0.8], t: 0.675},
 	{chest: [22, 31, 57], grip: [0, 0.27, 2.91], place: [0, 1.13, 0.15], t: 0.775},
@@ -115,7 +113,7 @@ const weight = strike(
 const breakwater = strike(
 	'breakwater',
 	BRACE,
-	{active: 0.9, harm: 35, low: true, opening: 1.3, touch: 0.9, warn: 'red'},
+	{active: 0.9, harm: 35, opening: 1.3, touch: 0.9, warn: 'red'},
 	{chest: [0, -9, 0], grip: [-2.31, 2.58, 1.75], palm: [2.11, 2.77, 1.2], place: [0, 1.57, -0.18], t: 0.57},
 	{grip: [-1.44, 3.87, 1.52], palm: [1.59, 3.58, 1.32], t: 0.75},
 	{
@@ -207,7 +205,7 @@ const crossing = strike(
 const close = strike(
 	'close',
 	PROWL,
-	{active: 0.8, harm: 33, low: true, opening: 1.8, touch: 0.95, warn: 'red'},
+	{active: 0.8, harm: 33, opening: 1.8, touch: 0.95, warn: 'red'},
 	{blade: [0, 38, 0], chest: [0, -10, 0], grip: [-1, 0.81, 1.38], look: [0, -18], t: 0.51},
 	{blade: [0, 48, 0], chest: [28, 13, 16], grip: [0.52, 0.18, 1.53], place: [0, 0.93, -1.07], t: 0.92},
 	{blade: [0, 38, 0], chest: [0, 9, 0], grip: [-0.37, 0.17, 1.32], t: 1.68},

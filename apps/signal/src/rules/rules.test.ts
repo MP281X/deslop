@@ -493,7 +493,7 @@ describe('a dash', () => {
 	it.each([
 		{back: false, before: 0.5, hit: true},
 		{back: true, before: 0.25, hit: false},
-		{back: false, before: 0.1, hit: true}
+		{back: true, before: 0.1, hit: false}
 	])('$before s before a sheet drops on him, away from under it, gives the next one back: $back', row => {
 		const hero = new Dasher()
 		hero.meets({before: row.before, into: false, kind: 3, move: 'sheet'})
@@ -501,7 +501,7 @@ describe('a dash', () => {
 	})
 
 	it.each([
-		{back: false, before: 0.15, hit: true, into: false},
+		{back: true, before: 0.15, hit: false, into: false},
 		{back: true, before: 0.15, hit: false, into: true}
 	])('$before s before the Doorman throws his door down, past him $into, gives the next one back: $back', row => {
 		const hero = new Dasher()

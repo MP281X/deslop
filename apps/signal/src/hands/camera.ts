@@ -382,7 +382,8 @@ export class Camera {
 		const shortest = smaller(this.room.shortest, lerp(this.shortest, wall, smooth(this.tight, 0.6, 1)))
 		const reach = larger(shortest, room)
 		// What already hides him is passed at once, what only comes near him is not worth a jolt.
-		const limit = dt * (this.sight.covered(hero) ? feel.camera.clear.hidden : feel.camera.clear.most)
+		const eye = this.nearest.sum(this.room.at, this.delta, this.arm / this.whole)
+		const limit = dt * (this.sight.covered(hero, eye) ? feel.camera.clear.hidden : feel.camera.clear.most)
 		if (state.reset) {
 			this.clear = 0
 			this.arm = reach

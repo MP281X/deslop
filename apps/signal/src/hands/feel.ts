@@ -13,7 +13,7 @@ export const feel = {
 		calm: 0.2,
 		// The eye comes in at once and goes out again only after a while in the clear: metres a second at most, and from
 		// behind something that hides him.
-		clear: {hidden: 60, in: 12, most: 7, out: 2.7, wait: 0.3},
+		clear: {hidden: 480, in: 12, most: 7, out: 2.7, wait: 0.3},
 		// He lands: how hard a fall pushes the eye down, and how far it goes.
 		dip: {drag: 22, hardest: 3.6, high: 0.08, low: -0.22, share: 0.34, softest: 0.45, spring: 160},
 		// How fast a fall gets faster, as far as the eye looks ahead.
@@ -91,6 +91,8 @@ export const feel = {
 		both: {rate: 9, share: 0.7},
 		// From how near a blow from outside the picture is told on its margin.
 		danger: 7,
+		// Radians off his look within which somebody can be locked to, wherever he is in the picture, with no room for the eye.
+		faced: 0.7,
 		// Somebody further off, or not after him, is let go once he was behind a wall for this many seconds.
 		hidden: 0.5,
 		// Metres within which who is after him keeps the lock behind a trunk, and gets it when the one before has fallen: so
