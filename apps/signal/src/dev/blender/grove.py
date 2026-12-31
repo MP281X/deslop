@@ -651,6 +651,8 @@ def pack_part(part, obj, ao_values):
         snw = max(0, min(127, int(round(sway * 127.0))))
 
         u, tv = part.uvs[i] if part.name in ("oak_wood", "oak_far") else (0, 0)
+        if hasattr(part, "dip"):
+            u, tv = part.dip
         u16 = max(0, min(65535, int(round(u * 65535.0))))
         v16 = max(0, min(65535, int(round(tv * 65535.0))))
 

@@ -1,9 +1,58 @@
-"""Split along the joints first. Export the same walkable rim, in packed
-units, that the simulation uses for slab contact and ceiling clearance."""
+"""Carve below the walker's rim. All cuts are in packed, Y-up coordinates."""
 import json
 import random
 from pathlib import Path
 from mathutils import Vector
+
+# Height of the main joint and dip across each axis.
+LIME = {'buttress': (.57, .34, -.13), 'strata': (.39, -.22, .21),
+        'cantilever': (.69, -.27, -.12), 'talus': (.43, .46, .18),
+        'ledge': (.31, .12, -.28), 'needle': (.6, -.36, .12), 'spur': (.48, .1, .49)}
+SLATE = {'fin', 'comb', 'scree', 'shard'}
+UP = Vector((0, 1, 0))
+
+
+def columns(name, rim, rng):
+    # Split the longest faces with a wedge that pinches out at the crown.
+    # Run the slate joints up the blade, rather than around it.
+    edges = list(zip(rim, rim[1:] + rim[:1]))
+
+    def priority(edge):
+        a, b = edge
+        return (b-a).length + .54*(a.z+b.z)
+
+    split = sorted(edges, key=priority, reverse=True)[:3 if name in SLATE else 2]
+    slate = name in SLATE
+    for a, b in edges:
+        yield a, 0, Vector((0, 0, 0))
+        if (a, b) in split:
+            t = rng.randint(5, 11)/16
+            drift = (b-a)*(-.17 if slate else rng.uniform(-.135, .135))
+            for offset, bite in [(-.125, 0), (0, 1), (.0625, 0)]:
+                yield a.lerp(b, t+offset), bite, drift
+
+
+def section(name, p, bite, rng):
+    # Each entry: height, depth of cut, light caught by the face above.
+    roll = rng.random()
+    if name in LIME:
+        level, dx, dz = LIME[name]
+        h = max(.17, min(.79, level + (p.x*dx + p.z*dz)/1024 + rng.uniform(-.079, .079)))
+        chip = max(bite, roll**4)
+        # A mineral joint feathers out towards the intact side of a block.
+        gap = min(1, max(.17, .48+p.x/455+p.z/1100))
+        return [(0, 3+32*roll, .76), (h-.12, 4+52*chip, .62),
+                (h-.033*gap, 9+43*bite, .79-.61*gap),
+                (h, 10+43*bite+(14+35*roll)*(1-bite)*gap, .83-.55*gap),
+                (h+(.018+.06*roll)*gap, 2+55*bite, .88-.45*bite),
+                (.99-(.98-h)*.51*roll, 5+48*chip, .54+.45*roll), (1, 0, 1)]
+    if name in SLATE:
+        lean = 17 + 29*roll if p.x > 0 else 3
+        return [(0, lean, .73), (.31*roll+.09, 5+52*bite, .84-.52*bite),
+                (.44+.24*roll, 2+55*bite, .92-.64*bite), (.936+.054*roll-.23*bite, 3+55*bite, .99), (1, 0, 1)]
+    h = .38+.24*p.x/512+.08*roll
+    return [(0, 6, .69), (h-.09, 14+12*bite, .75), (h, 38+20*roll, .63),
+            (h+.19, 26+30*bite, .81), (.89+.08*roll, 3+26*bite, .94), (1, 0, 1)]
 
 
 def quarry(Part):
@@ -12,24 +61,41 @@ def quarry(Part):
         rng = random.Random(name)
         part = Part(name)
         part.norm_scale = (1, 1, 1)
-        ring = [Vector((x / 1024, 0, z / 1024)) for x, z in outline]
-        up = Vector((0, 1, 0))
-        for a, b in zip(ring, ring[1:] + ring[:1]):
-            assert (b-a).cross(-a).y < 0
-            # A broken, tilted seam below the cap. The lip and arris
-            # are inset by two packed units, not an extra collision box.
-            def course(v):
-                fault = .63 + .09*v.x + .05*v.z
-                return [v, v+up*(fault-.024), v*.996+up*fault, v+up*(fault+.014),
-                        v+up*.998, v*.996+up]
-            left, right = course(a), course(b)
-            for k, tint in enumerate([.76, .52, .43, .86, 1]):
-                p, q, r, s = left[k], left[k+1], right[k+1], right[k]
-                n = (q-p).cross(s-p).normalized()
-                part.quad(1, p, q, r, s, tint*rng.uniform(.88, 1), normals=[n]*4, tag=4)
+        _, dx, dz = LIME.get(name, (0, .13, -.09))
+        part.dip = (.5+dx, .5+dz)
+        tag = 4 if name in LIME else 5 if name in SLATE else 6
+        rim = [Vector((x, 0, z)) for x, z in outline]
+        edges = list(zip(rim, rim[1:] + rim[:1]))
+        for a, b in edges:
+            assert all((b-a).cross(c-a).y < 0 for c in rim if c != a and c != b)
+
+        def cut(p, h, depth):
+            q = p-p.normalized()*depth
+            # At subdivided edges, round towards the interior, not through the rim.
+            v = Vector((round(q.x), round(h*1024), round(q.z)))
+            if any((b-a).cross(v-a).y > 0 for a, b in edges):
+                v.x, v.z = round(q.x*.995), round(q.z*.995)
+            assert all((b-a).cross(v-a).y <= 0 for a, b in edges)
+            assert (p-Vector((v.x, 0, v.z))).length <= 61
+            return v/1024
+
+        rows = []
+        for p, bite, drift in columns(name, rim, rng):
+            rows.append([(cut(p+drift*(1-h), h, depth), tint) for h, depth, tint in section(name, p, bite, rng)])
+        for left, right in zip(rows, rows[1:] + rows[:1]):
+            for k in range(len(left)-1):
+                a, tint = left[k]
+                b, c, d = left[k+1][0], right[k+1][0], right[k][0]
+                normal = (c-a).cross(d-b).normalized()
+                normals = [normal]*4
+                if tag == 6:
+                    # Water smooths the returns but leaves a sharp crown.
+                    normals = [normal.lerp(Vector((v.x, 0, v.z)).normalized(), .56)
+                               for v in (a, b, c, d)]
+                part.quad(1, a, b, c, d, tint, normals=normals, tag=tag)
         for high in (False, True):
-            points = [p*.996+up for p in reversed(ring)] if high else ring
-            part.faces.append(tuple(part.add_vert(p, 1, .5+p.x, .5+p.z,
-                                                  1 if high else .44, tag=4,
-                                                  normal=up if high else -up) for p in points))
+            points = [row[-1][0] for row in reversed(rows)] if high else [row[0][0] for row in rows]
+            part.faces.append(tuple(part.add_vert(p, 1, 0, 0, 1 if high else .44, tag=tag,
+                                                  normal=UP if high else -UP) for p in points))
+        assert len(part.verts) <= 420
         yield part
