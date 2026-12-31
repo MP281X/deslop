@@ -3,6 +3,7 @@ import './tiles.css'
 
 import {
 	Array,
+	Equal,
 	Function,
 	HashMap,
 	MutableHashMap,
@@ -118,6 +119,35 @@ function stopAtOne(node: HTMLElement, options: {readonly entering: boolean}) {
 		const tabIndex = link === Option.getOrElse(stop, () => links[0]) ? 0 : -1
 		if (link.tabIndex !== tabIndex) link.tabIndex = tabIndex
 	}
+}
+
+// The scroller remembers a number per list. Keep the corresponding columns until the pane goes away.
+function newLayout() {
+	return {
+		places: MutableHashMap.empty<number, HashMap.HashMap<string, PriorTile>>(),
+		shifts: MutableHashMap.empty<
+			number,
+			readonly {applied: number; column: string; distance: number; end: number; spare: number}[]
+		>()
+	}
+}
+const layouts = new WeakMap<Element, MutableHashMap.MutableHashMap<string, ReturnType<typeof newLayout>>>()
+
+function layoutOf(node: HTMLElement) {
+	const key = node.dataset['wallKey']
+	const pane = node.closest('[data-pane]')
+	if (Predicate.isUndefined(key) || Predicate.isNull(pane)) return newLayout()
+	const lists = layouts.get(pane) ?? MutableHashMap.empty<string, ReturnType<typeof newLayout>>()
+	layouts.set(pane, lists)
+	return pipe(
+		lists,
+		MutableHashMap.get(key),
+		Option.getOrElse(() => {
+			const layout = newLayout()
+			MutableHashMap.set(lists, key, layout)
+			return layout
+		})
+	)
 }
 
 // The arrows, Home and End move through every tile, with one Tab stop. Sends the layout whenever the pane fits another number of columns, and until every tile is drawn.
@@ -269,10 +299,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 	}
 	return watch<Drawn>(out => {
 		// A live change shifts each column by a different amount. Keep its pictures in shape and slide it back into line as the reader returns to the head or foot.
-		const shifts = MutableHashMap.empty<
-			number,
-			readonly {applied: number; column: string; distance: number; end: number; spare: number}[]
-		>()
+		const layout = layoutOf(node)
 		// A custom property on the wall would invalidate every picture on each scroll frame.
 		function moveColumn(slide: {applied: number; column: string}, offset: number) {
 			if (offset === slide.applied) return offset
@@ -286,14 +313,14 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			return offset
 		}
 		function clearSlides() {
-			for (const slide of pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
+			for (const slide of pipe(layout.shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
 				slide.applied = moveColumn(slide, 0)
 			}
 		}
 		function align() {
 			const scroller = scrollerOf(node)
 			const room = scroller.scrollHeight - scroller.clientHeight
-			for (const slide of pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
+			for (const slide of pipe(layout.shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))) {
 				// Even one pixel from the end no column can travel faster than the scroll.
 				const limit = pipe(
 					scroller.scrollTop - slide.end,
@@ -310,7 +337,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		function fitSlides() {
 			clearSlides()
 			state.positions = measureTiles()
-			const slides = pipe(shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))
+			const slides = pipe(layout.shifts, MutableHashMap.get(state.columns), Option.getOrElse(Array.empty))
 			if (Array.isReadonlyArrayEmpty(slides)) return
 			const lead = pipe(
 				node.querySelector('[data-tile="0"]'),
@@ -358,7 +385,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			const scroller = scrollerOf(node)
 			if (options.live) scroller.scrollTop = state.stood + delta
 			const moved = options.live ? scroller.scrollTop - state.stood : delta
-			if (MutableHashMap.has(shifts, state.columns) || Array.some(moves, move => Math.abs(move) >= 1)) {
+			if (MutableHashMap.has(layout.shifts, state.columns) || Array.some(moves, move => Math.abs(move) >= 1)) {
 				const slides = pipe(
 					visible,
 					Array.filter(
@@ -377,7 +404,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				)
 				clearSlides()
 				MutableHashMap.set(
-					shifts,
+					layout.shifts,
 					state.columns,
 					Array.filter(slides, slide => Math.abs(slide.distance) * state.drawnAt >= 1)
 				)
@@ -393,7 +420,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 					? fold.pinned
 					: pins(inView())
 			},
-			places: MutableHashMap.empty<number, HashMap.HashMap<string, PriorTile>>()
+			places: layout.places
 		}
 		const revision = MutableRef.make(0)
 		function snapshot() {
@@ -464,7 +491,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 						change.attributeName === 'data-foot' && Option.exists(Option.fromNullOr(change.oldValue), String.isEmpty)
 				)
 			) {
-				state.positions = measureTiles()
+				fitSlides()
 				settle()
 				return
 			}
@@ -487,7 +514,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			// At the top, show the newest arrival instead of following the former first tile.
 			if (state.stood <= 0) {
 				clearSlides()
-				MutableHashMap.remove(shifts, state.columns)
+				MutableHashMap.remove(layout.shifts, state.columns)
 				scrollerOf(node).scrollTop = 0
 			} else if (
 				node.dataset['foot'] !== '0' &&
@@ -556,7 +583,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			Option.getOrUndefined(state.held)?.stop()
 			state.held = Option.map(state.top, tile =>
 				holdPlace({
-					at: tile.at,
 					edge,
 					// About half a second: a busy browser draws the new columns late.
 					frames: {most: 120, rest: 30},
@@ -731,12 +757,21 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 		const before = Predicate.isUndefined(wall)
 			? Option.none<HashMap.HashMap<string, PriorTile>>()
 			: MutableHashMap.get(wall.places, drawn.columns)
-		const boxes = masonry(shapes, {
-			columns: drawn.columns,
-			gap: MASONRY_GAP.square,
-			pinned: wall?.pinned() ?? Function.constFalse,
-			prior: Array.map(rows, row => Option.flatMap(before, HashMap.get(row.id)))
-		})
+		// Opening a picture can rebuild the view even though nothing on the wall changed.
+		const prior = Array.map(rows, row => Option.flatMap(before, HashMap.get(row.id)))
+		const boxes =
+			rows.length === shapes.length &&
+			Option.exists(before, places => HashMap.size(places) === rows.length) &&
+			Array.every(prior, (tile, index) =>
+				Option.exists(tile, box => box.index === index && Equal.equals(box.shape, shapes[index]))
+			)
+				? Array.getSomes(prior)
+				: masonry(shapes, {
+						columns: drawn.columns,
+						gap: MASONRY_GAP.square,
+						pinned: wall?.pinned() ?? Function.constFalse,
+						prior
+					})
 		return {
 			boxes,
 			foot: masonryFoot(boxes),
@@ -850,6 +885,7 @@ export function Tiles<M, A extends {readonly id: string}>(
 					'data-columns': page.columns,
 					'data-count': page.count,
 					'data-foot': page.foot,
+					'data-wall-key': options.key,
 					role: 'list'
 				})
 				.children(
