@@ -33,7 +33,7 @@ export class Impacts extends WithKit implements FightEffect {
 	}
 	private shows(event: WireEvent, sweep: Sweep) {
 		if (event.n !== 'wall' && event.n !== 'scrape') return Predicate.isNotUndefined(VALUES.impact.life[event.n])
-		return this.scratch.mark(event, sweep) && !event.soft && event.n === 'wall'
+		return this.scratch.mark(event, sweep) && event.material !== 'wood' && event.n === 'wall'
 	}
 	private fire(event: WireEvent, frame: Picture, body: Fighter) {
 		const sweep = this.kit.edges.of(body)

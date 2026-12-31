@@ -9,7 +9,6 @@ import type {SayOptions, Voice} from './voices.ts'
 
 import {ROSTER} from '#figure/roster.ts'
 import type {Standing} from '#hands/subject.ts'
-import {material} from '#rules/frame.ts'
 import type {WireEvent} from '#rules/frame.ts'
 import {ENEMY_KINDS, NAMES} from '#rules/kinds.ts'
 import {clamp, larger} from '#rules/math.ts'
@@ -90,7 +89,7 @@ function shared(event: WireEvent, teller: Option.Option<Standing>, target: Optio
 	}
 	if (event.n !== 'wall') return SAYS[event.n]
 	if (NAMES[event.move] === 'body') return {kind: 'land', power: event.power * 0.7, rate: 0.9} satisfies SayOptions
-	return WALLS[material(event.thing)]
+	return WALLS[event.material]
 }
 
 // What a body says in its own way, if it has one.

@@ -5,6 +5,7 @@ import type {Land} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 import {Cut, Way} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
+import {structureOf} from '#rules/structures.ts'
 import {Vec} from '#rules/vector.ts'
 
 const CLEARANCE = 0.22
@@ -14,7 +15,7 @@ const CUT = new Cut()
 
 // A handrail or a lamp hides nobody.
 export function large(wall: Solid) {
-	if (wall.name === 'rail' || wall.name === 'lantern') return false
+	if (!structureOf(wall).hides) return false
 	if (wall.radius > 0) return wall.radius > 0.3
 
 	return (
