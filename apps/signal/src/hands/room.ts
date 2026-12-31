@@ -256,6 +256,21 @@ export class Room {
 		)
 	}
 
+	// How much of an arm is free of walls and earth that far round him, from 0 to 1.
+	clear(delta: Vec, turn: number) {
+		const cos = Math.cos(turn)
+		const sin = Math.sin(turn)
+		const end = this.end.put(
+			this.at.x + delta.x * cos + delta.z * sin,
+			this.at.y + delta.y,
+			this.at.z + delta.z * cos - delta.x * sin
+		)
+		this.dips(this.at, end)
+		return Array.reduce(this.close, this.stop, (free, wall) =>
+			large(wall) && CUT.through(wall, this.at, end) ? smaller(free, CUT.from) : free
+		)
+	}
+
 	// He gets no further than the next wall.
 	private before(next: Vec) {
 		const free = {value: 1}

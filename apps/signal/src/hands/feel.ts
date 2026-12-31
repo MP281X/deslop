@@ -96,6 +96,9 @@ export const feel = {
 		range: 14,
 		// How fast it does, and at most, in radians a second.
 		rate: 13,
+		// With less than the least metres behind him for a moment the view goes round him by the first of these degrees that
+		// leaves as much, and back once there are more.
+		round: {after: 0.15, back: 3.6, least: 2.6, rate: 5, turns: [0, -30, 30, -58, 58]},
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
 		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall. With a wall
 		// right behind him it goes so many times further round him.

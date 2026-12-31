@@ -42,6 +42,8 @@ export class Tracking {
 	private following = 0
 	private turning = 0
 	pitch = feel.camera.pitch.rest * RAD
+	// Radians it looks past the line to whom he is locked to, for there is a wall behind him.
+	aside = 0
 	lock = Option.none<Fighter>()
 	constructor(sight: Sight, view: Framing, yaw: number) {
 		this.sight = sight
@@ -77,7 +79,7 @@ export class Tracking {
 		const distance = Math.hypot(x, z)
 		// Orbit the hero on the short arc. Limit the turn when a foe passes right through the pivot.
 		// A sway of his alone does not move the view.
-		const gap = distance > 0.05 ? bearing(Math.atan2(x, z) - this.yaw) : 0
+		const gap = distance > 0.05 ? bearing(Math.atan2(x, z) + this.aside - this.yaw) : 0
 		this.turnBy(gap * smooth(Math.abs(gap), feel.lock.still.from * RAD, feel.lock.still.to * RAD), dt)
 		// Look over the hood in close quarters, and up or down a slope without chasing every footfall.
 		const rise = foe.place.y + foe.alt + foe.ground.ride - (hero.place.y + hero.alt + hero.ground.ride)

@@ -1,4 +1,4 @@
-import {Function, Option} from 'effect'
+import {Array, Function, Option, Predicate, pipe} from 'effect'
 
 import {feel} from './feel.ts'
 import {Framing, bearing} from './framing.ts'
@@ -48,6 +48,9 @@ export class Camera {
 	// 0 to 1: he is locked on, and there is no room round him.
 	private shoulder = 0
 	private tight = 0
+	// How far round him there is room for the arm in a fight, in radians, and since when it is too short where it is.
+	private round = 0
+	private cramped = 0
 	// Seconds since he fought somebody.
 	private since = 9
 	// Radians it looks further down after him.
@@ -129,6 +132,34 @@ export class Camera {
 		this.view.look(bearing(this.track.yaw + this.shoulder * feel.lock.shoulder.turns * RAD), -down - this.after)
 		this.protect(hero, dt, {reset})
 		this.sight.step(target, dt)
+		this.dodge(hero, target, dt)
+	}
+
+	// With a wall behind him it goes round him to where the arm fits, and back once there is room again. Without a fight he
+	// looks where he likes.
+	private dodge(hero: Framed, target: Option.Option<Framed>, dt: number) {
+		const foe = Option.getOrUndefined(target)
+		if (Predicate.isUndefined(foe)) {
+			this.round = 0
+			this.cramped = 0
+			this.track.aside = 0
+			return
+		}
+		const line = Math.atan2(foe.place.x - hero.place.x, foe.place.z - hero.place.z) - this.track.yaw
+		const room = (round: number) => this.whole * this.room.clear(this.delta, line + round)
+		const ways: typeof feel.lock.round = feel.lock.round
+		const fits = room(this.round) >= ways.least && (this.round === 0 || room(0) < ways.back)
+		this.cramped = fits ? 0 : this.cramped + dt
+		if (this.cramped > ways.after) {
+			this.cramped = 0
+			this.round = pipe(
+				ways.turns,
+				Array.map(turn => turn * RAD),
+				Array.findFirst(turn => room(turn) >= ways.least),
+				Option.getOrElse(Function.constant(this.round))
+			)
+		}
+		this.track.aside += (this.round - this.track.aside) * share(dt, ways.rate)
 	}
 
 	// Beside his shoulder and back from who is tall, as long as he fights him.
