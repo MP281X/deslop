@@ -412,11 +412,15 @@ export function layerKeyboard(root: HTMLElement) {
 				event => {
 					if (hasModifier(event) || event.shiftKey || event.isComposing || event.defaultPrevented) return
 					if (!(event.target instanceof Element)) return
-					if (Predicate.isNull(event.target.closest('dialog[data-opened]'))) {
+					// Keep a wall's arrow and the following Enter together even if focus is back before the pane settles.
+					if (Predicate.isNull(event.target.closest(`dialog[data-opened], [data-tile] ${ROW}`))) {
 						return
 					}
 					const key = Record.get(KEYS, event.key)
-					if (Option.contains(key, stepRow) && Option.exists(MutableRef.get(returning), hold => hold(event, key))) {
+					if (
+						(event.key === 'Enter' || Option.contains(key, stepRow)) &&
+						Option.exists(MutableRef.get(returning), hold => hold(event, key))
+					) {
 						event.preventDefault()
 						event.stopPropagation()
 					}
