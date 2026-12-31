@@ -2,8 +2,8 @@
 // sword runs over the ground.
 import {Array, Number, Option} from 'effect'
 
-import {PerBody} from './effect.ts'
-import type {FightEffect, Kit, Picture} from './effect.ts'
+import {PerBody, WithKit} from './effect.ts'
+import type {FightEffect, Picture} from './effect.ts'
 import type {Ground, Place} from './ground.ts'
 import {VALUES} from './values.ts'
 
@@ -102,11 +102,8 @@ class Lane {
 	}
 }
 
-export class Lanes implements FightEffect {
-	private readonly lanes: PerBody<Lane>
-	constructor(kit: Kit) {
-		this.lanes = new PerBody(() => new Lane(kit.ground))
-	}
+export class Lanes extends WithKit implements FightEffect {
+	private readonly lanes = new PerBody(() => new Lane(this.kit.ground))
 	draw(frame: Picture) {
 		for (const one of frame.standing) {
 			Option.map(VALUES.bodies[one.body.kind.name].lane, move => {

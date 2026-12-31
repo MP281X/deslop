@@ -1,6 +1,7 @@
 // How far one can see through each part of the picture, in ever coarser steps: what lies behind is not drawn.
 import {Array, Number} from 'effect'
 
+import {groupOf} from './bindings.ts'
 import {Held} from './meter.ts'
 
 const LEVELS = 6
@@ -48,13 +49,7 @@ export class Pyramid {
 			steps: Array.map(views, (view, i) => {
 				const pipeline = i === 0 ? this.programs.first : this.programs.reduce
 				return {
-					group: this.device.createBindGroup({
-						entries: [
-							{binding: i === 0 ? 0 : 1, resource: views[Number.decrement(i)] ?? depth.createView()},
-							{binding: 2, resource: view}
-						],
-						layout: pipeline.getBindGroupLayout(0)
-					}),
+					group: groupOf(this.device, pipeline.getBindGroupLayout(0), [view, views[Number.decrement(i)] ?? depth]),
 					pipeline,
 					x: Math.ceil(width / 2 ** i / 8),
 					y: Math.ceil(height / 2 ** i / 8)

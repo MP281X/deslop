@@ -1,6 +1,7 @@
 // The page a picture is made on: first a record of what is seen where, then paint and ink from it in one stroke.
 import {Array, Effect, Option, pipe} from 'effect'
 
+import {groupOf, layoutOf} from './bindings.ts'
 import type {GpuPass} from './chip-clock.ts'
 import type {Engine} from './engine.ts'
 import {Held} from './meter.ts'
@@ -8,32 +9,26 @@ import type {Passes} from './passes.ts'
 import {makeProgram} from './programs.ts'
 import type {Shader} from './shader.ts'
 
-function read(binding: number, sampleType: GPUTextureSampleType = 'float') {
-	return {binding, texture: {sampleType}, visibility: GPUShaderStage.FRAGMENT} satisfies GPUBindGroupLayoutEntry
-}
-
 const TARGET = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 const UNREAD = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TRANSIENT_ATTACHMENT
 
 export const buildPrint = Effect.fn('World.buildPrint')(function* (engine: Engine, shader: Shader) {
 	const device: GPUDevice = engine.device
-	const bright = device.createBindGroupLayout({entries: [read(0), read(1)]})
-	const record = device.createBindGroupLayout({
-		entries: [read(0), read(1), read(3), read(4), read(5, 'unfilterable-float'), read(6), read(7, 'uint')]
-	})
+	const bright = [engine.frameLayout, layoutOf(device, ['picture', 'picture'])]
+	const record = layoutOf(device, ['picture', 'picture', 'picture', 'picture', 'exact', 'picture', 'whole'])
 	return yield* Effect.all(
 		{
 			bloom: Effect.promise(() =>
 				device.createRenderPipelineAsync({
 					fragment: {...shader.stage('bleed'), targets: [{format: 'rgba8unorm'}]},
-					layout: device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, bright]}),
+					layout: device.createPipelineLayout({bindGroupLayouts: bright}),
 					vertex: shader.stage('domeVertex')
 				})
 			),
 			print: makeProgram(
 				{device, glass: engine.glass, shader},
 				{buffers: [], fragment: 'impression', onto: 'page', vertex: 'domeVertex'},
-				device.createPipelineLayout({bindGroupLayouts: [engine.frameLayout, record]})
+				[engine.frameLayout, record]
 			)
 		},
 		{concurrency: 'unbounded'}
@@ -111,12 +106,6 @@ export class Paper {
 				usage
 			})
 		}
-		function group(program: GPURenderPipeline, bound: readonly (readonly [binding: number, texture: GPUTexture])[]) {
-			return device.createBindGroup({
-				entries: Array.map(bound, one => ({binding: one[0], resource: one[1].createView()})),
-				layout: program.getBindGroupLayout(1)
-			})
-		}
 		const [colour, marks, detail] = [target('rgba8unorm'), target('rgba8unorm'), target('rgba8unorm')]
 		const [metres, dye] = [target('r32float'), target('r32uint')]
 		const depth = target(engine.glass.depthFormat)
@@ -126,24 +115,21 @@ export class Paper {
 		const poolDepth = target(engine.glass.depthFormat, engine.poolScale, UNREAD)
 		const sheet = [colour, marks, detail, metres, dye]
 		return {
-			bright: group(this.programs.bloom, [
-				[0, colour],
-				[1, marks]
-			]),
+			bright: groupOf(device, this.programs.bloom.getBindGroupLayout(1), [colour, marks]),
 			depth,
 			frame: engine.frameGroup(pool),
 			glow,
 			height,
 			pool,
 			poolDepth,
-			record: group(this.programs.print, [
-				[0, colour],
-				[1, marks],
-				[3, glow],
-				[4, detail],
-				[5, metres],
-				[6, this.nib],
-				[7, dye]
+			record: groupOf(device, this.programs.print.getBindGroupLayout(1), [
+				colour,
+				marks,
+				glow,
+				detail,
+				metres,
+				this.nib,
+				dye
 			]),
 			sheet,
 			textures: [...sheet, depth, glow, pool, poolDepth],

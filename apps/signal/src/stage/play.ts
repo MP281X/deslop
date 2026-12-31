@@ -96,8 +96,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	const brushes = yield* Effect.forkScoped(part(() => import('#paint/effects.ts')))
 
 	watch.opens('graphics')
-	const door = new Door(options.friends)
-	yield* Effect.addFinalizer(() => door.closed)
+	const door = MutableRef.make(Option.none<Door>())
 	const paint = MutableRef.make(Option.none<Effects>())
 	const engine = yield* createEngine(page.canvas.element, {
 		effects: pass => {
@@ -122,7 +121,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 					batch,
 					Option.map(one => {
 						watch.chip(one)
-						door.chip(one)
+						Option.map(door.current, admin => admin.chip(one))
 					})
 				)
 			)
@@ -174,21 +173,22 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		},
 		screen: options.screen
 	})
-	door.bind({
+	const admin = new Door({
 		engine,
-		face: yaw => {
-			world.camera.face(yaw)
-		},
+		friends: options.friends,
 		land: lagoon.land,
-		measured: results => {
-			watch.measured(results)
-		},
-		release: () => world.hands.release(),
 		run: effect => {
 			run(effect)
 		},
-		sheet: world.sheet.admin
+		watch,
+		world
 	})
+	door.current = Option.some(admin)
+	yield* Effect.addFinalizer(() =>
+		Effect.sync(() => {
+			admin.close()
+		})
+	)
 	timed('controls', moving)
 	options.opening.progress(0.9)
 	engine.cast.add(yield* Fiber.join(foe))
@@ -216,7 +216,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	const pictures = new Pictures({
 		calm: page.calm,
 		canvas: page.canvas,
-		door,
+		door: admin,
 		engine,
 		lagoon,
 		lifts: () => {
