@@ -69,7 +69,6 @@ function holds(me: Fighter) {
 }
 
 export class Many {
-	notice = 0
 	readonly on = new Float64Array(ACTORS)
 	// How many have been in each place, so that another one there is news.
 	readonly born = new Uint32Array(ACTORS)

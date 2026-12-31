@@ -516,7 +516,7 @@ export class Phone {
 
 	private notice(event: WireEvent) {
 		if (event.n === 'plan') {
-			this.shown[event.source]?.plan.set(event.move, event.x, event.z)
+			this.shown[event.source]?.plan.set(event.move, event.tick, event.z)
 		} else if (event.n === 'unplan') {
 			this.shown[event.source]?.plan.drop()
 		} else if (event.n === 'raise') {

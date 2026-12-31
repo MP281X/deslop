@@ -20,7 +20,6 @@ export class SimEvent {
 	power = 1
 	rate = 1
 	source = -1
-	start = 0
 	target = -1
 	thing = ''
 	tick = 0

@@ -112,29 +112,21 @@ export class CagedMind extends Mind<CagedWays> {
 		this.me.faceTo(this.me.course)
 	}
 
-	private announce(act: Act) {
-		this.heat = 0
-		this.commit(act.name, this.table.chronicle.tick, act.rate)
-	}
-
 	private pass() {
 		const act = this.me.start('pass')
 		this.lead(act)
 		// From behind his back its sign lasts longer.
 		if (Math.abs(wrap(this.to + Math.PI - this.me.foe.yaw)) > 1.2) act.rate = 0.72
-		this.announce(act)
+		this.heat = 0
+		this.commit()
 	}
 
-	private circle(rate = this.draw(this.ways.swings)) {
+	private circle() {
 		this.me.strike('circle')
 		this.me.faceTo(this.to)
-		this.me.act.rate = rate
-		this.announce(this.me.act)
-	}
-
-	protected carryOut() {
-		if (this.order.move === 'pass') this.pass()
-		else this.circle(this.order.rate)
+		this.me.act.rate = this.draw(this.ways.swings)
+		this.heat = 0
+		this.commit()
 	}
 
 	protected engage() {

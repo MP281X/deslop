@@ -40,10 +40,6 @@ export class GateMind extends Mind<GateWays> {
 		return phrase.blows[this.beat % phrase.blows.length] ?? this.ways.close[1]
 	}
 
-	protected carryOut() {
-		this.attack(this.next)
-	}
-
 	private attack(move: string) {
 		this.beat = Number.increment(this.beat)
 		this.me.strike(move)
@@ -54,7 +50,7 @@ export class GateMind extends Mind<GateWays> {
 		this.me.faceTo(this.to)
 		this.t = 0
 		this.wait = this.draw(this.ways.waits.blow)
-		this.commit(move, this.table.chronicle.tick, this.me.act.rate)
+		this.commit()
 	}
 
 	protected override think() {

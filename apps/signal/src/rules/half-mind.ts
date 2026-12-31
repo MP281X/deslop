@@ -53,16 +53,12 @@ export class HalfMind extends Mind<HalfWays> {
 		this.me.act.t = at
 		this.me.act.rate = 0.95 + this.dice.roll() * 0.1
 		this.heat = 0
-		this.commit('claw', this.table.chronicle.tick, this.me.act.rate)
+		this.commit()
 	}
 
 	private reach() {
 		this.me.start('reach')
 		this.heat = 0
-	}
-
-	protected carryOut() {
-		this.claw()
 	}
 
 	// A loading that it sees, and means to answer.

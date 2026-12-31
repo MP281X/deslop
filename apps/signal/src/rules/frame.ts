@@ -61,7 +61,7 @@ const PLAIN = ['dodge', 'plan', 'raise', 'turn', 'unplan']
 
 export const FRAME = 2
 
-// Of an announced blow `x` and `z` are no place, but the step it starts in and how fast it goes.
+// Of an announced blow `z` is no place, but how fast it goes.
 export type WireEvent = Readonly<ReturnType<typeof readEvent>>
 
 function kindOf(name: string) {
@@ -133,7 +133,7 @@ function writeEvent(writer: Writer, event: SimEvent) {
 	writer.u8(moveOf(event.m))
 	writer.f32(event.power)
 	if (event.n === 'hit') writer.u8(event.full ? 1 : 0)
-	writer.f32(event.n === 'plan' ? event.start : event.at.x)
+	writer.f32(event.at.x)
 	writer.f32(event.n === 'plan' ? event.rate : event.at.z)
 	if (Array.contains(WARNS, event.n)) writer.f32(event.ms)
 	if (strikes(event.n)) writeContact(writer, event)

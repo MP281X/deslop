@@ -68,7 +68,7 @@ export class TornMind extends Mind<TornWays> {
 
 	private announce() {
 		this.heat = 0
-		this.commit(this.me.act.name, this.table.chronicle.tick, this.me.act.rate)
+		this.commit()
 	}
 
 	private sheet() {
@@ -148,10 +148,6 @@ export class TornMind extends Mind<TornWays> {
 	private opens() {
 		this.me.turnThin(0)
 		this.set(MOOD.still, this.draw(this.ways.opens) / (1 - 0.35 * this.me.tired))
-	}
-
-	protected carryOut() {
-		this.line()
 	}
 
 	private frees(state: {readonly now: boolean}) {
