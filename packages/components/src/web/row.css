@@ -2,7 +2,7 @@
 /* A list's marks, graphs and figures stand in columns, whichever rows have one, and large text leaves a name room for its words. */
 .ui-rows {
 	display: grid;
-	grid-template-columns: [lead] max-content [name] minmax(min(5rem, 40%), 1fr) [graph] minmax(
+	grid-template-columns: [lead] max-content [name] minmax(min(5rem, 40%), var(--name-growth, 1fr)) [graph] minmax(
 			32px,
 			min(var(--graph), 100% - 18rem)
 		) [end] fit-content(50%);

@@ -17,6 +17,14 @@ function section<M>(h: WebHost<M>, title: string, body: View.Input<M>) {
 	return h.section.children(h.h2.children(title), body)
 }
 
+function entries<M>(h: WebHost<M>, title: string, rows: View.Input<M>) {
+	return section(h, title, h.div.class('cv-entries').children(rows))
+}
+
+function gridOffset(index: number) {
+	return `${index * 26 + 0.5}`
+}
+
 // ATS parsers read the PDF's text, not its layout: the title and details share a heading split by visible dots, never by a gap alone; the aside is a separate, right-aligned span.
 function entry<M>(
 	h: WebHost<M>,
@@ -45,31 +53,18 @@ function entry<M>(
 
 // One A4 page whose text ATS parsers read in order, in English.
 function Sheet<M>(h: WebHost<M>) {
+	const line = h.el('line')
 	return h.article.attr('lang', 'en').children(
 		h.header.children(
 			// The head's grid is drawn as lines, so PDF viewers cannot drop background tiles.
 			h
 				.el('svg')
-				.attrs({'aria-hidden': 'true', class: 'cv-grid'})
+				.attrs({'aria-hidden': 'true', class: 'cv-grid', stroke: 'currentColor'})
 				.children(
 					Array.makeBy(31, column =>
-						h
-							.el('line')
-							.key(`column-${column}`)
-							.attrs({
-								stroke: 'currentColor',
-								x1: `${column * 26 + 0.5}`,
-								x2: `${column * 26 + 0.5}`,
-								y1: '0',
-								y2: '100%'
-							})
+						line.key(`column-${column}`).attrs({x1: gridOffset(column), x2: gridOffset(column), y2: '100%'})
 					),
-					Array.makeBy(11, line =>
-						h
-							.el('line')
-							.key(`row-${line}`)
-							.attrs({stroke: 'currentColor', x1: '0', x2: '100%', y1: `${line * 26 + 0.5}`, y2: `${line * 26 + 0.5}`})
-					)
+					Array.makeBy(11, row => line.key(`row-${row}`).attrs({x2: '100%', y1: gridOffset(row), y2: gridOffset(row)}))
 				),
 			h.h1.children(`${ProfileScreen.profile.firstName} `, h.span.children(ProfileScreen.profile.lastName)),
 			h.div
@@ -105,38 +100,30 @@ function Sheet<M>(h: WebHost<M>) {
 				)
 			)
 		),
-		section(
+		entries(
 			h,
 			'Experience',
-			h.div
-				.class('cv-entries')
-				.children(
-					Array.map(ProfileScreen.experience, job =>
-						entry(h, {
-							aside: job.period,
-							body: h.ul.children(Array.map(job.highlights, item => h.li.key(item).children(item))),
-							details: job.details,
-							period: true,
-							title: job.company
-						})
-					)
-				)
+			Array.map(ProfileScreen.experience, job =>
+				entry(h, {
+					aside: job.period,
+					body: h.ul.children(Array.map(job.highlights, item => h.li.key(item).children(item))),
+					details: job.details,
+					period: true,
+					title: job.company
+				})
+			)
 		),
-		section(
+		entries(
 			h,
 			'Projects',
-			h.div
-				.class('cv-entries')
-				.children(
-					Array.map(ProfileScreen.projects, project =>
-						entry(h, {
-							aside: link(h, {href: project.href, value: String.replace(project.href, 'https://', '')}),
-							body: h.p.children(project.description),
-							details: [project.role],
-							title: project.name
-						})
-					)
-				)
+			Array.map(ProfileScreen.projects, project =>
+				entry(h, {
+					aside: link(h, {href: project.href, value: String.replace(project.href, 'https://', '')}),
+					body: h.p.children(project.description),
+					details: [project.role],
+					title: project.name
+				})
+			)
 		),
 		// The languages close the education, so the page keeps its one A4 sheet.
 		section(h, 'Education', [

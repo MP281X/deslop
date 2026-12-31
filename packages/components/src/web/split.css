@@ -30,6 +30,7 @@
 @media (width >= 1200px) {
 	.ui-split:has(> .ui-split-list > .ui-row) {
 		--list: 600px;
+		--name-growth: auto;
 		--graph: 264px;
 	}
 	/* What an open item holds has the rest of the page, and its lines take what the names leave. */

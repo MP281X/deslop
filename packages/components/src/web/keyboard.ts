@@ -315,15 +315,19 @@ function onAnyPress(event: PointerEvent) {
 	const target = event.target instanceof Element ? event.target : document.body
 	const side = target.closest('nav[aria-label], [data-opened]')?.tagName ?? ''
 	const last = MutableRef.get(lastRow)
-	const twice =
+	if (
 		String.isNonEmpty(side) &&
 		String.isNonEmpty(last.side) &&
 		side !== last.side &&
 		event.timeStamp - last.at < 300 &&
 		sameSpot(event, last)
+	) {
+		MutableRef.set(lastRow, {...last, blocked: true})
+		return
+	}
 	MutableRef.set(lastRow, {
 		at: event.timeStamp,
-		blocked: event.button === 0 && (twice || outsideMenu(target)),
+		blocked: outsideMenu(target),
 		href: rowHref(event),
 		side,
 		width: innerWidth,
@@ -335,7 +339,7 @@ function onAnyPress(event: PointerEvent) {
 // A fold can move another row under a held finger. Touch browsers hit-test the synthetic click again, even with pointer capture.
 function finishPress(event: MouseEvent) {
 	const press = MutableRef.get(lastRow)
-	if (press.blocked) {
+	if (press.blocked && event.button === 0) {
 		swallow(event)
 		return
 	}

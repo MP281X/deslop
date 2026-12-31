@@ -7,11 +7,14 @@ keepReading(document.documentElement)
 addEventListener('click', event => {
 	if (!(event.target instanceof Element) || !isPlainClick(event)) return
 	const link = event.target.closest<HTMLAnchorElement>('header a')
-	if (link?.hasAttribute('aria-expanded') === true) {
+	if (!(link instanceof HTMLAnchorElement)) return
+	const reading = String.replace(location.hash, '#nav-', '#read-')
+	const same = location.hash === `#nav-${String.slice(link.hash, 1)}`
+	if (link.hasAttribute('aria-expanded') || same) {
 		event.preventDefault()
-		location.replace(link.href)
-	} else if (link instanceof HTMLAnchorElement && String.startsWith(location.hash, '#nav-')) {
-		history.replaceState(history.state, '', String.replace(location.hash, '#nav-', '#read-'))
+		location.replace(same ? reading : link.href)
+	} else if (String.startsWith(location.hash, '#nav-')) {
+		history.replaceState(history.state, '', reading)
 	}
 })
 addEventListener('keydown', event => {

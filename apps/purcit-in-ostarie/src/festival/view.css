@@ -42,6 +42,7 @@
 	size-adjust: 71.3%;
 }
 :root {
+	scrollbar-gutter: stable;
 	--ink: #191918;
 	/* The lightest red that small links can still be read in on the paper. */
 	--red: #c93f25;
