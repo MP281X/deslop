@@ -2,20 +2,13 @@
 import {Array, Predicate, String} from 'effect'
 
 import {larger, smaller} from './math.ts'
-import {motion} from './motion.ts'
+import {NOTHING} from './motion.ts'
 import type {Motion, StepOptions} from './motion.ts'
 import {Slots} from './slots.ts'
 import type {Tape} from './tape.ts'
 
 // No move has more steps than these.
 const STEPS = [0, 1, 2, 3] as const
-const NOTHING = motion('', {
-	even: true,
-	keys: [
-		{blade: [0, 0, 0], chest: [0, 0, 0], grip: [0, 0, 0], hips: [0, 0, 0], look: [0, 0], place: [0, 0, 0], t: 0},
-		{t: 1}
-	]
-})
 
 export class Step {
 	done = false

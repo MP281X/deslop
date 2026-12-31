@@ -12,7 +12,7 @@ import {Ground} from './ground.ts'
 import type {Hook} from './hook.ts'
 import type {Land, Ride, SurfaceKind} from './land.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
-import type {Motion, Pose} from './motion.ts'
+import type {Keys, Motion, Pose} from './motion.ts'
 import {CAGED_CARRY, CAGED_MOTIONS, CAGED_SPENT} from './motions-caged.ts'
 import {DOORMAN_CARRY, DOORMAN_MOTIONS, DOORMAN_SPENT} from './motions-doorman.ts'
 import {HALF_CARRY, HALF_MOTIONS, HALF_SPENT} from './motions-half.ts'
@@ -39,7 +39,7 @@ const NOTHING = new Act('')
 
 export type BodyTraits = {
 	readonly build: Build
-	readonly carry: Motion
+	readonly carry: Keys
 	// It takes no steps.
 	readonly glides: boolean
 	// Its life and its hidden balance against the first enemy's.

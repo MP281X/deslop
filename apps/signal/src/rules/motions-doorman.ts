@@ -6,25 +6,25 @@ import {Record, String} from 'effect'
 import {learnt} from './learnt.ts'
 import {clamp, larger, smaller} from './math.ts'
 import type {Vec3} from './math.ts'
-import {motion, pose} from './motion.ts'
-import type {Gate, Motion, Pose, PoseShape, WholeKey} from './motion.ts'
+import {Keys, moves, pose} from './motion.ts'
+import type {Gate, Motion, MoveOptions, Pose, PoseShape, WholeKey} from './motion.ts'
 import {COMMON, broken, reel} from './motions.ts'
 
 const LOW_RIM: Vec3 = [0, 0.88, -0.88]
 const ON_TOP: Vec3 = [1, 1.36, 1.36]
 // The two phrases of the Doorman. Which leaf leads, how long he holds it and how far he steps tell the ten apart.
 const BLOWS = {
-	arm: {active: 0.38, at: 0.92, harm: 28, step: 0.8, warn: 'red', way: 'round'},
+	arm: {active: 0.38, at: 0.92, harm: 28, low: true, step: 0.8, warn: 'red', way: 'round'},
 	crush: {active: 0.12, at: 0.95, harm: 38, step: 0.8, warn: 'red', way: 'down'},
-	drop: {active: 0.16, at: 1.05, harm: 32, step: 0.12, warn: 'red', way: 'down'},
-	jab: {active: 0.12, at: 0.8, harm: 26, step: 1.42, warn: 'white', way: 'out'},
+	drop: {active: 0.16, at: 1.05, harm: 32, short: true, step: 0.12, warn: 'red', way: 'down'},
+	jab: {active: 0.12, at: 0.8, harm: 26, high: true, step: 1.42, warn: 'white', way: 'out'},
 	late: {active: 0.1, at: 1.55, harm: 39, step: 0.67, warn: 'red', way: 'down'},
-	mow: {active: 0.26, at: 0.9, harm: 28, step: 0.5, warn: 'red', way: 'round'},
+	mow: {active: 0.26, at: 0.9, harm: 28, loads: true, step: 0.5, warn: 'red', way: 'round'},
 	shove: {active: 0.2, at: 0.8, harm: 26, step: 0.76, warn: 'white', way: 'out'},
 	slam: {active: 0.1, at: 0.9, harm: 35, step: 0.45, warn: 'red', way: 'down'},
-	slide: {active: 0.42, at: 0.9, harm: 35, step: 2.95, warn: 'red', way: 'out'},
-	wheel: {active: 0.21, at: 1.55, harm: 31, step: 1.22, warn: 'white', way: 'round'}
-} as const satisfies Record<string, Blow>
+	slide: {active: 0.42, at: 0.9, harm: 35, long: true, step: 2.95, warn: 'red', way: 'out'},
+	wheel: {active: 0.21, at: 1.55, harm: 31, high: true, step: 1.22, warn: 'white', way: 'round'}
+} as const satisfies Record<string, BlowOptions>
 const DEGREES = 180 / Math.PI
 
 type Whole = PoseShape & {readonly palm: Vec3}
@@ -72,19 +72,28 @@ const PRY: Whole = {
 	...leaf([0.14, 0.79, 2.48], [1.85, 0.06, 3.1], ON_TOP)
 }
 
-type Blow = {
+type BlowOptions = {
 	readonly active: number
 	// Seconds until it arrives.
 	readonly at: number
 	readonly harm: number
+	readonly high?: true
+	// He winds up with his whole trunk.
+	readonly loads?: true
+	// He pushes on far beyond the step.
+	readonly long?: true
+	// Under the belt, from his other side.
+	readonly low?: true
+	// It comes down close before him.
+	readonly short?: true
 	readonly step: number
 	readonly warn: Motion['warn']
 	readonly way: Exclude<typeof Gate.Type, ''>
 }
 
-function down(name: string, blow: Blow) {
+function down(blow: BlowOptions) {
 	const end = blow.at + blow.active
-	const short = name === 'drop'
+	const short = blow.short === true
 	const inset = short ? 0.34 : 0
 	return [
 		{
@@ -180,10 +189,10 @@ function down(name: string, blow: Blow) {
 
 type Swung = {readonly lead: number; readonly low: boolean; readonly side: Whole}
 
-function winds(name: string, blow: Blow, swung: Swung) {
+function winds(blow: BlowOptions, swung: Swung) {
 	// He turns the long edge away; the head stays on who he fights. He loads the hind hip, then leads with the pelvis
 	// before the far leaf can come round.
-	if (name === 'mow') {
+	if (blow.loads === true) {
 		return [
 			{
 				...ACROSS,
@@ -234,11 +243,11 @@ function winds(name: string, blow: Blow, swung: Swung) {
 	] satisfies readonly WholeKey[]
 }
 
-function round(name: string, blow: Blow) {
+function round(blow: BlowOptions) {
 	const end = blow.at + blow.active
-	const low = name === 'arm'
+	const low = blow.low === true
 	const lead = low ? -1 : 1
-	const high = name === 'wheel' ? 1.68 : 1.22
+	const high = blow.high === true ? 1.68 : 1.22
 	const level = low ? 0.63 : high
 	const yaw = 1.12 * lead * DEGREES
 	const pitch = 0.14 * DEGREES
@@ -252,12 +261,12 @@ function round(name: string, blow: Blow) {
 		place: [0, -0.11, -0.055]
 	}
 	return [
-		...winds(name, blow, {lead, low, side}),
+		...winds(blow, {lead, low, side}),
 		{
 			...side,
 			blade: [0.85 * lead * DEGREES, pitch, roll],
 			chest: [24 * lead, 25, 0],
-			grip: [1.47 * lead, level, name === 'mow' ? 1.27 : 1.29],
+			grip: [1.47 * lead, level, blow.loads === true ? 1.27 : 1.29],
 			hips: [3 * lead, 8, 0],
 			t: blow.at
 		},
@@ -289,15 +298,15 @@ function round(name: string, blow: Blow) {
 	] satisfies readonly WholeKey[]
 }
 
-function out(name: string, blow: Blow) {
+function out(blow: BlowOptions) {
 	const end = blow.at + blow.active
-	const jabs = name === 'jab'
+	const high = blow.high === true
 	const thrust: Whole = {
 		...ACROSS,
 		chest: [12, 33, 0],
 		hips: [7, 17, 0],
 		place: [0, -0.16, 0.13],
-		...leaf([0, jabs ? 1.6 : 1.23, 1.98], [0.16, 0.03, 1.6])
+		...leaf([0, high ? 1.6 : 1.23, 1.98], [0.16, 0.03, 1.6])
 	}
 	return [
 		{...ACROSS, chest: [-19, 22, 0], grip: [0, 1.14, 1.13], hips: [-8, 9, 0], place: [0, -0.12, -0.055], t: 0.32},
@@ -306,7 +315,7 @@ function out(name: string, blow: Blow) {
 			chest: [-24, -6, 0],
 			hips: [-13, -8, 0],
 			place: [0, -0.1, -0.1],
-			...leaf([-0.22, jabs ? 1.7 : 1.36, 0.71], [-0.06, -0.22, 1.51]),
+			...leaf([-0.22, high ? 1.7 : 1.36, 0.71], [-0.06, -0.22, 1.51]),
 			t: blow.at - 0.16
 		},
 		{...thrust, t: blow.at + 0.035},
@@ -315,7 +324,7 @@ function out(name: string, blow: Blow) {
 			...thrust,
 			blade: [0.03 * DEGREES, 0.16 * DEGREES, 1.45 * DEGREES],
 			chest: [12, 40, 0],
-			grip: [0, jabs ? 1.6 : 1.23, 1.83],
+			grip: [0, high ? 1.6 : 1.23, 1.83],
 			hips: [12, 17, 0],
 			place: [0, -0.22, 0.13],
 			t: end + 0.25
@@ -330,13 +339,13 @@ const WAYS = {
 	round: {keys: round, rests: 1.28, touch: 0.02, up: 0, wear: 44}
 } as const
 
-function strike(name: string, blow: Blow) {
+function strike(blow: BlowOptions) {
 	const way = WAYS[blow.way]
 	const end = blow.at + blow.active
 	const dur = end + way.rests
-	const slides = name === 'slide'
-	const turns = name === 'arm' ? -1 : 1
-	return motion(name, {
+	const long = blow.long === true
+	const turns = blow.low === true ? -1 : 1
+	return {
 		bite: [blow.at - 0.08, end],
 		blend: 0.22,
 		brake: 20,
@@ -344,11 +353,8 @@ function strike(name: string, blow: Blow) {
 		free: dur - 0.12,
 		gate: blow.way,
 		harm: blow.harm,
-		keys: [{...ACROSS, t: 0}, ...way.keys(name, blow), {...ACROSS, t: dur}] satisfies readonly [
-			WholeKey,
-			...WholeKey[]
-		],
-		lunge: {far: blow.step, flat: false, from: blow.at - (slides ? 0.12 : 0.23), to: end},
+		keys: [{...ACROSS, t: 0}, ...way.keys(blow), {...ACROSS, t: dur}] satisfies readonly [WholeKey, ...WholeKey[]],
+		lunge: {far: blow.step, flat: false, from: blow.at - (long ? 0.12 : 0.23), to: end},
 		next: dur - 0.14,
 		out: 0.25,
 		power: blow.warn === 'red' ? 5.4 : 4,
@@ -360,14 +366,14 @@ function strike(name: string, blow: Blow) {
 		stiff: 1.3,
 		stop: 0.09,
 		// Whoever stands nearer than the one he pushes at is met first.
-		tells: slides ? 0.63 : 0.42,
-		touch: blow.at + (slides ? 0.13 : way.touch),
+		tells: long ? 0.63 : 0.42,
+		touch: blow.at + (long ? 0.13 : way.touch),
 		track: blow.at - 0.32,
 		turn: 5,
 		up: way.up,
 		warn: blow.warn,
 		wear: way.wear
-	})
+	} satisfies MoveOptions
 }
 
 const HELD = pose(ACROSS)
@@ -390,9 +396,8 @@ function takes(sample: Pose, move: Motion, time: number) {
 	fitted.hips.x *= 0.45
 }
 
-export const DOORMAN_CARRY = motion('', {
-	even: true,
-	keys: [
+export const DOORMAN_CARRY = new Keys(
+	[
 		{...ACROSS, t: 0},
 		{
 			...ACROSS,
@@ -402,8 +407,9 @@ export const DOORMAN_CARRY = motion('', {
 			...leaf([-0.14, 1.41, 1.06], [0.08, -0.13, 1.49]),
 			t: 1
 		}
-	]
-})
+	],
+	{even: true}
+)
 export const DOORMAN_SPENT = pose({
 	...ACROSS,
 	chest: [3, 30, -7],
@@ -412,15 +418,15 @@ export const DOORMAN_SPENT = pose({
 	place: [0, -0.15, -0.055],
 	...leaf([-0.26, 1.1, 1.43], [0.2, -0.28, 1.46])
 })
-export const DOORMAN_MOTIONS = {
+export const DOORMAN_MOTIONS = moves({
 	...learnt(takes, {
 		...COMMON,
 		// Long enough to charge after a parry, but half a second less on his knee.
 		broken: broken(1.76 / 0.85),
 		die: {...COMMON.die, drops: Infinity},
 		dieback: {...COMMON.dieback, drops: Infinity},
-		stagger0: reel('stagger0', {left: true, soon: 0.5}),
-		stagger1: reel('stagger1', {left: false, soon: 0.5})
+		stagger0: reel({left: true, soon: 0.5}),
+		stagger1: reel({left: false, soon: 0.5})
 	}),
-	...Record.map(BLOWS, (blow, name) => strike(name, blow))
-}
+	...Record.map(BLOWS, strike)
+})

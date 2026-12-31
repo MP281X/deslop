@@ -3,8 +3,8 @@ import {exactAsin, exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {learnt} from './learnt.ts'
 import {smaller} from './math.ts'
 import type {Vec3} from './math.ts'
-import {motion, pose} from './motion.ts'
-import type {Pose, PoseShape} from './motion.ts'
+import {Keys, moves, pose} from './motion.ts'
+import type {MoveOptions, Pose, PoseShape} from './motion.ts'
 
 // How it holds itself while nothing happens.
 const GUARD: PoseShape & {readonly palm: Vec3} = {
@@ -37,7 +37,7 @@ function pointed(out: Pose) {
 
 // A rake round its whole red side, from far behind to a little past its front, as high as his belt. A dash goes under
 // none of it, only out of it.
-const CLAW = motion('claw', {
+const CLAW: MoveOptions = {
 	armour: [0.25, 0.92],
 	bite: [0.69, 0.92],
 	blend: 0.26,
@@ -142,9 +142,9 @@ const CLAW = motion('claw', {
 	turn: 6,
 	warn: 'red',
 	wear: 60
-})
+}
 // The line is cut: the drawn arm drops, and it stands open.
-const LIMP = motion('limp', {
+const LIMP: MoveOptions = {
 	blend: 0.14,
 	dur: 1.12,
 	free: 1,
@@ -176,9 +176,9 @@ const LIMP = motion('limp', {
 	next: 0.98,
 	out: 0.35,
 	stiff: 0.75
-})
+}
 // The drawn arm is lifted, then drawn on and on, out to him.
-const REACH = motion('reach', {
+const REACH: MoveOptions = {
 	blend: 0.24,
 	brake: 14,
 	dur: 2.12,
@@ -213,15 +213,15 @@ const REACH = motion('reach', {
 	stiff: 0.8,
 	track: 1.75,
 	turn: 3
-})
+}
 
-export const HALF_CARRY = motion('', {
-	even: true,
-	keys: [
+export const HALF_CARRY = new Keys(
+	[
 		{...GUARD, t: 0},
 		{blade: [-140, -70, 0], chest: [0, 9, 2], grip: [-0.606, -0.841, -0.231], hips: [0, 4, 0], t: 1}
-	]
-})
+	],
+	{even: true}
+)
 // No balance left: the red half gets too heavy, the shoulders tip, the claw scrapes along behind.
 export const HALF_SPENT = pose({
 	blade: [-125, -62, 0],
@@ -232,4 +232,4 @@ export const HALF_SPENT = pose({
 	palm: [0.62, -0.6, 0.14],
 	place: [-0.07, -0.12, 0]
 })
-export const HALF_MOTIONS = {...learnt(pointed), claw: CLAW, limp: LIMP, reach: REACH}
+export const HALF_MOTIONS = moves({...learnt(pointed), claw: CLAW, limp: LIMP, reach: REACH})
