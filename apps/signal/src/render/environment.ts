@@ -2,6 +2,7 @@
 // not once per plant or per fighter. The land's shaders read the same strip.
 import {Array, Function, Number, Option, Predicate, Struct} from 'effect'
 
+import {Rooks} from './rooks.ts'
 import {shared} from './words.ts'
 
 import type {Standing} from '#hands/subject.ts'
@@ -12,7 +13,7 @@ import {WIND, WIND_UNIT, gustAt} from '#rules/weather.ts'
 import {HZ} from '#rules/wire.ts'
 
 const RATE = 6
-const COUNT = 8
+const COUNT = 16
 
 // How hard each way to tread presses dry ground at least, and how far it throws water.
 const TREADS: Partial<Record<EventName, Tread>> = {
@@ -34,6 +35,7 @@ export const AIR = shared('Air', {
 	origin: 'f32',
 	pace: 'f32',
 	rate: 'f32',
+	rooks: ['vec4f', 18],
 	// The water over each heel.
 	surface: ['vec4f', COUNT / 4]
 })
@@ -47,6 +49,8 @@ export class Environment {
 	readonly contacts = Array.makeBy(COUNT, i =>
 		this.run.heels.subarray(i * STEP.words, Number.increment(i) * STEP.words)
 	)
+	private rooks = new Rooks()
+	private lastStep = new WeakMap<Standing['body'], WireEvent>()
 	private lastSweep = new WeakMap<Standing['body'], number>()
 	private wet = new WeakMap<Standing['body'], number>()
 	private since = -Infinity
@@ -81,7 +85,9 @@ export class Environment {
 			this.since = focus.seconds
 			this.calm = options.calm
 			this.words.set(EMPTY)
+			this.rooks = new Rooks()
 			this.wet = new WeakMap()
+			this.lastStep = new WeakMap()
 			this.lastSweep = new WeakMap()
 		}
 		if (this.calm) return
@@ -94,6 +100,7 @@ export class Environment {
 		this.run.origin.set([focus.x * WIND_UNIT.x + focus.z * WIND_UNIT.z])
 		this.run.pace.set([RATE / WIND.speed])
 		this.run.rate.set([RATE])
+		this.rooks.step(this.run.rooks, focus, standing, this.time)
 		if (this.reset) return
 		for (const event of events) this.contact(event, focus, standing)
 		for (const one of standing) this.sweep(one.body, focus)
@@ -150,9 +157,30 @@ export class Environment {
 			event.y < body.land.water(event.x, event.z)
 				? tread.splash(event.power, Math.hypot(body.velocity.x, body.velocity.z))
 				: clamp(event.power, tread.least, 1.8)
+		this.stride(body, event, time, power)
 		this.plant(body, event, {power, time, velocity: body.velocity})
 	}
 
+	private stride(body: Standing['body'], event: WireEvent, time: number, power: number) {
+		// A running stride can span both feet between sound cues. Keep a
+		// continuous alternating trail, but never bridge a jump or two islands.
+		const last = this.lastStep.get(body)
+		this.lastStep.delete(body)
+		if (event.n !== 'step' || event.y < body.land.water(event.x, event.z)) return
+		this.lastStep.set(body, event)
+		if (Predicate.isNotUndefined(last) && event.tick - last.tick < HZ * 0.43 && Math.abs(last.y - event.y) < 0.45) {
+			const x = event.x - last.x
+			const z = event.z - last.z
+			const gap = Math.hypot(x, z)
+			if (gap > 1.08 && gap < 2.1) {
+				this.plant(
+					body,
+					{x: last.x + x * 0.5 + (0.19 * z) / gap, y: (event.y + last.y) * 0.5, z: last.z + z * 0.5 - (0.19 * x) / gap},
+					{power, time: time - (event.tick - last.tick) / (2 * HZ), velocity: body.velocity}
+				)
+			}
+		}
+	}
 	private plant(
 		body: Standing['body'],
 		at: {readonly x: number; readonly y: number; readonly z: number},

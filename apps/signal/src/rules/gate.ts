@@ -38,6 +38,7 @@ export class Gate {
 	constructor(me: Fighter, door: Slab, chronicle: Chronicle, blow: Blow) {
 		this.me = me
 		this.door = door
+		this.door.breaks = wall => Option.getOrUndefined(me.land.breakage)?.hit(wall, me, chronicle) ?? false
 		this.chronicle = chronicle
 		this.blow = blow
 	}

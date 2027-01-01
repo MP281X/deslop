@@ -17,6 +17,7 @@ import {placeAt, ROOM} from './places.ts'
 import {arenaOf, isAlone, watchOf} from './posts.ts'
 import {buildings, garrison, worksOf} from './settlements.ts'
 import type {Solid} from './solid.ts'
+import {dress, timber} from './stock.ts'
 import {coursesOf, structureOf} from './structures.ts'
 import type {Feature} from './structures.ts'
 import {AXES, basin, DISTRICT, FIELD, fieldKey, scatter} from './survey.ts'
@@ -244,8 +245,9 @@ function limb(tree: Solid, nth: number) {
 	return {
 		at: gripOn(tree, out),
 		out,
+		support: tree,
 		to: new Vec(tree.centre.x + out.x * 1.35, tree.y1 - 3, tree.centre.z)
-	} satisfies IronRing
+	}
 }
 
 // Pauses between any two pieces of the work.
@@ -310,6 +312,9 @@ export function* layOut(land: Watershed, i: number, j: number) {
 		Array.filter(tree => structureOf(tree).hook === 'limb' && tree.y1 - tree.y0 >= 7),
 		Array.take(isIron ? 0 : 2 - targets.length)
 	)
+	const dressed = dress(Array.flatMap(built, Struct.get('stamps')))
+	for (const item of all.features) timber(item.solid)
+
 	return {
 		cliffs: all.cliffs,
 		features: all.features,
@@ -324,7 +329,7 @@ export function* layOut(land: Watershed, i: number, j: number) {
 		j,
 		roads: plot.roads,
 		site,
-		stamps: Array.flatMap(built, Struct.get('stamps')),
-		walls
+		stamps: dressed.stamps,
+		walls: [...walls, ...dressed.targets]
 	} satisfies Field
 }

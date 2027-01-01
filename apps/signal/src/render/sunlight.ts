@@ -73,7 +73,7 @@ export class Sunlight {
 	}
 
 	shade(passes: Passes, group: GPUBindGroup, parts: {readonly cast: Cast; readonly scenery: Scenery}) {
-		if (this.turned) {
+		if (this.turned || parts.scenery.land.props.shadowsChanged) {
 			parts.scenery.land.props.light(passes)
 			passes.render('staticShadow', onto(this.still), pass => {
 				pass.setBindGroup(0, group)

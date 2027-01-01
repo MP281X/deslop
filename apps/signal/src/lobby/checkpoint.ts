@@ -23,7 +23,7 @@ export function archive(lobby: Lobby) {
 	// Only the disk archive needs the Atlas. Keep its variable-length list
 	// behind the fixed simulation page, outside every rollback frame.
 	const seals = lobby.game.seals()
-	const page = new Float64Array(lobby.game.size + seals.length)
+	const page = new Float64Array(lobby.game.size)
 	lobby.game.save(
 		page,
 		Array.filter(
@@ -31,11 +31,15 @@ export function archive(lobby: Lobby) {
 			slot => lobby.seats[slot]?.played === true && lobby.game.m.on[slot] === 0
 		)
 	)
-	page.set(seals, lobby.game.size)
-	const bytes = Buffer.alloc(page.byteLength + KEY_BYTES * FRIENDS)
-	bytes.set(new Uint8Array(page.buffer))
+	const world = lobby.game.breakage.snapshot(page)
+	const saved = new Float64Array(Number.increment(world.length + seals.length))
+	saved.set(world)
+	saved.set(seals, world.length)
+	saved[Number.decrement(saved.length)] = world.length
+	const bytes = Buffer.alloc(saved.byteLength + KEY_BYTES * FRIENDS)
+	bytes.set(new Uint8Array(saved.buffer))
 	Array.forEach(lobby.seats, (seat, slot) => {
-		if (seat.played) bytes.write(seat.key, page.byteLength + slot * KEY_BYTES, KEY_BYTES, 'ascii')
+		if (seat.played) bytes.write(seat.key, saved.byteLength + slot * KEY_BYTES, KEY_BYTES, 'ascii')
 	})
 	return gzipSync(bytes, {level: 1})
 }
@@ -43,11 +47,12 @@ export function archive(lobby: Lobby) {
 // Throws for what no archive is.
 const unpack = Option.liftThrowable((bytes: Uint8Array, size: number) => {
 	const keys = KEY_BYTES * FRIENDS
-	// The world's page has one size; only the list of reclaimed shrines behind it grows.
+	// The world's page has one size; wreckage and reclaimed shrines grow behind it.
 	const unpacked = gunzipSync(bytes, {maxOutputLength: size * Float64Array.BYTES_PER_ELEMENT + keys + 8 * 1024 * 1024})
 	const page = new Float64Array((unpacked.byteLength - keys) / Float64Array.BYTES_PER_ELEMENT)
 	new Uint8Array(page.buffer).set(unpacked.subarray(0, -keys))
-	return {keys: unpacked.subarray(-keys), page}
+	const sizeOfWorld = page[Number.decrement(page.length)] ?? 0
+	return {keys: unpacked.subarray(-keys), page: page.subarray(0, sizeOfWorld), seals: page.subarray(sizeOfWorld, -1)}
 })
 
 export function readLobby(land: () => Land, bytes: Uint8Array) {
@@ -55,9 +60,9 @@ export function readLobby(land: () => Land, bytes: Uint8Array) {
 	return pipe(
 		unpack(bytes, game.size),
 		// A world of other rules is no world of ours.
-		Option.filter(saved => game.load(saved.page.subarray(0, game.size)) && Schema.is(Clock)(game.m.tick)),
+		Option.filter(saved => game.load(saved.page) && Schema.is(Clock)(game.m.tick)),
 		Option.map(saved => {
-			game.syncSeals(Array.fromIterable(saved.page.subarray(game.size)))
+			game.syncSeals(Array.fromIterable(saved.seals))
 			game.m.recover(saved.page)
 			game.read()
 			const lobby = new Lobby(game, new Game(land()))

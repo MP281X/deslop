@@ -43,6 +43,7 @@ export const KIND = {
 const OWN = {
 	courses: Array.empty<Course>(),
 	drawn: Option.none<Drawn>(),
+	hanging: false,
 	hides: true,
 	hook: 'none',
 	material: 'stone',
@@ -62,7 +63,7 @@ const Shape = Schema.Literals(['block', 'boulder', 'slab', 'tree'])
 const Hook = Schema.Literals(['limb', 'lip', 'none', 'ridge', 'ring', 'top'])
 export const MapSign = Schema.Literals(['broadleaf', 'conifer', 'deck', 'fence', 'hold', 'none', 'wall'])
 // What rings under a blade. Wood throws no sparks. It goes by its place here between server and phone.
-export const Material = Schema.Literals(['stone', 'wood', 'iron'])
+export const Material = Schema.Literals(['stone', 'wood', 'iron', 'clay', 'cloth', 'rope', 'plant'])
 const Sort = Schema.Literals(['building', 'crossing', 'stone', 'tree'])
 const Sound = Schema.Literals(['none', 'ruin', 'stone'])
 const Tread = Schema.Literals(['deck', 'floor', 'none'])
@@ -97,6 +98,8 @@ export type Structure = {
 	readonly courses: readonly Course[]
 	// Nothing for what a land made by hand draws as one piece.
 	readonly drawn: Option.Option<Drawn>
+	// A blade can reach this stamp without it ever catching a foot.
+	readonly hanging: boolean
 	// Whether the camera has to see past it.
 	readonly hides: boolean
 	// Every solid stops the rope. This is where the rope takes hold of one.
@@ -198,7 +201,7 @@ export const STRUCTURES = {
 		drawn: drawn('block', KIND.arcade, ['arcade']),
 		hook: 'top'
 	},
-	awning: JOINERY,
+	awning: {...JOINERY, material: 'cloth'},
 	barrels: LOW,
 	bed: LOW,
 	bench: LOW,
@@ -222,6 +225,7 @@ export const STRUCTURES = {
 		sound: 'ruin',
 		tread: 'deck'
 	},
+	cloths: {...JOINERY, material: 'cloth'},
 	column: {...BUILDING, drawn: drawn('slab', KIND.block, ['column'], {arched: true}), sort: 'crossing', sound: 'ruin'},
 	// Slate splits to an edge that no foot holds on to.
 	comb: {...ROCK, drawn: drawn('block', KIND.comb, ['comb']), tread: 'none'},
@@ -233,6 +237,9 @@ export const STRUCTURES = {
 	elder: {...BUILDING, material: 'wood', sort: 'tree', sound: 'stone'},
 	fin: {...ROCK, drawn: drawn('block', KIND.fin, ['fin']), map: 'wall', tread: 'none'},
 	gear: SMITHY,
+	herbs: {...LOW, hanging: true, material: 'plant'},
+	jar: {...LOW, hanging: true, material: 'clay'},
+	lamp: {...LOW, hanging: true, material: 'rope'},
 	lantern: {
 		...BUILDING,
 		courses: [
@@ -265,9 +272,9 @@ export const STRUCTURES = {
 	},
 	post: {...ROCK, hides: false, material: 'iron', sound: 'stone'},
 	rack: JOINERY,
-	rail: {...ROCK, hides: false, map: 'fence', material: 'iron', thin: true, tread: 'none'},
+	rail: {...ROCK, hides: false, map: 'fence', material: 'wood', thin: true, tread: 'none'},
 	roof: {...BUILDING, hook: 'ridge', sound: 'stone'},
-	sacks: LOW,
+	sacks: {...LOW, material: 'cloth'},
 	scree: {...ROCK, drawn: drawn('block', KIND.scree, ['scree'], {reach: 70})},
 	shard: {...ROCK, drawn: drawn('block', KIND.shard, ['shard']), tread: 'none'},
 	shelf: JOINERY,
@@ -288,6 +295,7 @@ export const STRUCTURES = {
 	stump: {...BUILDING, hook: 'ridge', sound: 'ruin'},
 	table: LOW,
 	talus: {...ROCK, drawn: drawn('block', KIND.talus, ['talus'], {reach: 52})},
+	tapestry: {...JOINERY, hanging: true, material: 'cloth'},
 	tower: {
 		...BUILDING,
 		courses: [
@@ -329,7 +337,7 @@ export function feature(solid: Solid, seed: number, ring = Option.none<IronRing>
 
 const NAMED: Readonly<Record<string, Structure>> = STRUCTURES
 // What nobody gave a name to is plain stone.
-export function structureOf(solid: Solid): Structure {
+export function structureOf(solid: Pick<Solid, 'name'>): Structure {
 	return NAMED[solid.name] ?? STRUCTURES.box
 }
 

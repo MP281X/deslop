@@ -1,5 +1,5 @@
 // What stands round a body: the solids near it, which of them it can step over, and how much room they leave.
-import {Array, Number, pipe} from 'effect'
+import {Array, Filter, Option, Number, pipe} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
@@ -42,6 +42,8 @@ export class Walls {
 	private readonly asked = new Vec(1e9, 0, 0)
 	private readonly listed = new Vec(1e9, 0, 0)
 	private stale = true
+	private surveyed: unknown
+	hanging: readonly Solid[] = []
 
 	constructor(body: Body, land: Land) {
 		this.body = body
@@ -68,7 +70,14 @@ export class Walls {
 
 	private gather(x: number, z: number) {
 		this.seen.put(x, 0, z)
-		this.walls = this.land.near(x, z, 9)
+		const wreck = Option.getOrUndefined(this.land.breakage)
+		this.surveyed = wreck?.fields
+		const [walls, hanging] = Array.partition(
+			wreck?.around({x, z}, 9) ?? this.land.near(x, z, 9),
+			Filter.fromPredicate(wall => wall.stock?.hanging === true)
+		)
+		this.walls = wreck?.empty === false ? Array.filter(walls, wreck.stands) : walls
+		this.hanging = hanging
 		this.stale = true
 	}
 
@@ -92,7 +101,9 @@ export class Walls {
 	// Asked anew when he has gone a little. A rope takes him past walls faster than his own steps
 	// would find them, so this comes at the start of each.
 	survey() {
-		if (this.since(this.seen) >= 1) this.gather(this.body.place.x, this.body.place.z)
+		if (this.since(this.seen) >= 1 || Option.getOrUndefined(this.land.breakage)?.fields !== this.surveyed) {
+			this.gather(this.body.place.x, this.body.place.z)
+		}
 	}
 
 	look() {

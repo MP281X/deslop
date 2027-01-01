@@ -8,6 +8,7 @@ import {Drips} from './drips.ts'
 import {Edges} from './edges.ts'
 import type {FightEffect, Kit, Landscape, Picture} from './effect.ts'
 import {Embers} from './embers.ts'
+import {Fire} from './fire.ts'
 import {Floor} from './floor.ts'
 import {Footmarks} from './footmarks.ts'
 import {Fronts} from './fronts.ts'
@@ -58,6 +59,7 @@ export const makeEffects = Effect.fnUntraced(function* (engine: Engine, bank: La
 		new Footmarks(kit),
 		new Pools(kit),
 		new Lanes(kit),
+		new Fire(kit),
 		// With the pen. What comes later lies over what came before.
 		new Trails(kit),
 		new Blades(kit),

@@ -81,6 +81,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 	const boxes = [...ledges, ...sideWalls, ...endWalls]
 	const solids = [...boxes, ...posts]
 	return {
+		breakage: Option.none(),
 		country: Option.none(),
 		encounters: [],
 		exposure: Function.constant(0),

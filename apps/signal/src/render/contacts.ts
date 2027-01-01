@@ -5,7 +5,7 @@ import type {Flat} from '#rules/math.ts'
 import {ACTORS} from '#rules/wire.ts'
 
 // A 32 m repeat covers the near fight. Wrapping can only add candidates,
-// never drop one. Each two-metre tile has a bit per sole, then eight heels.
+// never drop one. Each two-metre tile has a bit per sole, then sixteen heels.
 const SIDE = 16
 const SOLES = ACTORS * 2
 export const MASK_WORDS = SIDE * SIDE * 4
@@ -44,10 +44,10 @@ export function indexContacts(
 	Array.forEach(heels, (heel, j) => {
 		const birth = f32(heel, 3)
 		const age = Math.fround(Math.fround(time) - birth)
-		if (age > 2 || (birth <= 0 && f32(heel, 7) === 0)) return
+		if (age > 13 || (birth <= 0 && f32(heel, 7) === 0)) return
 		// Include the broken outer crest of both river and pool, wave offset,
 		// pencil fringe and wet tread. Velocity and facing are unit directions.
-		const radius = age < 1.31 ? 0.45 + Math.abs(age) * (1.25 + 0.35 * Math.abs(f32(heel, 6))) : 0.3
+		const radius = age < 1.31 ? Number.max(0.91, 0.45 + Math.abs(age) * (1.25 + 0.35 * Math.abs(f32(heel, 6)))) : 0.91
 		mark(masks, SOLES + j, {x: f32(heel, 0), z: f32(heel, 1)}, radius)
 	})
 }

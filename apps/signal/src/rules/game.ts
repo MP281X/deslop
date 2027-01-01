@@ -3,6 +3,7 @@ import {Array, Filter, Function, Number, Option, Order, Predicate, Result, pipe}
 
 import {ActorView} from './actor.ts'
 import {HEARD} from './alarm.ts'
+import {Breakage} from './breakage.ts'
 import {Absences, isBoss, leaderOf} from './encounter.ts'
 import type {Arena, BossHalf, Encounter} from './encounter.ts'
 import {Errand} from './errand.ts'
@@ -28,10 +29,11 @@ import {Vec} from './vector.ts'
 import {CLEAR} from './weather.ts'
 import {ACTORS, COLOURS, FRIENDS, HZ, Word} from './wire.ts'
 import type {ActorInput} from './wire.ts'
+import {SCAR_WORDS} from './wreckage.ts'
 
 // Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x51_c3_7e_2d, 0x08_b6_f4_98] as const
+const RULES = [0x51_c3_7e_2d, 0x08_b6_f4_99] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -145,6 +147,7 @@ export class Game {
 	changed = false
 	readonly friends: readonly Friend[]
 	readonly land: Land
+	readonly breakage: Breakage
 	readonly m: Many
 	readonly size: number
 	readonly sky = {...CLEAR}
@@ -158,7 +161,18 @@ export class Game {
 
 	constructor(land: Land) {
 		// Replays share geometry, never mutable weather with the live simulation.
-		this.land = {...land, exposure: (x, z, y) => land.exposure(x, z, y) * this.sky.wind, rain: () => this.sky.rain}
+		this.breakage = new Breakage(land)
+		const surfaces = Option.getOrUndefined(land.country)?.surfaces(land, this.breakage.stands) ?? land
+		this.land = {
+			...land,
+			breakage: Option.some(this.breakage),
+			exposure: (x, z, y) => land.exposure(x, z, y) * this.sky.wind,
+			floor: (x, z, y) => (this.breakage.empty ? land.floor(x, z, y) : surfaces.floor(x, z, y)),
+			near: (x, z, r) =>
+				this.breakage.empty ? land.near(x, z, r) : Array.filter(land.near(x, z, r), this.breakage.stands),
+			rain: () => this.sky.rain,
+			roof: (x, z, y) => (this.breakage.empty ? land.roof(x, z, y) : surfaces.roof(x, z, y))
+		}
 		this.m = new Many({land: this.land, seed: 1655})
 		this.friends = Array.makeBy(FRIENDS, () => new Friend(land.start.hero))
 		const measure = new Tape(new Float64Array(0), {loads: false})
@@ -977,8 +991,10 @@ export class Game {
 		this.keep(tape)
 	}
 
-	load(page: Float64Array) {
-		if (page.length !== this.size || !currentRules(page)) return false
+	load(page: Float64Array, from = Option.none<Game>()) {
+		if (page.length < this.size || (page.length - this.size) % SCAR_WORDS !== 0 || !currentRules(page)) return false
+		if (Option.isNone(from)) this.breakage.restore(page.subarray(this.size - 2, -2), f64(page, 0))
+		else this.breakage.take(from.value.breakage)
 		this.m.load(page)
 		const tape = new Tape(page, {loads: true})
 		tape.seek(this.m.size)

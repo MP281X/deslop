@@ -544,7 +544,9 @@ export class Lobby {
 		if (seat.sight.sees(slot)) this.tellSteps(seat, slot, line)
 		if (news || seat.wants(this.clock)) {
 			seat.begins(this.clock, this.game.m.tick)
-			line.seed(this.cut(seat.sight))
+			line.seed(this.game.breakage.snapshot(this.cut(seat.sight)))
+		} else {
+			Option.map(this.game.breakage.changes(this.closed), bytes => line.send(bytes))
 		}
 		seat.refresh(line, {names: () => this.named(), seals: () => this.game.seals()})
 		this.tellEvents(seat, line, {marks: news || this.clock % FRAMES === 0})
@@ -574,7 +576,7 @@ export class Lobby {
 			slot => this.game.m.on[slot] === 1 && !sight.sees(slot)
 		)
 		if (Array.isReadonlyArrayEmpty(others)) return this.state
-		this.part.load(this.state)
+		this.part.load(this.state, Option.some(this.game))
 		for (const slot of others) this.part.hide(slot)
 		this.part.save(this.few)
 		return this.few

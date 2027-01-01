@@ -232,7 +232,11 @@ export const SAYS: Partial<Readonly<Record<Cue, SayOptions>>> = {
 export const STEPS = {earth: 'step_grass', sand: 'step_sand', stone: 'step_stone'} as const
 // By what a blade meets.
 export const WALLS: Readonly<Record<typeof Material.Type, SayOptions>> = {
+	clay: {kind: 'land_stone', rate: 1.55},
+	cloth: {kind: 'land_cloth'},
 	iron: {gain: 0.92, kind: 'land_iron'},
+	plant: {kind: 'step_leaves'},
+	rope: {kind: 'scrape'},
 	stone: {gain: 0.92, kind: 'land_stone'},
 	wood: {gain: 1.35, kind: 'step_wood'}
 }

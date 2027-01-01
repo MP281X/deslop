@@ -2,6 +2,7 @@
 import {Array, Number, Option, Schema} from 'effect'
 
 // Shared collision and movement contract for server, browser and camera.
+import type {Breakage} from './breakage.ts'
 import type {Country} from './country.ts'
 import type {Encounter} from './encounter.ts'
 import type {Solid} from './solid.ts'
@@ -46,6 +47,7 @@ export const SurfaceKind = Schema.Literals(['earth', 'sand', 'stone'])
 
 export type LandPlace = {readonly name: string; readonly spot: SpawnPoint}
 export type Land = {
+	readonly breakage: Option.Option<Breakage>
 	readonly country: Option.Option<Country>
 	// The ones placed by hand, each at the index of its key. The country has its own.
 	readonly encounters: readonly Encounter[]

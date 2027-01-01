@@ -86,16 +86,20 @@ function steps(event: WireEvent, one: Option.Option<Standing>) {
 	} satisfies SayOptions
 }
 
-function shared(event: WireEvent, teller: Option.Option<Standing>, target: Option.Option<Standing>) {
-	if (event.n === 'hit') return hits(event, target)
-	if (event.n === 'step') return steps(event, teller)
-	if (event.n === 'heavy') return {kind: 'swing_heavy'} satisfies SayOptions
-	if (event.n === 'cut') {
-		return {kind: event.power > 1.35 ? 'swing_heavy' : 'swing_light'} satisfies SayOptions
-	}
+function impact(event: WireEvent) {
+	if (event.n === 'shatter') return {...WALLS[event.material], gain: 1.3, rate: event.material === 'wood' ? 0.68 : 1.4}
 	if (event.n !== 'wall') return SAYS[event.n]
 	if (NAMES[event.move] === 'body') return {kind: 'land', power: event.power * 0.7, rate: 0.9} satisfies SayOptions
 	return WALLS[event.material]
+}
+
+function shared(event: WireEvent, teller: Option.Option<Standing>, target: Option.Option<Standing>) {
+	if (event.n === 'hit') return hits(event, target)
+	if (event.n === 'step') return steps(event, teller)
+	if (event.n === 'heavy' || event.n === 'cut') {
+		return {kind: event.n === 'heavy' || event.power > 1.35 ? 'swing_heavy' : 'swing_light'} satisfies SayOptions
+	}
+	return impact(event)
 }
 
 // What a body says in its own way, if it has one.

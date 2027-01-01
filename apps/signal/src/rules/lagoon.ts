@@ -146,6 +146,7 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	const cove = places[0].spot
 	// Wake the Doorman at the far end of the bridge; keep the cove outside his leash.
 	const land: Land = {
+		breakage: Option.none(),
 		country: Option.none(),
 		encounters: [
 			{

@@ -4,6 +4,7 @@ import {Array, Effect, Function, Record, Schema, pipe} from 'effect'
 import {extent} from './bounds.ts'
 import {bufferOf} from './buffers.ts'
 import {Held} from './meter.ts'
+import {jar} from './pottery.ts'
 import {PARTS} from './props.ts'
 
 import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from '#rules/glb.ts'
@@ -42,7 +43,8 @@ export const readGrove = Effect.fn('Grove.readGrove')(function* (bytes: ArrayBuf
 	)
 })
 
-export const uploadGrove = Effect.fnUntraced(function* (device: GPUDevice, parts: readonly GroveMeshData[]) {
+export const uploadGrove = Effect.fnUntraced(function* (device: GPUDevice, meshes: readonly GroveMeshData[]) {
+	const parts = [...meshes, jar()]
 	const uploaded = Record.fromIterableWith(parts, part => {
 		const vertices = bufferOf(device, Held.Prop, GPUBufferUsage.VERTEX, part.vertices)
 		const indices = bufferOf(device, Held.Prop, GPUBufferUsage.INDEX, part.indices)

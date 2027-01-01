@@ -1,5 +1,5 @@
 // The whole edge, everywhere it was between two steps, against all that is solid on its way.
-import {Array, Number} from 'effect'
+import {Array, Option, Number} from 'effect'
 
 import type {Act} from './act.ts'
 import type {Blow} from './blow.ts'
@@ -38,7 +38,7 @@ export class Swing {
 
 	// What it met first at that moment: how far along the edge, and what.
 	private end = 2
-	private walled = false
+	private wall = Option.none<Solid>()
 	private material: typeof Material.Type = 'stone'
 	private readonly wallNormal = new Vec()
 	private best = 0
@@ -272,9 +272,10 @@ export class Swing {
 		this.root.between(this.me.rootBefore, this.me.blade.root, share)
 		this.tip.between(this.me.tipBefore, this.me.blade.tip, share)
 		this.end = 2
-		this.walled = false
+		this.wall = Option.none()
 		this.best = 0
 		for (const solid of this.me.contact.close) this.touch(solid)
+		for (const hanging of this.me.contact.hanging) this.touch(hanging)
 		for (const foe of foes) this.meet(foe, share)
 	}
 
@@ -284,15 +285,28 @@ export class Swing {
 		this.trace(foes, share)
 		if (this.probe >= 0) {
 			if (this.best < 0 && this.victim.slot === this.probe) this.me.missed(this.victim)
-			return this.best < 0 || this.walled
+			return this.best < 0 || Option.isSome(this.wall)
 		}
+		this.breakThrough(foes, share)
 		if (this.best < 0) this.strike(share)
 		// Stone clips a claw's sweep but cannot rebound it like a blade.
 		// Otherwise each tick of contact starts the same hit pause again.
-		if (this.walled && !this.me.carved && this.me.act === act) this.crash(Number.decrement(nth) / parts)
-		return this.best < 0 || this.walled
+		if (Option.isSome(this.wall) && !this.me.carved && this.me.act === act) {
+			this.crash(Number.decrement(nth) / parts)
+		}
+		return this.best < 0 || Option.isSome(this.wall)
 	}
 
+	private breakThrough(foes: readonly Fighter[], share: number) {
+		while (
+			Option.exists(
+				this.wall,
+				wall => Option.getOrUndefined(this.me.land.breakage)?.hit(wall, this.me, this.chronicle) === true
+			)
+		) {
+			this.trace(foes, share)
+		}
+	}
 	private strike(share: number) {
 		const where = new Vec().between(this.root, this.tip, this.bestAt)
 		this.a.between(this.me.blade.root, this.me.blade.tip, this.bestAt)
@@ -301,13 +315,14 @@ export class Swing {
 		if (edge.length() > 1e-6) edge.unit()
 		const act: Act = this.me.act
 		this.blow.land(this.me, this.victim, {edge, part: this.part, where})
-		if (this.me.act !== act || this.walled) return
+		if (this.me.act !== act || Option.isSome(this.wall)) return
 		if (!this.me.carved) this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
 	}
 
 	private crash(before: number) {
 		const power: number = this.me.act.def.power
 		this.a.between(this.root, this.tip, this.end)
+		Option.map(this.wall, wall => Option.getOrUndefined(this.me.land.breakage)?.chip(wall, this.a, this.me.yaw))
 		this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power}).material =
 			this.material
 		this.me.blade.halt(before, 'rebound')
@@ -315,9 +330,16 @@ export class Swing {
 		this.me.fast = 0
 	}
 
+	private cutsSolid(solid: Solid) {
+		return (
+			Option.getOrUndefined(this.me.land.breakage)?.stands(solid) !== false &&
+			this.cut.through(solid, this.root, this.tip) &&
+			this.cut.from < this.end
+		)
+	}
 	// It stops where it runs into something, and scrapes along the rest.
 	private touch(solid: Solid) {
-		if (!this.cut.through(solid, this.root, this.tip) || this.cut.from >= this.end) return
+		if (!this.cutsSolid(solid)) return
 		this.normal.set(this.cut.normal)
 		if (-this.way.dot(this.normal) < 0.25 * this.gone || this.normal.length() === 0) {
 			this.a.between(this.root, this.tip, (this.cut.from + this.cut.to) / 2)
@@ -325,11 +347,13 @@ export class Swing {
 			this.normal.put(this.out.x, this.out.y, this.out.z)
 		}
 		this.end = this.cut.from
+		this.wall = Option.none()
 		if (
+			solid.stock?.hanging === true ||
 			(this.cut.to - this.cut.from) * this.root.distance(this.tip) > 0.15 ||
 			-this.way.dot(this.normal) > 0.34 * this.gone
 		) {
-			this.walled = true
+			this.wall = Option.some(solid)
 			this.material = structureOf(solid).material
 			this.wallNormal.set(this.normal)
 		} else if (this.probe < 0 && this.chronicle.clock - this.me.scraped > 40) {

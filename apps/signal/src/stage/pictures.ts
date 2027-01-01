@@ -313,6 +313,9 @@ export class Pictures {
 		const standing = moment.standing
 		const seconds = Number.min(this.unseen.seconds, 0.1)
 		const environment = this.on.lagoon.environment
+		const wreck = Option.flatMap(heroOf(standing), one => one.body.land.breakage)
+		this.on.lagoon.scenery.land.props.damage(wreck)
+		this.on.lagoon.scenery.land.remains.update(wreck, moment.focus, {calm: this.on.calm.matches})
 		environment.step(moment.focus, standing, told.events, {
 			calm: this.on.calm.matches,
 			resumed: this.unseen.away,

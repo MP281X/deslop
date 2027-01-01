@@ -94,6 +94,9 @@ export class Camera {
 		page: {readonly aspect: number; readonly calm: boolean; readonly standing: readonly Standing[]}
 	) {
 		Option.map(player, one => {
+			this.room.land = one.land
+			this.room.around.land = one.land
+			this.sight.around.land = one.land
 			this.view.aspect = page.aspect
 			this.follow(one, clamp(seconds, 0, 0.05), page)
 		})

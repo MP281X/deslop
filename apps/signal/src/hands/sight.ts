@@ -16,7 +16,7 @@ const CUT = new Cut()
 export type Torso = {readonly rig: {readonly chest: {readonly at: Vec}; readonly head: {readonly at: Vec}}}
 
 export class Sight {
-	private readonly around: Around
+	readonly around: Around
 	private readonly room: Room
 	private readonly view: Framing
 	private readonly small = new Panels()

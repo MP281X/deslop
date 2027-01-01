@@ -1,6 +1,6 @@
 // A door in both hands. It carries them, not the other way round: it goes where the move wants it, as far as his arms and
 // the walls let it, and the hands slide along its rim.
-import {Array, Number, Option, Predicate, String, Tuple} from 'effect'
+import {Array, Function, Number, Option, Predicate, String, Tuple} from 'effect'
 
 import type {Act} from './act.ts'
 import {Barrier, FORE, LEAF, within} from './barrier.ts'
@@ -63,6 +63,7 @@ export class Slab extends Blade {
 	private readonly tried = new Quat()
 	private readonly way = new Vec()
 
+	breaks: (wall: Solid) => boolean = Function.constFalse
 	private get solids() {
 		return this.body.contact.close
 	}
@@ -214,6 +215,10 @@ export class Slab extends Blade {
 	private stops(nth: number, parts: number) {
 		const met = Option.getOrUndefined(this.along(nth / parts))
 		if (Predicate.isUndefined(met) || this.isLifted(met, nth / parts)) return false
+		if (this.swings && this.breaks(met)) {
+			this.body.contact.look()
+			return false
+		}
 		const share = Array.reduce(HALVINGS, {from: Number.decrement(nth) / parts, to: nth / parts}, (span, _) => {
 			const middle = (span.from + span.to) / 2
 			return Option.isSome(this.along(middle)) ? {from: span.from, to: middle} : {from: middle, to: span.to}
