@@ -1,4 +1,4 @@
-import {DateTime, Effect, Layer, Option, Record, Schema, Stream, String} from 'effect'
+import {DateTime, Effect, Layer, Number, Option, Record, Schema, Stream, String} from 'effect'
 
 import {FetchHttpClient, HttpClientRequest, HttpClientResponse} from 'effect/http'
 import type {Headers} from 'effect/http'
@@ -36,7 +36,8 @@ export function layerBattery<E>(app: string, origin: string, sessionHeaders: Eff
 			Record.map(kept, text => Schema.decodeEffect(Schema.fromJsonString(BatteryReport))(text)),
 			{concurrency: 1}
 		)
-		const oldest = DateTime.subtract(yield* DateTime.now, {days: BATTERY_DAYS})
+		// A day more than Scope keeps, as its days end at its own midnight.
+		const oldest = DateTime.subtract(yield* DateTime.now, {days: Number.increment(BATTERY_DAYS)})
 		const reports = Record.filter(told, report => DateTime.isGreaterThan(report.end, oldest))
 		yield* asked(device => device.dropBatteryReports(Record.keys(Record.difference(told, reports))))
 		if (Record.isEmptyRecord(reports)) return

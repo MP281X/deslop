@@ -41,9 +41,9 @@ enum Battery {
     do {
       try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
       try folder.leaveOutOfBackup()
-      // Nothing in it is private, and iOS may hand it over before the first unlock. One handed over again takes the place of the first.
+      // Nothing in it is private, and iOS may hand it over before the first unlock. Each has a file of its own, so one that comes while others are sent is never dropped with them, and Scope counts a day told twice once.
       try JSONEncoder().encode(kept).write(
-        to: folder.appending(path: "\(Int(kept.start))-\(Int(kept.end))"), options: [.atomic, .noFileProtection])
+        to: folder.appending(path: UUID().uuidString), options: [.atomic, .noFileProtection])
     } catch {
       Logger(subsystem: "Deslop", category: "battery").error("A battery report could not be kept: \(error)")
     }
