@@ -414,26 +414,28 @@ export function* makeReader() {
 	// A link read for an agent, who waits at most 40 seconds from asking for the stills, a queue included: 35 for them to come and 5 for a download that has to be killed. The words are worth more.
 	const readFor = Effect.fnUntraced(function* (url: string, since: number, options: {textOnly: boolean}) {
 		yield* webUrl(url)
-		const found = yield* readLink(askedAs(url), {
-			opened: () => Effect.void,
-			watching: Option.some({
-				step: (_name, _asked, _success, effect) => effect,
-				stills: options.textOnly
-					? () => Effect.succeed([])
-					: Effect.fnUntraced(function* (stills) {
-							return yield* Effect.timeoutOrElse(stills, {
-								duration: Duration.millis(since + 35_000 - (yield* Clock.currentTimeMillis)),
-								orElse: () => Effect.fail(MediaError.make({message: 'The stills took too long for an answer.'}))
+		const empty = {markdown: '', sources: []}
+		const read = Effect.fnUntraced(function* (show: (draft: Draft) => Effect.Effect<void>) {
+			const found = yield* readLink(askedAs(url), {
+				// The video only appends sources after the article's pictures.
+				opened: page =>
+					options.textOnly ? Effect.void : show(section(empty, {extraction: page, video: Option.none()}, {top: true})),
+				watching: Option.some({
+					step: (_name, _asked, _success, effect) => effect,
+					stills: options.textOnly
+						? () => Effect.succeed([])
+						: Effect.fnUntraced(function* (stills) {
+								return yield* Effect.timeoutOrElse(stills, {
+									duration: Duration.millis(since + 35_000 - (yield* Clock.currentTimeMillis)),
+									orElse: () => Effect.fail(MediaError.make({message: 'The stills took too long for an answer.'}))
+								})
 							})
-						})
+				})
 			})
+			return section(empty, found, {textOnly: options.textOnly, top: true})
 		})
-		const draft = section({markdown: '', sources: []}, found, {textOnly: options.textOnly, top: true})
-		if (options.textOnly) return {...draft, pictures: Array.empty<Image>()}
-		return yield* fetchPictures(
-			() => Effect.succeed(draft),
-			() => Effect.void
-		)
+		if (options.textOnly) return {...(yield* read(() => Effect.void)), pictures: Array.empty<Image>()}
+		return yield* fetchPictures(read, () => Effect.void)
 	})
 	// What agents were answered, kept ten minutes. A long answer is asked for piece by piece, and the pieces of two reads would not fit together: stills that came for one alone move every word after them.
 	function answersFor(options: {textOnly: boolean}) {

@@ -28,10 +28,7 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		})
 		const digest = yield* Digest.Digest
 		const readList = Effect.gen(function* () {
-			const notes = Array.map(
-				yield* queries.matching({limit: -1, offset: 0, query: Option.none(), status: Option.none()}),
-				tileOf
-			)
+			const notes = Array.map(yield* queries.wall, tileOf)
 			yield* Effect.annotateCurrentSpan('count', notes.length)
 			const text = yield* Schema.encodeEffect(TilesJson)(notes)
 			const tags = yield* listTags()
