@@ -1,5 +1,5 @@
 // What stands round a body: the solids near it, which of them it can step over, and how much room they leave.
-import {Array, Filter, Option, Number, pipe} from 'effect'
+import {Array, Filter, Option, Number, Predicate, pipe} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
@@ -71,12 +71,12 @@ export class Walls {
 	private gather(x: number, z: number) {
 		this.seen.put(x, 0, z)
 		const wreck = Option.getOrUndefined(this.land.breakage)
-		this.surveyed = wreck?.fields
+		this.surveyed = wreck?.removed
 		const [hanging, walls] = Array.partition(
 			wreck?.around({x, z}, 9) ?? this.land.near(x, z, 9),
 			Filter.fromPredicate(wall => wall.stock?.hanging === true)
 		)
-		this.walls = wreck?.empty === false ? Array.filter(walls, wreck.stands) : walls
+		this.walls = wreck?.intact === false ? Array.filter(walls, wreck.stands) : walls
 		this.hanging = hanging
 		this.stale = true
 	}
@@ -101,9 +101,16 @@ export class Walls {
 	// Asked anew when he has gone a little. A rope takes him past walls faster than his own steps
 	// would find them, so this comes at the start of each.
 	survey() {
-		if (this.since(this.seen) >= 1 || Option.getOrUndefined(this.land.breakage)?.fields !== this.surveyed) {
-			this.gather(this.body.place.x, this.body.place.z)
+		// Destruction changes the list at the saved survey points, not where
+		// he stood when he looked. A join on the very tick of the blow rebuilds
+		// those same lists in keep(), before the next step.
+		if (
+			Predicate.isNotUndefined(this.surveyed) &&
+			Option.getOrUndefined(this.land.breakage)?.removed !== this.surveyed
+		) {
+			this.rebuild(this.listed.x, this.listed.z, this.asked.x, this.asked.z)
 		}
+		if (this.since(this.seen) >= 1) this.gather(this.body.place.x, this.body.place.z)
 	}
 
 	look() {
@@ -225,8 +232,17 @@ export class Walls {
 		tape.keep(now, 'seenX', 'seenZ', 'stale')
 		tape.keep(was, 'askedX', 'askedZ', 'listedX', 'listedZ')
 		if (!tape.loads) return
-		this.gather(was.listedX, was.listedZ)
-		this.near(was.askedX, was.askedZ)
-		if (now.stale) this.gather(now.seenX, now.seenZ)
+		this.seen.put(now.seenX, 0, now.seenZ)
+		this.stale = now.stale
+		this.rebuild(was.listedX, was.listedZ, was.askedX, was.askedZ)
+	}
+
+	private rebuild(listedX: number, listedZ: number, askedX: number, askedZ: number) {
+		const x = this.seen.x
+		const z = this.seen.z
+		const stale = this.stale
+		this.gather(listedX, listedZ)
+		this.near(askedX, askedZ)
+		if (stale) this.gather(x, z)
 	}
 }

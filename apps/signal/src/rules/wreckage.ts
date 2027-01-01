@@ -1,6 +1,6 @@
 // One entry per broken object, not per shard. The immutable field lists can be
 // shared by speculative copies; a correction never mutates the settled fight.
-import {Array, HashMap, Number, Option, Order, Predicate, Schema, String, pipe} from 'effect'
+import {Array, HashMap, HashSet, Number, Option, Order, Predicate, Schema, String, pipe} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
 import {f64, forRange} from './math.ts'
@@ -73,6 +73,12 @@ function scar(read: () => number) {
 }
 
 export class Wreckage {
+	// Only a removed solid can invalidate contacts and the GPU visibility mask.
+	// Cosmetic marks must not move a fighter's cached survey on one page only.
+	removed = HashSet.empty<string>()
+	get intact() {
+		return HashSet.size(this.removed) === 0
+	}
 	tick = 0
 	fields = HashMap.empty<number, readonly Scar[]>()
 	active: readonly Scar[] = []
@@ -93,10 +99,12 @@ export class Wreckage {
 	}
 	take(other: Wreckage) {
 		this.fields = other.fields
+		this.removed = other.removed
 		this.active = other.active
 		this.tick = other.tick
 	}
 	protected remember(one: Scar) {
+		if (one.length > TRACE.chip) this.removed = HashSet.add(this.removed, one.key)
 		const key = field(one)
 		const others = Array.filter(this.inField(key), old => old.key !== one.key)
 		this.fields = HashMap.set(this.fields, key, [...others, one])
@@ -169,6 +177,7 @@ export class Wreckage {
 	}
 	restore(tail: Float64Array, tick: number) {
 		this.fields = HashMap.empty()
+		this.removed = HashSet.empty()
 		this.tick = tick
 		this.active = []
 		forRange(0, tail.length / SCAR_WORDS, i => {

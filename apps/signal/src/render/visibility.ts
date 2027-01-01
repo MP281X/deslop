@@ -1,19 +1,6 @@
 // Which props a picture draws. The graphics chip sorts every stamp into near, far or hidden and writes the draws itself:
 // no list on the page, and nothing read back.
-import {
-	Array,
-	Effect,
-	Function,
-	HashMap,
-	MutableHashMap,
-	Number,
-	Option,
-	Predicate,
-	Record,
-	Schema,
-	String,
-	pipe
-} from 'effect'
+import {Array, Effect, Function, MutableHashMap, Number, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import {groupOf} from './bindings.ts'
 import blocks from './blocks.wgsl?raw'
@@ -33,7 +20,7 @@ import {numbers} from './words.ts'
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
 import {locationOf} from '#rules/stock.ts'
 import {KIND} from '#rules/structures.ts'
-import type {Scar, Wreckage} from '#rules/wreckage.ts'
+import type {Wreckage} from '#rules/wreckage.ts'
 
 // Bytes of one stamp as it is drawn.
 const INSTANCE = 48
@@ -154,24 +141,21 @@ export class Props {
 	// Touch only the spare word of a resident bounding box, never the baked field.
 	// Also undo speculative cuts when the input journal corrects them.
 	damage(world: Option.Option<Wreckage>) {
-		const fields = Option.getOrUndefined(world)?.fields
-		if (fields === this.known) return
-		this.known = fields
+		const removed = Option.getOrUndefined(world)?.removed
+		if (removed === this.known) return
+		this.known = removed
 		const hidden = MutableHashMap.empty<string, number>()
-		if (Predicate.isNotUndefined(fields)) {
-			for (const list of HashMap.values(fields)) {
-				Array.forEach(list, scar => this.hide(hidden, scar))
-			}
+		if (Predicate.isNotUndefined(removed)) {
+			for (const key of removed) this.hide(hidden, key)
 		}
 		for (const entry of this.masked) if (!MutableHashMap.has(hidden, entry[0])) this.mask(entry[1], SHOWN)
 		this.masked = hidden
 	}
-	private hide(hidden: MutableHashMap.MutableHashMap<string, number>, scar: Scar) {
-		if (scar.length <= -2) return
-		const offset = Option.getOrUndefined(MutableHashMap.get(this.positions, scar.key))
+	private hide(hidden: MutableHashMap.MutableHashMap<string, number>, key: string) {
+		const offset = Option.getOrUndefined(MutableHashMap.get(this.positions, key))
 		if (Predicate.isUndefined(offset)) return
-		MutableHashMap.set(hidden, scar.key, offset)
-		if (Option.getOrUndefined(MutableHashMap.get(this.masked, scar.key)) !== offset) this.mask(offset, HIDDEN)
+		MutableHashMap.set(hidden, key, offset)
+		if (Option.getOrUndefined(MutableHashMap.get(this.masked, key)) !== offset) this.mask(offset, HIDDEN)
 	}
 	private mask(offset: number, words: Float32Array<ArrayBuffer>) {
 		this.device.queue.writeBuffer(this.source, offset, words)

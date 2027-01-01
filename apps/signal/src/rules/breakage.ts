@@ -1,4 +1,4 @@
-import {Array, Number, Option, Predicate, Schema} from 'effect'
+import {Array, HashSet, Number, Option, Predicate, Schema} from 'effect'
 
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
@@ -86,8 +86,7 @@ export class Breakage extends Wreckage {
 		super()
 		this.land = land
 	}
-	readonly stands = (solid: Solid) =>
-		Predicate.isUndefined(solid.stock) || Predicate.isUndefined(this.find(solid.stock))
+	readonly stands = (solid: Solid) => Predicate.isUndefined(solid.stock) || !HashSet.has(this.removed, solid.stock.key)
 
 	around(at: Flat, r: number) {
 		// Only the authored shore has solids outside the generated country.

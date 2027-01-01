@@ -167,11 +167,11 @@ export class Game {
 			...land,
 			breakage: Option.some(this.breakage),
 			exposure: (x, z, y) => land.exposure(x, z, y) * this.sky.wind,
-			floor: (x, z, y) => (this.breakage.empty ? land.floor(x, z, y) : surfaces.floor(x, z, y)),
+			floor: (x, z, y) => (this.breakage.intact ? land.floor(x, z, y) : surfaces.floor(x, z, y)),
 			near: (x, z, r) =>
-				this.breakage.empty ? land.near(x, z, r) : Array.filter(land.near(x, z, r), this.breakage.stands),
+				this.breakage.intact ? land.near(x, z, r) : Array.filter(land.near(x, z, r), this.breakage.stands),
 			rain: () => this.sky.rain,
-			roof: (x, z, y) => (this.breakage.empty ? land.roof(x, z, y) : surfaces.roof(x, z, y))
+			roof: (x, z, y) => (this.breakage.intact ? land.roof(x, z, y) : surfaces.roof(x, z, y))
 		}
 		this.m = new Many({land: this.land, seed: 1655})
 		this.friends = Array.makeBy(FRIENDS, () => new Friend(land.start.hero))
