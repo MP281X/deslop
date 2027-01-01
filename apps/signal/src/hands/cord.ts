@@ -49,6 +49,8 @@ export class Cord {
 	held = -1
 	// 1 while it is out, then down to 0.
 	live = 0
+	// He hangs on it.
+	private hung = false
 	readonly seed: number
 
 	constructor(seed: number) {
@@ -63,14 +65,19 @@ export class Cord {
 		else this.reel(dt)
 	}
 
+	// Thrown again before the last one was back, or while he still hung on it.
+	private isAnother(body: Fighter) {
+		return this.held >= 0 && (body.hook.flying || (this.hung && !body.hook.swings))
+	}
+
 	private cast(body: Fighter, dt: number, prey: Option.Option<Held>) {
-		// Thrown again before the last one was back, or while he still hung on it.
-		if (this.live < 1 || (this.held >= 0 && body.hook.flying)) {
+		if (this.live < 1 || this.isAnother(body)) {
 			this.age = 0
 			this.held = -1
 			this.grip = 0
 			this.live = 1
 		}
+		this.hung = body.hook.swings
 		this.age += dt
 		const held = body.hook.vaults ? Option.none<Held>() : prey
 		const at = Option.match(held, {onNone: () => body.hook.at, onSome: one => one.at})

@@ -164,6 +164,7 @@ export class Pilot {
 	}
 
 	private readies() {
+		this.me.hook.keeps()
 		this.drop()
 		this.attack = Word.None
 		this.defend = Word.None
@@ -258,6 +259,7 @@ export class Pilot {
 	}
 
 	private guard(word: number, now: number) {
+		this.me.hook.keeps()
 		this.defend = Word.None
 		this.me.rollBuffered = false
 		if (this.me.alt <= 0) this.me.airdash = false
@@ -325,6 +327,7 @@ export class Pilot {
 			return false
 		}
 		this.attack = Word.None
+		this.me.hook.keeps()
 		return true
 	}
 
@@ -345,6 +348,7 @@ export class Pilot {
 	// A loaded blow belongs to one enemy, chosen at the press: whom he is locked on, else the nearest on any side, unless
 	// the stick is held clearly another way. Nobody there: where he looks. After that the stick moves only the feet.
 	private load() {
+		this.me.hook.keeps()
 		const other =
 			this.long > this.me.feel.stick.walks && Math.abs(wrap(this.me.toward - this.to)) > this.me.feel.load.off
 		const near = !this.me.foe.dead && this.me.foe.firm && this.me.range < this.me.feel.load.reach

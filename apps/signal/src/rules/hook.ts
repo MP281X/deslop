@@ -390,10 +390,16 @@ export class Hook {
 		const steps = this.rope.rewind(late)
 		this.loose()
 		forRange(0, steps, () => {
+			this.fighter.sampleEnv()
 			this.rest(DT)
 			this.fighter.travel(DT)
 			this.fighter.ground.shore(DT)
 		})
+	}
+
+	// What he asked for since it set him down is not taken back for a word that comes late.
+	keeps() {
+		this.rope.down = BACK
 	}
 
 	loose() {
