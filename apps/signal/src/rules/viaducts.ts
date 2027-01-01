@@ -1,10 +1,11 @@
 // Where a road stands too high over a river to come down and wade it: a stone bridge on piers, as long as that bend of
 // the road. The valley under it stays open.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, Number, Option, Predicate, pipe} from 'effect'
 
 import {exactHypot} from './exact.ts'
 import {Facing, Frame, Mason} from './mason.ts'
 import {forRange, larger, smaller} from './math.ts'
+import type {Flat} from './math.ts'
 import {FIELD} from './survey.ts'
 import type {Leg, Watershed} from './watershed.ts'
 
@@ -24,19 +25,39 @@ function rail(
 	m.solid({u0: of.from, u1: of.from + of.wide, v0: v - 0.15, v1: v + 0.15, y0: of.low, y1: of.high}, 'parapet')
 }
 
+function otherEnd(next: Leg, at: Flat) {
+	const last = {x: next.x + next.dx, z: next.z + next.dz}
+	if (exactHypot(next.x - at.x, next.z - at.z) < 0.5) return last
+	if (exactHypot(last.x - at.x, last.z - at.z) < 0.5) return next
+	return undefined
+}
+
 // The rail outside a bend runs on until it meets that of the next bridge.
-function corner(m: Mason, leg: Leg, end: {readonly ahead: number; readonly u: number; readonly y: number}) {
+function corner(
+	m: Mason,
+	leg: Leg,
+	end: {readonly ahead: number; readonly roads: readonly Leg[]; readonly u: number; readonly y: number}
+) {
+	const trim = {left: 0, right: 0}
 	const at = {x: m.frame.east(end.u, 0), z: m.frame.south(end.u, 0)}
-	return (next: Leg) => {
+	Array.forEach(end.roads, next => {
 		if (next === leg) return
-		const last = {x: next.x + next.dx, z: next.z + next.dz}
-		const isFirst = exactHypot(next.x - at.x, next.z - at.z) < 0.5
-		if (!isFirst && exactHypot(last.x - at.x, last.z - at.z) >= 0.5) return
-		const far = isFirst ? last : next
+		const far = otherEnd(next, at)
+		if (Predicate.isUndefined(far)) return
 		const v = m.frame.up(far.x, far.z)
 		const on = (m.frame.along(far.x, far.z) - end.u) * end.ahead
-		const wide = (HALF * Math.abs(v)) / (exactHypot(on, v) + on) + 0.1
-		if (Math.abs(v) < 0.5 || wide > 3) return
+		if (Math.abs(v) < 0.5) return
+		const reach = (HALF * Math.abs(v)) / (exactHypot(on, v) + on)
+		const wide = reach + 0.1
+		// At a hairpin the inner rail would run across the other deck.
+		// Join the two inner edges at their intersection instead.
+		if (wide > 3) {
+			Option.map(next.spans, () => {
+				if (v < 0) trim.left = larger(trim.left, reach)
+				else trim.right = larger(trim.right, reach)
+			})
+			return
+		}
 		rail(m, {
 			from: end.ahead < 0 ? end.u - wide : end.u,
 			high: end.y + 0.9,
@@ -44,7 +65,8 @@ function corner(m: Mason, leg: Leg, end: {readonly ahead: number; readonly u: nu
 			side: v < 0 ? 1 : -1,
 			wide
 		})
-	}
+	})
+	return (side: number) => smaller(Math.sqrt(leg.length2) * 0.45, side < 0 ? trim.left : trim.right)
 }
 
 function build(
@@ -114,18 +136,23 @@ function build(
 			'span'
 		)
 	}
-	Array.forEach(cell.roads, corner(m, leg, {ahead: -1, u: 0, y: leg.y}))
-	Array.forEach(cell.roads, corner(m, leg, {ahead: 1, u: length, y: leg.y + leg.dy}))
+	const start = corner(m, leg, {ahead: -1, roads: cell.roads, u: 0, y: leg.y})
+	const finish = corner(m, leg, {ahead: 1, roads: cell.roads, u: length, y: leg.y + leg.dy})
 	const pieces = Math.ceil(length / 2.8)
-	const piece = length / pieces
 	for (const side of [-1, 1]) {
+		const inset = start(side)
+		const last = finish(side)
+		const piece = (length - inset - last) / pieces
 		forRange(0, pieces, k => {
 			// Some of it has fallen into the river, but nothing at the bends.
 			if (k > 0 && k < Number.decrement(pieces) && m.roll() < 0.14) return
-			const ends = Array.map([k, Number.increment(k)], end => leg.y + (leg.dy * end) / pieces)
+			const ends = Array.map(
+				[k, Number.increment(k)],
+				end => leg.y + (inset + last > 0 ? (leg.dy * (inset + end * piece)) / length : (leg.dy * end) / pieces)
+			)
 			const low = Array.reduce(ends, Infinity, smaller)
 			const high = Array.reduce(ends, -Infinity, larger) + 0.8
-			rail(m, {from: k * piece, high, low, side, wide: piece})
+			rail(m, {from: inset + k * piece, high, low, side, wide: piece})
 		})
 	}
 	return {i: cell.i, j: cell.j, solids: m.solids, stamps: m.stamps}
