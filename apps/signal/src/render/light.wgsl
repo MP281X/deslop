@@ -31,10 +31,10 @@ fn strokesOn(p:vec3f,n:vec3f,ray:vec3f,d:f32,g:Grain,broad:f32,blades:bool)->Str
  var q=plot(p,n)/g.size;
  q=vec2f(.44*q.x+.50*q.y,1.10*q.x-.96*q.y);
  if(blades){
-  // Grass is pulled down the slope, by the nearest of four ways, and one way where there is no slope.
-  let fall=vec2f(n.x+.12,n.z)+.14*broad;
+  // Grass is pulled down the slope, by the nearest of four ways, and one way where there is hardly a slope.
+  let fall=vec2f(n.x+.24,n.z)+.08*broad;
   let way=select(select(vec2f(.707,.707*sign(fall.x*fall.y)),vec2f(1.,0.),abs(fall.x)>2.4*abs(fall.y)),vec2f(0.,1.),abs(fall.y)>2.4*abs(fall.x));
-  let s=vec2f(dot(p.xz,way)*.62,dot(p.xz,vec2f(-way.y,way.x))*1.5)/g.size;
+  let s=vec2f(dot(p.xz,way)*.48,dot(p.xz,vec2f(-way.y,way.x))*1.5)/g.size;
   q=vec2f(.81*s.x-.58*s.y,.58*s.x+.81*s.y);
  }
  // A plane seen from the side is pressed together one way only: read it a little sharper than its longest pixel.
@@ -105,7 +105,9 @@ fn airOver(c:vec3f,p:vec3f,ray:vec3f,d:f32,torn:f32)->vec3f{
  let s=veil*5.+.5*torn;
  let laid=(floor(s)+smoothstep(.38,.62,fract(s)))*.2;
  let warm=pow(saturate(dot(ray,frame.sun)*.5+.5),3.);
- return mix(c,mix(frame.mood.air,frame.mood.glow,warm),saturate(mix(veil,laid,.55))*.9);
+ // What lies farthest goes over into the sky behind it.
+ let air=mix(mix(frame.mood.air,frame.mood.glow,warm),frame.mood.horizon,.8*saturate(d*.0009-.36));
+ return mix(c,air,saturate(mix(veil,laid,.55))*.9);
 }
 // Where a lid of cloud is torn the light falls through in flat bars, all from one place, over whatever is far enough.
 fn shaftsAt(ray:vec3f,d:f32)->f32{
@@ -184,12 +186,15 @@ fn imageIn(pt:vec3f,ray:vec3f,d:f32,slope:vec2f)->vec3f{
 }
 // Whether rain never comes there: a roof is over it, or snow lies on it, or it is a leaf or a body.
 fn dryAt(m:f32,dye:vec4f)->bool{return figureOf(m)||m==SNOW||m==WHITE||plantOf(m)||(m<SHALLOWS&&m!=TURF&&dye.b>.9);}
-// How much water stands on a place: pools with a torn edge in the hollows, and a film on the rest. `broad` is the hand's
-// own unrest there.
-fn puddled(p:vec3f,n:vec3f,joint:f32,broad:vec4f)->vec2f{
+// How much water stands on a place: pools with a torn edge in the hollows, of turf only where a path is worn, and a film
+// on the rest. `broad` is the hand's own unrest there.
+fn poolOn(m:f32,dye:vec4f,p:vec3f,n:vec3f,joint:f32,broad:vec4f)->vec2f{
+ let film=smoothstep(.2,.8,n.y)*frame.wet;
+ let bare=select(1.,smoothstep(.35,.8,dye.g),m==TURF)*smoothstep(.955,.985,n.y);
+ if(bare<=0.||plantOf(m)){return vec2f(0.,film);}
  let hollow=noise4(p.xz*.23).r*.62+(broad.g+.5)*.38+.09*joint;
  let rises=mix(.72,.505,frame.wet);
- return vec2f(smoothstep(rises,rises+.03,hollow)*smoothstep(.955,.985,n.y),smoothstep(.2,.8,n.y)*frame.wet);
+ return vec2f(smoothstep(rises,rises+.03,hollow)*bare,film);
 }
 
 // The line of a pen that is pressed and lifted: heavy where one thing stands before the far, thin where two faces of one
@@ -227,7 +232,7 @@ fn penAt(xy:vec2i,a:vec3f,d:f32,m:f32,shade:f32,hand:vec4f)->vec2f{
 // Ink takes some of the colour it lies on.
 fn inkOn(c:vec3f)->vec3f{return mix(frame.mood.ink,c*.30,.34);}
 
-// The picture at a quarter of its size, lit and without ink, and how far everything in it is: what the shade and the
+// The picture at a quarter of its size or less, lit and without ink, and how far everything in it is: what the shade and the
 // water look at.
 @fragment fn glimpse(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.uv*frame.screen);
@@ -263,7 +268,7 @@ const SPIRAL=array<vec2f,7>(vec2f(0.14,0.00),vec2f(-0.23,0.21),vec2f(0.04,-0.46)
  var light=vec3f(0.);
  for(var k=0;k<7;k++){
   let at=i.uv+turn*SPIRAL[k]*max(wide,9.)/frame.screen;
-  if(any(at<vec2f(0.))||any(at>vec2f(1.))){continue;}
+  if(any(at<vec2f(0.))||any(at>=vec2f(1.))){continue;}
   // Close by from the full picture; further out the small one serves, colour and distance in one read.
   var seen=vec4f(0.);
   if(k<2){seen.a=textureLoad(ranges,vec2i(at*frame.screen),0).r;}else{seen=textureLoad(glimpsed,vec2i(at*small),0);}
@@ -277,10 +282,13 @@ const SPIRAL=array<vec2f,7>(vec2f(0.14,0.00),vec2f(-0.23,0.21),vec2f(0.04,-0.46)
  }
  return vec4f(light*.22,saturate(max(held*.37,tight*.60)));
 }
-fn gatheredAt(uv:vec2f)->vec4f{
+// On grass and leaves the strokes hide what is left of the turns, and two reads do.
+fn gatheredAt(uv:vec2f,green:bool)->vec4f{
  let half_=.5/vec2f(textureDimensions(gathered));
  let o=half_*vec2f(1.,-1.);
- return .25*(textureSampleLevel(gathered,edgeSampler,uv+half_,0.)+textureSampleLevel(gathered,edgeSampler,uv-half_,0.)+textureSampleLevel(gathered,edgeSampler,uv+o,0.)+textureSampleLevel(gathered,edgeSampler,uv-o,0.));
+ let two=.5*(textureSampleLevel(gathered,edgeSampler,uv+half_,0.)+textureSampleLevel(gathered,edgeSampler,uv-half_,0.));
+ if(green){return two;}
+ return .5*two+.25*(textureSampleLevel(gathered,edgeSampler,uv+o,0.)+textureSampleLevel(gathered,edgeSampler,uv-o,0.));
 }
 
 // The plate of strokes, painted once when the game opens: flat daubs of a worn brush over one another, each with its own

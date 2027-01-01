@@ -49,7 +49,7 @@ fn cutout(tile:f32,uv:vec2f)->vec4f{
 fn heapsAt(round_:f32,h:f32,side:f32,brush:f32)->vec3f{
  var found=vec3f(0.);
  let x=round_*11.;
- for(var k=-1;k<=1;k++){
+ for(var k=-2;k<=2;k++){
   let cell=floor(x)+f32(k);
   let id=cell-11.*floor(cell/11.);
   let dice=hash22(vec2f(id,5.3));
@@ -58,15 +58,15 @@ fn heapsAt(round_:f32,h:f32,side:f32,brush:f32)->vec3f{
   let wide=.38+.66*dice.x*dice.x;
   // In halves of its own width, upright as well.
   let q=vec2f(x-cell-.5-.5*(dice.y-.5),(h-.045-.17*more.y*more.y)/.571)/wide;
-  if(abs(q.x)>1.15||q.y<-.12||q.y>1.05){continue;}
+  if(abs(q.x)>1.4||q.y<-.12||q.y>1.05){continue;}
   let torn=noise4(vec2f(q.x*4.1+id*31.,q.y*4.7+id*3.)).rg-.5;
   let chips=noise4(vec2f(q.x*15.+id*7.,q.y*17.)).rg-.5;
   var near=9.;
   var lit=0.;
   for(var j=0;j<5;j++){
    let roll=fract(vec2f(.618,.383)*f32(j)+dice.yx*vec2f(7.,5.));
-   let at=-.76+.38*f32(j)+.16*(roll.x-.5);
-   let r=(.20+.27*roll.y)*(1.15-.62*abs(at));
+   let at=-.62+.31*f32(j)+.16*(roll.x-.5);
+   let r=(.20+.27*roll.y)*(1.15-.85*abs(at));
    let away=q-vec2f(at,r*(.55+.5*roll.x));
    let gap=length(away)-r+.30*torn.r+.12*chips.r+.34*brush;
    // One lies before the other, so that they meet in arcs.
@@ -74,7 +74,7 @@ fn heapsAt(round_:f32,h:f32,side:f32,brush:f32)->vec3f{
    near=min(near,gap);
   }
   // Under its middle it is filled down to the foot.
-  near=max(min(near,max(abs(q.x)-1.02+2.1*q.y+.5*torn.g+.12*chips.g,q.y-.3)),-q.y+.05*torn.g+.03*chips.g);
+  near=max(min(near,max(abs(q.x)-1.02+2.1*q.y+.5*torn.g+.12*chips.g,q.y-.3)),-q.y+.13*torn.g+.05*chips.g+.10*brush);
   let cover=1.-smoothstep(-.012,.004,near);
   if(cover<=found.x){continue;}
   found=vec3f(cover,.55*smoothstep(-.42,-.37,lit-.35*(1.-smoothstep(.05,.3,q.y))+.1*chips.r)+.45*smoothstep(-.14,-.09,lit-.35*(1.-smoothstep(.05,.3,q.y))),(1.-smoothstep(.0,.012,abs(near+.008)))*smoothstep(-.34,-.26,torn.g));
@@ -92,7 +92,7 @@ fn skyPaint(ray:vec3f)->vec4f{
  let high=h+.16*(pigment-.5)*smoothstep(.02,.2,h);
  var c=mix(frame.mood.horizon,frame.mood.middle,smoothstep(.01,.34,high));
  c=mix(c,frame.mood.zenith,smoothstep(.3,.86,high));
- c*=1.+.16*(pigment-.5);
+ c*=1.+.34*(pigment-.5)*smoothstep(.0,.12,h);
  var line=0.;
  if(frame.mood.lid<1.){
   // Thin strokes of cloud, and the heaps before them.
@@ -162,8 +162,9 @@ struct Lying { @builtin(position) pos:vec4f, @location(0) cover:vec4f }
 @vertex fn hillShade(i:Plot)->@builtin(position) vec4f{return frame.lightVP*vec4f(i.p.xyz,1.);}
 
 // Boughs over the land that nobody sees: x their shade on open ground, y the gaps where the sun comes through them. Both
-// fall along the light, so that a wall and the ground before it agree, and in torn shapes the size of a bough.
-fn boughs(w:vec3f)->vec2f{
+// fall along the light, so that a wall and the ground before it agree, and in torn shapes the size of a bough. z and w
+// are how they are torn there, for the edge of any other shadow.
+fn boughs(w:vec3f)->vec4f{
  let q=w.xz-frame.sun.xz*(w.y/max(.6,frame.sun.y));
  let p=vec2f(.78*q.x+.62*q.y,1.9*(.78*q.y-.62*q.x));
  // What is torn finer than a pixel would only flicker.
@@ -171,22 +172,24 @@ fn boughs(w:vec3f)->vec2f{
  let torn=mix(noise4(p*2.3).ba,vec2f(.5),smoothstep(8.,40.,reach));
  var mass=noise4(p*vec2f(.34,.23)).rg*vec2f(.7,.62)+torn*vec2f(.24,.34)+vec2f(.03,.0);
  // Close by its edge is single leaves.
- if(reach<15.){mass+=.17*(noise4(p*vec2f(5.3,7.1)+torn*3.).rg-.5)*(1.-smoothstep(7.,15.,reach));}
+ if(reach<11.){mass+=.17*(noise4(p*vec2f(5.3,7.1)+torn*3.).rg-.5)*(1.-smoothstep(6.,11.,reach));}
  // A soft step: the strokes of whoever paints it tear it.
- return smoothstep(vec2f(.53,.435),vec2f(.575,.48),mass);
+ return vec4f(smoothstep(vec2f(.53,.435),vec2f(.575,.48),mass),torn);
 }
 fn shadowAt(w:vec3f,n:vec3f)->f32{
  if(distance(w,frame.eye)>52.){return 0.;}
  // A wall the light only grazes lies in its own shade, instead of in rows of teeth where the shadow map gives out.
- return 1.-sunlight(w,n,0.)*select(1.,smoothstep(.01,.13,dot(n,frame.sun)),abs(n.y)<.4);
+ return 1.-sunlight(w,n,vec3f(0.),0.)*select(1.,smoothstep(.01,.13,dot(n,frame.sun)),abs(n.y)<.4);
 }
 // Of the ground and what grows on it.
 fn daylightAt(w:vec3f,n:vec3f)->f32{
  let toward=dot(n,frame.sun);
- let bough=boughs(w);
+ // A steep face that the light runs along would drag every leaf into a bar: there it thins out to a half shade.
+ var bough=boughs(w);
+ if(n.y<.86){bough=mix(vec4f(.45,0.,bough.zw),bough,smoothstep(.15,.5,toward+smoothstep(.62,.86,n.y)));}
  let open=bough.y*smoothstep(-.62,-.3,toward);
  var shade=bough.x;
- if(shade<.7&&distance(w,frame.eye)<32.){shade=max(shade,1.-sunlight(w,n,open));}
+ if(shade<.7&&distance(w,frame.eye)<25.){shade=max(shade,1.-sunlight(w,n,.24*(bough.zwz-.5),open));}
  // What the light only grazes lies in its own shade, instead of in rows of teeth.
  return 1.-max(saturate(.49-toward*.72)*(1.-.5*open),max(shade,(1.-smoothstep(.01,.1,toward))*(1.-open))*.72);
 }
@@ -369,7 +372,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  }
  dye*=(.19+.81*ao)+.11*(mass.r-.5);
  // Only what the sun does not reach is told of snow: the light finds its own colours for it.
- return dyed(sketch(w,n,max(mix(.43,.94,snow)*shade,.98-ao)+.06*blown.x,select(DYED,SNOW,snow>.5),detail,1.),vec4f(mix(dye,mix(vec3f(.945,.945,.945),vec3f(.80,.85,.92),blown.x),snow),1.));
+ return dyed(sketch(w,n,max(mix(.43,.94,snow)*shade,.98-ao)+.06*blown.x,select(DYED,SNOW,snow>.5),detail,1.),vec4f(mix(dye,mix(vec3f(.945,.945,.945),vec3f(.90,.915,.935),blown.x),snow),1.));
 }
 @fragment fn hillside(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye;
@@ -455,8 +458,8 @@ fn cataract(w:vec3f,froth:f32,time:f32)->Sheet{
  let line=(1.-smoothstep(.006,.02,abs(mass-.475)))*smoothstep(.34,.5,torn.r);
  return sketch(w,vec3f(0.,0.,.09),.06+.40*smoothstep(.475,.485,mass)+.54*smoothstep(.56,.575,mass),FALLS,line*(1.-froth),.31);
 }
-// What feet, blades and hooks stir up in the water at a place: how white it is, and the line beside that. `level` is how
-// far over and under it they may have touched, `way` where a stream takes it.
+// What feet, blades and hooks stir up in the water at a place: how white it is, and the line beside that. `level` says
+// between which heights beside it they touched, x to z, and in y whether they had to be wet; `way` is where a stream goes.
 fn stirred(w:vec3f,level:vec3f,way:vec2f,grit:vec4f)->vec2f{
  var found=vec2f(0.);
  let reach=distance(w,frame.eye);
@@ -483,7 +486,7 @@ fn stirred(w:vec3f,level:vec3f,way:vec2f,grit:vec4f)->vec2f{
 // The same in what the rain left on the ground.
 fn splashed(base:Sheet,w:vec3f,n:vec3f)->Sheet{
  if(frame.wet<=.01||base.metres>18.||heelsAt(w.xz)==0u||dryAt(round(base.detail.g*64.)%KEPT,unpack4x8unorm(base.dye))){return base;}
- let pool=puddled(w,n,0.,noise4(planeAt(w,n)*1.62)-.5).x;
+ let pool=poolOn(round(base.detail.g*64.)%KEPT,unpack4x8unorm(base.dye),w,n,0.,noise4(planeAt(w,n)*1.62)-.5).x;
  if(pool<=.02){return base;}
  let rings=stirred(w,vec3f(-.25,0.,.25),vec2f(0.),noise4(w.xz*3.1))*pool;
  var sheet=base;
@@ -499,23 +502,25 @@ fn splashed(base:Sheet,w:vec3f,n:vec3f)->Sheet{
  let reach=length(i.w);
  let p=w.xz;
  let depth=max(0.,i.climate.z);
+ let face=flatFace(i.w);
  let pool=noise4(p*.76);
  let broken=noise4(p*vec2f(3.1,4.7)+pool.gb*.54);
  var froth=smoothstep(.34,.80,1.5*i.climate.x+(broken.b-.5)*.6+.3*(pool.r-.5));
- // Where it only leans towards the edge it is still a river.
- if(i.climate.w>.31&&depth>.04&&abs(flatFace(i.w).y)<.8){return cataract(w,froth,t);}
- let way=vec2f(i.climate.y,i.light);
- // It comes up the shore and draws back: one line that breaks, and a thinner one where it was before.
  let edge=depth+.05*(broken.g-.5)+.03*(pool.g-.5);
  let pixel=fwidth(edge);
+ let across=length(fwidth(p));
+ // Where it only leans towards the edge it is still a river.
+ if(i.climate.w>.31&&depth>.04&&abs(face.y)<.8){return cataract(w,froth,t);}
+ let way=vec2f(i.climate.y,i.light);
+ // It comes up the shore and draws back: one line that breaks, and a thinner one where it was before.
  let thin=max(.001,.9*pixel);
  // As wide as a hand on any bed, never a pool of white on a flat one.
- let steep=pixel/max(.0001,length(fwidth(p)));
- let palm=min(.022,.09*steep);
+ let steep=pixel/max(.0001,across);
+ let palm=clamp(.09*steep,.0005,.022);
  let lap=.065+.030*sin(t*1.7+pool.g*7.+p.x*.6)+.03*pool.b;
- let shore=max((1.-smoothstep(thin,thin+palm,abs(edge-lap)))*smoothstep(.36,.60,broken.a),
+ let shore=max((1.-smoothstep(thin,thin+palm,abs(edge-lap)))*smoothstep(.44,.60,broken.a+.3*(pool.b-.5)),
   .7*(1.-smoothstep(.5*thin,thin+.3*palm,abs(edge-lap-.075)))*smoothstep(.45,.66,pool.a))*(1.-smoothstep(40.,90.,reach))*smoothstep(.03,.09,steep);
- let rings=stirred(w,vec3f(0.,0.,.025),way,broken);
+ let rings=stirred(w,vec3f(-9.,1.,.025),way,broken);
  let wake=max(bows(w,.05*(broken.r-.5)).x,rings.x);
  let wet=smoothstep(0.,.26,depth*(.86+.25*pool.g));
  froth=max(froth,max(shore*.9,wake))*smoothstep(.0,.034,depth);

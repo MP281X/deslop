@@ -212,14 +212,14 @@ fn openSky(w:vec3f,n:vec3f)->f32{
 }
 fn sunLift(n:vec3f)->f32{let base=mix(.013,.031,smoothstep(.48,.91,n.y));if(n.y>=.4){return base;}let l=abs((frame.lightVP*vec4f(n,0.)).xyz);return max(base,.821289*(l.x+l.y)-2.72*l.z+.0005);}
 // A shadow's edge is painted by hand: it wavers along the ground it lies on.
-fn wavers(w:vec3f,n:vec3f)->vec3f{
+fn wavers(w:vec3f)->vec3f{
  let d=distance(w,frame.eye.xyz);if(d>40.){return vec3f(0.);}
- let by=(noise4(w.xz*2.3+w.y*1.7).xyz-.5)*.2+(noise4(w.xz*8.7-w.y*5.).yzx-.5)*.07;
- return (by-n*dot(by,n))*(1.-smoothstep(24.,40.,d));
+ let by=(noise4(w.xz*2.9+w.y*1.9).xyz-.5)*.22;
+ return by*(1.-smoothstep(24.,40.,d));
 }
-// `open` is how far something that stands still lets the sun through here all the same.
-fn sunlight(p0:vec3f,n:vec3f,open:f32)->f32{
- let w=p0+wavers(p0,n);
+// `by` is how its edge wavers there, `open` how far something that stands still lets the sun through here all the same.
+fn sunlight(p0:vec3f,n:vec3f,by:vec3f,open:f32)->f32{
+ let w=p0+by-n*dot(by,n);
  let p=coreLightUV(w+n*sunLift(n));
  if(any(abs(p.xy-.5)>vec2f(.5))||p.z<0.||p.z>1.){return openSky(w,n);}
  let shade=max(open,textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z));

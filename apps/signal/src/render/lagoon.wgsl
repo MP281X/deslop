@@ -105,7 +105,7 @@ fn dapple(w:vec3f)->f32{
 }
 const landings=array<vec2f,3>(vec2f(-9.22,-5.51),vec2f(-7.71,-6.31),vec2f(-5.9,-7.05));
 fn sun(w:vec3f,n:vec3f)->f32{
- return sunlight(w+frame.sun*.025,n,0.);
+ return sunlight(w+frame.sun*.025,n,wavers(w),0.);
 }
 fn contactTile(p:vec2f)->vec4u{
  let tile=vec2u(vec2i(floor(p*.5))&vec2i(15));

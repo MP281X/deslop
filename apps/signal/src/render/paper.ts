@@ -11,7 +11,7 @@ import type {Shader} from './shader.ts'
 
 const TARGET = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 const UNREAD = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TRANSIENT_ATTACHMENT
-// How high the small pictures are at most, which the water and the shade look at.
+// About how high the small pictures are at most, which the water and the shade look at.
 const SMALL = 108
 
 export const buildPrint = Effect.fn('World.buildPrint')(function* (engine: Engine, shader: Shader) {

@@ -66,7 +66,7 @@ fn painted(i:Seen,a:vec4f)->vec4f{
  let sun=frame.sun;let nl=dot(n,sun);
  let grit=noise4(i.uv*vec2f(1900.,950.*high)+seed).rg-.5;
  let tone=(a.g-.5)*select(1.,.5,m==27u);
- let rawOpen=sunlight(i.w,n,0.);
+ let rawOpen=sunlight(i.w,n,wavers(i.w),0.);
  // Moving dappled pools of light & shade across the hero under/near canopy shadows (stops under reduced motion via frame.moves).
  let driftT=frame.time*frame.moves;
  let ray=i.w.xz-i.w.y*sun.xz/max(.15,sun.y)-frame.wind*driftT*.38;
