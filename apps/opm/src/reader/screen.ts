@@ -381,6 +381,8 @@ export function chaptersScreen(model: Model, now: DateTime.Utc) {
 				id: ChapterIdentity.format(reader.opened),
 				page: Option.getOrElse(reader.page, Function.constant(0)),
 				placed: reader.placed,
+				// The chapter being read, which may be one further on than it was opened on.
+				reading: ChapterIdentity.format(readingOf(reader)),
 				ready,
 				// The place the pager rests on: the turn's first page, or the next chapter's.
 				selection: atEdge ? edge.key : `${reading.current[0] ?? 0}`,

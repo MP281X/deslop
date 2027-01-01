@@ -167,7 +167,7 @@ function sectionRows(shelves: Shelves, section: SectionId) {
 	)
 }
 
-type Shelf = {readonly rows: readonly ChapterRow[]; readonly searched: boolean}
+type Shelf = {readonly rows: readonly ChapterRow[]; readonly searched: boolean; readonly section: SectionId}
 
 function shelve(shelves: Shelves, section: SectionId, query: string) {
 	const words = String.toLowerCase(query)
@@ -184,7 +184,8 @@ function shelve(shelves: Shelves, section: SectionId, query: string) {
 		)
 		return {
 			rows: [...Array.sortWith(exact, row => row.identity.series !== section, Order.Boolean), ...others],
-			searched: true
+			searched: true,
+			section
 		} satisfies Shelf
 	}
 	// Among webcomics alone, each saying so is no news.
@@ -205,7 +206,7 @@ function shelve(shelves: Shelves, section: SectionId, query: string) {
 		Array.filter(row => !Option.exists(resumed, found => found === row)),
 		Array.partition(Filter.fromPredicate(Struct.get('fresh')))
 	)
-	return {rows: [...Option.toArray(resumed), ...fresh, ...earlier], searched: false}
+	return {rows: [...Option.toArray(resumed), ...fresh, ...earlier], searched: false, section}
 }
 
 const cachedShelves = new WeakMap<Shelves['manga'], {readonly asked: readonly unknown[]; readonly shelf: Shelf}>()

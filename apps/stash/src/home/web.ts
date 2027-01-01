@@ -519,6 +519,7 @@ function wall(h: WebHost, screen: StashScreen) {
 		key: screen.kind,
 		label: SAVES.label,
 		layout: masonryLayout(Array.map(screen.saves, Struct.get('shape'))),
+		opened: Option.map(screen.opened, Struct.get('id')),
 		rows: screen.saves,
 		tile: save => ({
 			badge: Option.getOrUndefined(save.badge),
@@ -531,7 +532,11 @@ function wall(h: WebHost, screen: StashScreen) {
 			open: link => screen.selection.select(link, ROW_OPEN, save.id),
 			src: pictureOf(screen, save),
 			title: save.title
-		})
+		}),
+		words: save => [
+			...Option.toArray(Option.map(save.badge, Struct.get('label'))),
+			...(Option.isNone(pictureOf(screen, save)) ? [save.title] : [])
+		]
 	})
 }
 

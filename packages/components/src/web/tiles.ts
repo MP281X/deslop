@@ -5,6 +5,7 @@ import {
 	Array,
 	Equal,
 	Function,
+	HashSet,
 	MutableHashMap,
 	Number,
 	Option,
@@ -13,6 +14,8 @@ import {
 	Schema,
 	String,
 	Struct,
+	Tuple,
+	flow,
 	pipe
 } from 'effect'
 
@@ -22,7 +25,8 @@ import {Html} from 'effect/ui/html'
 
 import {Skeleton} from './controls.ts'
 import {Icon} from './icon.ts'
-import {firstIn, fullyShown, keepReading, scrollerOf, watch} from './layout.ts'
+import {firstIn, fullyShown, keepReading, runsNear, scrollerOf, watch} from './layout.ts'
+import type {Reach} from './layout.ts'
 import {RowLink} from './menu.ts'
 
 import {MASONRY_GAP, masonry, masonryAfter, masonryFoot} from '#src/shared/masonry.ts'
@@ -31,16 +35,18 @@ import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
 import {panelPage} from '#src/shared/panels.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
-// Drawn at once for each column, more than a screen's worth.
-const FIRST_TILES = 20
+// Tiles are drawn and left out in runs of so many.
+const RUN = 16
+// How many screens above and below the one in view are drawn too, past where a browser starts to load a lazy picture, and how far the page scrolls before they are drawn anew.
+const SCREENS = {drawn: 2, step: 0.5}
 
 // Where a picture will be, until it draws.
 function waiting<M>(h: Html.H<M>) {
 	return h.span.class('ui-tile-wait').attr('aria-hidden', 'true').children(h.span.class('ui-spinner'))
 }
 
-// How many columns the pane fits, and how many tiles are drawn: the first screens at once, the rest right after them.
-export type Drawn = {readonly columns: number; readonly tiles: number}
+// How many columns the pane fits, none until it is measured, and where the page stood when its tiles were drawn.
+export type Drawn = {readonly columns: number; readonly top: number}
 
 // One tile: its picture and nothing under it.
 export type TileOptions<M> = {
@@ -69,8 +75,19 @@ export type TileOptions<M> = {
 	readonly waits?: boolean | undefined
 }
 
-// How a mounted wall places what it is drawn with now.
-const placings = new WeakMap<Drawn, (ids: readonly string[], shapes: Placed['shapes']) => Placed>()
+// One by one, as most are the very same.
+const isSame = Array.makeEquivalence<unknown>(Equal.equals)
+
+// Where each tile stands among all, by its id.
+type Places = MutableHashMap.MutableHashMap<string, number>
+
+// What only a mounted wall knows of what it is drawn with: where each picture stands, and which runs of tiles are near.
+type Wall = {
+	// Each tile's reach is in widths of the page.
+	readonly near: (tiles: readonly Reach[], places: Places, opened: Option.Option<string>) => HashSet.HashSet<number>
+	readonly place: (columns: number, ids: readonly string[], shapes: Placed['shapes']) => Placed
+}
+const walls = new WeakMap<Drawn, Wall>()
 
 // One Tab stop among all of them.
 function stopAt(links: readonly HTMLElement[], stop: Option.Option<HTMLElement>) {
@@ -80,48 +97,110 @@ function stopAt(links: readonly HTMLElement[], stop: Option.Option<HTMLElement>)
 	}
 }
 
-// Keeps the reader's place in the wall and one Tab stop. Sends the layout whenever the pane fits another number of columns, and until every tile is drawn.
+// Which tile an element stands in, by its place among all.
+function tileAt(element: Element) {
+	return pipe(
+		Option.fromNullishOr(element.closest<HTMLElement>('[data-tile]')),
+		Option.flatMap(tile => Number.parse(tile.dataset['tile'] ?? '')),
+		Option.getOrElse(Function.constant(0))
+	)
+}
+
+function idAt(element: Element) {
+	return Option.fromNullishOr(element.closest('[data-id]')?.getAttribute('data-id'))
+}
+
+function placeOf(places: Places, element: Element) {
+	return Option.flatMap(idAt(element), id => MutableHashMap.get(places, id))
+}
+
+// Keeps the reader's place in the wall and one Tab stop. Sends the layout whenever the pane takes another size or has scrolled on.
 const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLElement) =>
 	watch<Drawn>(out => {
 		const scroller = scrollerOf(node)
-		const state = {columns: 0, focused: Option.none<number>(), width: 0}
+		const viewport = scroller === document.documentElement ? document : scroller
+		const state = {
+			columns: 0,
+			focused: Option.none<HTMLElement>(),
+			height: 0,
+			opened: Option.none<string>(),
+			places: MutableHashMap.empty<string, number>(),
+			top: 0,
+			width: 0
+		}
 		const reading = keepReading(scroller, last => {
 			const grid = node.querySelector('[data-tiles]')
 			return Predicate.isNull(grid) ? [] : firstIn(scroller, grid, last)
 		})
 		const layouts = MutableHashMap.empty<number, Placed>()
-		function tilesIn() {
-			return node.querySelectorAll('[data-tiles] > *').length
-		}
-		// Four times as many tiles as stand there now, so all of them are there a few frames after the first screens.
-		function draw() {
-			const next = {columns: state.columns, tiles: Number.max(FIRST_TILES * state.columns, tilesIn() * 4)}
-			// The first screens, the batches that follow and a fold back all take their tiles from one layout. A changed one leaves what is being read where it stands.
-			placings.set(next, (ids, shapes) => {
-				const last = Option.getOrUndefined(MutableHashMap.get(layouts, next.columns))
-				if (Equal.equals([last?.ids, last?.shapes], [ids, shapes]) && Predicate.isNotUndefined(last)) return last
-				const line = Option.getOrUndefined(reading.first())?.getAttribute('data-id') ?? ''
-				const wall = {columns: next.columns, gap: MASONRY_GAP.square, reading: line}
+		const wall: Wall = {
+			near: (tiles, places, opened) => {
+				state.places = places
+				state.opened = Option.orElse(opened, () => state.opened)
+				const top = reading.aim(
+					flow(
+						element => placeOf(places, element),
+						Option.flatMap(at => Array.get(tiles, at)),
+						Option.map(tile => tile.top * state.width)
+					)
+				)
+				return runsNear(tiles, {
+					bottom: (top + state.height * (1 + SCREENS.drawn)) / state.width,
+					// The first and the last are where Home and End go. The one with the focus keeps it, and the one opened last, also by its address, takes it back.
+					kept: [
+						0,
+						Number.decrement(tiles.length),
+						...Option.toArray(placeOf(places, node.querySelector(':focus') ?? node)),
+						...Option.toArray(Option.flatMap(state.opened, id => MutableHashMap.get(places, id)))
+					],
+					run: RUN,
+					top: (top - state.height * SCREENS.drawn) / state.width
+				})
+			},
+			// A scroll and a fold back take their tiles from one layout. A changed one leaves what is being read where it stands.
+			place: (columns, ids, shapes) => {
+				const last = Option.getOrUndefined(MutableHashMap.get(layouts, columns))
+				if (Predicate.isNotUndefined(last) && isSame(last.ids, ids) && isSame(last.shapes, shapes)) return last
+				// One longer at its foot is the rest of a list shown in part, as on a return: it is dealt as if it were whole at once, under a page that stays where it was left.
+				const isRest = pipe(
+					last?.ids ?? [],
+					Array.last,
+					Option.exists(foot => foot !== Option.getOrUndefined(Array.last(ids)) && Array.contains(ids, foot))
+				)
+				if (isRest) reading.forget()
+				const page = {
+					columns,
+					gap: MASONRY_GAP.square,
+					reading: pipe(reading.first(), Option.flatMap(idAt), Option.getOrElse(Function.constant('')))
+				}
 				const placed = {
-					boxes: Predicate.isUndefined(last) ? masonry(shapes, wall) : masonryAfter(last, {ids, shapes}, wall),
+					boxes:
+						isRest || Predicate.isUndefined(last) ? masonry(shapes, page) : masonryAfter(last, {ids, shapes}, page),
 					ids,
 					shapes
 				}
-				MutableHashMap.set(layouts, next.columns, placed)
+				MutableHashMap.set(layouts, columns, placed)
 				return placed
-			})
+			}
+		}
+		function draw() {
+			// Hidden, such as under an open chapter, it keeps the tiles it had.
+			if (node.clientWidth === 0) return
+			state.top = scroller.scrollTop
+			const next = {columns: state.columns, top: state.top}
+			walls.set(next, wall)
 			Queue.offerUnsafe(out, next)
+		}
+		function scrolled() {
+			if (Math.abs(scroller.scrollTop - state.top) > state.height * SCREENS.step) draw()
 		}
 		function linksIn() {
 			return Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
 		}
 		function settle() {
 			const links = linksIn()
-			state.focused = Array.findFirstIndex(links, link => link === document.activeElement)
-			stopAt(
-				links,
-				Option.flatMap(state.focused, at => Array.get(links, at))
-			)
+			state.focused = Array.findFirst(links, link => link === document.activeElement)
+			stopAt(links, state.focused)
 		}
 		// Tab enters the wall where it is being read.
 		function onKeyDown(event: KeyboardEvent) {
@@ -135,38 +214,49 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		// Before the change is painted.
 		const changed = new MutationObserver(() => {
 			reading.restore()
-			// Deleted, it leaves its focus to the one after it, or else before it, that shows whole.
-			if (document.activeElement === document.body) {
-				const [before, after] = Array.splitAt(linksIn(), Option.getOrElse(state.focused, Function.constant(0)))
-				const next = Array.findFirst([...after, ...Array.reverse(before)], link => fullyShown(scroller, link))
-				if (Option.isSome(state.focused)) Option.map(next, link => link.focus({preventScroll: true}))
+			if (Option.isNone(reading.first())) reading.remember()
+			// Deleted, a tile leaves its focus to the one after it, or else before it, that shows whole.
+			const deleted = pipe(
+				state.focused,
+				Option.filter(link => Option.isNone(placeOf(state.places, link))),
+				Option.getOrUndefined
+			)
+			if (document.activeElement === document.body && Predicate.isNotUndefined(deleted)) {
+				const gone = tileAt(deleted)
+				const [before, after] = Array.span(linksIn(), link => tileAt(link) < gone)
+				pipe(
+					[...after, ...Array.reverse(before)],
+					Array.findFirst(link => fullyShown(scroller, link)),
+					Option.map(link => link.focus({preventScroll: true}))
+				)
 			}
 			settle()
-			const drawn = tilesIn()
-			if (drawn > 0 && `${drawn}` !== node.dataset['count']) draw()
 		})
 		changed.observe(node, {attributeFilter: ['style'], childList: true, subtree: true})
 		function measure() {
-			// Hidden, such as under an open chapter, it fits nothing and keeps the tiles it had.
-			if (node.clientWidth === 0 || node.clientWidth === state.width) return
-			state.width = node.clientWidth
+			const [height, width] = [scroller.clientHeight, node.clientWidth]
+			if (width === 0 || (height === state.height && width === state.width)) return
+			state.height = height
+			state.width = width
 			// The columns the styles give the tiles, as drawn.
 			const grid = node.querySelector('[data-tiles]') ?? node
-			const fits = String.split(getComputedStyle(grid).gridTemplateColumns, ' ').length
-			if (state.columns === fits) return
-			state.columns = fits
+			state.columns = String.split(getComputedStyle(grid).gridTemplateColumns, ' ').length
 			draw()
 		}
 		// At once, so the first tiles wait for no other frame.
 		measure()
 		const resized = new ResizeObserver(measure)
 		resized.observe(node)
+		resized.observe(scroller)
+		// Heard first, so the reader's new place is looked for among the tiles drawn there.
+		viewport.addEventListener('scroll', scrolled, {capture: true, passive: true})
 		node.addEventListener('focusin', settle)
 		document.addEventListener('keydown', onKeyDown, {capture: true})
 		return () => {
 			changed.disconnect()
 			resized.disconnect()
 			reading.stop()
+			viewport.removeEventListener('scroll', scrolled, {capture: true})
 			node.removeEventListener('focusin', settle)
 			document.removeEventListener('keydown', onKeyDown, {capture: true})
 		}
@@ -175,11 +265,11 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 
 // No tile is drawn until the pane is measured. Until then the page is as many widths tall as there are tiles, more than it will be, so one opened far down is not cut short.
 const TileColumns = Html.component({
-	message: Schema.Struct({columns: Schema.Int, tiles: Schema.Int}),
-	model: Schema.Struct({columns: Schema.Int, tiles: Schema.Int}),
+	message: Schema.Struct({columns: Schema.Int, top: Schema.Finite}),
+	model: Schema.Struct({columns: Schema.Int, top: Schema.Finite}),
 	name: 'DeslopTiles'
 }).make({
-	init: () => ({columns: 1, tiles: 0}),
+	init: () => ({columns: 0, top: 0}),
 	parts: (p, drawn) => ({drawn, root: p.part(['div'], el => el.onMount(TilesInput({})))}),
 	update: ($, drawn) => $.set(drawn)
 })
@@ -189,7 +279,7 @@ export type TilePlaceOptions = {readonly panel?: ReturnType<typeof panelPage>['p
 function drawTile<M>(
 	h: Html.H<M>,
 	tile: TileOptions<M>,
-	place: TilePlaceOptions & {readonly id: string; readonly index: number}
+	place: TilePlaceOptions & {readonly count: number; readonly id: string; readonly index: number}
 ) {
 	// Measure the actual slants, not a unit square. Start at the top right and read left.
 	const panel: TilePlaceOptions['panel'] = place.panel
@@ -208,6 +298,9 @@ function drawTile<M>(
 	return h.div
 		.class('ui-tile')
 		.attrs({
+			// Those left out still count.
+			'aria-posinset': `${Number.increment(place.index)}`,
+			'aria-setsize': `${place.count}`,
 			'data-dimmed': tile.dimmed === true ? '' : undefined,
 			'data-fresh': tile.fresh === true ? '' : undefined,
 			'data-id': place.id,
@@ -268,39 +361,95 @@ function drawTile<M>(
 		)
 }
 
+export type StyledPlace = TilePlaceOptions & {readonly style: Readonly<Record<string, string>>}
+
+// A tile in widths of the page: how far down it reaches, its corners in turn, and how to draw it.
+export type Laid = Reach & {
+	readonly corners: readonly {readonly x: number; readonly y: number}[]
+	// `wide` is the share of the page's width that a picture filling the tile takes.
+	readonly place: () => StyledPlace
+}
+// Tiles drawn or left out together, and the outline of all of them within their box.
+export type Run = Reach & {readonly outline: string; readonly tiles: readonly Laid[]}
+
+// Worked out once for each layout, however far it scrolls.
+const runs = new WeakMap<object, readonly Run[]>()
+
+function runsOf(layout: object, lay: () => readonly Laid[]) {
+	const found =
+		runs.get(layout) ??
+		pipe(
+			lay(),
+			Array.chunksOf(RUN),
+			Array.map(tiles => {
+				const bottom = Array.reduce(tiles, 0, (foot, tile) => Number.max(foot, tile.bottom))
+				const top = Array.reduce(tiles, Infinity, (least, tile) => Number.min(least, tile.top))
+				return {
+					bottom,
+					// One line around every tile, from the box's corner and back to it for each.
+					outline: pipe(
+						tiles,
+						Array.flatMap(tile => [
+							'0% 0%',
+							...Array.map(
+								[...tile.corners, ...Array.take(tile.corners, 1)],
+								corner =>
+									`${Number.round(corner.x * 100, 3)}% ${Number.round(((corner.y - top) / (bottom - top)) * 100, 3)}%`
+							),
+							'0% 0%'
+						]),
+						Array.join(', ')
+					),
+					tiles,
+					top
+				}
+			})
+		)
+	runs.set(layout, found)
+	return found
+}
+
 // Where each tile stands in so many columns, by the styles that place it, and the class that reads them.
 export type TileLayout = (
 	drawn: Drawn,
 	ids: readonly string[]
-) => {
-	readonly count: number
-	readonly name: string
-	readonly page: Readonly<Record<string, string>>
-	// `wide` is the share of the page's width that a picture filling the tile takes.
-	readonly tiles: readonly (TilePlaceOptions & {readonly style: Readonly<Record<string, string>>})[]
-}
+) => {readonly name: string; readonly page: Readonly<Record<string, string>>; readonly runs: readonly Run[]}
 
 // Every picture whole in its own shape, its width over its height, the first one large.
 export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLayout {
 	return (drawn, ids) => {
-		const boxes = placings.get(drawn)?.(ids, shapes).boxes ?? []
+		const boxes = walls.get(drawn)?.place(drawn.columns, ids, shapes).boxes ?? []
+		const columns = Number.max(1, drawn.columns)
+		const across = columns + Number.decrement(columns) * MASONRY_GAP.square
 		const foot = Array.isReadonlyArrayEmpty(boxes) ? shapes.length : masonryFoot(boxes)
 		return {
-			count: shapes.length,
 			name: 'ui-masonry',
-			page: {'--columns': `${drawn.columns}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP.square}`},
-			tiles: pipe(
-				boxes,
-				Array.take(drawn.tiles),
-				Array.map(box => ({
-					style: {
-						'--column': `${box.column}`,
-						'--height': `${box.height}`,
-						'--span': `${box.span}`,
-						'--top': `${box.top}`
-					},
-					wide: box.span / drawn.columns
-				}))
+			page: {'--columns': `${columns}`, '--foot': `${foot}`, '--gap': `${MASONRY_GAP.square}`},
+			runs: runsOf(boxes, () =>
+				Array.map(boxes, box => {
+					const [bottom, top] = [(box.top + box.height) / across, box.top / across]
+					const left = (box.column * (1 + MASONRY_GAP.square)) / across
+					const right = left + (box.span * (1 + MASONRY_GAP.square) - MASONRY_GAP.square) / across
+					return {
+						bottom,
+						corners: [
+							{x: left, y: top},
+							{x: right, y: top},
+							{x: right, y: bottom},
+							{x: left, y: bottom}
+						],
+						place: () => ({
+							style: {
+								'--column': `${box.column}`,
+								'--height': `${box.height}`,
+								'--span': `${box.span}`,
+								'--top': `${box.top}`
+							},
+							wide: box.span / columns
+						}),
+						top
+					}
+				})
 			)
 		}
 	}
@@ -308,51 +457,78 @@ export function masonryLayout(shapes: readonly Option.Option<number>[]): TileLay
 
 // A manga page of slanted panels, read from the right, the first one large.
 export function panelLayout(count: number): TileLayout {
+	// Cut once for each width, however far it scrolls.
+	const pages = MutableHashMap.empty<number, ReturnType<typeof panelPage>>()
 	return drawn => {
-		const page = drawn.tiles === 0 ? {height: count, panels: []} : panelPage(count, drawn.columns)
+		const page = pipe(
+			pages,
+			MutableHashMap.get(drawn.columns),
+			Option.getOrElse(() => panelPage(count, drawn.columns))
+		)
+		MutableHashMap.set(pages, drawn.columns, page)
 		return {
-			count,
 			name: 'ui-panels',
-			page: {'--height': `${page.height}`},
-			tiles: pipe(
-				page.panels,
-				Array.take(drawn.tiles),
-				Array.map(panel => ({
-					panel,
-					style: {
-						'--centre-x': `${panel.centre.x * 100}%`,
-						'--centre-y': `${panel.centre.y * 100}%`,
-						'--height': `${panel.box.height}`,
-						'--mark-right': `${panel.mark.x * 100}%`,
-						'--mark-top': `${panel.mark.y * 100}%`,
-						'--outline': pipe(
-							panel.corners,
-							Array.appendAll(Array.take(panel.corners, 1)),
-							Array.map(p => `${p.x * 100}% ${p.y * 100}%`),
-							Array.join(', ')
-						),
-						'--width': `${panel.box.width}`,
-						'--x': `${panel.box.x}`,
-						'--y': `${panel.box.y}`
-					},
-					// Its picture is a page, 5 wide and 7 high, and covers it.
-					wide: Number.max(panel.box.width, (panel.box.height * 5) / 7)
+			page: {'--height': `${drawn.columns === 0 ? count : page.height}`},
+			runs: runsOf(page.panels, () =>
+				Array.map(page.panels, panel => ({
+					bottom: panel.box.y + panel.box.height,
+					corners: Array.map(panel.corners, corner => ({
+						x: panel.box.x + corner.x * panel.box.width,
+						y: panel.box.y + corner.y * panel.box.height
+					})),
+					place: () => ({
+						panel,
+						style: {
+							'--centre-x': `${panel.centre.x * 100}%`,
+							'--centre-y': `${panel.centre.y * 100}%`,
+							'--height': `${panel.box.height}`,
+							'--mark-right': `${panel.mark.x * 100}%`,
+							'--mark-top': `${panel.mark.y * 100}%`,
+							'--outline': pipe(
+								panel.corners,
+								Array.appendAll(Array.take(panel.corners, 1)),
+								Array.map(p => `${p.x * 100}% ${p.y * 100}%`),
+								Array.join(', ')
+							),
+							'--width': `${panel.box.width}`,
+							'--x': `${panel.box.x}`,
+							'--y': `${panel.box.y}`
+						},
+						// Its picture is a page, 5 wide and 7 high, and covers it.
+						wide: Number.max(panel.box.width, (panel.box.height * 5) / 7)
+					}),
+					top: panel.box.y
 				}))
 			)
 		}
 	}
 }
 
-function pageOf<M>(h: Html.H<M>, drawn: Drawn, layout: TileLayout, ids: readonly string[] = []) {
-	const page = layout(drawn, ids)
+// The grid and its runs of tiles, the far ones without the place of any.
+function pageOf<M>(
+	h: Html.H<M>,
+	drawn: Drawn,
+	wall: {
+		readonly ids: readonly string[]
+		readonly layout: TileLayout
+		readonly opened: Option.Option<string>
+		readonly places: Places
+	}
+) {
+	const page = wall.layout(drawn, wall.ids)
+	const tiles = Array.flatMap(page.runs, Struct.get('tiles'))
+	const near = walls.get(drawn)?.near(tiles, wall.places, wall.opened) ?? HashSet.empty()
 	return {
-		count: `${page.count}`,
 		grid: h.div.class(page.name).attr('data-tiles', '').style(page.page),
-		tiles: Array.map(page.tiles, (tile, index) => ({...tile, index}))
+		runs: Array.map(page.runs, (run, at) => ({at, isNear: HashSet.has(near, at), run}))
 	}
 }
 
-// Pictures side by side, however many: a new width moves them, and draws none anew.
+function placesOf(run: Run, at: number) {
+	return Array.map(run.tiles, (tile, index) => ({...tile.place(), index: at * RUN + index}))
+}
+
+// Pictures side by side, however many: only those near the view are drawn, and a new width moves them and draws none anew.
 export function Tiles<M, A extends {readonly id: string}>(
 	h: Html.H<M>,
 	options: {
@@ -360,26 +536,65 @@ export function Tiles<M, A extends {readonly id: string}>(
 		readonly key: string
 		readonly label: string
 		readonly layout: TileLayout
+		// The id of the one open over them, which is drawn wherever it stands, so it takes the focus back.
+		readonly opened: Option.Option<string>
 		readonly rows: readonly A[]
 		readonly tile: (row: A) => TileOptions<M>
+		// What can be read on it, also while it is too far away to be drawn.
+		readonly words: (row: A) => readonly string[]
 	}
 ) {
+	const ids = Array.map(options.rows, Struct.get('id'))
+	const rows = Array.chunksOf(options.rows, RUN)
+	const places = MutableHashMap.fromIterable(Array.map(ids, (id, at) => Tuple.make(id, at)))
+	function near(run: Run, at: number) {
+		return Array.zipWith(rows[at] ?? [], placesOf(run, at), (row, place) =>
+			drawTile(h, options.tile(row), {...place, count: ids.length, id: row.id})
+				.style(place.style)
+				.key(row.id)
+		)
+	}
+	// The ground each stands on, and its words, which a browser's own search and a screen reader come to in turn and scroll to.
+	function far(run: Run, at: number) {
+		const words = Array.flatMap(rows[at] ?? [], options.words)
+		return [
+			h.div
+				.key(`run ${at}`)
+				.class('ui-tiles-far')
+				.attrs({
+					'aria-label': `${options.label} ${Number.increment(at * RUN)}–${at * RUN + run.tiles.length}`,
+					'aria-posinset': `${Number.increment(at * RUN)}`,
+					'aria-setsize': `${ids.length}`,
+					role: 'listitem'
+				})
+				.style({
+					'--bottom': `${run.bottom}`,
+					'--lines': `${Number.max(1, words.length)}`,
+					'--outline': run.outline,
+					'--top': `${run.top}`
+				})
+				.children(Array.join(words, '\n'))
+		]
+	}
+	// Each run is made once, however far it scrolls, and one that stays is not looked at again.
+	const made = {far: new WeakMap<Run, ReturnType<typeof far>>(), near: new WeakMap<Run, ReturnType<typeof near>>()}
 	return TileColumns(h, {
 		key: options.key,
 		props: {},
 		view: tiles => {
-			const page = pageOf(h, tiles.drawn, options.layout, Array.map(options.rows, Struct.get('id')))
+			const page = pageOf(h, tiles.drawn, {ids, layout: options.layout, opened: options.opened, places})
 			return tiles
 				.root(h.div)
 				.class('ui-tiles')
-				.attrs({'aria-label': options.label, 'data-count': page.count, role: 'list'})
+				.attrs({'aria-label': options.label, role: 'list'})
 				.children(
 					page.grid.children(
-						Array.zipWith(options.rows, page.tiles, (row, tile) =>
-							drawTile(h, options.tile(row), {...tile, id: row.id})
-								.style(tile.style)
-								.key(row.id)
-						)
+						Array.flatMap(page.runs, shown => {
+							const kept = shown.isNear ? made.near : made.far
+							const nodes = kept.get(shown.run) ?? (shown.isNear ? near : far)(shown.run, shown.at)
+							kept.set(shown.run, nodes)
+							return nodes
+						})
 					)
 				)
 		}
@@ -400,19 +615,21 @@ export function TileBones<M>(
 				key: options.key ?? 'tiles',
 				props: {},
 				view: tiles => {
-					const page = pageOf(h, tiles.drawn, layout)
+					const page = pageOf(h, tiles.drawn, {ids: [], layout, opened: Option.none(), places: MutableHashMap.empty()})
 					return tiles
 						.root(h.div)
 						.class('ui-tiles')
-						.attrs({'aria-hidden': 'true', 'data-count': page.count})
+						.attr('aria-hidden', 'true')
 						.children(
 							page.grid.children(
-								Array.map(page.tiles, tile =>
-									h.span
-										.key(`${tile.index}`)
-										.class('ui-tile-cover')
-										.style(tile.style)
-										.children(options.pictures === true && waiting(h))
+								Array.flatMap(page.runs, shown =>
+									Array.map(shown.isNear ? placesOf(shown.run, shown.at) : [], place =>
+										h.span
+											.key(`${place.index}`)
+											.class('ui-tile-cover')
+											.style(place.style)
+											.children(options.pictures === true && waiting(h))
+									)
 								)
 							)
 						)

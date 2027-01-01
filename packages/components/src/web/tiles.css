@@ -6,6 +6,22 @@
 	overflow: clip;
 }
 
+/* A run of tiles too far away to be drawn: the ground of each, which a fling can reach before its picture, and their words, unseen, for the browser's own search, a line for each and spread about as they are. */
+.ui-tiles-far {
+	position: absolute;
+	top: calc(var(--top) * 100cqw);
+	width: 100%;
+	height: calc((var(--bottom) - var(--top)) * 100cqw);
+	overflow: clip;
+	contain: strict;
+	background: color-mix(in srgb, var(--ink) 9%, var(--panel));
+	color: transparent;
+	line-height: calc((var(--bottom) - var(--top)) * 100cqw / var(--lines));
+	white-space: pre;
+	clip-path: polygon(evenodd, var(--outline));
+	pointer-events: none;
+}
+
 .ui-tile > a {
 	display: grid;
 	height: 100%;
