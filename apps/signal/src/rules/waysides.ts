@@ -112,7 +112,7 @@ const BUILDERS = {
 			if (k === gap) return
 			const at = {u: k * 2.8, v: 3.7}
 			const y = smaller(ground(at.u - 1.4, at.v), ground(at.u + 1.4, at.v + 0.3)) - m.roll(0.4, 1.1)
-			m.put(m.roll() < 0.4 ? 'ruin_b' : 'ruin_a', {...at, y}, Facing.Down, [2.8, 3.4, 0.5])
+			m.embed(m.roll() < 0.4 ? 'ruin_b' : 'ruin_a', {...at, y}, Facing.Down, [2.8, 3.4, 0.5])
 			m.box(at, [1.4, 0.26], [y - 0.6, y + 1.8])
 		})
 	},

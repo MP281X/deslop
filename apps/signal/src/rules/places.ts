@@ -96,7 +96,7 @@ const BUILDERS = {
 		m.horn({u: 1.8, v: 0.6}, y)
 		forRange(-1, 2, k => {
 			const at = {u: k * 2.8, v: 3.2}
-			m.put(k === 1 ? 'ruin_b' : 'ruin_a', {...at, y: y - 1.4}, Facing.Down, [2.8, 3.4, 0.5])
+			m.embed(k === 1 ? 'ruin_b' : 'ruin_a', {...at, y: y - 1.4}, Facing.Down, [2.8, 3.4, 0.5])
 			m.box(at, [1.4, 0.26], [y - 1.4, y + 0.4])
 		})
 		m.goods({u: -3, v: 1.65, y}, Facing.Back)
@@ -136,7 +136,7 @@ const BUILDERS = {
 		return {u: 0.4, v: -3}
 	},
 	vault(m: Yard, y: number) {
-		m.put('vault_rib', {u: -0.6, v: 1.6, y: y - 0.1}, Facing.Up, [6, 6.5, 0.8])
+		m.embed('vault_rib', {u: -0.6, v: 1.6, y: y - 0.1}, Facing.Up, [6, 6.5, 0.8])
 		m.image(m.pick(IMAGES), {u: 0, v: 1.6, y}, 1.12)
 		m.box({u: -3.21, v: 1.6}, [0.39, 0.4], [y - 0.6, y + 2.8])
 		m.box({u: -1, v: 1.6}, [1.1, 0.31], [y + 4.4, y + 5.9])

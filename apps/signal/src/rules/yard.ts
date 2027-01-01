@@ -32,6 +32,10 @@ export class Yard extends Mason {
 		const along = facing === Facing.Up || facing === Facing.Down
 		this.box(at, [(along ? size[0] : size[2]) / 2, (along ? size[2] : size[0]) / 2], [at.y - 0.6, at.y + size[1]], part)
 	}
+	// On a surveyed floor the mason already knows where the rubble ends.
+	embed(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
+		this.put(part, at, facing, size)
+	}
 	// Goods that were set down: never twice the same in a row of places.
 	goods(at: Mark & {readonly y: number}, facing: Facing) {
 		const part = this.pick(GOODS)
@@ -64,7 +68,7 @@ export class Yard extends Mason {
 	// Half a vault on each hand of `u` = 0; where one has fallen the sky comes in.
 	ribs(v: number, y: number, hands: readonly number[]) {
 		for (const hand of hands) {
-			this.put('vault_rib', {u: hand * -3, v, y: y - 0.1}, hand === 1 ? Facing.Up : Facing.Down, [6, 6.5, 0.8])
+			this.embed('vault_rib', {u: hand * -3, v, y: y - 0.1}, hand === 1 ? Facing.Up : Facing.Down, [6, 6.5, 0.8])
 			this.box({u: hand * -5.61, v}, [0.39, 0.4], [y - 1.6, y + 2.8])
 			this.box({u: hand * -4.9, v}, [0.5, 0.31], [y + 2.8, y + 4.6])
 			this.box({u: hand * -3.4, v}, [1.1, 0.31], [y + 4.4, y + 5.9])
@@ -73,7 +77,7 @@ export class Yard extends Mason {
 	}
 	// The pier of a watercourse, by its foot: nine metres to its head.
 	stump(at: Mark, foot: number) {
-		this.put('stump', {...at, y: foot}, Facing.Down, [2.6, 9.4, 3.2])
+		this.embed('stump', {...at, y: foot}, Facing.Down, [2.6, 9.4, 3.2])
 		this.box(at, [1.15, 1.45], [foot, foot + 7.8], 'pier')
 		this.box(at, [1.3, 1.6], [foot + 7.8, foot + 9.1], 'stump')
 	}

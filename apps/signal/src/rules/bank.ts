@@ -3,7 +3,7 @@
 import {Number} from 'effect'
 
 import {Facing} from './mason.ts'
-import type {Mark, Stamp} from './mason.ts'
+import type {Mark, PartName, Stamp} from './mason.ts'
 import {forRange, larger, smaller} from './math.ts'
 import {PITCH} from './survey.ts'
 import type {Watershed} from './watershed.ts'
@@ -69,6 +69,22 @@ export class Bank extends Yard {
 	hasFloor(width: number, depth: number, y: number) {
 		const range = relief(this.land, {...this.locate({u: 0, v: 0, y}, Facing.Down), size: [width, 0, depth]})
 		return range.high - y < 0.13 && y - range.low < 0.05
+	}
+
+	// Broken masonry has a fixed crown, not a loose base. Run the existing
+	// shaft down to the bank, without moving the ledge or adding a plinth.
+	override embed(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
+		const centre = this.locate(at, facing)
+		// Only the outer 78 cm of a half-vault touch earth. The other end
+		// meets its opposite over the road, often several metres higher.
+		const offset = part === 'vault_rib' ? -2.61 : 0
+		const base = relief(this.land, {
+			at: [centre.at[0] + offset * centre.turn[0], at.y, centre.at[2] + offset * centre.turn[1]],
+			size: [part === 'vault_rib' ? 0.78 : size[0], 0, size[2]],
+			turn: centre.turn
+		})
+		const y = smaller(at.y, base.low - 0.02)
+		this.put(part, {...at, y}, facing, [size[0], size[1] + (at.y - y), size[2]])
 	}
 
 	override readonly footing = (at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) => {
