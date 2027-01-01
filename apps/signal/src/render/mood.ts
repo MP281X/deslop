@@ -85,14 +85,14 @@ const ROWS = {
 		zenith: [0.34, 0.2, 0.38]
 	},
 	night: {
-		above: [0.28, 0.37, 0.62],
+		above: [0.2, 0.29, 0.56],
 		air: [0.17, 0.23, 0.4],
-		away: [0.2, 0.26, 0.48],
+		away: [0.15, 0.2, 0.43],
 		below: [0.13, 0.13, 0.22],
 		cloud: [0.36, 0.44, 0.63],
 		glow: [0.36, 0.43, 0.62],
-		haze: 0.0066,
-		heaps: 0.45,
+		haze: 0.0092,
+		heaps: 0.25,
 		horizon: [0.3, 0.39, 0.59],
 		ink: [0.03, 0.03, 0.06],
 		lamp: [1, 0.56, 0.18],
@@ -101,9 +101,9 @@ const ROWS = {
 		middle: [0.12, 0.19, 0.38],
 		shadow: [0.13, 0.18, 0.34],
 		shafts: 0,
-		sun: [0.5, 0.61, 0.84],
+		sun: [0.86, 0.95, 1.06],
 		sweep: 0.35,
-		toward: [0.19, 0.22, 0.38],
+		toward: [0.16, 0.2, 0.37],
 		zenith: [0.035, 0.06, 0.16]
 	},
 	// After the rain: violet air, cream where the sun comes through, lamps lit early.

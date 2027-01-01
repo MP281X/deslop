@@ -46,7 +46,7 @@ fn cutout(tile:f32,uv:vec2f)->vec4f{
 @group(1) @binding(4) var stratus:texture_2d<f32>;
 // White heaps with a flat foot, each piled up from five lumps: how much of one covers this place, how lit it is, and its
 // edge. Eleven places go round the sky, so none ever meets a seam.
-fn heapsAt(round_:f32,h:f32)->vec3f{
+fn heapsAt(round_:f32,h:f32,side:f32,brush:f32)->vec3f{
  var found=vec3f(0.);
  let x=round_*11.;
  for(var k=-1;k<=1;k++){
@@ -61,7 +61,6 @@ fn heapsAt(round_:f32,h:f32)->vec3f{
   if(abs(q.x)>1.15||q.y<-.12||q.y>1.05){continue;}
   let torn=noise4(vec2f(q.x*4.1+id*31.,q.y*4.7+id*3.)).rg-.5;
   let chips=noise4(vec2f(q.x*15.+id*7.,q.y*17.)).rg-.5;
-  let side=sign(sin(atan2(frame.sun.x,-frame.sun.z)-6.283185*(round_-.5))+.001);
   var near=9.;
   var lit=0.;
   for(var j=0;j<5;j++){
@@ -69,16 +68,16 @@ fn heapsAt(round_:f32,h:f32)->vec3f{
    let at=-.76+.38*f32(j)+.16*(roll.x-.5);
    let r=(.20+.27*roll.y)*(1.15-.62*abs(at));
    let away=q-vec2f(at,r*(.55+.5*roll.x));
-   let gap=length(away)-r+.16*torn.r+.05*chips.r;
+   let gap=length(away)-r+.30*torn.r+.12*chips.r+.34*brush;
    // One lies before the other, so that they meet in arcs.
    if(gap<max(near,0.)){lit=dot(away/r,vec2f(.45*side,.89))+.85*torn.g+.35*chips.g;}
    near=min(near,gap);
   }
   // Under its middle it is filled down to the foot.
-  near=max(min(near,max(abs(q.x)-.84+1.6*q.y+.3*torn.g,q.y-.2)),-q.y+.05*torn.g+.03*chips.g);
+  near=max(min(near,max(abs(q.x)-1.02+2.1*q.y+.5*torn.g+.12*chips.g,q.y-.3)),-q.y+.05*torn.g+.03*chips.g);
   let cover=1.-smoothstep(-.012,.004,near);
   if(cover<=found.x){continue;}
-  found=vec3f(cover,.55*smoothstep(-.42,-.37,lit-.35*(1.-smoothstep(.05,.3,q.y))+.1*chips.r)+.45*smoothstep(-.14,-.09,lit-.35*(1.-smoothstep(.05,.3,q.y))),(1.-smoothstep(.0,.02,abs(near+.012)))*smoothstep(-.2,.15,torn.g));
+  found=vec3f(cover,.55*smoothstep(-.42,-.37,lit-.35*(1.-smoothstep(.05,.3,q.y))+.1*chips.r)+.45*smoothstep(-.14,-.09,lit-.35*(1.-smoothstep(.05,.3,q.y))),(1.-smoothstep(.0,.012,abs(near+.008)))*smoothstep(-.34,-.26,torn.g));
  }
  return found;
 }
@@ -100,15 +99,20 @@ fn skyPaint(ray:vec3f)->vec4f{
   let swept=min(1.,pigment+.4*opening);
   let wisp=(.45*smoothstep(.3,.42,swept)+.55*smoothstep(.55,.66,swept))*smoothstep(.04,.2,h)*frame.mood.sweep;
   c=mix(c,mix(frame.mood.horizon,frame.mood.cloud,.6),wisp);
-  let heap=heapsAt(round_-.0011*drift*.1,h);
-  c=mix(c,mix(frame.mood.shadow,frame.mood.cloud,saturate(heap.y+.5*(pigment-.5))),heap.x);
-  line=heap.z;
+  let heap=heapsAt(round_-.0011*drift*.1,h,select(-1.,1.,ray.x*frame.sun.z>ray.z*frame.sun.x),pigment-.5);
+  // Flat strokes of the same brush cross its crown and its foot.
+  c=mix(c,mix(frame.mood.shadow,frame.mood.cloud,saturate(heap.y+1.3*(pigment-.5)))*(1.+.10*(pigment-.5)),heap.x);
+  // Without colour its foot is hatched.
+  line=max(heap.z,heap.x*(1.-smoothstep(.2,.6,heap.y))*(1.-smoothstep(.07,.14,abs(fract(round_*148.+h*62.+1.4*pigment)-.5))*step(.4,pigment)));
  }
  if(frame.mood.lid>0.&&ray.y>-.02){
   // A lid seen from below: it runs away to the horizon and is torn open along it.
   let p=ray.xz/(h+.11)+frame.wind*drift*.011;
-  let mass=noise4(p*.93).r*.52+noise4(p*2.3+7.).g*.30+noise4(p*6.1).b*.18+.10*(pigment-.5);
-  let tones=mix(mix(frame.mood.zenith,frame.mood.middle,smoothstep(.43,.47,mass)),frame.mood.cloud,smoothstep(.57,.61,mass));
+  let along=vec2f(.45*(.8*p.x+.6*p.y),1.5*(.8*p.y-.6*p.x));
+  // One dark mass overhead, lighter and more torn towards its edge.
+  let mass=noise4(along*.62).r*.58+noise4(along*1.9+7.).g*.28+noise4(along*5.3).b*.16+.44*(pigment-.5)+.04-.12*smoothstep(.10,.55,h);
+  // Two flat tones and the strokes of a third between them, along the sky.
+  let tones=mix(mix(frame.mood.zenith,frame.mood.middle,.65*smoothstep(.435,.445,mass)+.35*smoothstep(.50,.51,mass-.3*(pigment-.5))),frame.mood.cloud,smoothstep(.585,.595,mass))*(1.+.22*(pigment-.5));
   let edge=h+.05*(mass-.5)+.03*(pigment-.5);
   let cover=frame.mood.lid*smoothstep(.055,.085,edge);
   c=mix(c,tones,cover);
@@ -157,15 +161,34 @@ struct Lying { @builtin(position) pos:vec4f, @location(0) cover:vec4f }
 @fragment fn soilCover(i:Lying)->@location(0) vec4f{return i.cover;}
 @vertex fn hillShade(i:Plot)->@builtin(position) vec4f{return frame.lightVP*vec4f(i.p.xyz,1.);}
 
+// Boughs over the land that nobody sees: x their shade on open ground, y the gaps where the sun comes through them. Both
+// fall along the light, so that a wall and the ground before it agree, and in torn shapes the size of a bough.
+fn boughs(w:vec3f)->vec2f{
+ let q=w.xz-frame.sun.xz*(w.y/max(.6,frame.sun.y));
+ let p=vec2f(.78*q.x+.62*q.y,1.9*(.78*q.y-.62*q.x));
+ // What is torn finer than a pixel would only flicker.
+ let reach=distance(w,frame.eye);
+ let torn=mix(noise4(p*2.3).ba,vec2f(.5),smoothstep(8.,40.,reach));
+ var mass=noise4(p*.14).rg*.7+torn*vec2f(.24,.22)+vec2f(.03,.02);
+ // Close by its edge is single leaves.
+ if(reach<15.){mass+=.17*(noise4(p*vec2f(5.3,7.1)+torn*3.).rg-.5)*(1.-smoothstep(7.,15.,reach));}
+ // A soft step: the strokes of whoever paints it tear it.
+ return smoothstep(vec2f(.53,.46),vec2f(.575,.505),mass);
+}
 fn shadowAt(w:vec3f,n:vec3f)->f32{
  if(distance(w,frame.eye)>52.){return 0.;}
  // A wall the light only grazes lies in its own shade, instead of in rows of teeth where the shadow map gives out.
- return 1.-sunlight(w,n)*select(1.,smoothstep(.01,.13,dot(n,frame.sun)),abs(n.y)<.4);
+ return 1.-sunlight(w,n,0.)*select(1.,smoothstep(.01,.13,dot(n,frame.sun)),abs(n.y)<.4);
 }
+// Of the ground and what grows on it.
 fn daylightAt(w:vec3f,n:vec3f)->f32{
- // Ground the light only grazes lies in its own shade, instead of in rows of teeth.
  let toward=dot(n,frame.sun);
- return 1.-max(saturate(.49-toward*.72),max(shadowAt(w,n),1.-smoothstep(.01,.1,toward))*.72);
+ let bough=boughs(w);
+ let open=bough.y*smoothstep(-.62,-.3,toward);
+ var shade=bough.x;
+ if(shade<.7&&distance(w,frame.eye)<32.){shade=max(shade,1.-sunlight(w,n,open));}
+ // What the light only grazes lies in its own shade, instead of in rows of teeth.
+ return 1.-max(saturate(.49-toward*.72)*(1.-.5*open),max(shade,(1.-smoothstep(.01,.1,toward))*(1.-open))*.72);
 }
 fn hewn(w:vec3f,n:vec3f,m:f32,shade:f32,width:f32)->Sheet{
  var sh=shade;
@@ -269,11 +292,17 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  // The ground itself is darker than the splinters standing on it.
  let ground=family==5.5;
  let slate=family==5.||ground;
- if(family==0.&&d<170.){course=coursed(w,face,d);}
+ if(family==0.&&d<170.){
+  course=coursed(w,face,d);
+  // Snow fills the joints wherever it can lie.
+  let bare=1.-climate*smoothstep(.70,.80,face.y);
+  course=Course(mix(face,course.n,bare),course.shade*bare,course.ink*bare);
+ }
  if(ground&&d<170.){
   // Slate splits on edge: the same beds, stood up and closer together.
-  course=coursed(SPLIT*w*1.7,SPLIT*face,d*1.7);
-  let sheer=(1.-smoothstep(.7,.88,face.y))*(1.-climate);
+  // No joint runs straight for more than a step.
+  course=coursed(SPLIT*(w+1.3*(noise4(w.xz*.6).rgb-.5))*1.7,SPLIT*face,d*1.7);
+  let sheer=(1.-smoothstep(.62,.8,face.y))*(1.-climate);
   course=Course(normalize(mix(face,course.n*SPLIT,sheer)),course.shade*sheer,course.ink*sheer);
  }
  if(family==5.&&d<120.){
@@ -320,11 +349,11 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  }
  // Snow lies where a foot can stand and slides off what is steeper: its torn edge is where the climbing ends.
  let torn=.1*(mass.a-.5)+.05*(paperNoise(w.xz*1.3+w.y)-.5);
- let snow=climate*smoothstep(.705,.735,select(n.y,face.y,family==0.||ground)+torn);
+ let snow=climate*smoothstep(.716,.724,select(n.y,face.y,family==0.||ground)+torn);
  let blown=select(vec2f(0.),drifts(w.xz,d)*snow*smoothstep(.8,.93,face.y),snow>.05&&d<240.);
  let detail=max(max(ink,.8*plate.y)*(1.-snow),.6*blown.y*(1.-frame.style));
  let dark=smoothstep(.28,.81,shade);
- var dye=mix(vec3f(.83,.757,.625),vec3f(.35,.44,.555),dark);
+ var dye=mix(vec3f(.83,.757,.625),vec3f(.60,.59,.57),dark);
  if(slate){
   dye=mix(vec3f(.23,.32,.39),vec3f(.078,.112,.16),dark);
   dye+=vec3f(.19,.235,.261)*smoothstep(.18,.71,n.y)*select(1.,.1+.8*mass.g,ground)*(1.-.35*plate.x);
@@ -342,8 +371,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  // Only what the sun does not reach is told of snow: the light finds its own colours for it.
  return dyed(sketch(w,n,max(mix(.43,.94,snow)*shade,.98-ao)+.06*blown.x,select(DYED,SNOW,snow>.5),detail,1.),vec4f(mix(dye,mix(vec3f(.945,.945,.945),vec3f(.80,.85,.92),blown.x),snow),1.));
 }
-@fragment fn hillside(i:CountryVertex)->Sheet{return splashed(ground(i),i.w+frame.eye,normalize(i.n));}
-fn ground(i:CountryVertex)->Sheet{
+@fragment fn hillside(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye;
  let d=length(i.w);
  var n=normalize(i.n);
@@ -366,7 +394,7 @@ fn ground(i:CountryVertex)->Sheet{
     let bare=select(vec3f(.44,.47,.5),vec3f(.8,.84,.88),cold);
     return dyed(sketch(w,n,shade,select(DYED,SNOW,cold&&!flag),select(0.,stone.joint,flag),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,flag),1.));
    }
-   return sketch(w,n,saturate(shade+select(0.,.2*stone.tone,flag)),select(SAND,TRIM+KEPT,flag),select(.0,stone.joint,flag),.59);
+   return splashed(sketch(w,n,saturate(shade+select(0.,.2*stone.tone,flag)),select(SAND,TRIM+KEPT,flag),select(.0,stone.joint,flag),.59),w,n);
   }
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
@@ -387,7 +415,7 @@ fn ground(i:CountryVertex)->Sheet{
  let stone=smoothstep(-.106,.106,max(.765-n.y,i.climate.w-.36)+.11*grain);
  var wear=0.;
  if(i.climate.x<.45&&i.climate.z<.46){wear=trackWear(p)*smoothstep(-.45,.16,-i.climate.x);}
- let path=smoothstep(-.14,.14,max(wear-.36,i.climate.z+.18)+.27*grain);
+ let path=smoothstep(-.14,.14,max(wear-.36,i.climate.z+.18)+.5*grain);
  var det=0.;
  if(path>0.){
   let mark=paperNoise(p*vec2f(2.4,6.));
@@ -400,7 +428,7 @@ fn ground(i:CountryVertex)->Sheet{
   slope.detail.r=mix(sh,rock.detail.r,stone);
   slope.detail.b=mix(slope.detail.b,rock.detail.b,stone);
  }
- return dyed(slope,vec4f(stone,path,0.,0.));
+ return splashed(dyed(slope,vec4f(stone,path,0.,0.)),w,n);
 }
 
 fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
@@ -412,21 +440,20 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  let threads=.85*lines+.23*smoothstep(.64,.89,a)+.23*smoothstep(.77,.96,paperNoise(vec2f(lane*29.,w.y*1.42+time*3.)));
  return sketch(w,vec3f(0.,0.,.09),froth,FALLS,threads*(1.-froth),.08);
 }
-// A river going over an edge: heavy ropes of white that start slowly at the lip, stretch and tear as they fall, with the
-// deep colour of the water between them and a line of the pen along each.
+// A river going over an edge: a few heavy sheets of white, no two as wide, that start slowly at the lip, stretch and tear
+// as they fall, with the deep colour of the water between them and a line of the pen along each.
 fn cataract(w:vec3f,froth:f32,time:f32)->Sheet{
  // Seconds since the lip, for whatever falls through ten metres at a time.
  let h=clamp(10.4-(w.y-10.2*floor(w.y/10.2)),.1,10.6);
  let flight=sqrt(.2*h+.032)-time;
  let across=dot(w.xz,vec2f(.972,-.24));
  let lane=across+.078*sin(2.4*across+1.6*flight)+.03*sin(w.y*1.6+time*3.);
- let ropes=noise4(vec2f(lane*2.7,.34*lane));
- let rush=noise4(vec2f(lane*5.2,flight*6.));
- let hairs=noise4(vec2f(lane*21.,flight*11.));
- let mass=.54*ropes.r+.33*rush.g+.13*hairs.b+froth*.42;
- let line=(1.-smoothstep(.007,.032,abs(mass-.392)))*smoothstep(.16,.42,hairs.r);
- let thread=(1.-smoothstep(.01,.085,abs(fract(lane*4.+ropes.g*.6)-.5)))*smoothstep(.31,.67,rush.b);
- return sketch(w,vec3f(0.,0.,.09),.11+.36*smoothstep(.38,.435,mass)+.53*smoothstep(.47,.59,mass),FALLS,max(line,thread*.79)*(1.-froth),.31);
+ let sheets=noise4(vec2f(lane*.62,.07*lane+3.));
+ let rush=noise4(vec2f(lane*1.45,flight*2.6));
+ let torn=noise4(vec2f(lane*6.3,flight*7.));
+ let mass=.46*sheets.r+.34*rush.g+.20*torn.b+froth*.14+.12*smoothstep(7.4,10.4,h);
+ let line=(1.-smoothstep(.006,.02,abs(mass-.475)))*smoothstep(.34,.5,torn.r);
+ return sketch(w,vec3f(0.,0.,.09),.06+.40*smoothstep(.475,.485,mass)+.54*smoothstep(.56,.575,mass),FALLS,line*(1.-froth),.31);
 }
 // What feet, blades and hooks stir up in the water at a place: how white it is, and the line beside that. `level` is how
 // far over and under it they may have touched, `way` where a stream takes it.
@@ -456,7 +483,7 @@ fn stirred(w:vec3f,level:vec3f,way:vec2f,grit:vec4f)->vec2f{
 // The same in what the rain left on the ground.
 fn splashed(base:Sheet,w:vec3f,n:vec3f)->Sheet{
  if(frame.wet<=.01||base.metres>18.||heelsAt(w.xz)==0u||dryAt(round(base.detail.g*64.)%KEPT,unpack4x8unorm(base.dye))){return base;}
- let pool=puddled(w,n,0.).x;
+ let pool=puddled(w,n,0.,noise4(planeAt(w,n)*1.62)-.5).x;
  if(pool<=.02){return base;}
  let rings=stirred(w,vec3f(-.25,0.,.25),vec2f(0.),noise4(w.xz*3.1))*pool;
  var sheet=base;
@@ -474,16 +501,20 @@ fn splashed(base:Sheet,w:vec3f,n:vec3f)->Sheet{
  let depth=max(0.,i.climate.z);
  let pool=noise4(p*.76);
  let broken=noise4(p*vec2f(3.1,4.7)+pool.gb*.54);
- var froth=smoothstep(.34,.80,i.climate.x*.94+(broken.b-.5)*.6+.3*(pool.r-.5));
+ var froth=smoothstep(.34,.80,1.5*i.climate.x+(broken.b-.5)*.6+.3*(pool.r-.5));
  // Where it only leans towards the edge it is still a river.
  if(i.climate.w>.31&&depth>.04&&abs(flatFace(i.w).y)<.8){return cataract(w,froth,t);}
  let way=vec2f(i.climate.y,i.light);
  // It comes up the shore and draws back: one line that breaks, and a thinner one where it was before.
- let thin=max(.006,.9*fwidth(depth));
  let edge=depth+.05*(broken.g-.5)+.03*(pool.g-.5);
+ let pixel=fwidth(edge);
+ let thin=max(.001,.9*pixel);
+ // As wide as a hand on any bed, never a pool of white on a flat one.
+ let steep=pixel/max(.0001,length(fwidth(p)));
+ let palm=min(.022,.09*steep);
  let lap=.065+.030*sin(t*1.7+pool.g*7.+p.x*.6)+.03*pool.b;
- let shore=max((1.-smoothstep(thin,thin+.022,abs(edge-lap)))*smoothstep(.30,.60,broken.a),
-  .7*(1.-smoothstep(.5*thin,thin+.006,abs(edge-lap-.075)))*smoothstep(.45,.66,pool.a))*(1.-smoothstep(40.,90.,reach));
+ let shore=max((1.-smoothstep(thin,thin+palm,abs(edge-lap)))*smoothstep(.36,.60,broken.a),
+  .7*(1.-smoothstep(.5*thin,thin+.3*palm,abs(edge-lap-.075)))*smoothstep(.45,.66,pool.a))*(1.-smoothstep(40.,90.,reach))*smoothstep(.03,.09,steep);
  let rings=stirred(w,vec3f(0.,0.,.025),way,broken);
  let wake=max(bows(w,.05*(broken.r-.5)).x,rings.x);
  let wet=smoothstep(0.,.26,depth*(.86+.25*pool.g));
@@ -772,7 +803,7 @@ fn propSurface(i:PropVertex)->Sheet{
   if(tag==WINDOW){
    if(lit>.05){
     let glowBoost=(.48+.92*max(dusk,sunset*.65))*lit*here;
-    return wall(emissive(sketch(w,n,.06,DYED,0.,.72),mix(vec3f(.98,.74,.28),vec3f(1.,.86,.46),dusk),vec3f(1.02,.64,.18)*glowBoost),n);
+    return wall(emissive(sketch(w,n,.06,DYED,0.,.72),mix(vec3f(.92,.56,.17),vec3f(1.,.72,.30),dusk),vec3f(.62,.34,.08)*glowBoost),n);
    }
    return wall(dyed(sketch(w,n,max(shade,.44),DYED,.18,.88),vec4f(.19,.24,.31,1.)),n);
   }
@@ -1068,7 +1099,7 @@ fn hash22(p:vec2f)->vec2f{
  let w=vec3f(point.x,root.y+rise-dot(i.a.xy,bladeSide*width)*(1.-t)*(1.-saturate(fern))-heel,point.y);
 
  let kind=select(select(i.a.z,3.,fern>meadow),10.,isReed);
- return CountryVertex(frame.viewProj*vec4f(w,1.),w,mix(hillNorm,tipNorm,t),vec4f(signX,floor(bladeHash.y*16.),0.,t),kind,daylightAt(w,mix(hillNorm,tipNorm,t)));
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w,mix(hillNorm,tipNorm,t),vec4f(signX,floor(bladeHash.y*16.),0.,t),kind,daylightAt(root,hillNorm));
 }
 
 // Closed rings of uneven boughs, from a buried skirt to one shared tip.
@@ -1115,8 +1146,10 @@ fn hash22(p:vec2f)->vec2f{
  let tile=select(4.+i.climate.y%4.,6.,i.kind>9.5);
  let tex=cutout(tile,vec2f(.5+.5*i.climate.x,1.-t));
  if(tex.a<.27){discard;}
- let sh=saturate(.47*tex.r+(1.-i.light)*.63+.14*(1.-t));
- return sketch(i.w,i.n,sh,select(GRASS,PETAL,tex.b>.54),max(tex.g,.95*(1.-tex.a))*(1.-.56*smoothstep(6.,24.,distance(i.w,frame.eye))),.56);
+ // Far off a blade is a hair wide: there it has the light of the ground it stands on, or it would glitter.
+ let far=smoothstep(6.,24.,distance(i.w,frame.eye));
+ let sh=saturate((.30*tex.r+.12*(1.-t))*(1.-.8*far)+(1.-i.light)*.63);
+ return sketch(i.w,i.n,sh,select(GRASS,PETAL,tex.b>.54),max(tex.g,.95*(1.-tex.a))*(1.-.8*far),.56);
 }
 
 // Two frayed ties around the grapple plinth. Their anchor and hoop

@@ -98,19 +98,18 @@ fn thrown(j:u32,index:u32)->Haze{
  let w=centre+(right*uv.x+axis*uv.y*1.12)*size;
  return Haze(frame.viewProj*vec4f(w,1.),uv,smoothstep(.0,.052,y),w,DROP);
 }
-// Thin mist at the foot of a waterfall, never over the curtain.
+// The foam a fall throws up where it strikes, heap beside heap.
 fn cloud(emitter:vec4f,j:u32,idx:u32)->Haze{
  let uv=quadUV(j);
  let seed=emitter.w;
  let t=frame.time*run.moves;
- let age=fract(t*(.38+.14*seed)+seed*3.7+f32(idx)*.23);
- let spread=vec2f(sin(seed*41.+f32(idx)*2.1),cos(seed*29.-f32(idx)*1.7));
- let wind=frame.wind*breeze(emitter.xz,.12)*1.1;
- let centre=emitter.xyz+vec3f(spread.x*age*1.21+wind.x*age*age*.4,.04+age*(1.-age)*3.9,spread.y*age*1.21+wind.y*age*age*.4);
- let size=vec2f(.87,.64)*(1.+.35*age);
+ // It stands on the pool and heaves.
+ let heave=sin(t*(1.1+.5*seed)+seed*37.+f32(idx)*2.1);
+ let size=vec2f(1.75,1.)*(.72+.5*seed+.09*heave);
+ let centre=emitter.xyz+vec3f(.5*sin(seed*41.),.3*size.y,.5*cos(seed*29.));
  let right=billboardRight(centre);
  let w=centre+right*(uv.x*size.x)+vec3f(0.,uv.y*size.y,0.);
- let fade=smoothstep(0.,.22,age)*(1.-smoothstep(.52,1.,age))*smoothstep(2.5,7.,distance(frame.eye,centre));
+ let fade=smoothstep(2.5,7.,distance(frame.eye,centre));
  return Haze(frame.viewProj*vec4f(w,1.),uv,fade,w,CLOUD);
 }
 // What white spray looks like at this hour: half in the sun, half under the sky.
@@ -130,10 +129,10 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
   return vec4f(mix(stitchAt(vec3f(1.,1.01,.97)*daylit(),PAPER),GRAPHITE,smoothstep(.62,.74,across)),i.opacity*(1.-smoothstep(.9,1.,across)));
  }
  if(i.kind==CLOUD){
-  let p=noise4(i.uv*3.2+i.w.xz*.65).rgb-.5;
+  let p=noise4(i.uv*vec2f(3.6,2.9)+i.w.xz*.65-vec2f(0.,.9*frame.time*run.moves)).rgb-.5;
   // Torn paper, not fog: it goes by wearing away from its edge, and its foot is in the shade.
   let density=smoothstep(.40,.47,1.-r+p.r*.95+p.g*.6-.9*(1.-i.opacity))*(1.-smoothstep(.86,.95,r));
-  let lit=smoothstep(-.07,.0,i.uv.y+.3+p.b);
+  let lit=smoothstep(-.05,.02,.7*i.uv.y+.12+1.5*p.b+.6*p.r);
   let col=stitchAt(mix(frame.mood.shadow,vec3f(.98,.98,.95)*daylit(),lit),PAPER*(.96+.10*p.b));
   return vec4f(col,density*mix(.50,1.,pigment));
  }

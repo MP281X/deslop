@@ -22,7 +22,7 @@ import {Props} from './visibility.ts'
 import {climateAt} from '#rules/climate.ts'
 import type {Country} from '#rules/country.ts'
 import {PAINT} from '#rules/highlands.ts'
-import {clamp, f32, forRange} from '#rules/math.ts'
+import {clamp, f32, forRange, smaller} from '#rules/math.ts'
 import {KIND} from '#rules/structures.ts'
 import {FIELD, scatter} from '#rules/survey.ts'
 import {Step} from '#stage/steps.ts'
@@ -39,6 +39,8 @@ const BURNS: Readonly<Record<string, Burning>> = {
 	ward_window_b: {out: 0.75, sacred: false, strong: 0.5, up: 1.5}
 }
 const UNLIT: Lamp = [0, 0, 0, 0]
+// How far from him a lamp still lights anything, in metres.
+const LIT = 68
 type Burning = {readonly out: number; readonly sacred: boolean; readonly strong: number; readonly up: number}
 type Lamp = readonly [x: number, y: number, z: number, strong: number]
 
@@ -180,14 +182,18 @@ export class Land {
 		return climateAt(x, z, this.seed).comb
 	}
 
-	// The nearest to him. Each fades out before another takes its place.
+	// The nearest to him that his surroundings can still show. Each fades out before another takes its place.
 	private light(journey: Journey) {
 		const [x, y, z] = journey.state.hero
 		function far(lamp: Lamp) {
 			return Math.hypot(lamp[0] - x, lamp[1] - y, lamp[2] - z)
 		}
 		const near = Array.sortWith(this.burning, far, Number.Order)
-		const edge = pipe(near, Array.get(LAMPS), Option.match({onNone: () => Infinity, onSome: far}))
+		const edge = pipe(
+			near,
+			Array.get(LAMPS),
+			Option.match({onNone: () => LIT, onSome: lamp => smaller(LIT, far(lamp))})
+		)
 		forRange(0, LAMPS, i => {
 			const lamp = near[i] ?? UNLIT
 			journey.frame.lamps.set([lamp[0], lamp[1], lamp[2], lamp[3] * clamp(4 * (1 - far(lamp) / edge))], 4 * i)

@@ -26,17 +26,25 @@ fn plot(p:vec3f,n:vec3f)->vec2f{
 }
 // The strokes on a surface: small ones that fade out before they could flicker, broad ones over them.
 struct Strokes { tone:f32, pen:f32, lift:f32 }
-fn strokesOn(p:vec3f,n:vec3f,ray:vec3f,d:f32,g:Grain)->Strokes{
- let q=plot(p,n)/g.size;
+fn strokesOn(p:vec3f,n:vec3f,ray:vec3f,d:f32,g:Grain,broad:f32,blades:bool)->Strokes{
+ // On anything else the brush goes aslant, long and narrow, and down the faces of a wall.
+ var q=plot(p,n)/g.size;
+ q=vec2f(.44*q.x+.50*q.y,1.10*q.x-.96*q.y);
+ if(blades){
+  // Grass is pulled down the slope, by the nearest of four ways, and one way where there is no slope.
+  let fall=vec2f(n.x+.12,n.z)+.14*broad;
+  let way=select(select(vec2f(.707,.707*sign(fall.x*fall.y)),vec2f(1.,0.),abs(fall.x)>2.4*abs(fall.y)),vec2f(0.,1.),abs(fall.y)>2.4*abs(fall.x));
+  let s=vec2f(dot(p.xz,way)*.62,dot(p.xz,vec2f(-way.y,way.x))*1.5)/g.size;
+  q=vec2f(.81*s.x-.58*s.y,.58*s.x+.81*s.y);
+ }
  // A plane seen from the side is pressed together one way only: read it a little sharper than its longest pixel.
  let metres=d*2.*length(frame.reach[1].xyz)/frame.screen.y;
  let level=log2(metres*1024./g.size)-.62*log2(max(.06,abs(dot(n,ray))));
  let near=textureSampleLevel(daubs,coreRepeat,q,level);
- let broad=textureSampleLevel(daubs,coreRepeat,q.yx*.137+.31,round(level-2.87));
  let s=frame.sun;
  let toward=select(select(s.xy,s.zy,abs(n.x)>.77),s.xz,abs(n.y)>.66);
  let close=1.-smoothstep(9.,34.,d);
- return Strokes((near.r-.5)*mix(.62,.8,close)+(broad.r-.5)*.9,near.g*close,-2.*(dot(near.zw-.5,toward)+.8*dot(broad.wz-.5,toward)));
+ return Strokes((near.r-.5)*mix(.75,.95,close)+broad*.9,near.g*close,-2.*dot(near.zw-.5,toward));
 }
 // What reaches the shade: the sky from above, each side of the horizon in its own colour, the ground from below.
 fn skyLight(n:vec3f)->vec3f{
@@ -66,7 +74,7 @@ fn lightOn(n:vec3f,steps:vec3f,held:f32,bounced:vec3f)->vec3f{
 fn lampsOn(p:vec3f,n:vec3f,torn:f32)->vec3f{
  if(frame.mood.lamps<=0.){return vec3f(0.);}
  var sum=0.;
- for(var k=0;k<6;k++){
+ for(var k=0;k<3;k++){
   let lamp=frame.lamps[k];
   if(lamp.w<=0.){break;}
   let v=lamp.xyz-p;
@@ -102,14 +110,16 @@ fn airOver(c:vec3f,p:vec3f,ray:vec3f,d:f32,torn:f32)->vec3f{
 // Where a lid of cloud is torn the light falls through in flat bars, all from one place, over whatever is far enough.
 fn shaftsAt(ray:vec3f,d:f32)->f32{
  let power=frame.mood.shafts*smoothstep(30.,150.,d);
- if(power<=0.){return 0.;}
+ if(rainless||power<=0.){return 0.;}
  let side=normalize(vec3f(-frame.sun.z,0.,frame.sun.x));
  // The gap stands a little beside the sun, high up, so that the bars slant.
  let gap=normalize(frame.sun+.42*side+vec3f(0.,.62,0.));
  if(dot(ray,gap)<0.){return 0.;}
  let v=ray-gap*dot(ray,gap);
- let up=normalize(cross(side,gap));
- let a=atan2(dot(v,cross(up,gap)),-dot(v,up));
+ let up=cross(side,gap);
+ let down=-dot(v,up);
+ if(down<=0.){return 0.;}
+ let a=dot(v,cross(up,gap))/down;
  let r=length(v);
  let bars=smoothstep(.47,.55,noise4(vec2f(a*6.5+3.,7.5)).r)*.62+smoothstep(.52,.60,noise4(vec2f(a*17.,21.5)).g)*.38;
  return power*bars*(1.-smoothstep(.5,.95,abs(a)))*smoothstep(.07,.3,r)*(1.-smoothstep(.55,1.05,r))*smoothstep(-.1,.02,ray.y);
@@ -123,7 +133,7 @@ fn mirrored(at:vec3f,r:vec3f,jitter:f32)->vec4f{
  let small=vec2f(textureDimensions(glimpsed));
  var t=(.12+.03*length(at))*(1.+.4*jitter);
  var last=0.;
- for(var k=0;k<6;k++){
+ for(var k=0;k<3;k++){
   let c=a+b*t;
   if(c.w<.1){break;}
   let uv=c.xy/c.w*vec2f(.5,-.5)+.5;
@@ -134,7 +144,7 @@ fn mirrored(at:vec3f,r:vec3f,jitter:f32)->vec4f{
   if(mine>there&&mine-there<(t-last)*1.6+.12&&viewRay(uv).y*there>at.y+.05){
    var near=last;
    var far=t;
-   for(var j=0;j<4;j++){
+   for(var j=0;j<3;j++){
     let m=.5*(near+far);
     let e=a+b*m;
     let z=textureLoad(ranges,vec2i((e.xy/e.w*vec2f(.5,-.5)+.5)*frame.screen),0).r;
@@ -149,7 +159,7 @@ fn mirrored(at:vec3f,r:vec3f,jitter:f32)->vec4f{
    }
   }
   last=t;
-  t*=1.95;
+  t*=3.2;
  }
  return vec4f(0.);
 }
@@ -174,9 +184,10 @@ fn imageIn(pt:vec3f,ray:vec3f,d:f32,slope:vec2f)->vec3f{
 }
 // Whether rain never comes there: a roof is over it, or snow lies on it, or it is a leaf or a body.
 fn dryAt(m:f32,dye:vec4f)->bool{return figureOf(m)||m==SNOW||m==WHITE||plantOf(m)||(m<SHALLOWS&&m!=TURF&&dye.b>.9);}
-// How much water stands on a place: pools with a torn edge in the hollows, and a film on the rest.
-fn puddled(p:vec3f,n:vec3f,joint:f32)->vec2f{
- let hollow=noise4(p.xz*.23).r*.62+noise4(p.xz*.94+7.).g*.38+.09*joint;
+// How much water stands on a place: pools with a torn edge in the hollows, and a film on the rest. `broad` is the hand's
+// own unrest there.
+fn puddled(p:vec3f,n:vec3f,joint:f32,broad:vec4f)->vec2f{
+ let hollow=noise4(p.xz*.23).r*.62+(broad.g+.5)*.38+.09*joint;
  let rises=mix(.72,.505,frame.wet);
  return vec2f(smoothstep(rises,rises+.03,hollow)*smoothstep(.955,.985,n.y),smoothstep(.2,.8,n.y)*frame.wet);
 }
@@ -189,7 +200,7 @@ fn penAt(xy:vec2i,a:vec3f,d:f32,m:f32,shade:f32,hand:vec4f)->vec2f{
  // On bare paper the line carries the whole picture.
  let bare=1.-frame.style;
  let size=frame.screen.y/982.*select(1.,1.25,frame.screen.y<800.)*(1.+.45*bare);
- let w=max(1.,size*(.95+1.15*hand.r)*mix(select(select(2.3,1.3,soft),2.7,figureOf(m)),.95,smoothstep(3.,46.,d)));
+ let w=max(1.,size*(.95+1.9*hand.r)*mix(select(select(2.3,1.3,soft),select(1.9,2.7,frame.style>.5||frame.screen.y>800.),figureOf(m)),.95,smoothstep(3.,46.,d)));
  let own=1./max(d,.05);
  let last=vec2i(frame.screen)-1;
  var jump=0.;
@@ -208,10 +219,10 @@ fn penAt(xy:vec2i,a:vec3f,d:f32,m:f32,shade:f32,hand:vec4f)->vec2f{
  let heavy=smoothstep(.2,.95,jump)*mix(select(.72,select(.34,.16,m==SNOW),ground),1.,smoothstep(1.06,1.7,drop));
  // One look aslant finds a crease whichever way it runs.
  var turn=0.;
- if(d<70.*(1.+bare)&&!soft&&m!=SNOW){turn=length(textureLoad(sheetNormals,clamp(xy+vec2i(round(vec2f(.60,1.10)*w)),vec2i(0),last),0).xyz-a);}
+ if(d<70.*(1.+bare)&&!soft&&m!=SNOW&&m!=TURF){turn=length(textureLoad(sheetNormals,clamp(xy+vec2i(round(vec2f(.60,1.10)*w)),vec2i(0),last),0).xyz-a);}
  // A crease is one thin stroke that lifts off in the sun and holds in the shade.
  let crease=smoothstep(.16,.44,turn)*(.56+.34*bare)*smoothstep(.30,.46,hand.g+.5+.30*shade)*(1.-smoothstep(18.,70.,d*(1.-.5*bare)));
- return vec2f(heavy*smoothstep(.10,.2,hand.b+.5*hand.g+.75)*select(1.,.74,soft),crease);
+ return vec2f(heavy*smoothstep(.10,.3,hand.b+.5*hand.g+select(.42,.75,figureOf(m)||drop>1.5)+.4*shade)*select(1.,.74,soft),crease);
 }
 // Ink takes some of the colour it lies on.
 fn inkOn(c:vec3f)->vec3f{return mix(frame.mood.ink,c*.30,.34);}
@@ -238,7 +249,7 @@ const SPIRAL=array<vec2f,7>(vec2f(0.14,0.00),vec2f(-0.23,0.21),vec2f(0.04,-0.46)
 // What shuts a place in, and what colour its neighbours throw at it.
 @fragment fn gather(i:Horizon)->@location(0) vec4f{
  let d=textureLoad(ranges,vec2i(i.uv*frame.screen),0).r;
- if(d>140.){return vec4f(0.);}
+ if(d>32.){return vec4f(0.);}
  let n=normalize(textureLoad(sheetNormals,vec2i(i.uv*frame.screen),0).xyz*2.-1.);
  let p=viewRay(i.uv)*d;
  // Four turns of the spiral side by side: whoever reads this takes the four together.

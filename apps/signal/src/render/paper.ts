@@ -11,8 +11,8 @@ import type {Shader} from './shader.ts'
 
 const TARGET = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TEXTURE_BINDING
 const UNREAD = GPUTextureUsage.RENDER_ATTACHMENT + GPUTextureUsage.TRANSIENT_ATTACHMENT
-// Of the picture's size: how finely it is told what lies close together.
-const GATHER = 1 / 4
+// How high the small pictures are at most, which the water and the shade look at.
+const SMALL = 108
 
 export const buildPrint = Effect.fn('World.buildPrint')(function* (engine: Engine, shader: Shader) {
 	const device: GPUDevice = engine.device
@@ -43,19 +43,27 @@ export const buildPrint = Effect.fn('World.buildPrint')(function* (engine: Engin
 		const program = {buffers: [], constants, fragment: 'impression', onto: 'page', vertex: 'domeVertex'} as const
 		return makeProgram({device, glass: engine.glass, shader}, program, [engine.frameLayout, record])
 	}
-	return yield* Effect.all(
+	const programs = yield* Effect.all(
 		{
 			bloom: whole('bleed', 'rgba8unorm', bright),
 			daub: whole('daub', 'rgba8unorm', bright),
 			gather: whole('gather', 'rgba8unorm', [engine.frameLayout, record]),
 			glimpse: whole('glimpse', 'rgba16float', [engine.frameLayout, record]),
-			paint: page({inkless: 1}),
-			paintDry: page({inkless: 1, rainless: 1}),
 			print: page({}),
 			shrunk: whole('shrunk', 'rgba8unorm', bright)
 		},
 		{concurrency: 'unbounded'}
 	)
+	// Each leaves out what most pictures have nothing of, and is the faster for it. No opening waits for them.
+	const later = Effect.all(
+		{
+			paint: page({inkless: 1, seamless: 1}),
+			paintDry: page({inkless: 1, rainless: 1, seamless: 1}),
+			whole: page({seamless: 1})
+		},
+		{concurrency: 1}
+	)
+	return {...programs, later}
 })
 export type Print = Effect.Success<ReturnType<typeof buildPrint>>
 export type Page = ReturnType<Paper['cut']>
@@ -96,12 +104,19 @@ export class Paper {
 	private readonly daubs: GPUTexture
 	private readonly engine: Engine
 	private readonly programs: Print
+	private later = Option.none<Effect.Success<Print['later']>>()
 	private page = Option.none<Page>()
 
 	constructor(engine: Engine, programs: Print) {
 		this.engine = engine
 		this.programs = programs
 		this.daubs = this.strokes()
+	}
+
+	get warm() {
+		return Effect.map(this.programs.later, made => {
+			this.later = Option.some(made)
+		})
 	}
 
 	// The plate of strokes and its smaller levels, painted by the chip itself and only once.
@@ -166,8 +181,9 @@ export class Paper {
 		const pool = target(engine.glass.format, engine.poolScale)
 		const poolDepth = target(engine.glass.depthFormat, engine.poolScale, UNREAD)
 		const sheet = [colour, marks, detail, metres, dye]
-		const glimpse = target('rgba16float', 0.25)
-		const gather = target('rgba8unorm', GATHER)
+		const share = Number.min(0.25, SMALL / height)
+		const glimpse = target('rgba16float', share)
+		const gather = target('rgba8unorm', share)
 		// Each reads only what was drawn before it: the grain stands in for the rest.
 		const recordOf = (small: GPUTexture, close: GPUTexture) =>
 			groupOf(device, this.programs.print.getBindGroupLayout(1), [
@@ -237,6 +253,7 @@ export class Paper {
 			readonly inkless: boolean
 			readonly over: (pass: GPURenderPassEncoder) => void
 			readonly rainless: boolean
+			readonly seamless: boolean
 			readonly view: GPUTextureView
 		}
 	) {
@@ -249,8 +266,19 @@ export class Paper {
 			pass => {
 				pass.setBindGroup(0, page.frame)
 				pass.setBindGroup(1, page.record)
-				const paint = onto.rainless ? this.programs.paintDry : this.programs.paint
-				pass.setPipeline(onto.inkless ? paint : this.programs.print)
+				pass.setPipeline(
+					pipe(
+						this.later,
+						Option.filter(() => onto.seamless),
+						Option.match({
+							onNone: () => this.programs.print,
+							onSome: later => {
+								if (!onto.inkless) return later.whole
+								return onto.rainless ? later.paintDry : later.paint
+							}
+						})
+					)
+				)
 				pass.draw(3)
 				onto.over(pass)
 			}

@@ -25,6 +25,7 @@ import type {Scenery} from './scenery.ts'
 import {aimSoil} from './soil.ts'
 import {Sunlight} from './sunlight.ts'
 import type {Look} from './sunlight.ts'
+import {seesFrom} from './survey.ts'
 import {Tear} from './tear.ts'
 
 import {f32, smooth} from '#rules/math.ts'
@@ -316,22 +317,34 @@ export class Engine {
 			paper.bloom(passes, page)
 			paper.look(passes, page)
 		}
+		const seamless = this.seamless()
 		paper.print(passes, page, {
-			inkless: this.inkless(),
+			inkless: seamless && !this.reclaims(),
 			over: pass => {
 				this.effects(pass)
 				options.glass(pass, this.frame.viewProj)
 			},
 			rainless: f32(this.frame.rain, 0) <= 0,
+			seamless,
 			view: this.context.getCurrentTexture().createView()
 		})
 	}
 
-	// Whether no ink is anywhere: no torn edge crosses the picture, and no fire brings colour back from a shrine.
-	private inkless() {
+	// Whether all is paint, and no torn edge crosses the picture.
+	private seamless() {
 		const frame: Frame = this.frame
-		const reclaims = f32(frame.shrine, 3) > 0.5 && f32(frame.shrine, 2) < 19
-		return f32(frame.style, 0) >= 1 && f32(frame.zone, 2) <= 0 && f32(frame.ebb, 3) <= 0 && !reclaims
+		return f32(frame.style, 0) >= 1 && f32(frame.zone, 2) <= 0 && f32(frame.ebb, 3) <= 0
+	}
+
+	// Whether stones in the picture are still ink, until the fire of their shrine brings their colour back.
+	private reclaims() {
+		const frame: Frame = this.frame
+		if (f32(frame.shrine, 3) <= 0.5 || f32(frame.shrine, 2) >= 19) return false
+		return seesFrom(f32(frame.eye, 0), f32(frame.eye, 2), frame.viewProj)(
+			f32(frame.shrine, 0),
+			f32(frame.shrine, 1),
+			19
+		)
 	}
 
 	// Numbers the pictures from here on: times of earlier ones no longer count.

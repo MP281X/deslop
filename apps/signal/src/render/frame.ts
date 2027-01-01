@@ -15,7 +15,7 @@ import {ACTORS} from '#rules/wire.ts'
 // Metres from the eye where the picture begins.
 const NEAR = 0.18
 // The lights nearest to him that reach the picture.
-export const LAMPS = 6
+export const LAMPS = 3
 
 export const FRAME = shared('Frame', {
 	// Colour of the far air.

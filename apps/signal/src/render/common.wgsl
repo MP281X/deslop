@@ -63,11 +63,12 @@ var<private> kept:f32=9.;   // how far to the rim, under 0 ink, in the units of 
 var<private> wet:f32=1.;    // how much colour is back behind the rim, 0 to 1
 var<private> pale:f32=0.;   // the line where colour comes back after a blow
 var<private> dome:f32=-1.;  // the sky: how high
-// Set for the program of a picture that is paint from edge to edge, and for one without rain: what neither needs is then
-// not left in it.
+// Set for the program of a picture that no torn edge crosses, of one that has no ink anywhere, and of one without rain:
+// what none of them needs is then not left in it.
+override seamless:bool=false;
 override inkless:bool=false;
 override rainless:bool=false;
-fn whole()->bool{return inkless||(frame.style>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.);}
+fn whole()->bool{return frame.style>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.;}
 fn unitAt(w:vec3f)->f32{return clamp(distance(frame.eye,w)/7.,.35,14.);}
 // How far the edge of a boss's ground is torn at a place, 1.1 at most: as paper, in courses of stone with water running
 // off them, or raked by claws. All of it lies still in the world.
@@ -216,11 +217,12 @@ fn wavers(w:vec3f,n:vec3f)->vec3f{
  let by=(noise4(w.xz*2.3+w.y*1.7).xyz-.5)*.2+(noise4(w.xz*8.7-w.y*5.).yzx-.5)*.07;
  return (by-n*dot(by,n))*(1.-smoothstep(24.,40.,d));
 }
-fn sunlight(p0:vec3f,n:vec3f)->f32{
+// `open` is how far something that stands still lets the sun through here all the same.
+fn sunlight(p0:vec3f,n:vec3f,open:f32)->f32{
  let w=p0+wavers(p0,n);
  let p=coreLightUV(w+n*sunLift(n));
  if(any(abs(p.xy-.5)>vec2f(.5))||p.z<0.||p.z>1.){return openSky(w,n);}
- let shade=textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z);
+ let shade=max(open,textureSampleCompareLevel(coreStatic,corePCF,p.xy,p.z));
  if(shade==0.){return 0.;}
  return min(openSky(w,n),shade);
 }
