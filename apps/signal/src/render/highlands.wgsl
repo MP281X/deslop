@@ -169,11 +169,11 @@ fn boughs(w:vec3f)->vec2f{
  // What is torn finer than a pixel would only flicker.
  let reach=distance(w,frame.eye);
  let torn=mix(noise4(p*2.3).ba,vec2f(.5),smoothstep(8.,40.,reach));
- var mass=noise4(p*.14).rg*.7+torn*vec2f(.24,.22)+vec2f(.03,.02);
+ var mass=noise4(p*vec2f(.34,.23)).rg*vec2f(.7,.62)+torn*vec2f(.24,.34)+vec2f(.03,.0);
  // Close by its edge is single leaves.
  if(reach<15.){mass+=.17*(noise4(p*vec2f(5.3,7.1)+torn*3.).rg-.5)*(1.-smoothstep(7.,15.,reach));}
  // A soft step: the strokes of whoever paints it tear it.
- return smoothstep(vec2f(.53,.46),vec2f(.575,.505),mass);
+ return smoothstep(vec2f(.53,.435),vec2f(.575,.48),mass);
 }
 fn shadowAt(w:vec3f,n:vec3f)->f32{
  if(distance(w,frame.eye)>52.){return 0.;}
