@@ -1,13 +1,13 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Function, HashSet, MutableHashSet, Number, Option, pipe} from 'effect'
+import {Array, Function, HashSet, MutableHashSet, Number, Option, Struct, pipe} from 'effect'
 
 import {Country} from './country.ts'
 import {exactHypot} from './exact.ts'
 import {handlingOf} from './handling.ts'
 import {STOREY} from './house.ts'
 import {forRange} from './math.ts'
-import {FIELD, REALM} from './survey.ts'
+import {FIELD, fieldKey, REALM} from './survey.ts'
 import {terrain} from './terrain.ts'
 import type {Floor} from './terrain.ts'
 import {rowAt, signature} from './ward.ts'
@@ -112,6 +112,13 @@ it('builds the same land whether it was prepared ahead or asked for at once', ()
 		walker.scout(at.x, at.z)
 	})
 	const asked = new Country(Function.constant(1))
+	const town = Option.getOrThrow(walker.map.realm(at.x, at.z).value.town)
+	asked.map.plans = {
+		[fieldKey(Math.floor(at.x / REALM), Math.floor(at.z / REALM))]: Array.map(town.places, place =>
+			Array.map(place, Struct.get('options'))
+		)
+	}
+	assert.deepEqual(asked.map.townAt(at.x, at.z)?.falls, town.falls)
 	for (const a of [1, 0, -1]) {
 		for (const b of [0, 1, -1]) {
 			const i = Math.floor(at.x / FIELD) + a

@@ -1,5 +1,5 @@
 // Which pieces of the land are here. Workers bake them; only what this picture draws is given a buffer.
-import {Array, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Iterable, MutableHashMap, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {groupOf} from './bindings.ts'
 import {bufferOf} from './buffers.ts'
@@ -76,15 +76,16 @@ class Lane {
 	take(jobs: readonly Piece[], picture: number) {
 		this.jobs = jobs
 		this.since = picture
-		if (Array.isReadonlyArrayEmpty(jobs)) return
 		for (const piece of jobs) piece.busy = true
 		this.worker.send(Array.map(jobs, Struct.get('job')), [])
 	}
 }
 
 export class Pieces {
-	// Without the first the picture waits. The second is all around him, baked but without a buffer.
+	// The picture waits for these. A piece can also be held in reserve, baked but without a buffer.
 	private readonly needed = Array.empty<Piece>()
+	// The first stride belongs to the landing, not to the first input after it.
+	private readonly stride = Array.empty<Piece>()
 	private readonly rear = Array.empty<Piece>()
 	private readonly all = MutableHashMap.empty<number, Piece>()
 	private readonly lanes: readonly Lane[]
@@ -121,11 +122,18 @@ export class Pieces {
 	// What is needed first. Nine full tiles stay below 512 KiB of vertices and indices.
 	private feed(lane: Lane) {
 		if (Array.isReadonlyArrayNonEmpty(lane.jobs)) return
+		if (Array.isArrayEmpty(this.needed) && Array.isArrayEmpty(this.stride) && Array.isArrayEmpty(this.rear)) return
 		const jobs = pipe(
-			[...this.needed, ...this.rear],
-			Array.filter(piece => !piece.busy && Option.isNone(piece.baked)),
-			Array.take(9)
+			Iterable.appendAll(this.stride, this.rear),
+			Iterable.filter(piece => piece.drawn !== this.picture),
+			ahead => Iterable.appendAll(this.needed, ahead),
+			Iterable.filter(piece => !piece.busy && Option.isNone(piece.baked)),
+			Iterable.take(9),
+			Array.fromIterable
 		)
+		// Every remaining reserve piece is either here or in flight.
+		if (jobs.length < 9) this.rear.length = 0
+		if (Array.isArrayEmpty(jobs)) return
 		lane.take(jobs, this.picture)
 		this.meter.add(
 			Count.TilesGenerated,
@@ -141,12 +149,15 @@ export class Pieces {
 	// From here on only what is held again stays in reserve.
 	turnsAround() {
 		this.reserve += 1
+		this.stride.length = 0
 		this.rear.length = 0
 	}
 
 	// Whether anything this picture draws is still missing.
 	get waits() {
-		return Array.isArrayNonEmpty(this.needed)
+		if (Array.isArrayNonEmpty(this.needed) || Array.some(this.stride, piece => Option.isNone(piece.baked))) return true
+		this.stride.length = 0
+		return false
 	}
 
 	private piece(x: number, z: number, step: number) {
@@ -161,6 +172,7 @@ export class Pieces {
 	// For this picture. Its props come with it, its tile with a buffer.
 	need(x: number, z: number, step: number) {
 		const piece = this.piece(x, z, step)
+		if (piece.drawn === this.picture) return piece
 		const baked = Option.getOrUndefined(piece.baked)
 		piece.drawn = this.picture
 		if (Predicate.isUndefined(baked)) {
@@ -172,9 +184,10 @@ export class Pieces {
 	}
 
 	// For the next turn or step.
-	hold(x: number, z: number, step: number) {
+	hold(x: number, z: number, step: number, options: {readonly landing: boolean}) {
 		const piece = this.piece(x, z, step)
-		if (piece.held !== this.reserve && Option.isNone(piece.baked)) this.rear[this.rear.length] = piece
+		const queue = options.landing ? this.stride : this.rear
+		if (piece.held !== this.reserve && Option.isNone(piece.baked)) queue[queue.length] = piece
 		piece.held = this.reserve
 	}
 
@@ -197,6 +210,11 @@ export class Pieces {
 
 	// What is out of sight for a while gives its buffer back, what is out of reach goes, and the workers go on.
 	settle() {
+		if (this.picture % 12 === 0) this.evict()
+		if (Array.some(this.lanes, lane => lane.isGone(this.picture))) this.failed()
+		for (const lane of this.lanes) this.feed(lane)
+	}
+	private evict() {
 		for (const entry of this.all) {
 			const piece: Piece = entry[1]
 			const tile = Option.getOrUndefined(piece.tile)
@@ -208,8 +226,6 @@ export class Pieces {
 			}
 			if (late && piece.held !== this.reserve) MutableHashMap.remove(this.all, entry[0])
 		}
-		if (Array.some(this.lanes, lane => lane.isGone(this.picture))) this.failed()
-		for (const lane of this.lanes) this.feed(lane)
 	}
 
 	stop() {

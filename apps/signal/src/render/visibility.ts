@@ -22,8 +22,8 @@ import {KIND} from '#rules/structures.ts'
 
 // Bytes of one stamp as it is drawn.
 const INSTANCE = 48
-// Draws of one part, five words each: near and far, the leaves of both, and the two bands that only lay down depth.
-const DRAW = {far: 1, farLeaf: 3, leaf: 2, mesh: 0, seed: 4} as const
+// Draws of one part, five words each: near and far, the leaves of both, and the trunks that open.
+const DRAW = {far: 1, farLeaf: 3, leaf: 2, mesh: 0, trunk: 4} as const
 // Stamps one group of the chip sorts.
 const GROUP = 64
 // What the shader does, by its number there.
@@ -70,20 +70,18 @@ function drawsOf(part: Part, options: {readonly ribbons: boolean}) {
 		// Two frayed ties, 28 by 5 squares each.
 		[options.ribbons ? 28 * 5 * 6 * 2 : part.leaf.count, 0, 0],
 		part.leaf.far > 0 ? [part.leaf.far, 0, part.leaf.count] : [part.leaf.count, 0, 0],
-		near,
 		near
 	]
 }
 
 type Part = {
-	// The first of its stamps; behind `count` near ones lie as many far, and those of both seeds.
+	// The first of its stamps; behind `count` near ones lie as many far, and those that open.
 	base: number
 	readonly bucket: {readonly chunks: Cluster[]; count: number}
 	readonly casts: boolean
 	readonly command: number
 	readonly far: ReturnType<GroveKit['get']>
 	readonly farLeaf: ReturnType<GroveKit['get']>
-	readonly kind: number
 	readonly leaf: ReturnType<GroveKit['get']>
 	readonly mesh: ReturnType<GroveKit['get']>
 	readonly name: string
@@ -146,7 +144,7 @@ export class Props {
 				...part,
 				base: 0,
 				bucket,
-				command: i * 6,
+				command: i * 5,
 				far,
 				farLeaf: leaf,
 				leaf,
@@ -215,7 +213,7 @@ export class Props {
 		const runs = this.runs()
 		this.clusters = this.grown(this.clusters, runs.byteLength)
 		this.device.queue.writeBuffer(this.clusters, 0, runs)
-		const bytes = size.count * 4 * INSTANCE
+		const bytes = size.count * 3 * INSTANCE
 		this.early.stamps = this.grown(this.early.stamps, bytes)
 		this.late.stamps = this.grown(this.late.stamps, bytes)
 	}
@@ -226,7 +224,7 @@ export class Props {
 			const counts = Array.map(part.bucket.chunks, chunk => chunk.words.length / STAMP)
 			const count = Number.sumAll(counts)
 			part.bucket.count = count
-			part.base = size.count * 4
+			part.base = size.count * 3
 			size.count += count
 			size.groups += Number.sumAll(Array.map(counts, one => Math.ceil(one / GROUP)))
 			size.fresh += Number.sumAll(
@@ -315,28 +313,14 @@ export class Props {
 		})
 	}
 
-	// Only the two projected-coverage bands have a second draw. Submit
-	// the foreground band across materials before any middle-distance wall.
-	seed(pass: GPURenderPassEncoder) {
-		for (const band of [0, 1]) {
-			for (const part of this.parts) this.front(pass, part, band)
-		}
-	}
-
 	// The trees before the lens, which tear open there. What they hide is not painted afterwards.
 	trees(pass: GPURenderPassEncoder, options: {readonly isLate: boolean}) {
 		for (const part of this.parts) {
 			if (part.wood && part.bucket.count > 0) {
 				part.mesh.bind(pass)
-				submit(pass, options.isLate ? this.late : this.early, part, {draw: DRAW.seed, run: 2})
+				submit(pass, options.isLate ? this.late : this.early, part, {draw: DRAW.trunk, run: 2})
 			}
 		}
-	}
-
-	private front(pass: GPURenderPassEncoder, part: Part, band: number) {
-		if (part.kind === 0 || part.wood || part.bucket.count === 0) return
-		part.mesh.bind(pass)
-		submit(pass, this.early, part, {draw: DRAW.seed + band, run: 2 + band})
 	}
 
 	draw(pass: GPURenderPassEncoder, mode: Mode) {

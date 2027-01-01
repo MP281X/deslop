@@ -19,6 +19,7 @@ import {Props} from './visibility.ts'
 
 import type {Country} from '#rules/country.ts'
 import {PAINT} from '#rules/highlands.ts'
+import {larger} from '#rules/math.ts'
 import {KIND} from '#rules/structures.ts'
 import {FIELD, scatter} from '#rules/survey.ts'
 import {Step} from '#stage/steps.ts'
@@ -70,7 +71,6 @@ export class Land {
 	private readonly look: Float32Array
 	// Whether the pool in the middle of the authored shore may be in the picture.
 	pool = false
-	private readonly eye = {x: 0, z: 0}
 	private readonly warmed = {x: Infinity, z: Infinity}
 
 	constructor(
@@ -92,7 +92,13 @@ export class Land {
 			failed: options.failed,
 			layout: programs.plots,
 			meter: engine.meter,
-			seed: {bounds: options.grove.bounds, grid: options.grid, seed: options.country.map.seed}
+			seed: {
+				bounds: options.grove.bounds,
+				grid: options.grid,
+				plans: options.country.map.plans,
+				seed: options.country.map.seed,
+				version: import.meta.url
+			}
 		})
 		this.survey = new Survey(this.pieces)
 		this.guide = new Guide(options.country)
@@ -110,8 +116,7 @@ export class Land {
 
 	// Asks for what this picture needs. The last whole picture stays until all of it is here; the game never waits.
 	step(x: number, z: number, journey: Journey) {
-		this.eye.x = x
-		this.eye.z = z
+		const landing = larger(Math.abs(x - this.warmed.x), Math.abs(z - this.warmed.z)) > 32
 		journey.frame.look.set(this.look)
 		const sees = seesFrom(x, z, journey.frame.viewProj)
 		const travels = this.travels(x, z)
@@ -122,7 +127,7 @@ export class Land {
 		this.guide.step(journey, (site, d, options) => {
 			const a = Math.floor(site.x / FIELD)
 			const b = Math.floor(site.z / FIELD)
-			if (travels) this.pieces.hold(a, b, 0)
+			if (travels) this.pieces.hold(a, b, 0, {landing: landing && (d < 87 || sees(site.x, site.z, 44))})
 			const near = d < 77
 			if (near || (d < 470 && sees(site.x, site.z, 34))) {
 				this.survey.show(a, b, {band: -1, lit: options.lit ? 1 : 0, near: near ? 1 : 0})
@@ -130,12 +135,12 @@ export class Land {
 		})
 		this.engine.meter.watch.mark(Step.Props)
 		this.survey.tiles(sees)
-		if (travels) this.survey.reserve()
+		if (travels) this.survey.reserve(sees, {landing})
 		this.engine.meter.watch.mark(Step.Terrain)
 		this.survey.props(sees)
 		this.survey.end()
 		this.pieces.settle()
-		// The workers go on baking what lies ahead and behind; only what this picture draws holds it back.
+		// The workers go on baking what lies ahead and behind; on arrival we also wait for one stride.
 		if (this.pieces.waits) return false
 		this.place()
 		this.haze.gather(this.survey.rivers)
@@ -174,11 +179,14 @@ export class Land {
 
 	solids(pass: GPURenderPassEncoder, programs: Programs) {
 		this.count()
+		// Use exactly the opaque vertices that paint will use. A tree which tears
+		// open in front of the camera is absent from both runs.
+		pass.setPipeline(programs.seed)
+		this.props.draw(pass, 'solid')
+		pass.setPipeline(programs.earthSeed)
+		this.tiles(pass, this.survey.terrain)
 		pass.setPipeline(programs.wood)
 		this.props.trees(pass, {isLate: false})
-		pass.setPipeline(programs.seed)
-		this.props.seed(pass)
-		// What stands on the ground hides much of it.
 		pass.setPipeline(programs.solid)
 		this.props.draw(pass, 'solid')
 		pass.setPipeline(programs.earth)

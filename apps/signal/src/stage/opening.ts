@@ -35,7 +35,7 @@ export const startOpening = Effect.fnUntraced(function* () {
 	scene.append(brush, yield* find('torn'), yield* find('rest'))
 	const score = new Score({bar: amount, parts, still})
 	const cover = yield* makeCover({
-		clears: still ? Effect.void : Effect.sleep('300 millis'),
+		clears: still ? Effect.void : Effect.sleep('110 millis'),
 		// A bar the browser holds still never ends.
 		fills: Effect.tryPromise({
 			catch: () => new StoodStill('The opening bar'),

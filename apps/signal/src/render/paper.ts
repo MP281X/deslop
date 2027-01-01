@@ -16,6 +16,13 @@ export const buildPrint = Effect.fn('World.buildPrint')(function* (engine: Engin
 	const device: GPUDevice = engine.device
 	const bright = [engine.frameLayout, layoutOf(device, ['picture', 'picture'])]
 	const record = layoutOf(device, ['picture', 'picture', 'picture', 'picture', 'exact', 'picture', 'whole'])
+	function finish(fragment: string) {
+		return makeProgram(
+			{device, glass: engine.glass, shader},
+			{buffers: [], fragment, onto: 'page', vertex: 'domeVertex'},
+			[engine.frameLayout, record]
+		)
+	}
 	return yield* Effect.all(
 		{
 			bloom: Effect.promise(() =>
@@ -25,11 +32,8 @@ export const buildPrint = Effect.fn('World.buildPrint')(function* (engine: Engin
 					vertex: shader.stage('domeVertex')
 				})
 			),
-			print: makeProgram(
-				{device, glass: engine.glass, shader},
-				{buffers: [], fragment: 'impression', onto: 'page', vertex: 'domeVertex'},
-				[engine.frameLayout, record]
-			)
+			dry: finish('unbroken'),
+			print: finish('impression')
 		},
 		{concurrency: 'unbounded'}
 	)
@@ -154,7 +158,7 @@ export class Paper {
 	print(
 		passes: Passes,
 		page: Page,
-		onto: {readonly over: (pass: GPURenderPassEncoder) => void; readonly view: GPUTextureView}
+		onto: {readonly dry: boolean; readonly over: (pass: GPURenderPassEncoder) => void; readonly view: GPUTextureView}
 	) {
 		passes.render(
 			'impression',
@@ -165,7 +169,7 @@ export class Paper {
 			pass => {
 				pass.setBindGroup(0, page.frame)
 				pass.setBindGroup(1, page.record)
-				pass.setPipeline(this.programs.print)
+				pass.setPipeline(onto.dry ? this.programs.dry : this.programs.print)
 				pass.draw(3)
 				onto.over(pass)
 			}

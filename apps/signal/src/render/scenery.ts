@@ -9,6 +9,7 @@ import {bufferOf} from './buffers.ts'
 import type {Cast} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
 import {Cove} from './cove.ts'
+import type {Asset} from './cove.ts'
 import type {Engine} from './engine.ts'
 import {AIR, Environment, STEP} from './environment.ts'
 import {readGrove, uploadGrove} from './grove.ts'
@@ -39,7 +40,10 @@ import stratus from '#bin/stratus.bin?url'
 import wilds from '#bin/wilds.bin?url'
 import {readLagoon} from '#rules/lagoon.ts'
 import {KIND} from '#rules/structures.ts'
+import type {Plans} from '#rules/watershed.ts'
 import {loadParcel} from '#stretch/loader.ts'
+
+declare const SIGNAL_TOWNS: Plans
 
 export type SceneryParts = {
 	readonly cove: Cove
@@ -147,7 +151,11 @@ export class Scenery {
 	}
 }
 
-export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: Engine, failed: () => void) {
+export const openScenery = Effect.fn('Signal.openScenery')(function* (
+	engine: Engine,
+	failed: () => void,
+	join: (land: () => Asset['land']) => void
+) {
 	const device: GPUDevice = engine.device
 	const shader = new Shader(
 		device,
@@ -159,7 +167,13 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 	)
 	const loaded = yield* Effect.all(
 		{
-			asset: Effect.flatMap(loadParcel(parcel), readLagoon),
+			// Join as soon as the rules can answer, in parallel with pipeline compilation and uploads.
+			asset: Effect.gen(function* () {
+				const asset = yield* readLagoon(yield* loadParcel(parcel))
+				asset.country.map.plans = SIGNAL_TOWNS
+				join(() => asset.land)
+				return asset
+			}),
 			book: Effect.flatMap(loadParcel(book), bytes => uploadBook(device, bytes)),
 			clouds: Effect.map(loadParcel(stratus), plate =>
 				uploadLevels(device, {format: 'r8unorm', height: 652, held: Held.Atlas, width: 4096}, [plate])

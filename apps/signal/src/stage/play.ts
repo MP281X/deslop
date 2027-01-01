@@ -133,11 +133,27 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	watch.opens('land')
 	options.opening.progress(0.68)
 	const started = performance.now()
-	const lagoon = yield* openScenery(engine, () => {
-		Deferred.doneUnsafe(lost, Effect.die('Terrain worker failed'))
-	})
+	const lagoon = yield* openScenery(
+		engine,
+		() => {
+			Deferred.doneUnsafe(lost, Effect.die('Terrain worker failed'))
+		},
+		options.onLand
+	)
 	watch.unpacked('lagoon', performance.now() - started)
-	options.onLand(() => lagoon.land)
+	const wardrobe = new Wardrobe<StretchError, HttpClient.HttpClient>(lagoon.land.encounters, {
+		gone: cause => {
+			Deferred.doneUnsafe(lost, Effect.failCause(cause))
+		},
+		load: look =>
+			Effect.map(figure(look), asset => {
+				MutableRef.increment(SIGNS)
+				engine.cast.add(asset)
+			}),
+		renew: options.renew
+	})
+	// Start the known outfits while joining, before the first pose asks for them.
+	for (const task of wardrobe.asks([])) run(task)
 	yield* Effect.gen(function* () {
 		const program = yield* Fiber.join(brushes)
 		const start = performance.now()
@@ -234,17 +250,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		run: effect => {
 			run(effect)
 		},
-		wardrobe: new Wardrobe<StretchError, HttpClient.HttpClient>(lagoon.land.encounters, {
-			gone: cause => {
-				Deferred.doneUnsafe(lost, Effect.failCause(cause))
-			},
-			load: look =>
-				Effect.map(figure(look), asset => {
-					MutableRef.increment(SIGNS)
-					engine.cast.add(asset)
-				}),
-			renew: options.renew
-		}),
+		wardrobe,
 		watch,
 		world
 	})

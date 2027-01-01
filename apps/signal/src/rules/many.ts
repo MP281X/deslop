@@ -131,7 +131,7 @@ export class Many {
 			seat.keep(new Tape(page, {loads: false}))
 			// A number that starts at 0 is laid out as a whole one. Its first fraction, maybe in the middle of a fight, would lay
 			// out the whole class anew and cost every function compiled for it: here each has had one before anybody fights.
-			seat.keep(new Tape(Float64Array.from(page, Function.constant(0.5)), {loads: true}))
+			seat.keep(new Tape(Float64Array.from(page, Function.constant(0.5)), {loads: true, warming: true}))
 			seat.keep(new Tape(page, {loads: true}))
 			return page.length
 		})

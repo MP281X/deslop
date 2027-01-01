@@ -17,6 +17,8 @@ import {Vec} from './vector.ts'
 const OVERHEAD = [-0.4, 0.1, 0.6, 1.1, 1.6] as const
 // How far from him the things next to him are all there is.
 const CLOSE = 2.2
+// An untouched seat has no walls yet. This value also lives on the tape.
+const UNSEEN = 1e9
 
 // Sums of a tenth, as a walk along them adds them up: as far as his walls are known.
 export const TENTHS = Array.scan(Array.range(1, 89), 0.1, sum => sum + 0.1)
@@ -38,9 +40,9 @@ export class Walls {
 	private walls: readonly Solid[] = []
 	// Where the land was asked for its walls, where `close` was taken from them, and which they were then: on a rope that
 	// is a while ago.
-	private readonly seen = new Vec(1e9, 0, 0)
-	private readonly asked = new Vec(1e9, 0, 0)
-	private readonly listed = new Vec(1e9, 0, 0)
+	private readonly seen = new Vec(UNSEEN, 0, 0)
+	private readonly asked = new Vec(UNSEEN, 0, 0)
+	private readonly listed = new Vec(UNSEEN, 0, 0)
 	private stale = true
 
 	constructor(body: Body, land: Land) {
@@ -68,7 +70,7 @@ export class Walls {
 
 	private gather(x: number, z: number) {
 		this.seen.put(x, 0, z)
-		this.walls = this.land.near(x, z, 9)
+		this.walls = x === UNSEEN && z === 0 ? [] : this.land.near(x, z, 9)
 		this.stale = true
 	}
 
@@ -213,7 +215,7 @@ export class Walls {
 		const now = {seenX: this.seen.x, seenZ: this.seen.z, stale: this.stale}
 		tape.keep(now, 'seenX', 'seenZ', 'stale')
 		tape.keep(was, 'askedX', 'askedZ', 'listedX', 'listedZ')
-		if (!tape.loads) return
+		if (!tape.loads || tape.warming) return
 		this.gather(was.listedX, was.listedZ)
 		this.near(was.askedX, was.askedZ)
 		if (now.stale) this.gather(now.seenX, now.seenZ)

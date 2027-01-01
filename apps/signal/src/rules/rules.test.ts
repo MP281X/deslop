@@ -352,6 +352,27 @@ describe('a held stick and an upward flick', () => {
 		assert.isFalse(hero.holdingJump)
 	})
 
+	it('surveys only real places when preparing bodies and reading their walls back', () => {
+		const land = createTestLand()
+		const visits = Array.empty<number>()
+		const game = new Game({
+			...land,
+			near: (x, z, r) => {
+				visits[visits.length] = x
+				return land.near(x, z, r)
+			}
+		})
+		assert.isEmpty(visits)
+		game.start(1, 1)
+		game.step(makeInputs())
+		const seed = new Float64Array(game.size)
+		game.save(seed)
+		visits.length = 0
+		assert.isTrue(game.load(seed))
+		assert.isNotEmpty(visits)
+		assert.isTrue(Array.every(visits, x => Math.abs(x) < 100))
+	})
+
 	it('rejects a checkpoint of the same size under different combat rules', () => {
 		const game = twoFriends()
 		const seed = new Float64Array(game.size)

@@ -306,12 +306,16 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
  // Where nothing grows the ground is slate, and snow keeps a torn edge on it.
- if(i.climate.x+.6*(smoothN(p*.31)-.5)+.32*(smoothN(p*1.3)-.5)+.22*(paperNoise(p*4.3)-.5)< -1.2){
+ // These noises lie in [0,1]. Outside their combined range the result is certain.
+ if(i.climate.x< -.62&&i.climate.x+.6*(smoothN(p*.31)-.5)+.32*(smoothN(p*1.3)-.5)+.22*(paperNoise(p*4.3)-.5)< -1.2){
   let edge=.62*(smoothN(p*.23+w.y*.11)-.5)+.34*(smoothN(p*1.1)-.5)+.12*(paperNoise(p*5.)-.5);
   return outcrop(w,n,d,smoothstep(.4,.6,i.climate.y+edge),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),5.5,1.);
  }
  // Snow ends in a torn edge on grass, and so does grass on rock.
- let snowed=step(.5,i.climate.y+.42*(smoothN(p*.19)-.5)+.16*(smoothN(p*.9)-.5)+.07*(paperNoise(p*4.)-.5));
+ var snowed=step(.5,i.climate.y);
+ if(i.climate.y>.174&&i.climate.y<.826){
+  snowed=step(.5,i.climate.y+.42*(smoothN(p*.19)-.5)+.16*(smoothN(p*.9)-.5)+.07*(paperNoise(p*4.)-.5));
+ }
  if(n.y+.07*(smoothN(p*.7)-.5)<frame.look.crest.z||alpine>frame.look.crest.x||snowed>.5){
   return outcrop(w,n,d,max(snowed,smoothstep(frame.look.crest.x,frame.look.crest.y,alpine)),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),0.,1.);
  }
@@ -502,10 +506,6 @@ fn parted(w:vec3f)->vec3f{
  let t=dot(w-frame.eye,d)/far;let off=w-frame.eye-d*t/far;let l=length(off);
  if(l>=1.45 || t>far || t<-2.){return w;}
  return w+off*((1.45-l)/max(l,.05))*.9*(1.-smoothstep(.45*far,.9*far,t))*smoothstep(-2.,-.6,t);
-}
-
-@vertex fn propDepth(v:Vertex,inst:PropInst)->@invariant @builtin(position) vec4f{
- return frame.viewProj*vec4f(propTransform(v,inst,false),1.);
 }
 
 fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{

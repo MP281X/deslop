@@ -1,4 +1,4 @@
-import {Array, Number} from 'effect'
+import {Array, Number, Schema} from 'effect'
 
 import type {Extent} from './bounds.ts'
 import {MATERIAL} from './materials.ts'
@@ -274,4 +274,25 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 	}
 }
 
-export type Baked = ReturnType<typeof bake>
+export type Baked = typeof Baked.Type
+export const Baked = Schema.Union([
+	Schema.Struct({
+		bytes: Schema.instanceOf(ArrayBuffer),
+		crowns: Schema.Int,
+		foam: Schema.Array(Schema.Finite),
+		roots: Schema.Array(Schema.Int),
+		waterCount: Schema.Int
+	}),
+	Schema.Struct({
+		props: Schema.Struct({
+			packets: Schema.Array(
+				Schema.Struct({
+					index: Schema.Int,
+					limit: Schema.Finite,
+					site: Schema.Boolean,
+					words: Schema.instanceOf(Float32Array)
+				})
+			)
+		})
+	})
+])

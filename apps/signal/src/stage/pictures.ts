@@ -177,12 +177,11 @@ export class Pictures {
 		return full
 	}
 
-	// A millisecond of every picture goes to the land ahead, so that no step ever waits for it.
+	// Simulation already scouts on each tick. Give the local player one extra slice,
+	// not a millisecond of work plus whatever the final generator step costs.
 	private scout(focus: PlayFocus) {
 		Option.map(this.on.lagoon.land.country, country => {
-			const until = Number.increment(performance.now())
-			const ahead = {more: true}
-			while (ahead.more) ahead.more = country.scout(focus.x, focus.z) && performance.now() < until
+			country.scout(focus.x, focus.z)
 		})
 		this.on.watch.picture.mark(Step.Land)
 	}

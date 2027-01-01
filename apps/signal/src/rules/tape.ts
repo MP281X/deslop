@@ -7,11 +7,13 @@ export type Kept = {readonly keep: (tape: Tape) => void}
 // A checkpoint as plain numbers. What keeps itself names each value once, for writing and for reading back alike.
 export class Tape {
 	readonly loads: boolean
+	readonly warming: boolean
 	private cursor = 0
 	private readonly page: Float64Array
 
-	constructor(page: Float64Array, way: {readonly loads: boolean}) {
+	constructor(page: Float64Array, way: {readonly loads: boolean; readonly warming?: boolean}) {
 		this.loads = way.loads
+		this.warming = way.warming ?? false
 		this.page = page
 	}
 

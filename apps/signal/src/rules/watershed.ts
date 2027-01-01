@@ -8,6 +8,7 @@ import {cirque, hollow, hollows} from './blackcomb.ts'
 import {climateAt} from './climate.ts'
 import {Errand, finish} from './errand.ts'
 import {exactHypot} from './exact.ts'
+import {settleFalls} from './falls.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from './math.ts'
 import type {Flat, Spot} from './math.ts'
@@ -18,6 +19,8 @@ import {AXES, PITCH, STRETCH, FIELD, DISTRICT, REALM, scatter, survey, fieldKey}
 import {gatesOf, outside, settle, shape} from './town.ts'
 import type {Town} from './town.ts'
 import {Vec} from './vector.ts'
+import {Site as Ward} from './ward.ts'
+import type {WardOptions} from './ward.ts'
 
 // Knots four and nine metres from the middle of a shelf.
 const AROUND = [
@@ -42,6 +45,7 @@ const NOWHERE: Knot = {bed: 0, fall: 0, grove: 0, i: 0, j: 0, snow: 0, water: 0}
 // The corners, the edges and the middle of a court.
 const PEGS = Array.cartesian([-14, 0, 14], [-14, 0, 14])
 
+export type Plans = Readonly<Record<string, readonly (readonly WardOptions[])[]>>
 export type Site = Spot & {
 	readonly at: SpawnPoint
 	readonly key: number
@@ -473,6 +477,18 @@ export class Watershed {
 	private *survey(i: number, j: number) {
 		const bowl = cirque(i, j, this.seed)
 		yield
+		// The build has already chosen the winning lots around the starting region.
+		// Only the search is cached: streets, houses and their collisions still come from the same rules.
+		const plan = this.plans[fieldKey(i, j)]
+		if (Predicate.isNotUndefined(plan)) {
+			const places = Array.map(plan, place => Array.map(place, options => new Ward(options)))
+			return {
+				bowl,
+				town: Array.isArrayNonEmpty(places)
+					? Option.some<Town>({falls: settleFalls(i, j, this.seed), places, wards: Array.flatten(places)})
+					: Option.none<Town>()
+			}
+		}
 		const town = yield* settle(i, j, this.seed, {
 			bowl,
 			read: (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
@@ -551,6 +567,7 @@ export class Watershed {
 	}
 
 	readonly seed: number
+	plans: Plans = {}
 	private readonly shore: Shore
 	private readonly reaches = new Shelf<Option.Option<Falls>>((i, j) => fallsAt(i, j, this.seed))
 	private readonly samples = Array.allocate<Knot>(131_072)
