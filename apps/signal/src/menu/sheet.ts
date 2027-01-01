@@ -106,7 +106,8 @@ export class Sheet {
 		const mini = this.mini.g.canvas
 		mini.id = 'sheet-corner'
 		mini.style.backgroundImage = `url("${cornerUrl}")`
-		mini.hidden = false
+		// The cover can lift before the first layout. Don't flash over the health bar.
+		mini.hidden = true
 		this.benchBtn = makeButton('Stop benchmark', () => {
 			Option.map(this.dev, dev => dev.stopBenchmark())
 		})
@@ -236,6 +237,7 @@ export class Sheet {
 		// Always-on compact hand-drawn FPS sparkline at top-right, cleanly clear of the top-left health bar.
 		this.mini.g.canvas.style.setProperty('right', `${edges.right + HUD.sign}px`)
 		this.mini.g.canvas.style.setProperty('top', `${topBar}px`)
+		this.mini.g.canvas.hidden = false
 		const stack = free < 480
 		this.benchBtn.style.setProperty('right', `${edges.right + (stack ? HUD.sign : CORNER + HUD.gap)}px`)
 		this.benchBtn.style.setProperty('top', `${stack ? topBar + HUD.height + HUD.gap : topBar - 3}px`)
