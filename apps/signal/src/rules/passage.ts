@@ -11,9 +11,8 @@ import {Vec} from './vector.ts'
 // How wide and how high a body is on its way.
 const WIDE = 0.345
 const TALL = 1.85
-// Include throw latency and the bank behind a ring in the terrain and wall search.
-export const ROPE = {friend: 30, least: 3, prey: 100, ring: 135, slack: 1.5} as const
-export const RING_SEARCH = ROPE.ring + ROPE.slack
+// How far a rope gets, in metres: to a friend, a hold of the land and an enemy, and what it may lose until it bites.
+export const ROPE = {friend: 30, hold: 18, least: 3, prey: 12, slack: 1.5} as const
 
 // What bends the way, one after the other: at which share of it, from its lower end, how far over its upper one, and how
 // far aside for every metre of it. A low arch, a little round what stands before him, or steeply up first and over the

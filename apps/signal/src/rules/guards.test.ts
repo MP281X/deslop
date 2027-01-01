@@ -16,7 +16,7 @@ import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {FIELD} from './survey.ts'
 import type {Site} from './watershed.ts'
-import {ACTORS, ActorInput, ENEMIES, FRIENDS, RINGS, Word, gestureOfLock, isGesture, makeInputs} from './wire.ts'
+import {ACTORS, ActorInput, ENEMIES, FRIENDS, Word, gestureOfLock, isGesture, makeInputs} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
 
@@ -73,7 +73,6 @@ describe('major district garrisons and wire capacity', () => {
 	it('keeps capacity for overlapping garrisons and round-trips wire locks and hooks across every enemy slot', () => {
 		assert.isAtLeast(ENEMIES, 20)
 		assert.strictEqual(ACTORS, FRIENDS + ENEMIES)
-		assert.isBelow(ACTORS, RINGS)
 
 		const sent = new ActorInput()
 		const got = new ActorInput()
@@ -105,7 +104,7 @@ describe('major district garrisons and wire capacity', () => {
 			assert.strictEqual(got.who, slot)
 		}
 
-		// Beyond ENEMIES lock and gap between ACTORS and RINGS are rejected.
+		// Beyond ENEMIES lock and hooks beyond ACTORS are rejected.
 		assert.isFalse(isGesture(gestureOfLock(Number.increment(ENEMIES))))
 		sent.clear()
 		sent.word = Word.Hook

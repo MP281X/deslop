@@ -324,7 +324,8 @@ export abstract class Body {
 		const cur = exactHypot(this.velocity.x, this.velocity.z)
 		if (exactHypot(x, z) > this.feel.stick.goes) {
 			const more = larger(cur, smaller(jump.flows.most, cur + gains))
-			const speed = smaller(larger(more, jump.least), jump.most)
+			const most = this.hook.rope.fresh > 0 ? larger(jump.most, smaller(cur, this.feel.rope.freshMost)) : jump.most
+			const speed = smaller(larger(more, jump.least), most)
 			const wish = exactAtan2(x, z)
 			const was = exactAtan2(this.velocity.x, this.velocity.z)
 			const yaw = cur > 0.5 ? was + clamp(wrap(wish - was), -jump.redirect, jump.redirect) : wish
@@ -613,11 +614,15 @@ export abstract class Body {
 		this.dash *= exactExp(-dt * 30)
 	}
 
+	private steers(act: Act) {
+		if (act.name !== 'leap') return this.feel.move.air
+		if (act.t <= DT) return 0
+		return this.released ? this.feel.rope.steers : lerp(this.feel.move.air, this.feel.move.apex, this.apex)
+	}
+
 	private steerPull(act: Act) {
 		if (act.def.steer) {
-			const leaps = act.name === 'leap'
-			const pull = lerp(this.feel.move.air, this.feel.move.apex, leaps ? this.apex : 0)
-			this.pull = leaps && act.t <= DT ? 0 : pull
+			this.pull = this.steers(act)
 			this.sheds(this.feel.move.shedsAir)
 		} else if (act.winds) {
 			this.pull = this.feel.load.pull
@@ -826,6 +831,31 @@ export abstract class Body {
 		return ((this.act.reach * rise) / duration) * (t < 0.4 ? 1.6 * (1 - u) + 0.2 : 6 * u * (1 - u))
 	}
 
+	// On a rope: where his speed takes him, as far as walls, roofs and the ground let him.
+	sail(dt: number) {
+		this.began.set(this.place)
+		this.place.x += this.velocity.x * dt
+		this.place.z += this.velocity.z * dt
+		this.contact.block(dt)
+		this.rises(dt)
+		if (this.alt <= 0) this.touchdown()
+		this.ground.walk(dt, this.began)
+	}
+
+	private rises(dt: number) {
+		const room = this.land.roof(this.place.x, this.place.z, this.place.y + this.alt) - this.place.y - 1.95 * this.k
+		this.alt += this.vy * dt
+		if (this.vy > 0 && this.alt > room) {
+			this.alt = larger(0, room)
+			this.vy = 0
+		}
+	}
+
+	// Let go by a rope, and still in the air.
+	get released() {
+		return this.act.name === 'leap' && this.act.from === 'swing'
+	}
+
 	// How near he is to the top of a jump held long.
 	private get apex() {
 		const jump: Handling['jump'] = this.feel.jump
@@ -839,8 +869,10 @@ export abstract class Body {
 		const jump: Handling['jump'] = this.feel.jump
 		const free = this.act.from !== 'jump' || this.toeCaught
 		const rising = this.holdingJump || this.vy <= jump.shortensTo ? lerp(1, jump.hangs, this.apex) : jump.shortens
-		const falls = lerp(1, fall.falls, smooth(-this.vy, 0, fall.fallsFrom))
-		return fall.gravity * (free ? 1 : rising) * falls + fall.more * smooth(-this.vy, fall.from, fall.to)
+		const falls = lerp(1, this.released ? this.feel.rope.sinks : fall.falls, smooth(-this.vy, 0, fall.fallsFrom))
+		const more = fall.more * (this.released ? 0.35 : 1)
+		const flies = this.released && this.vy > 0 ? this.feel.rope.rises : 1
+		return fall.gravity * flies * (free ? 1 : rising) * falls + more * smooth(-this.vy, fall.from, fall.to)
 	}
 
 	// Up a wall by his hands, and over its edge.
@@ -876,12 +908,7 @@ export abstract class Body {
 		this.coyote = larger(0, this.coyote - dt)
 		if (climbs) this.climbUp(dt)
 		else this.drop(dt)
-		const room = this.land.roof(this.place.x, this.place.z, this.place.y + this.alt) - this.place.y - 1.95 * this.k
-		this.alt += this.vy * dt
-		if (this.vy > 0 && this.alt > room) {
-			this.alt = larger(0, room)
-			this.vy = 0
-		}
+		this.rises(dt)
 		if (this.alt <= 0) this.touchdown()
 	}
 
@@ -901,7 +928,9 @@ export abstract class Body {
 	private thuds(act: Act, speed: number) {
 		if (this.dead || act.def.lying || act.def.falls !== 0) return false
 		const soft = this.surface === 'sand' || this.surface === 'earth' ? this.feel.fall.soft * this.envBlend : 0
-		return speed > this.feel.fall.hard + soft
+		// Flung far he comes down at a slant, and runs on.
+		const slant = this.released ? smaller(8, exactHypot(this.velocity.x, this.velocity.z) * 0.6) : 0
+		return speed > this.feel.fall.hard + soft + slant
 	}
 
 	touchdown() {
@@ -910,6 +939,7 @@ export abstract class Body {
 			this.vy = 0
 			return
 		}
+		if (this.hook.meets()) return
 		const act: Act = this.act
 		const speed = -this.vy
 		this.alt = 0

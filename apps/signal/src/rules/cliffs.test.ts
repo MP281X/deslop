@@ -4,39 +4,22 @@ import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {Country} from './country.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
-import type {Field} from './field.ts'
 import {Game} from './game.ts'
-import {gripOn} from './land.ts'
 import {forRange} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import {FIELD} from './survey.ts'
 import {Vec} from './vector.ts'
-import {ActorInput, RINGS, Word} from './wire.ts'
+import {ActorInput, Word} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
-
-// The hold on the lip of an overhang, and the stone it is on.
-function overhang(field: Field) {
-	return Array.findFirst(field.holds, ring =>
-		pipe(
-			field.cliffs,
-			Array.findFirst(
-				rock =>
-					rock.solid.name === 'cantilever' &&
-					rock.solid.covers(ring.to.x, ring.to.z) &&
-					gripOn(rock.solid, ring.out).distance(ring.at) < 1e-6
-			),
-			Option.map(cap => ({cap, ring}))
-		)
-	)
-}
+import {holdBy} from '#test/rope.ts'
 
 it('matches broken rock rims, open undersides, landing heights and road clearance', () => {
 	const country = new Country(Function.constant(1))
 	const land = country.land(createTestLand())
 	const way = new Way()
 	const cut = new Cut()
-	const counts = {caps: 0, overhangs: 0}
+	const counts = {overhangs: 0}
 	for (const i of Array.range(-5, 4)) {
 		forRange(-5, 5, j => {
 			const field = country.field(i, j)
@@ -67,42 +50,44 @@ it('matches broken rock rims, open undersides, landing heights and road clearanc
 						land.roof(edge.x, edge.z, piece.solid.y0 - 2) === piece.solid.y0
 				)
 			}
-			Option.map(overhang(field), lip => {
-				assert.closeTo(land.floor(lip.ring.to.x, lip.ring.to.z, lip.ring.to.y), lip.ring.to.y, 0.001)
-				assert.closeTo(lip.cap.solid.away(lip.ring.at.x, lip.ring.at.z, way).d, 0.03, 1e-6)
-				assert.closeTo(lip.ring.at.y, lip.ring.to.y - 0.2, 1e-6)
-				assert.isBelow(land.ground(lip.ring.at.x, lip.ring.at.z), lip.ring.at.y)
-				counts.caps += 1
-			})
 		})
 	}
-	assert.isAbove(counts.caps, 20)
 	assert.isAbove(counts.overhangs, 50)
 })
 
-it('lands a networked throw on the lip of a highland overhang', () => {
+it('swings him from the lip of a highland overhang', () => {
 	const country = new Country(Function.constant(1))
 	const land = country.land(createTestLand())
-	const ring = Option.getOrThrow(
-		Array.findFirst(Array.range(0, 255), k => overhang(country.field((k % 16) - 12, Math.floor(k / 16) - 12)))
-	).ring
-	const start = new Vec().sum(ring.to, ring.out, 5)
-	const game = new Game(land)
-	assert.isTrue(game.join(0, Option.some({x: start.x, y: land.floor(start.x, start.z, Infinity), yaw: 0, z: start.z})))
-	const target = Option.getOrThrow(Array.findFirst(country.ringsNear(start.x, start.z), entry => entry.ring === ring))
+	// The first one he can throw at from five metres before it.
+	const caught = pipe(
+		Array.range(0, 255),
+		Array.flatMap(k => country.field((k % 16) - 12, Math.floor(k / 16) - 12).cliffs),
+		Array.filter(rock => rock.solid.name === 'cantilever'),
+		Array.flatMap(rock =>
+			Array.map(rock.solid.outline, edge => ({
+				at: new Vec(edge.x, rock.solid.y1, edge.z),
+				x: edge.x + edge.nx * 5,
+				z: edge.z + edge.nz * 5
+			}))
+		),
+		Array.findFirst(lip => {
+			const game = new Game(land)
+			const start = {x: lip.x, y: land.floor(lip.x, lip.z, Infinity), yaw: 0, z: lip.z}
+			if (!game.join(0, Option.some(start))) return Option.none()
+			return Option.map(holdBy(game, 0, lip.at, 1.5), code => ({code, game}))
+		}),
+		Option.getOrThrow
+	)
 	const ask = new ActorInput()
-	ask.who = RINGS + target.nth
-	ask.word = Word.Hook
+	ask.who = caught.code
+	ask.word = Word.Bite
 	const decoded = new ActorInput()
 	decoded.ask(ask.gesture)
-	game.step([decoded])
-	const hero = Option.getOrThrow(game.m.fighter(0))
-	assert.isTrue(hero.hook.fixed)
-	forRange(0, 180, () => {
-		if (hero.hook.fixed) game.step([])
+	caught.game.step([decoded])
+	forRange(0, 30, () => {
+		caught.game.step([])
 	})
-	assert.isFalse(hero.hook.fixed)
-	assert.isBelow(hero.place.distance(ring.to), 0.05)
+	assert.isTrue(Option.getOrThrow(caught.game.m.fighter(0)).hook.swings)
 })
 
 it('faces a district within 65 m and gives every watch marker a guard', () => {

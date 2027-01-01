@@ -1,4 +1,4 @@
-import {Array, Effect, Predicate, Result} from 'effect'
+import {Array, Effect, Option, Predicate, Result} from 'effect'
 
 import type {Controls} from './controls.ts'
 import {feel} from './feel.ts'
@@ -29,7 +29,9 @@ export function clicks(was: number, now: number, ending: typeof Ending.Type) {
 	return Array.filterMap(BUTTONS, one => {
 		const pressed = holds(now, one.mask)
 		const hold: typeof Hold.Type = pressed ? 'pressed' : ending
-		return pressed === holds(was, one.mask) ? Result.failVoid : Result.succeed({hold, press: one.press})
+		return pressed === holds(was, one.mask)
+			? Result.failVoid
+			: Result.succeed({flick: Option.none<number>(), hold, press: one.press})
 	})
 }
 

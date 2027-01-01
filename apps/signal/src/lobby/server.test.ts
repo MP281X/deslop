@@ -559,7 +559,7 @@ function measureHookPull(rttMs: number) {
 				if (shown?.on !== true || Predicate.isUndefined(live)) return
 				const sp =
 					live.act.flies || live.hook.towed
-						? HERO_KIND.handling.hook.speedMost
+						? Number.max(HERO_KIND.handling.hook.speed, HERO_KIND.handling.rope.most)
 						: Math.hypot(live.velocity.x, live.vy + live.ground.rise, live.velocity.z)
 				trackOvershoot(selfTrack, shown.path.at, sp)
 			})

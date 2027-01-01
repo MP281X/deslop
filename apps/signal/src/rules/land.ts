@@ -7,8 +7,6 @@ import type {Encounter} from './encounter.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
 
-// First ring index after the fixed landmark slots.
-export const FIELD_RINGS = 32
 // How far every body's middle stays from a wall, whatever its size.
 export const BODY_RADIUS = 0.34
 export const STEP_HEIGHT = 0.35
@@ -16,7 +14,7 @@ export const STEP_HEIGHT = 0.35
 export type SpawnPoint = {readonly x: number; readonly y: number; readonly yaw: number; readonly z: number}
 export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 
-// Where a hold takes the hook, on the face of something solid, which way that looks, and where whoever throws lands.
+// An iron hoop on the face of something solid, which way that looks, and the landing it marks.
 export type IronRing = {readonly at: Vec; readonly out: Vec; readonly to: Vec}
 
 // The rope bites the side that looks at him, just under the top, never the air above or beside it.
@@ -59,7 +57,6 @@ export type Land = {
 	readonly places: readonly LandPlace[]
 	// How hard it rains (0..1).
 	readonly rain: () => number
-	readonly rings: readonly IronRing[]
 	readonly roof: (x: number, z: number, y: number) => number
 	readonly start: LandStart
 	// Physical ground material underfoot.

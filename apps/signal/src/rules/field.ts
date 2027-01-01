@@ -1,27 +1,23 @@
-// The plan of one 40 m field: everything that stands there, who lives there and where the hook holds. It follows from
+// The plan of one 40 m field: everything that stands there and who lives there. It follows from
 // the seed and the field's own address alone, so every copy of the world has the same one, in whatever order it is asked.
 import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
-import {cliffRing, escarpment} from './cliffs.ts'
+import {escarpment} from './cliffs.ts'
 import {crossing} from './crossings.ts'
 import {elderOf} from './elders.ts'
 import type {Encounter} from './encounter.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
-import {mooringsOf} from './falls.ts'
-import {gripOn} from './land.ts'
 import type {IronRing} from './land.ts'
 import type {Stamp} from './mason.ts'
 import {larger, smaller} from './math.ts'
-import {perches} from './perches.ts'
 import {placeAt, ROOM} from './places.ts'
 import {arenaOf, isAlone, watchOf} from './posts.ts'
 import {buildings, garrison, worksOf} from './settlements.ts'
 import type {Solid} from './solid.ts'
-import {coursesOf, structureOf} from './structures.ts'
+import {coursesOf} from './structures.ts'
 import type {Feature} from './structures.ts'
-import {AXES, basin, DISTRICT, FIELD, fieldKey, scatter} from './survey.ts'
+import {DISTRICT, FIELD, fieldKey, scatter} from './survey.ts'
 import {holding} from './town.ts'
-import {Vec} from './vector.ts'
 import {viaducts} from './viaducts.ts'
 import {distanceToRoad} from './watershed.ts'
 import type {Leg, Site, Watershed} from './watershed.ts'
@@ -37,8 +33,6 @@ export type Field = {
 	readonly cliffs: readonly Feature[]
 	readonly features: readonly Feature[]
 	readonly fight: Option.Option<Encounter>
-	// Two stable addresses for the hook, at most.
-	readonly holds: readonly IronRing[]
 	readonly i: number
 	readonly j: number
 	readonly roads: readonly Leg[]
@@ -92,10 +86,6 @@ function isAside(rings: readonly IronRing[], x: number, z: number, r: number) {
 	)
 }
 
-function ringsOf(features: readonly Feature[]) {
-	return Array.getSomes(Array.map(features, Struct.get('ring')))
-}
-
 // Whether a company that walks a road there would come to the aid of one that keeps a court.
 function isCrowded(land: Watershed, x: number, z: number) {
 	return Array.some([-APART, APART], dx =>
@@ -137,7 +127,7 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 		}
 	}
 	const span = ways(land, plot)
-	const rings = ringsOf(span)
+	const rings = Array.getSomes(Array.map(span, Struct.get('ring')))
 	function isFree(list: readonly Feature[], x: number, z: number, r: number) {
 		return larger(Math.abs(x), Math.abs(z)) > 29 && isAside(rings, x, z, r) && isClearOf(list, x, z, r)
 	}
@@ -208,46 +198,6 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	return {cliffs, elder, features: [...placed, ...grown], fight, place, wayside}
 }
 
-// The crown of a building with nothing above it.
-function crown(land: Watershed, walls: readonly Solid[], wall: Solid) {
-	const x: number = wall.centre.x
-	const z: number = wall.centre.z
-	if (
-		structureOf(wall).hook !== 'top' ||
-		wall.y1 < Number.increment(land.read(x, z, 'bed')) ||
-		Array.some(walls, other => other.y1 > wall.y1 && other.covers(x, z))
-	) {
-		return Option.none()
-	}
-	const out = wall.axes[2]
-	return Option.some({at: gripOn(wall, out), out, to: new Vec(x, wall.y1, z)})
-}
-
-// A dry lip with a level landing and at least three metres of relief.
-function brink(land: Watershed, x: number, z: number) {
-	const y = land.read(x, z, 'bed')
-	if (basin(x, z) || !land.clear(x, z, 1)) return Option.none()
-	return pipe(
-		AXES,
-		Array.findFirst(pair => land.read(x + pair[0] * 6, z + pair[1] * 6, 'bed') < y - 3),
-		Option.map(pair => {
-			const out = new Vec(pair[0], 0, pair[1])
-			const lip = new Vec(x + out.x, land.read(x + out.x, z + out.z, 'bed'), z + out.z)
-			return {at: gripOn(lip, out), out, to: new Vec(x, y, z)} satisfies IronRing
-		})
-	)
-}
-
-// Stop beside the trunk under a high limb, then vault clear.
-function limb(tree: Solid, nth: number) {
-	const out = new Vec(nth === 0 ? 1 : -1, 0, 0)
-	return {
-		at: gripOn(tree, out),
-		out,
-		to: new Vec(tree.centre.x + out.x * 1.35, tree.y1 - 3, tree.centre.z)
-	} satisfies IronRing
-}
-
 // Pauses between any two pieces of the work.
 export function* layOut(land: Watershed, i: number, j: number) {
 	const site = pipe(
@@ -274,42 +224,6 @@ export function* layOut(land: Watershed, i: number, j: number) {
 		...Array.flatMap(all.features, item => coursesOf(item.solid)),
 		...Array.map(all.cliffs, Struct.get('solid'))
 	]
-	// Those of the neighbours in the same town stand in the way as well.
-	const near = [...walls, ...Array.flatMap(Option.toArray(held), Struct.get('near'))]
-	const rings = ringsOf(all.features)
-	const moored = pipe(
-		town,
-		Option.flatMap(one => Option.fromUndefinedOr(one.falls)),
-		Option.toArray,
-		Array.flatMap(falls => mooringsOf(falls, walls, land))
-	)
-	yield
-	const others = Array.filter(
-		walls,
-		wall => !Array.some(moored, one => wall.covers(one.at.x - one.out.x, one.at.z - one.out.z))
-	)
-	const isIron = Array.isReadonlyArrayNonEmpty(rings)
-	// Natural holds are not drawn as iron: the sign sits on the crown, parapet or break of slope that is there anyway.
-	const targets = isIron
-		? rings
-		: Array.take(
-				[
-					...moored,
-					...perches(others, near),
-					...Array.getSomes([
-						Array.findFirst(others, wall => crown(land, near, wall)),
-						cliffRing(land, all.cliffs, near),
-						Array.findFirst([10, 20, 30], dx => brink(land, i * FIELD + dx, j * FIELD + 20))
-					])
-				],
-				2
-			)
-	yield
-	const trees = pipe(
-		walls,
-		Array.filter(tree => structureOf(tree).hook === 'limb' && tree.y1 - tree.y0 >= 7),
-		Array.take(isIron ? 0 : 2 - targets.length)
-	)
 	return {
 		cliffs: all.cliffs,
 		features: all.features,
@@ -319,7 +233,6 @@ export function* layOut(land: Watershed, i: number, j: number) {
 			Option.filter(one => isAlone(land, one.at)),
 			great => Option.orElse(arenaOf(land, i, j), () => great)
 		),
-		holds: [...targets, ...Array.map(trees, limb)],
 		i,
 		j,
 		roads: plot.roads,

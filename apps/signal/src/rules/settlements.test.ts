@@ -12,9 +12,10 @@ import {FIELD} from './survey.ts'
 import {BALCONY, BASE, CROWN} from './trials.ts'
 import {distanceToRoad} from './watershed.ts'
 import type {Site} from './watershed.ts'
-import {ActorInput, FRIENDS, RINGS, Word} from './wire.ts'
+import {ActorInput, FRIENDS, HZ, Word} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
+import {holdBy} from '#test/rope.ts'
 
 it.each([1655, 42_046, 777])('seats each course on a dry court, with a matching drawing and an open arch: %i', seed => {
 	const country = new Country(Function.constant(1), seed)
@@ -157,14 +158,15 @@ it('breaks the seal of the tower at its crown only, over the ledges or by its ho
 	traverse(game, site, [{jump: true, u: 1.4, v: -1.8, y: CROWN}])
 	game.encounter()
 	assert.isTrue(game.cleared(site.key))
-	const lands = Array.filter(
-		country.ringsNear(site.x, site.z),
-		one => Math.hypot(one.ring.to.x - site.x, one.ring.to.z - site.z) < 14
+	const lands = pipe(
+		country.field(Math.floor(site.x / FIELD), Math.floor(site.z / FIELD)).features,
+		Array.map(Struct.get('ring')),
+		Array.getSomes
 	)
 	assert.deepEqual(
 		pipe(
 			lands,
-			Array.map(one => Number.round(one.ring.to.y - site.y, 2)),
+			Array.map(one => Number.round(one.to.y - site.y, 2)),
 			Array.sort(Number.Order)
 		),
 		[BASE, BALCONY]
@@ -205,38 +207,34 @@ it('carries a friend back to every kind of shrine once its seal is broken', () =
 	}
 })
 
-it('throws from the entrance to either hoop, lands beside the altar and seals the shrine', () => {
+it('swings from the entrance on either hoop to the altar, which seals the shrine', () => {
 	const country = new Country(Function.constant(1))
 	const shrine = first(country, 'shrine')
-	const field = country.field(Math.floor(shrine.x / FIELD), Math.floor(shrine.z / FIELD))
-	assert.lengthOf(field.holds, 2)
-	for (const ring of field.holds) {
+	const rings = pipe(
+		country.field(Math.floor(shrine.x / FIELD), Math.floor(shrine.z / FIELD)).features,
+		Array.map(Struct.get('ring')),
+		Array.getSomes
+	)
+	assert.lengthOf(rings, 2)
+	for (const ring of rings) {
 		const game = new Game(country.land(createTestLand()))
-		const approach = {x: shrine.x, y: shrine.y, yaw: Math.PI, z: shrine.z + 11}
-		assert.isTrue(game.join(0, Option.some(approach)))
-		const target = Option.getOrThrow(
-			Array.findFirst(country.ringsNear(approach.x, approach.z), one => one.ring === ring)
-		)
-		const input = new ActorInput()
-		input.word = Word.Hook
-		input.who = RINGS + target.nth
-		game.step([input])
+		assert.isTrue(game.join(0, Option.some({x: shrine.x, y: shrine.y, yaw: Math.PI, z: shrine.z + 11})))
 		const hero = Option.getOrThrow(game.m.fighter(0))
-		assert.isTrue(hero.hook.fixed)
-		// The rope bites the pier itself, not the air beside or above it.
-		assert.isTrue(
-			Array.some(
-				game.land.near(ring.at.x, ring.at.z, 1),
-				solid => solid.y1 > ring.at.y && solid.y0 < ring.at.y && solid.beside(ring.at.x, ring.at.z, 0.05)
-			)
-		)
-		forRange(0, 150, () => {
-			if (hero.hook.fixed) game.step([])
+		const input = new ActorInput()
+		input.word = Word.Bite
+		input.who = Option.getOrThrow(holdBy(game, 0, ring.at))
+		forRange(0, 4 * HZ, step => {
+			const [x, z] = [shrine.x - hero.place.x, shrine.z - hero.place.z]
+			const far = larger(1, Math.hypot(x, z))
+			input.x = x / far
+			input.z = z / far
+			game.step([input])
+			input.clear()
+			if (step === HZ / 4) assert.isTrue(hero.hook.swings)
+			if (hero.hook.swings && far < 5) input.word = Word.Loose
 		})
-		assert.isBelow(hero.place.distance(ring.to), 0.05)
 		game.encounter()
 		assert.isTrue(game.cleared(shrine.key))
-		assert.isFalse(game.v[FRIENDS]?.on)
 	}
 })
 

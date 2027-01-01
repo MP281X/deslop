@@ -31,7 +31,7 @@ import {SETTLEMENTS} from './settlements.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
 import {Tape} from './tape.ts'
-import {ACTORS, ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
+import {ACTORS, ActorInput, ENEMIES, FRIENDS, HZ, RUN, Word, makeInputs} from './wire.ts'
 
 import {createTestLand, testEncounter} from '#test/land.ts'
 
@@ -887,7 +887,7 @@ describe('what a friend asks', () => {
 		const sent = new ActorInput()
 		sent.word = Word.Hook
 		const got = new ActorInput()
-		for (const who of [0, FRIENDS + 2, RINGS + 3]) {
+		for (const who of [0, FRIENDS + 2, Number.decrement(ACTORS)]) {
 			sent.who = who
 			got.ask(sent.gesture)
 			assert.deepStrictEqual(Struct.pick(got, ['who', 'word']), {who, word: Word.Hook})
@@ -970,18 +970,18 @@ describe('the hook', () => {
 		assert.isAbove(two.other.place.z, 2)
 	})
 
-	it('brings him to an enemy that is no lighter than he is', () => {
-		const two = new Throw(FRIENDS, 12)
+	it('swings him round an enemy that is no lighter than he is, and moves nobody else', () => {
+		const two = new Throw(FRIENDS, 11)
 		two.ask(0, Word.Hook, FRIENDS)
 		wait(two.game, 30)
-		assert.strictEqual(two.me.act.name, 'haul')
+		assert.strictEqual(two.me.act.name, 'swing')
 		wait(two.game, 60)
 		assert.isAbove(two.me.place.z, 5)
-		assert.isAbove(two.other.place.z, two.me.place.z)
+		assert.isFalse(two.other.hook.towed)
 	})
 
 	it.each([0, 9])('brings a light enemy to him, open for a blow, unless it is hardened: %d s', steel => {
-		const two = new Throw(FRIENDS, 12)
+		const two = new Throw(FRIENDS, 11)
 		two.other.weight = 40
 		two.other.steel = steel
 		two.ask(0, Word.Hook, FRIENDS)
@@ -991,16 +991,6 @@ describe('the hook', () => {
 		})
 		assert.strictEqual(Array.contains(names, 'broken'), steel === 0)
 		assert.isBelow(two.me.place.z, 1)
-	})
-
-	it('brings him up to a ring and takes nothing else', () => {
-		const two = new Throw(1, 24)
-		const ring = Option.getOrThrow(Array.head(two.game.land.rings))
-		two.ask(1, Word.Hook, Number.increment(RINGS))
-		assert.isFalse(two.other.act.on)
-		two.ask(1, Word.Hook, RINGS)
-		wait(two.game, 200)
-		assert.isBelow(two.other.place.distance(ring.to), 0.8)
 	})
 })
 

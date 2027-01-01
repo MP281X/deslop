@@ -3,7 +3,7 @@ import {Array, Number, Option} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
 import {forRange, u32} from './math.ts'
-import {HZ, WAIT, Word, gestureOfLock, isGesture, lockOfGesture, wordOfGesture} from './wire.ts'
+import {HZ, WAIT, Word, gestureOfLock, isGesture, lateBy, lockOfGesture, wordOfGesture} from './wire.ts'
 import type {ActorInput} from './wire.ts'
 
 // What a packet of a phone begins with.
@@ -23,6 +23,11 @@ const AHEAD = HZ / 2
 export const CHANGES = 3
 // Steps a press may be late and still count.
 export const LET_IN = 12
+
+// Who lets go of a rope has let go, however late it is heard: or he would hang on for good.
+export function latest(gesture: number) {
+	return wordOfGesture(gesture) === Word.Loose ? KEPT : LET_IN
+}
 
 // A parry or a guard that is late is none.
 export function letsIn(gesture: number) {
@@ -204,7 +209,7 @@ export class Commands {
 	private isLetIn(gesture: number, late: number) {
 		const word = wordOfGesture(gesture)
 		if (word === Word.Parry || word === Word.Guard || word === Word.Dodge) this.refused = Number.increment(this.refused)
-		return letsIn(gesture) && late <= LET_IN
+		return letsIn(gesture) && late <= latest(gesture)
 	}
 
 	// One press a step, in the order they were made: one that is a little late takes the next step that is open, and the
@@ -212,7 +217,7 @@ export class Commands {
 	private place(tick: number, asked: Asked, settled: number) {
 		const at = Number.max(tick, Number.increment(Number.max(this.placed, settled)))
 		this.placed = at
-		if (at > tick) this.write(at, asked, tick)
+		if (at > tick) this.write(at, {...asked, gesture: lateBy(asked.gesture, at - tick)}, tick)
 	}
 }
 

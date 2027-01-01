@@ -67,7 +67,12 @@ export class Pad {
 		Array.forEach(BUTTONS, (one, nth) => {
 			if (down[nth] === (this.down[nth] === true)) return
 			this.controls.device = 'pad'
-			this.controls.change({at, hold: down[nth] === true ? 'pressed' : 'released', press: one.press})
+			this.controls.change({
+				at,
+				flick: Option.none(),
+				hold: down[nth] === true ? 'pressed' : 'released',
+				press: one.press
+			})
 		})
 		this.down = down
 	}
@@ -77,7 +82,7 @@ export class Pad {
 		this.controls.runsOn = false
 		this.controls.pad = {x: 0, y: 0}
 		Array.forEach(BUTTONS, (one, nth) => {
-			if (this.down[nth] === true) this.controls.change({at, hold: 'taken', press: one.press})
+			if (this.down[nth] === true) this.controls.change({at, flick: Option.none(), hold: 'taken', press: one.press})
 		})
 		this.release()
 	}

@@ -251,12 +251,8 @@ const USUAL = {
 	hook: {
 		// How soon his turning answers.
 		answers: 26,
-		// An arm and a blade, at which he stops before an enemy.
-		arm: 2.3,
 		// Metres a second squared until he stands.
 		brakes: 100,
-		// Hands-free momentum after the vault off a ring.
-		coast: 0.48,
 		// How little his trunk swings on the rope, and `stiff` how soon it lies along it.
 		damps: 22,
 		// Before him, where a light enemy stands again.
@@ -265,26 +261,17 @@ const USUAL = {
 		grows: 120,
 		// His speed as he stands again.
 		last: 3,
-		// The most speed he takes along off a ring.
-		launch: 18,
-		// Before a ring, from where a jump lets go early.
-		lets: 8,
-		// What each metre of a rope longer than the short one adds to his speed.
-		metre: 0.4,
 		// Until the hook bites.
 		out: 0.045,
 		// That the rope waits for a friend to finish his blow.
 		patience: 1.5,
-		short: 40,
 		// From him, where a friend stands again.
 		side: 1.2,
+		// How fast somebody comes on it.
 		speed: 28,
-		speedMost: 64,
 		stiff: 230,
 		// How fast he turns along the rope.
-		turns: 13,
-		// How much higher than a jump the vault goes.
-		vault: 1.15
+		turns: 13
 	},
 	jump: {
 		// After an edge, in which he can still jump.
@@ -418,6 +405,68 @@ const USUAL = {
 		defends: 60,
 		keeps: 150,
 		landing: 100
+	},
+	// The rope he swings on. Metres, seconds, metres a second.
+	rope: {
+		// How hard the rope may pull, and while it snaps taut.
+		bears: 240,
+		bites: 90,
+		// He is let go on the way up, between these shares of his speed, at least so fast: what that adds.
+		clean: {adds: 0.14, from: 0.28, least: 9, to: 0.88},
+		// How high his boots pass over the ground.
+		clears: 0.45,
+		// Hanging slower than that he climbs it, so fast.
+		climbs: 5,
+		climbsBelow: 4.5,
+		// How hard it holds back what is over the speed it gives, and how much that is at least.
+		drags: 16,
+		easy: 14,
+		// Gravity on the way down; `rises` on the way up.
+		falls: 1.15,
+		// How fast the hook flies.
+		fliesAt: 190,
+		// How long what he brings off a rope still counts once he stands, and the most he jumps on with.
+		fresh: 0.9,
+		freshMost: 19,
+		// What one swing adds to the speed he brings: the next one is faster for it.
+		gives: 4.5,
+		// Off the ground as it bites.
+		hops: 5,
+		// It snaps taut for so long.
+		jolts: 0.03,
+		// What a jump off it adds, and the least speed up it gives.
+		jumps: 3.4,
+		jumpsLeast: 7.4,
+		// The least time it holds him.
+		least: 0.2,
+		// The most speed there is on it.
+		most: 23,
+		// Until the hook flies.
+		out: 0.035,
+		// What the stick gives along the swing.
+		pumps: 12,
+		rises: 0.8,
+		// The shortest rope, and round somebody.
+		short: 3,
+		shortRound: 3.4,
+		// Flung he falls later than off a jump.
+		sinks: 1.25,
+		// Seconds of skidding over the ground until he stands.
+		skids: 0.35,
+		// His speed round somebody at least.
+		slings: 12,
+		// What its first pull gives him.
+		snaps: 3.5,
+		// How hard he still steers once it let him go.
+		steers: 13,
+		// How fast it draws in until he clears the ground; `winds` after that.
+		takes: 11,
+		// Up over an edge: metres over it, where behind it and how far above it he may stand, how far under it and beside it at
+		// most.
+		tops: {behind: [0.9, 1.4, 0.5, 0.25], fast: 6, high: 5.9, over: 1.05, steps: [0, 1.2], wide: 4.6},
+		// At most so much of his speed turns along the ground, and in one step along the swing, when either catches him.
+		turns: {ground: 1.25, rope: 1.04},
+		winds: 1.1
 	},
 	run: {
 		// From the nearest enemy, from where on he runs freely.
@@ -621,6 +670,7 @@ export function handlingOf(own: Partial<{readonly [Group in keyof Handling]: Par
 		move: {...USUAL.move, ...own.move},
 		parry: {...USUAL.parry, ...own.parry},
 		press: {...USUAL.press, ...own.press},
+		rope: {...USUAL.rope, ...own.rope},
 		run: {...USUAL.run, ...own.run},
 		soil: {...USUAL.soil, ...own.soil},
 		stagger: {...USUAL.stagger, ...own.stagger},

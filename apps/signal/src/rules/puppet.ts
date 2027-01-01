@@ -177,7 +177,7 @@ function rulesSpeed(body: Fighter, options: {readonly towed: boolean}) {
 	const climb = body.alt <= 0 && Math.abs(body.ground.ride) >= 0.44 ? ground.follows + ground.followsRun * horiz : 0
 	const vy = larger(Math.abs(body.vy + body.ground.rise), climb)
 	const v = exactHypot(body.velocity.x, vy, body.velocity.z)
-	if (body.act.flies || options.towed) return larger(v, body.feel.hook.speedMost)
+	if (body.act.flies || options.towed) return larger(v, body.feel.rope.most)
 	return body.act.def.dash ? larger(v, DASH_SPEED) : v
 }
 

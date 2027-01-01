@@ -13,9 +13,9 @@ import {Slab} from './slab.ts'
 import {makeBox} from './solid.ts'
 import {Quat, UP, Vec} from './vector.ts'
 import {WIND_UNIT} from './weather.ts'
-import {ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
+import {ActorInput, ENEMIES, FRIENDS, HZ, RUN, Word, makeInputs} from './wire.ts'
 
-import {createTestLand, ironRing} from '#test/land.ts'
+import {createTestLand} from '#test/land.ts'
 
 const ORIGIN: SpawnPoint = {x: 0, y: 0, yaw: 0, z: 0}
 // Steps from the start of a dash to the next one's.
@@ -84,7 +84,7 @@ function scriptedWord(
 	return Word.None
 }
 
-describe('run + jump, sprint curve, curbs and ring grapples', () => {
+describe('run + jump, sprint curve and curbs', () => {
 	it('preserves sprint speed and caps instant air redirect to 25 degrees on jump', () => {
 		const run = spawnHero(flatLand())
 		const input = new ActorInput()
@@ -240,25 +240,18 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		assert.isAbove(run.me.place.y, 1)
 	})
 
-	it.each(['first', 'light', 'ring'] as const)('cuts on the arrival tick after a long %s pull and replay', target => {
-		const land = flatLand({rings: [ironRing([0, 1.45, 119], [0, 0, 120])]})
+	it('cuts on the tick a light enemy arrives on the rope, and replays it', () => {
+		const land = flatLand()
 		const run = spawnHero(land)
 		run.game.m.manner = 'still'
-		const ring = target === 'ring'
-		if (!ring) {
-			run.game.join(FRIENDS, Option.some({...ORIGIN, yaw: Math.PI, z: 99.9}), {
-				ground: -1,
-				kind: target === 'light' ? 1 : 0,
-				nth: 0
-			})
-		}
+		run.game.join(FRIENDS, Option.some({...ORIGIN, yaw: Math.PI, z: 11.5}), {ground: -1, kind: 1, nth: 0})
+		const foe = Option.getOrThrow(run.game.m.fighter(FRIENDS))
 		const input = new ActorInput()
 		input.word = Word.Hook
-		input.who = ring ? RINGS : FRIENDS
+		input.who = FRIENDS
 		assert.isTrue(run.me.hook.reaches(input.who))
 		// Attack on the very next tick, before the hook has even bitten.
 		stepAll(run.game, 1, input)
-		assert.isTrue(run.me.hook.closing)
 		input.word = Word.Cut
 		stepAll(run.game, 1, input)
 		assert.isTrue(run.me.hook.closing)
@@ -266,138 +259,19 @@ describe('run + jump, sprint curve, curbs and ring grapples', () => {
 		run.game.save(page)
 		const replay = new Game(land)
 		assert.isTrue(replay.load(page))
-		const moving = target === 'light' ? Option.getOrThrow(run.game.m.fighter(FRIENDS)) : run.me
-		const peak = MutableRef.make(0)
-		const duration = MutableRef.make(0)
 		forRange(0, 3 * HZ, () => {
 			if (!run.me.hook.closing) return
-			duration.current += 1
 			assert.isFalse(run.me.act.def.cuts)
 			run.game.step([input])
 			replay.step([input])
-			peak.current = Number.max(peak.current, moving.velocity.length())
 		})
-		assert.isAbove(peak.current, 48)
-		if (ring) assert.closeTo(duration.current / HZ, 2.5, 0.15)
-		assert.strictEqual(run.me.act.name, ring ? 'cut1' : 'cut3')
-		assert.strictEqual(run.me.alt, 0)
+		assert.strictEqual(run.me.act.name, 'cut3')
 		const copy = new Float64Array(replay.size)
 		run.game.save(page)
 		replay.save(copy)
 		assert.deepStrictEqual(page, copy)
-		if (!ring) {
-			const foe = Option.getOrThrow(run.game.m.fighter(FRIENDS))
-			stepAll(run.game, 60)
-			assert.isBelow(foe.hp, foe.full)
-		}
-	})
-
-	it('checks the far end of the throw and accepts an attack immediately after landing', () => {
-		const ring = ironRing([0, 1.45, 37], [0, 0, 38])
-		const wall = makeBox({hx: 15, hz: 0.02, stand: false, x: 0, y0: 0, y1: 8, z: 33})
-		const blocked = spawnHero(flatLand({near: (_x, z, r) => (z + r >= wall.z0 ? [wall] : []), rings: [ring]}))
-		assert.isFalse(blocked.me.hook.reaches(RINGS))
-		const run = spawnHero(flatLand({rings: [ring]}))
-		const input = new ActorInput()
-		input.word = Word.Hook
-		input.who = RINGS
-		stepAll(run.game, 1, input)
-		forRange(0, 2 * HZ, () => {
-			if (run.me.act.hauls) run.game.step([input])
-		})
-		assert.closeTo(run.me.place.z, 38, 0.001)
-		input.word = Word.Cut
-		run.game.step([input])
-		assert.strictEqual(run.me.act.name, 'cut1')
-	})
-
-	it('flows from a ring grapple straight into 8.9 m/s sprint', () => {
-		// Hold forward through arrival.
-		const flow = spawnHero(createTestLand(), {x: 2.5, y: createTestLand().floor(2.5, 22, 9), yaw: 0, z: 22})
-		const input = new ActorInput()
-		input.z = RUN
-		input.word = Word.Hook
-		input.who = RINGS
-		stepAll(flow.game, 1, input)
-		const arrivedSpeed = MutableRef.make(0)
-		const arrivedHurry = MutableRef.make(0)
-		forRange(0, 150, () => {
-			const wasHaul: boolean = flow.me.act.hauls
-			flow.game.step([input])
-			if (wasHaul && !flow.me.act.hauls) {
-				arrivedSpeed.current = exactHypot(flow.me.velocity.x, flow.me.velocity.z)
-				arrivedHurry.current = flow.me.hurry
-			}
-		})
-		assert.isAbove(arrivedSpeed.current, 8.4)
-		assert.strictEqual(arrivedHurry.current, 1)
-	})
-
-	it.each([120, 250, 270])('keeps a vault requested at tick %i through cruise or braking', at => {
-		const run = spawnHero(flatLand({rings: [ironRing([0, 1.45, 119], [0, 0, 120])]}))
-		const input = new ActorInput()
-		input.word = Word.Hook
-		input.who = RINGS
-		stepAll(run.game, at, input)
-		assert.isTrue(run.me.hook.fixed)
-		input.word = Word.Jump
-		stepAll(run.game, 1, input)
-		forRange(0, HZ, () => {
-			if (run.me.hook.fixed) run.game.step([input])
-		})
-		assert.strictEqual(run.me.act.name, 'leap')
-		assert.isAbove(run.me.velocity.z, 16)
-		assert.isAbove(run.me.vy, 6)
-		if (at === 120) assert.isBelow(run.me.place.z, 60)
-		stepAll(run.game, ticks(0.35))
-		assert.isAbove(run.me.velocity.z, 15)
-	})
-
-	it('launches off the ring lip on one buffered jump, including after a rewind', () => {
-		const vault = spawnHero(createTestLand(), {x: 2.5, y: createTestLand().floor(2.5, 22, 9), yaw: 0, z: 22})
-		const vInput = new ActorInput()
-		vInput.z = RUN
-		vInput.word = Word.Hook
-		vInput.who = RINGS
-		stepAll(vault.game, 1, vInput)
-		forRange(0, HZ, () => {
-			if (vault.me.hook.waits || vault.me.hook.course.left > 2.2) vault.game.step([vInput])
-		})
-		assert.isTrue(vault.me.hook.fixed)
-		vInput.word = Word.Jump
-		stepAll(vault.game, 1, vInput)
-		const page = new Float64Array(vault.game.size)
-		vault.game.save(page)
-		const replay = new Game(createTestLand())
-		assert.isTrue(replay.load(page))
-		forRange(0, HZ, () => {
-			if (vault.me.hook.fixed) {
-				vault.game.step([vInput])
-				replay.step([vInput])
-			}
-		})
-		assert.strictEqual(vault.me.act.name, 'leap')
-		assert.isAbove(vault.me.vy, 6.5)
-		const copy = new Float64Array(replay.size)
-		vault.game.save(page)
-		replay.save(copy)
-		assert.deepStrictEqual(page, copy)
-	})
-
-	it('stops at arm’s length as an enemy closes during a grapple', () => {
-		const foeFight = spawnHero(flatLand())
-		foeFight.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 10}))
-		const foe = Option.getOrThrow(foeFight.game.m.fighter(FRIENDS))
-		const fInput = new ActorInput()
-		fInput.word = Word.Hook
-		fInput.who = FRIENDS
-		stepAll(foeFight.game, 1, fInput)
-		forRange(0, HZ, () => {
-			if (foeFight.me.act.hauls) foeFight.game.step([fInput])
-		})
-		assert.isFalse(foeFight.me.act.hauls)
-		assert.closeTo(foeFight.me.place.distance(foe.place), 2.3, 0.15)
-		assert.strictEqual(foeFight.me.velocity.z, 0)
+		stepAll(run.game, 60)
+		assert.isBelow(foe.hp, foe.full)
 	})
 })
 

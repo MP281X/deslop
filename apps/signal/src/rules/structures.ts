@@ -1,6 +1,5 @@
-// Everything that stands in the country, one record each: what stops a body, what the hook finds on it, what draws it,
-// how the map shows it, what a blade meets on it and how the place round it sounds. A new one is a record here and its
-// mesh in the kit.
+// Everything that stands in the country, one record each: what stops a body, what draws it, how the map shows it, what a
+// blade meets on it and how the place round it sounds. A new one is a record here and its mesh in the kit.
 import {Array, Option, Schema, Struct} from 'effect'
 
 import {exactAtan2} from './exact.ts'
@@ -44,13 +43,12 @@ const OWN = {
 	courses: Array.empty<Course>(),
 	drawn: Option.none<Drawn>(),
 	hides: true,
-	hook: 'none',
 	material: 'stone',
 	sound: 'none',
 	thin: false
 } as const
 const BUILDING = {...OWN, map: 'wall', sort: 'building', tread: 'floor'} as const
-const TREE = {...OWN, hook: 'limb', map: 'broadleaf', material: 'wood', sort: 'tree', tread: 'none'} as const
+const TREE = {...OWN, map: 'broadleaf', material: 'wood', sort: 'tree', tread: 'none'} as const
 const ROCK = {...OWN, map: 'none', sort: 'stone', tread: 'floor'} as const
 // What a carpenter left in a house or a yard, and what a smith did. One sees over most of it.
 const JOINERY = {...ROCK, material: 'wood', sound: 'stone'} as const
@@ -59,7 +57,6 @@ const SMITHY = {...ROCK, hides: false, material: 'iron', sound: 'stone'} as cons
 
 // Stands on its foot, lies on it, lies about its middle, or grows.
 const Shape = Schema.Literals(['block', 'boulder', 'slab', 'tree'])
-const Hook = Schema.Literals(['limb', 'lip', 'none', 'ridge', 'ring', 'top'])
 export const MapSign = Schema.Literals(['broadleaf', 'conifer', 'deck', 'fence', 'hold', 'none', 'wall'])
 // What rings under a blade. Wood throws no sparks. It goes by its place here between server and phone.
 export const Material = Schema.Literals(['stone', 'wood', 'iron'])
@@ -99,8 +96,6 @@ export type Structure = {
 	readonly drawn: Option.Option<Drawn>
 	// Whether the camera has to see past it.
 	readonly hides: boolean
-	// Every solid stops the rope. This is where the rope takes hold of one.
-	readonly hook: typeof Hook.Type
 	readonly map: typeof MapSign.Type
 	readonly material: typeof Material.Type
 	readonly sort: typeof Sort.Type
@@ -179,14 +174,7 @@ export const STRUCTURES = {
 		drawn: drawn('block', KIND.altar, ['altar']),
 		map: 'none'
 	},
-	anchor: {
-		...OWN,
-		drawn: drawn('slab', KIND.block, ['column']),
-		hook: 'ring',
-		map: 'hold',
-		sort: 'crossing',
-		tread: 'none'
-	},
+	anchor: {...OWN, drawn: drawn('slab', KIND.block, ['column']), map: 'hold', sort: 'crossing', tread: 'none'},
 	anvil: SMITHY,
 	arcade: {
 		...BUILDING,
@@ -195,8 +183,7 @@ export const STRUCTURES = {
 			const run = larger(0, Math.abs(x) * 8 - 0.125)
 			return course([x, 0], [1 / 32 + 0.0001, 1], [Math.sqrt(larger(0, 3.05 ** 2 - run ** 2)) / 4, 1])
 		}),
-		drawn: drawn('block', KIND.arcade, ['arcade']),
-		hook: 'top'
+		drawn: drawn('block', KIND.arcade, ['arcade'])
 	},
 	awning: JOINERY,
 	barrels: LOW,
@@ -212,7 +199,7 @@ export const STRUCTURES = {
 	box: {...ROCK, sound: 'stone'},
 	buttress: {...ROCK, drawn: drawn('block', KIND.buttress, ['buttress'], {reach: 156})},
 	candles: SMITHY,
-	cantilever: {...ROCK, drawn: drawn('block', KIND.cantilever, ['cantilever'], {reach: 156}), hook: 'lip'},
+	cantilever: {...ROCK, drawn: drawn('block', KIND.cantilever, ['cantilever'], {reach: 156})},
 	cauldron: SMITHY,
 	causeway: {
 		...OWN,
@@ -256,7 +243,7 @@ export const STRUCTURES = {
 	},
 	outcrop: {...ROCK, drawn: drawn('boulder', KIND.block, ['rock_a', 'rock_b']), sound: 'stone'},
 	parapet: {...BUILDING, map: 'fence'},
-	perch: {...BUILDING, hook: 'ridge'},
+	perch: BUILDING,
 	pier: {...BUILDING, drawn: drawn('block', KIND.pier, ['pier'])},
 	pine: {
 		...TREE,
@@ -266,7 +253,7 @@ export const STRUCTURES = {
 	post: {...ROCK, hides: false, material: 'iron', sound: 'stone'},
 	rack: JOINERY,
 	rail: {...ROCK, hides: false, map: 'fence', material: 'iron', thin: true, tread: 'none'},
-	roof: {...BUILDING, hook: 'ridge', sound: 'stone'},
+	roof: {...BUILDING, sound: 'stone'},
 	sacks: LOW,
 	scree: {...ROCK, drawn: drawn('block', KIND.scree, ['scree'], {reach: 70})},
 	shard: {...ROCK, drawn: drawn('block', KIND.shard, ['shard']), tread: 'none'},
@@ -285,7 +272,7 @@ export const STRUCTURES = {
 		drawn: drawn('block', KIND.stele, ['stele'], {reach: 145})
 	},
 	strata: {...ROCK, drawn: drawn('block', KIND.strata, ['strata'], {reach: 52})},
-	stump: {...BUILDING, hook: 'ridge', sound: 'ruin'},
+	stump: {...BUILDING, sound: 'ruin'},
 	table: LOW,
 	talus: {...ROCK, drawn: drawn('block', KIND.talus, ['talus'], {reach: 52})},
 	tower: {
@@ -299,8 +286,7 @@ export const STRUCTURES = {
 			course([0, 0], [0.84, 0.84], [0.15, 0.86]),
 			course([0, 0], [0.92, 0.92], [0.86, 0.93])
 		],
-		drawn: drawn('block', KIND.tower, ['tower']),
-		hook: 'top'
+		drawn: drawn('block', KIND.tower, ['tower'])
 	},
 	vats: JOINERY,
 	vigil: {

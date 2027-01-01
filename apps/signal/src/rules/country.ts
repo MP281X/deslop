@@ -6,12 +6,11 @@ import {Errand, finish} from './errand.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {layOut} from './field.ts'
 import type {Field} from './field.ts'
-import {FIELD_RINGS, STEP_HEIGHT} from './land.ts'
+import {STEP_HEIGHT} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
 import type {Flat} from './math.ts'
 import {CLOSE, Page} from './page.ts'
-import {RING_SEARCH} from './passage.ts'
 import {arenaIn} from './posts.ts'
 import type {ArenaName} from './posts.ts'
 import {Shelf, squares} from './shelf.ts'
@@ -37,15 +36,6 @@ function fieldsWithin(x: number, z: number, r: number) {
 	)
 }
 
-function residue(i: number) {
-	return ((i % 8) + 8) % 8
-}
-
-function addressedCell(value: number, index: number) {
-	const low = Math.floor((value - RING_SEARCH) / FIELD)
-	return low + residue(index - low)
-}
-
 // Cells in the order somebody in the middle one reaches them.
 function outward(reach: number) {
 	return pipe(
@@ -54,8 +44,8 @@ function outward(reach: number) {
 		Array.sortBy(Order.mapInput(Order.Number, cell => cell.far))
 	)
 }
-// Holds are looked for a rope's length away: the fields one step beyond that come first.
-const FIELDS_AHEAD = outward(Math.ceil((RING_SEARCH + FIELD) / FIELD))
+// What he runs or swings into next comes first.
+const FIELDS_AHEAD = outward(5)
 const REALMS_AHEAD = outward(2)
 const REALMS_FAR = outward(5)
 const CELLS = Number.round(FIELD / PITCH, 0)
@@ -153,23 +143,6 @@ export class Country {
 		return Option.getOrUndefined(
 			Array.findFirst(REALMS_FAR, cell => arenaIn(this.map, name, x + cell.i * REALM, z + cell.j * REALM))
 		)
-	}
-
-	// The wire carries one byte. Absolute field residues (rather than
-	// discovery order) keep the target stable across a border and replay.
-	// Within rope range only one of each 8x8 residue can ever be seen.
-	// Nobody who only looks for them waits for a survey.
-	ringsNear(x: number, z: number) {
-		return Array.flatMap(squares({x, z}, RING_SEARCH, FIELD), at => {
-			if (!this.fields.has(at[0], at[1])) return []
-			const slot = residue(at[0]) * 8 + residue(at[1])
-			return Array.map(this.field(at[0], at[1]).holds, (ring, index) => ({nth: FIELD_RINGS + slot * 2 + index, ring}))
-		})
-	}
-	// Resolve a wire address without enumerating every candidate again.
-	hold(x: number, z: number, nth: number) {
-		const slot = Math.floor((nth - FIELD_RINGS) / 2)
-		return this.field(addressedCell(x, Math.floor(slot / 8)), addressedCell(z, slot % 8)).holds[nth % 2]
 	}
 
 	watch(x: number, z: number, see: (fight: Encounter) => void) {

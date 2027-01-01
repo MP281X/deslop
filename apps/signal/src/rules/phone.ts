@@ -2,7 +2,7 @@
 import {Array, Function, Number, Option, Predicate, String, pipe} from 'effect'
 
 import {ActorView} from './actor.ts'
-import {Commands, LET_IN, letsIn, readChanges} from './commands.ts'
+import {Commands, latest, letsIn, readChanges} from './commands.ts'
 import {exactHypot} from './exact.ts'
 import {FRAME, Mark, readFrame} from './frame.ts'
 import type {WireEvent} from './frame.ts'
@@ -14,7 +14,7 @@ import {Playback} from './playback.ts'
 import {DrawnSteps, Puppet, lifeOf} from './puppet.ts'
 import {Ring} from './ring.ts'
 import {Vec} from './vector.ts'
-import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs, wordOfGesture} from './wire.ts'
+import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, lateBy, makeInputs, wordOfGesture} from './wire.ts'
 
 // Steps an announced blow is believed in.
 const BELIEVED = 180
@@ -267,7 +267,7 @@ export class Phone {
 	private readonly ahead: Run
 	private commands: readonly Commands[] = Array.makeBy(FRIENDS, () => new Commands())
 	private readonly held = new ActorInput()
-	private readonly missed = {gesture: 0, last: 0, step: 0}
+	private readonly missed = {from: 0, gesture: 0, last: 0, step: 0}
 	private readonly neutral = new ActorInput()
 	private joined = -1
 	private readonly marks: readonly Mark[] = Array.makeBy(ACTORS, () => new Mark())
@@ -436,7 +436,8 @@ export class Phone {
 		// The one before it may have taken its step.
 		if (letsIn(asked.gesture) && wordOfGesture(asked.gesture) !== came) {
 			this.missed.gesture = asked.gesture
-			this.missed.last = tick + LET_IN
+			this.missed.from = tick
+			this.missed.last = tick + latest(asked.gesture)
 		}
 		this.missed.step = Number.increment(tick)
 		if (tick > this.missed.last) this.missed.gesture = 0
@@ -547,11 +548,11 @@ export class Phone {
 		const grace = line.woke || settled <= this.freezeGraceUntil
 		// The last ping can be stale. Give each picture one open block, but
 		// never play on for seconds without the server hearing the stick.
-		const latest = grace ? Infinity : Number.max(line.heard + HZ * 0.4, settled + BLOCK)
+		const last = grace ? Infinity : Number.max(line.heard + HZ * 0.4, settled + BLOCK)
 		const target = pipe(
 			line.estimate,
 			Number.clamp({maximum: line.clock + 2 * WAIT, minimum: line.clock + BLOCK}),
-			Number.min(latest)
+			Number.min(last)
 		)
 		// If the lobby has advanced past our last packet while we are awake and sending,
 		// keep sending the stick but show what it settled, not a walk it never heard.
@@ -612,7 +613,7 @@ export class Phone {
 
 	private asksAgain(tick: number, input: ActorInput) {
 		if (tick !== this.missed.step || this.missed.gesture === 0 || input.word !== Word.None) return
-		input.ask(this.missed.gesture)
+		input.ask(lateBy(this.missed.gesture, tick - this.missed.from))
 	}
 
 	private run(copy: Run) {

@@ -72,7 +72,7 @@ export class Cord {
 			this.live = 1
 		}
 		this.age += dt
-		const held = body.hook.fixed ? Option.none<Held>() : prey
+		const held = body.hook.vaults ? Option.none<Held>() : prey
 		const at = Option.match(held, {onNone: () => body.hook.at, onSome: one => one.at})
 		this.end.difference(this.hand, at)
 		const far = this.end.length()

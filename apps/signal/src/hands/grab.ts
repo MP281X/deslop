@@ -14,7 +14,7 @@ import {hand} from '#menu/settings.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import {clamp, larger, smaller, wrap} from '#rules/math.ts'
 import type {Vec} from '#rules/vector.ts'
-import {RINGS} from '#rules/wire.ts'
+import {LAND} from '#rules/wire.ts'
 
 // Points from tip to tail.
 const LONG = 34
@@ -25,9 +25,15 @@ function distance(a: Dot, b: Dot) {
 	return Math.hypot(a.x - b.x, a.y - b.y)
 }
 
+// Over the picture a hold still counts: its sign waits at the edge.
+function within(lens: Lens, point: Vec) {
+	const at = lens.project(point)
+	return at.far > 1 && at.y > -lens.high * 0.6 ? {...at, y: larger(at.y, lens.top + 60)} : at
+}
+
 // Do not point at anything hidden behind a thumb, the life bar or the frame.
 export function visible(lens: Lens, point: Vec, options: {readonly kept: boolean; readonly quiet: boolean}) {
-	const at = lens.project(point)
+	const at = within(lens, point)
 	const k = options.kept ? 12 : 0
 	const corner =
 		!options.quiet && !Number.between(at.x, {maximum: lens.wide - lens.right - 200, minimum: lens.left + 200})
@@ -54,6 +60,8 @@ export class Grab {
 	private seenAt = -1e9
 	private target = Option.none<Dot>()
 	private down = Option.none<Aimed>()
+	// Whether the thumb was lifted before the rope could be thrown.
+	private tapped = false
 
 	constructor(edges: () => Edges) {
 		this.edges = edges
@@ -83,6 +91,7 @@ export class Grab {
 	press() {
 		const mark = Option.orElse(this.down, () => this.seen())
 		this.held = true
+		this.tapped = false
 		this.dry = Option.isNone(mark)
 		const start = performance.now()
 		this.request = Option.map(mark, one => ({mark: one, start}))
@@ -95,8 +104,14 @@ export class Grab {
 				this.request = Option.none()
 				this.dry = !takes
 			}
-			return takes ? Option.some(one.mark.who) : Option.none<number>()
+			return takes ? Option.some({mark: one.mark, tapped: this.tapped}) : Option.none()
 		})
+	}
+	// Lifted: true if the rope is out, or the throw that still waits is now a tap.
+	lifts() {
+		this.leave()
+		this.tapped = Option.isSome(this.request)
+		return !this.tapped
 	}
 	leave() {
 		this.down = Option.none()
@@ -129,7 +144,8 @@ export class Grab {
 	// The brush points along the throw. Keep the seal at the target end even when the stroke reverses.
 	sign(me: Fighter, page: {readonly lens: Lens; readonly strokes: Strokes}) {
 		return Option.map(this.aimed, mark => {
-			const at = page.lens.project(mark.at)
+			const seen = page.lens.project(mark.at)
+			const at = {...seen, y: larger(seen.y, page.lens.top + 44)}
 			this.target = Option.some(at)
 			if (mark.eye) {
 				// A pair of teal brush hooks large enough to see around a thumb.
@@ -155,9 +171,10 @@ export class Grab {
 			const mid = this.beside(mark, way, me, page.lens)
 			const to = mark.comes ? {x: -way.x, y: -way.y} : way
 			page.strokes.add({
+				alpha: mark.near ? 1 : 0.38,
 				by: {x: mid.x - to.y * 12, y: mid.y + to.x * 12},
 				from: {x: mid.x - (to.x * LONG) / 2, y: mid.y - (to.y * LONG) / 2},
-				half: 5.5,
+				half: mark.near ? 5.5 : 3.2,
 				ink: mark.comes || mark.eye ? Ink.Teal : Ink.Red,
 				rim: 1,
 				seed: 0,
@@ -193,7 +210,7 @@ export class Grab {
 		const clearance = smaller(134, scale * 0.42 + 36)
 		const top = head.y - scale * 0.31 - 32
 		const spot = {x: 0, y: at.y}
-		if (mark.who >= RINGS || mark.eye) {
+		if (mark.who === LAND || mark.eye) {
 			const offset = LONG / 2 + 3
 			const dx = at.x - lens.project(me.rig.chest.at, {absolute: true}).x
 			const beside =

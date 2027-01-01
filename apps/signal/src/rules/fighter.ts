@@ -210,7 +210,7 @@ export class Fighter extends Body {
 
 	get inCombat() {
 		if (this.locked || !this.act.on) return this.locked
-		return !(this.act.def.travels || this.hook.fixed)
+		return !(this.act.def.travels || this.hook.hangs)
 	}
 
 	get range() {
