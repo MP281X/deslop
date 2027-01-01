@@ -125,7 +125,7 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 			phase: current.phase
 		})
 	}
-	// Nothing follows a leg that will not run until the next look finds the way on. iOS drops a Live Activity that takes over 2 MB to draw, and each leg takes some 500 KB, so only the next one is drawn ahead; a landing brings the one after it.
+	// Nothing follows a leg that will not run until the next look finds the way on. iOS drops a Live Activity that takes over 2 MB to draw, and two legs with long names took 1.9 MB, so only the next one is drawn ahead; a landing brings the one after it.
 	// The next leg matters more than long names.
 	return pipe(
 		cancelledOf(current.ride) || divertedOf(current.ride) || remaining.length === 1 ? [1] : [2, 1],

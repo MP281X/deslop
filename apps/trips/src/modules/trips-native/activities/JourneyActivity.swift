@@ -24,9 +24,9 @@ struct JourneyActivity: Widget {
             } compactLeading: {
                 day?.glyph
             } compactTrailing: {
-                day?.ring
+                day?.ring()
             } minimal: {
-                day?.ring
+                day?.ring(beside: true)
             }
             .widgetURL(URL(string: context.attributes.url))
         }
@@ -269,11 +269,14 @@ private struct Day {
     }
 
     // The minutes left in a ring that empties with them: over the last hour before it leaves, over the ride on board.
-    var ring: some View {
-        now { leg, window in
+    // Each step takes some 3.5 KB of the 2 MB, so the finest are for the moment underway and the next one, and an update
+    // refines the others. Beside another app's activity it is never the finest.
+    func ring(beside: Bool = false) -> some View {
+        let turn = windows.lazy.compactMap(\.closes).first { $0 > .now }
+        return now { leg, window in
             tinted(leg, window) {
                 if leg.problem != nil || window.moment == .over || props.held != nil {
-                    ProgressView(value: 1).overlay {
+                    Ring().overlay {
                         Image(systemName: leg.problem == nil && !Self.asking.contains(props.done.glyph) ? "checkmark" : "exclamationmark")
                             .font(.system(size: 13, weight: .bold))
                             .accessibilityLabel(leg.problem ?? props.done.verb)
@@ -281,12 +284,8 @@ private struct Day {
                 } else {
                     let goal = goal(leg, window)
                     let from = window.moment == .aboard ? leg.departsAt : goal.addingTimeInterval(-3600)
-                    ProgressView(timerInterval: min(from, goal)...goal, countsDown: true) {
-                        EmptyView()
-                    } currentValueLabel: {
-                        EmptyView()
-                    }
-                    .overlay {
+                    let soon = window.opens.map { $0 <= turn ?? $0 } ?? true
+                    Ring(time: DateInterval(start: min(from, goal), end: goal), isFine: soon && !beside).overlay {
                         // A number that opens with three digits is smaller.
                         let most = goal.timeIntervalSince(max(window.opens ?? .now, .now))
                         minutes(leg, window, size: most < 99.5 * 60 ? 13 : 9, alignment: .center)
@@ -304,6 +303,68 @@ private struct Day {
 
     private func goal(_ leg: Leg, _ window: Window) -> Date {
         window.moment == .aboard ? leg.arrivesAt : leg.departsAt
+    }
+}
+
+// The time left, or a whole ring. It empties in steps, each at its moment: the system's own ring is drawn again for every
+// frame, all day long.
+private struct Ring: View {
+    var time: DateInterval?
+    var isFine = false
+
+    var body: some View {
+        // The system's empty one gives the size and the track.
+        ProgressView(value: 0).overlay {
+            GeometryReader { proxy in
+                let width = proxy.size.width / 10
+                Circle().inset(by: width / 2).stroke(lineWidth: width).mask {
+                    if let time {
+                        Clock.threshold {
+                            Color.white
+                            gaps(time, in: proxy.size)
+                        }
+                    } else {
+                        Color.white
+                    }
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func gaps(_ time: DateInterval, in size: CGSize) -> some View {
+        let steps = isFine ? 30.0 : 6.0
+        let now = Date.now
+        // The first two fine steps go together, as one alone is hidden by the ring's round ends. The last step leaves a dot.
+        let gaps = (0..<(isFine ? 29 : 6)).map { left in
+            (left: Double(left) / steps, from: time.end.addingTimeInterval(-time.duration * (Double(left) + 0.5) / steps))
+        }
+        if let gone = gaps.first(where: { $0.from <= now }) { Gap(left: gone.left, until: 1).fill(.black) }
+        ForEach(gaps.filter { $0.from > now }, id: \.left) { gap in
+            Clock.bar(gap.from, in: size).tint(.black).clipShape(Gap(left: gap.left, until: min(gap.left + 2 / steps, 1)))
+        }
+    }
+
+    // What a step takes away, around the round ends of what stays.
+    private struct Gap: Shape {
+        let left: Double
+        let until: Double
+
+        func path(in rect: CGRect) -> Path {
+            let center = CGPoint(x: rect.midX, y: rect.midY)
+            func end(_ turn: Double) -> Path {
+                let angle = Angle.degrees(turn * 360 - 90).radians
+                let middle = CGPoint(x: center.x + rect.width * 0.45 * cos(angle), y: center.y + rect.width * 0.45 * sin(angle))
+                return Path(ellipseIn: CGRect(origin: middle, size: .zero).insetBy(dx: -rect.width / 20, dy: -rect.width / 20))
+            }
+            var path = Path()
+            path.move(to: center)
+            path.addArc(
+                center: center, radius: rect.width, startAngle: .degrees(left * 360 - 90), endAngle: .degrees(until * 360 - 90),
+                clockwise: false)
+            path.closeSubpath()
+            return path.subtracting(end(left)).subtracting(end(0))
+        }
     }
 }
 
@@ -332,20 +393,20 @@ private struct Minutes: View {
 private enum Clock {
     // Opaque once `date` passed.
     private static func after(_ date: Date) -> some View {
-        GeometryReader { proxy in
-            threshold(
-                ProgressView(timerInterval: date.addingTimeInterval(-0.05)...date.addingTimeInterval(0.05), countsDown: false) {
-                    EmptyView()
-                } currentValueLabel: {
-                    EmptyView()
-                }
-                .progressViewStyle(.linear)
-                .tint(.white)
-                .frame(width: proxy.size.width + 40)
-                .scaleEffect(x: 1, y: max(proxy.size.height, 4))
-            )
-            .frame(width: proxy.size.width, height: proxy.size.height)
+        GeometryReader { proxy in threshold { bar(date, in: proxy.size).tint(.white) } }
+    }
+
+    // Filled once `date` passed.
+    static func bar(_ date: Date, in size: CGSize) -> some View {
+        ProgressView(timerInterval: date.addingTimeInterval(-0.05)...date.addingTimeInterval(0.05), countsDown: false) {
+            EmptyView()
+        } currentValueLabel: {
+            EmptyView()
         }
+        .progressViewStyle(.linear)
+        .frame(width: size.width + 40)
+        .scaleEffect(x: 1, y: max(size.height, 4))
+        .frame(width: size.width, height: size.height)
     }
 
     // Opaque from `start`, or always, until `end`, or for good.
@@ -357,10 +418,10 @@ private enum Clock {
         .compositingGroup()
     }
 
-    private static func threshold<Content: View>(_ content: Content) -> some View {
+    static func threshold<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
         ZStack {
             Color.black
-            content
+            content()
         }
         .compositingGroup()
         .brightness(-0.25)
