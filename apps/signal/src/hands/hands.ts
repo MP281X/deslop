@@ -248,6 +248,7 @@ export class Hands {
 		this.asked.x = s * stick.y - c * stick.x
 		this.asked.z = c * stick.y + s * stick.x
 		this.asked.lock = view.lock
+		if (this.grab.dangles && this.asks.idle) this.asks.say(Word.Loose)
 		this.asks.next(this.asked)
 		return this.asked
 	}

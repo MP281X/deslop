@@ -48,7 +48,7 @@ export const feel = {
 			nods: 9,
 			out: 9,
 			// Metres the arm goes up over a slope behind him, how far it clears it, and how fast it comes and goes.
-			over: {clears: 0.8, down: 2.5, least: 0.9, most: 7, up: 16},
+			over: {clears: 0.8, down: 4, least: 0.9, most: 3, up: 16},
 			pull: 1.3,
 			rate: 5,
 			slips: {before: 5, behind: 2.5, beside: 0.6, narrow: 3.4, rate: 8},
@@ -90,14 +90,16 @@ export const feel = {
 		// Milliseconds a touch is held to throw it from its button, and on a hold or an enemy.
 		held: {button: 90, target: 180},
 		// How many radians nearer to the middle another one has to be.
-		keep: 0.05,
+		keep: 0.12,
+		// Metres over his boots from which a hold swings him clear of the ground; a lower one is drawn thin.
+		lifts: 4,
 		// Radians his look goes over his head: he stands in the lower half of the picture.
 		over: 0.14,
 		// Metres from which a hold shows, pale, before the rope reaches it.
 		sees: 27,
 		// What speaks against a hold, in radians beside the middle: that the rope does not reach it, and each metre more; that
 		// it is nothing but ground; each metre it is too close or too low to swing on; and how little looking up at it counts.
-		shy: {bare: 0.2, close: {each: 0.12, within: 5}, far: 0.5, low: {each: 0.045, under: 7}, metre: 0.04, over: 0.3},
+		shy: {bare: 0.45, close: {each: 0.12, within: 5}, far: 0.5, low: {each: 0.13, under: 6}, metre: 0.04, over: 0.3},
 		// Points a tap may move, and from its middle within which a sign is touched.
 		slop: 10,
 		touch: 64,

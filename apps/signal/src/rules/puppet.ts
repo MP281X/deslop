@@ -160,6 +160,7 @@ function reelBody(of: Fighter, reel: Reel) {
 	reel.picks(body.hook, 'who')
 	body.yaw = reel.angle(body.yaw)
 	body.act.let = reel.flag({on: body.act.let})
+	body.hook.flying = reel.flag({on: body.hook.flying})
 	body.hook.pulls = reel.flag({on: body.hook.pulls})
 	for (const bone of body.rig.bones) {
 		reel.vec(bone.at)

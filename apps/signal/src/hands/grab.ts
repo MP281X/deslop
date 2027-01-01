@@ -135,6 +135,11 @@ export class Grab {
 		}
 	}
 
+	// He hangs on it with no thumb there: the word that let go was lost, or the page looked away.
+	get dangles() {
+		return !this.held && Option.exists(this.aim, aim => aim.me.hook.swings && !aim.me.hook.rope.lets)
+	}
+
 	button(me: Fighter, options: {readonly quiet: boolean}) {
 		return !options.quiet && (Option.isSome(this.aimed) || me.hook.taut)
 			? Option.some<Grip>({angle: -0.35, at: this.place, held: this.held})
@@ -174,7 +179,7 @@ export class Grab {
 				alpha: mark.near ? 1 : 0.38,
 				by: {x: mid.x - to.y * 12, y: mid.y + to.x * 12},
 				from: {x: mid.x - (to.x * LONG) / 2, y: mid.y - (to.y * LONG) / 2},
-				half: mark.near ? 5.5 : 3.2,
+				half: mark.near && mark.lifts ? 5.5 : 3.2,
 				ink: mark.comes || mark.eye ? Ink.Teal : Ink.Red,
 				rim: 1,
 				seed: 0,

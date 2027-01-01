@@ -61,6 +61,10 @@ export class Asks {
 		)
 	}
 
+	get idle() {
+		return Array.isReadonlyArrayEmpty(this.asked)
+	}
+
 	next(input: ActorInput) {
 		const out = input
 		const next = Option.getOrElse(Array.head(this.asked), Function.constant(NOTHING))

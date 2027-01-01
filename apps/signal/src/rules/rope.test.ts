@@ -8,6 +8,7 @@ import type {Fighter} from './fighter.ts'
 import {Game} from './game.ts'
 import {codeOf, holdAt, holdsNear, isOpen} from './holds.ts'
 import {HERO_KIND} from './kinds.ts'
+import type {Land} from './land.ts'
 import {forRange} from './math.ts'
 import {ROPE} from './passage.ts'
 import {makeBox, makePost} from './solid.ts'
@@ -26,14 +27,19 @@ function oak(x: number, z: number, high = 9) {
 	return makePost({name: 'oak', r: 0.3, x, y0: 0, y1: high, z})
 }
 
+// The floor of a plain with a pool across it.
+function bed(_: number, z: number) {
+	return Number.between(z, {maximum: 30, minimum: 10}) ? -2 : 0
+}
+
 // Alone on a plain with what stands there, the stick always forward.
 class Alone {
 	readonly game: Game
 	private readonly input = new ActorInput()
 	readonly me: Fighter
 
-	constructor(solids: readonly Solid[] = []) {
-		this.game = new Game(plain(solids))
+	constructor(solids: readonly Solid[] = [], more: Partial<Land> = {}) {
+		this.game = new Game({...plain(solids), ...more})
 		this.game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 		this.game.m.manner = 'still'
 		this.me = Option.getOrThrow(this.game.m.fighter(0))
@@ -123,6 +129,18 @@ describe('a swing', () => {
 		one.rises()
 		one.ask(Word.Loose)
 		assert.isAbove(one.speed, first * 1.05)
+	})
+
+	it('skims the water a low swing comes down to, and never goes under it', () => {
+		const one = new Alone([TREE], {floor: bed, ground: bed, water: Function.flow(bed, y => (y < 0 ? -0.1 : -Infinity))})
+		one.run(HZ / 2)
+		one.catches(crown(TREE), 3)
+		const low = {y: Infinity}
+		forRange(0, 3 * HZ, () => {
+			one.run(1)
+			if (one.me.hook.swings) low.y = Number.min(low.y, one.me.place.y + one.me.alt)
+		})
+		assert.closeTo(low.y, -0.1, 0.01)
 	})
 
 	it('goes round a heavy enemy and past him, never into him', () => {

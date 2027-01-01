@@ -840,6 +840,9 @@ export abstract class Body {
 		this.rises(dt)
 		if (this.alt <= 0) this.touchdown()
 		this.ground.walk(dt, this.began)
+		// Over water his boots skim it: there is no swinging along under it.
+		const low = this.land.water(this.place.x, this.place.z) - this.place.y
+		if (this.alt < low) this.hook.rope.skims(low)
 	}
 
 	private rises(dt: number) {

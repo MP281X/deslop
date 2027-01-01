@@ -602,11 +602,6 @@ export class Ground {
 		}
 	}
 
-	// A rope let him go over a place he can stand on: from here on it is that one he comes back to.
-	reach(at: Vec) {
-		if (this.stable(at.x, at.y, at.z)) this.safe.set(at)
-	}
-
 	// Where he stands well, to come back to.
 	private remember(dt: number) {
 		const place: Vec = this.body.place

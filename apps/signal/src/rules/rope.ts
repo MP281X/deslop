@@ -129,11 +129,11 @@ export class Rope {
 	}
 
 	// Under his soles there is ground: he skids over it and does not stand. What he fell with carries him on along it.
-	skims() {
+	skims(high = 0.001) {
 		const v: Vec = this.fighter.velocity
 		const fell = exactHypot(this.flat, smaller(0, this.fighter.vy))
 		v.scale(smaller(fell / larger(this.flat, 0.01), this.feel.turns.ground))
-		this.fighter.alt = 0.001
+		this.fighter.alt = high
 		this.fighter.vy = larger(0, this.fighter.vy)
 		this.skid += DT
 	}
@@ -180,7 +180,8 @@ export class Rope {
 	// It draws in: at once until his boots clear the ground, then slowly, and hanging still he climbs it.
 	private winds(far: number, dt: number) {
 		const short = this.round ? this.feel.shortRound : this.feel.short
-		const clear = this.at.y - this.fighter.place.y - 1.45 - this.feel.clears
+		const place: Vec = this.fighter.place
+		const clear = this.at.y - larger(place.y, this.land.water(place.x, place.z)) - 1.45 - this.feel.clears
 		const goal = larger(short, this.round ? far * 0.86 : clear)
 		if (this.length > goal) {
 			this.length = larger(goal, this.length - this.feel.takes * dt)

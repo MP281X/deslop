@@ -78,8 +78,9 @@ export class Cord {
 		const far = this.end.length()
 		const deep = Option.match(held, {onNone: Function.constant(0), onSome: one => smaller(one.deep, far * 0.5)})
 		this.end.scale(deep / larger(far, 1e-6)).add(at)
-		this.end.between(this.hand, this.end, larger(ease(this.age / body.feel.hook.out), 0.2))
-		if (this.age < body.feel.hook.out) return
+		const flight: number = body.hook.flight
+		this.end.between(this.hand, this.end, this.held < 0 ? larger(ease(this.age / flight), 0.2) : 1)
+		if (this.held < 0 && (this.age < flight || body.hook.flying)) return
 		if (this.held < 0) this.into.difference(this.end, this.hand).unit()
 		this.held = larger(0, this.held) + dt
 		this.bite.set(this.end)

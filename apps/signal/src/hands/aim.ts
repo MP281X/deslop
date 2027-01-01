@@ -28,6 +28,8 @@ export type Aimed = {
 	readonly code: number
 	readonly comes: boolean
 	readonly eye: boolean
+	// He swings on it, and is not only dragged over the ground.
+	readonly lifts: boolean
 	// The rope gets there from here.
 	readonly near: boolean
 	readonly who: number
@@ -147,6 +149,7 @@ export class Aim {
 				code: one.code,
 				comes: this.me.hook.comes(one.who),
 				eye: one.eye,
+				lifts: one.who !== LAND || one.at.y > this.feet.y + feel.hook.lifts,
 				near: one.near,
 				who: one.who
 			}))

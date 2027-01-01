@@ -142,7 +142,7 @@ export class Room {
 	private raised = 0
 
 	private passes(wall: Solid) {
-		return this.flies && smaller(wall.x1 - wall.x0, wall.z1 - wall.z0) < feel.camera.rope.slips.narrow
+		return this.flies && larger(wall.x1 - wall.x0, wall.z1 - wall.z0) < feel.camera.rope.slips.narrow
 	}
 
 	// On a slope the earth would push the lens into his back: while he flies the whole arm goes up over it instead.

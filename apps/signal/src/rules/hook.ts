@@ -103,6 +103,12 @@ export class Hook {
 		return this.fighter.act.hauls || this.pulls || this.flying || this.swings
 	}
 
+	// Seconds from his hand to its hold.
+	get flight() {
+		const rope: Handling['rope'] = this.fighter.feel.rope
+		return this.pulls || this.fighter.act.hauls ? this.fighter.feel.hook.out : rope.out + this.rope.far / rope.fliesAt
+	}
+
 	// A friend can take his time; only an enemy delays a queued blow.
 	get closing() {
 		return (
@@ -325,11 +331,9 @@ export class Hook {
 	// The hook is on its way: the further, the longer.
 	private flies(dt: number) {
 		this.since += dt
-		const rope: Handling['rope'] = this.fighter.feel.rope
 		this.hold(this.who)
-		const far: number = this.rope.far
-		if (this.since < rope.out + far / rope.fliesAt) return
-		if (this.isGone || this.fighter.dead || this.fighter.act.def.lying || far > ROPE.hold + 2 * ROPE.slack) {
+		if (this.since < this.flight) return
+		if (this.isGone || this.fighter.dead || this.fighter.act.def.lying || this.rope.far > ROPE.hold + 2 * ROPE.slack) {
 			this.slip()
 			return
 		}

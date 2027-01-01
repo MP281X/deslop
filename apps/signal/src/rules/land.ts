@@ -1,5 +1,5 @@
 // Metres, +Y up, +X east, +Z south. No mirror anywhere.
-import {Array, Number, Option, Schema} from 'effect'
+import {Option, Schema} from 'effect'
 
 // Shared collision and movement contract for server, browser and camera.
 import type {Country} from './country.ts'
@@ -18,18 +18,7 @@ export type LandStart = {readonly foe: SpawnPoint; readonly hero: SpawnPoint}
 export type IronRing = {readonly at: Vec; readonly out: Vec; readonly to: Vec}
 
 // The rope bites the side that looks at him, just under the top, never the air above or beside it.
-export function gripOn(solid: Solid | Vec, out: Vec) {
-	// A cliff has no box: the sampled point already lies on the terrain.
-	if (solid instanceof Vec) return new Vec(solid.x, solid.y + 0.03, solid.z)
-	// On a fractured slab the enclosing box extends beyond the stone.
-	// Intersect the outward ray with the first convex rim plane instead.
-	if (solid.polygon) {
-		const reach = Array.reduce(solid.outline, Infinity, (limit, edge) => {
-			const dot = edge.nx * out.x + edge.nz * out.z
-			return dot > 0 ? Number.min(limit, (0.03 - edge.out(solid.centre.x, solid.centre.z)) / dot) : limit
-		})
-		return new Vec(solid.centre.x, solid.y1 - 0.2, solid.centre.z).add(out, reach)
-	}
+export function gripOn(solid: Solid, out: Vec) {
 	const [right, , front] = solid.axes
 	const deep =
 		solid.radius > 0
