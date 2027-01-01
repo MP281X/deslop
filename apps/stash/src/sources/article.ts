@@ -119,6 +119,17 @@ function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
 // can block all reads. Keep boundary spaces so adjacent nodes count exactly as plainText.
 type Measure = {characters: number; firstSpace: boolean; lastSpace: boolean; linked: number; links: number}
 
+// A menu is a short list of links and little else, wherever the markup puts it.
+function isMenu(tag: string, text: number, total: Measure) {
+	return (
+		total.links >= 4 &&
+		text > 0 &&
+		total.linked / text > 0.7 &&
+		text / total.links < 40 &&
+		Array.contains(['ul', 'ol', 'div', 'section', 'p', 'table'], tag)
+	)
+}
+
 function withoutMenus(node: DefaultTreeAdapterTypes.Node): Measure {
 	if (defaultTreeAdapter.isTextNode(node)) {
 		const value = String.replaceAll(node.value, /\s+/gu, ' ')
@@ -149,15 +160,7 @@ function withoutMenus(node: DefaultTreeAdapterTypes.Node): Measure {
 	if (!defaultTreeAdapter.isElementNode(node)) return total
 	const text = Number.max(0, total.characters - (total.firstSpace ? 1 : 0) - (total.lastSpace ? 1 : 0))
 	if (node.tagName === 'a') return {...total, linked: total.linked + text, links: Number.increment(total.links)}
-	if (
-		total.links >= 4 &&
-		text > 0 &&
-		total.linked / text > 0.7 &&
-		text / total.links < 40 &&
-		Array.contains(['ul', 'ol', 'div', 'section', 'p', 'table'], node.tagName)
-	) {
-		defaultTreeAdapter.detachNode(node)
-	}
+	if (isMenu(node.tagName, text, total)) defaultTreeAdapter.detachNode(node)
 	return total
 }
 
