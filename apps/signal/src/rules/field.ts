@@ -142,7 +142,12 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	// A lone stone and its guard, not under a bridge, where nothing larger fits.
 	const post = Option.isSome(place)
 		? Option.none()
-		: watchpost(land, plot, (x, z, r) => isFree(span, x, z, r) && distanceToRoad(bridges, x, z) > Number.increment(r))
+		: watchpost(
+				land,
+				plot,
+				(x, z, r) =>
+					!land.reserved(x, z, r + 2) && isFree(span, x, z, r) && distanceToRoad(bridges, x, z) > Number.increment(r)
+			)
 	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
 	yield
 	const wayside = waysideAt(
