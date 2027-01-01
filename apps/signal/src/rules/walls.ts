@@ -72,7 +72,7 @@ export class Walls {
 		this.seen.put(x, 0, z)
 		const wreck = Option.getOrUndefined(this.land.breakage)
 		this.surveyed = wreck?.fields
-		const [walls, hanging] = Array.partition(
+		const [hanging, walls] = Array.partition(
 			wreck?.around({x, z}, 9) ?? this.land.near(x, z, 9),
 			Filter.fromPredicate(wall => wall.stock?.hanging === true)
 		)
