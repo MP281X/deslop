@@ -184,8 +184,8 @@ export class Offer {
 	}
 }
 
-// What the land offers to somebody who goes through it. Of what he leaves behind nothing is kept, and of what is new to
-// him only so much is looked at in one go: what is left comes with the next.
+// What the land offers to somebody who goes through it. Of what is new to him only so much is looked at in one go: what is
+// left comes with the next.
 export class Offers {
 	all: readonly Offer[] = []
 	// There is more that it has not looked at yet.
@@ -193,39 +193,44 @@ export class Offers {
 	private banks = MutableHashMap.empty<string, readonly Offer[]>()
 	private readonly land: Land
 	private left = 0
-	private solids = MutableHashMap.empty<Solid, readonly Offer[]>()
+	// By the solid itself: a hash would read all of it, and every vector of the game would be slower from then on.
+	private readonly solids = new WeakMap<Solid, readonly Offer[]>()
 
 	constructor(land: Land) {
 		this.land = land
 	}
 
 	private readonly on = (solid: Solid) =>
-		pipe(
-			this.solids,
-			MutableHashMap.get(solid),
-			Option.match({onNone: () => holdsOf(solid), onSome: Array.map(Struct.get('hold'))})
-		)
+		Option.match(Option.fromUndefinedOr(this.solids.get(solid)), {
+			onNone: () => holdsOf(solid),
+			onSome: Array.map(Struct.get('hold'))
+		})
 
 	// Everything within `reach` of his boots that looks at him. Whether a rope gets there is another question.
 	look(from: Vec, options: {readonly most: number; readonly reach: number}) {
 		const above = from.y + AIR
 		this.left = options.most
 		this.lacks = false
-		const solids = MutableHashMap.empty<Solid, readonly Offer[]>()
 		const banks = MutableHashMap.empty<string, readonly Offer[]>()
 		const near = [
 			...Array.map(this.land.near(from.x, from.z, options.reach), solid =>
-				this.known(solid, {before: this.solids, find: () => holdsOf(solid), now: solids})
-			),
-			...Array.map(nodesIn(from, options.reach), node =>
-				this.known(`${node.x} ${node.z}`, {
-					before: this.banks,
-					find: () => Option.toArray(bank(this.land, node.x, node.z)),
-					now: banks
+				this.known(Option.fromUndefinedOr(this.solids.get(solid)), {
+					find: () => holdsOf(solid),
+					keep: offers => {
+						this.solids.set(solid, offers)
+					}
 				})
-			)
+			),
+			...Array.map(nodesIn(from, options.reach), node => {
+				const key = `${node.x} ${node.z}`
+				return this.known(MutableHashMap.get(this.banks, key), {
+					find: () => Option.toArray(bank(this.land, node.x, node.z)),
+					keep: offers => {
+						MutableHashMap.set(banks, key, offers)
+					}
+				})
+			})
 		]
-		this.solids = solids
 		this.banks = banks
 		this.all = Array.filter(Array.flatten(near), offer => {
 			const at: Vec = offer.hold.at
@@ -234,15 +239,10 @@ export class Offers {
 		})
 	}
 
-	private known<Key>(
-		key: Key,
-		options: {
-			readonly before: MutableHashMap.MutableHashMap<Key, readonly Offer[]>
-			readonly find: () => readonly Hold[]
-			readonly now: MutableHashMap.MutableHashMap<Key, readonly Offer[]>
-		}
+	private known(
+		before: Option.Option<readonly Offer[]>,
+		options: {readonly find: () => readonly Hold[]; readonly keep: (offers: readonly Offer[]) => void}
 	) {
-		const before = MutableHashMap.get(options.before, key)
 		if (Option.isNone(before) && this.left <= 0) {
 			this.lacks = true
 			return []
@@ -251,7 +251,7 @@ export class Offers {
 			this.left -= 1
 			return Array.map(options.find(), hold => new Offer(this.land, hold, this.on))
 		})
-		MutableHashMap.set(options.now, key, offers)
+		options.keep(offers)
 		return offers
 	}
 }
