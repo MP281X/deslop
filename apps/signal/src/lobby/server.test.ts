@@ -1028,8 +1028,10 @@ describe('one lobby', () => {
 		assert.deepStrictEqual(lobby.connect('other', silent), Option.some(slot))
 		const back = Option.getOrThrow(lobby.connect('opening', silent))
 		assert.strictEqual(lobby.game.v[back]?.z, 55)
-		lobby.disconnect(back, silent, {lost: true})
+		lobby.disconnect(back, silent, {lost: false})
 		assert.isFalse(lobby.holds(back))
+		const reopened = Option.getOrThrow(lobby.connect('opening', silent))
+		assert.strictEqual(lobby.game.v[reopened]?.z, 55)
 	})
 
 	it('reserves seats for players, not for unused connections', () => {
@@ -1087,9 +1089,13 @@ describe('one lobby', () => {
 		hero.place.y = lobby.game.land.floor(1, 55, 10)
 		lobby.game.read()
 		lobby.disconnect(0, silent, {lost: false})
-		// Sleep 9 minutes (past the 20 s seat lease, within the 10 min return memory).
+		// Sleep past the seat lease. A rush of unfinished arrivals cannot displace him.
 		lobby.wake(9 * 60 * HZ)
 		assert.isTrue(lobby.seats[0]?.isFree ?? false)
+		forRange(0, 70, n => {
+			const arrival = Option.getOrThrow(lobby.connect(`arrival-${n}`, silent))
+			lobby.disconnect(arrival, silent, {lost: true})
+		})
 		const slot = Option.getOrThrow(lobby.connect('friend-wanderer', silent))
 		const returned = Option.getOrThrow(Array.get(lobby.game.v, slot))
 		assert.closeTo(returned.x, 1, 1)

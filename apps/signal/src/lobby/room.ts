@@ -299,6 +299,8 @@ export class Lobby {
 				played: seat.played,
 				wanted: seat.wanted
 			}),
+			// A burst of unfinished arrivals must not evict anyone who played.
+			Array.sortWith(one => (one.played ? 1 : 0), Number.Order),
 			Array.takeRight(KEPT)
 		)
 	}
@@ -422,7 +424,7 @@ export class Lobby {
 		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
 		// If the first checkpoint takes longer than the line survives, retry on
 		// the same ground. Remember the spot without reserving an unused seat.
-		if (seat.played || how.lost) this.remember(slot, seat)
+		this.remember(slot, seat)
 		seat.close(this.clock, this.game.m.tick)
 		this.dirtyNames()
 		if (seat.isFree) {
