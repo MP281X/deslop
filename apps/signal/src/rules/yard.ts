@@ -1,5 +1,5 @@
 // A mason who sets single things down on open ground, each with the box a body meets there.
-import {Number, Schema} from 'effect'
+import {Number, Schema, Struct} from 'effect'
 
 import {Facing, Mason} from './mason.ts'
 import type {Mark, PartName, Stamp} from './mason.ts'
@@ -23,7 +23,11 @@ export class Yard extends Mason {
 			name
 		)
 	}
-	thing(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
+	// A court or a paved street comes with a surveyed floor. On
+	// open land the bank must first find a seat under the whole base.
+	readonly footing: (at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) => number = Struct.get('y')
+	thing(part: PartName, spot: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
+		const at = {...spot, y: this.footing(spot, facing, size)}
 		this.put(part, at, facing, size)
 		const along = facing === Facing.Up || facing === Facing.Down
 		this.box(at, [(along ? size[0] : size[2]) / 2, (along ? size[2] : size[0]) / 2], [at.y - 0.6, at.y + size[1]], part)
@@ -39,7 +43,7 @@ export class Yard extends Mason {
 		this.thing(part, at, Facing.Down, [wide * size, tall * size, deep * size])
 	}
 	// Open bays in a row, by their numbers from the middle.
-	arcade(middle: Mark, facing: Facing, y: number, bays: readonly number[]) {
+	arcade(middle: Mark, facing: Facing, level: number, bays: readonly number[]) {
 		const way =
 			facing === Facing.Up || facing === Facing.Down
 				? ({beam: [BAY / 2, 0.33], jamb: [0.2, 0.33], u: 1, v: 0} as const)
@@ -49,7 +53,8 @@ export class Yard extends Mason {
 		}
 		for (const k of bays) {
 			const at = shifted(middle, k * BAY)
-			this.put(this.roll() < 0.35 ? 'cloister_ivy' : 'cloister', {...at, y: y - 0.1}, facing, [BAY, 4.2, 0.7])
+			const y = this.footing({...at, y: level}, facing, [BAY, 4.2, 0.7])
+			this.put(this.roll() < 0.35 ? 'cloister_ivy' : 'cloister', {...at, y}, facing, [BAY, 4.2, 0.7])
 			for (const side of [-1.2, 1.2]) {
 				this.box(shifted(at, side), way.jamb, [y - 0.6, y + 3.2])
 			}
@@ -73,23 +78,27 @@ export class Yard extends Mason {
 		this.box(at, [1.3, 1.6], [foot + 7.8, foot + 9.1], 'stump')
 	}
 	// One that lies where it fell.
-	fallen(at: Mark, y: number) {
-		this.put('fallen', {...at, y: y - 0.2}, Facing.Down, [5, 1.6, 1.6])
+	fallen(at: Mark, level: number) {
+		const y = this.footing({...at, y: level}, Facing.Down, [5, 1.6, 1.6])
+		this.put('fallen', {...at, y}, Facing.Down, [5, 1.6, 1.6])
 		this.box(at, [2.4, 0.6], [y - 0.6, y + 1.2], 'fallen')
 	}
-	mast(at: Mark, y: number, sunk = 0) {
-		this.put('mast', {...at, y: y - 0.3 - sunk}, Facing.Down, [1.4, 11, 1.4])
+	mast(at: Mark, level: number, sunk = 0) {
+		const y = this.footing({...at, y: level}, Facing.Down, [1.4, 11, 1.4])
+		this.put('mast', {...at, y}, Facing.Down, [1.4, 11 - sunk, 1.4])
 		this.box(at, [0.5, 0.5], [y - 0.8, y + 2], 'mast')
 	}
-	stall(at: Mark, facing: Facing, y: number) {
+	stall(at: Mark, facing: Facing, level: number) {
+		const y = this.footing({...at, y: level}, facing, [2.8, 2.6, 2])
 		this.put('stall', {...at, y}, facing, [2.8, 2.6, 2])
 		const half = facing === Facing.Down ? ([1.35, 0.95] as const) : ([0.95, 1.35] as const)
 		this.box(at, half, [y - 0.4, Number.increment(y)], 'counter')
 		this.box(at, half, [y + 2.05, y + 2.55], 'awning')
 	}
 	// Stones that let the snow slide over: open to the front.
-	shelter(at: Mark, y: number) {
-		this.put('shelter', {...at, y: y - 0.05}, Facing.Down, [5.6, 3.6, 4.4])
+	shelter(at: Mark, level: number) {
+		const y = this.footing({...at, y: level}, Facing.Down, [5.6, 3.6, 4.4])
+		this.put('shelter', {...at, y}, Facing.Down, [5.6, 3.6, 4.4])
 		forRange(0, 5, k => {
 			const v = at.v + 2.2 - (k + 0.5) * 0.88
 			const top = y + 0.34 + (3.26 * Number.increment(k)) / 5
@@ -101,7 +110,8 @@ export class Yard extends Mason {
 			for (const side of [-2.5, 2.5]) this.box({u: at.u + side, v}, [0.3, 0.44], [y - 0.6, top])
 		})
 	}
-	horn(at: Mark, y: number) {
+	horn(at: Mark, level: number) {
+		const y = this.footing({...at, y: level}, Facing.Down, [1.6, 5.2, 1.6])
 		this.put('horn_post', {...at, y}, Facing.Down, [1.6, 5.2, 1.6])
 		this.box(at, [0.3, 0.3], [y - 0.6, y + 4.4], 'mast')
 	}

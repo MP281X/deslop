@@ -816,6 +816,19 @@ export class Watershed {
 		point.bed = rim.low - 0.1
 		return point
 	}
+	private verge(d: number, away: number, out: Knot) {
+		const x = out.i * PITCH
+		const z = out.j * PITCH
+		if (d <= 4 || away <= 9 || out.bed <= out.water + 0.15) return
+		const knot = out
+		const shelf = Option.getOrUndefined(this.shoulders.of(Math.floor(x / FIELD), Math.floor(z / FIELD)))
+		if (Predicate.isNotUndefined(shelf)) {
+			const r2 = (shelf.x - x) ** 2 + (shelf.z - z) ** 2
+			const share = (1 - smooth(r2, 10, 36)) * smooth(d, 4, 10)
+			const lift = clamp(shelf.y - knot.bed, -2, 2)
+			knot.bed += share * lift
+		}
+	}
 	// Lays the road, `away` metres from the nearest town.
 	private pave(x: number, z: number, away: number, out: Knot) {
 		const road = trailAt(this.roads.of(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z)
@@ -830,28 +843,22 @@ export class Watershed {
 		const kept = road.gate ? smooth(away, 0.4, 2) : smooth(away, 2, 9)
 		// The way comes down to the river and wades it: never a dam. Away from it a shelf is climbed in a cutting, and
 		// the still water of a lake is crossed on a causeway.
-		const river = smooth(Math.abs(survey(x, z, this.seed).axis), 6, 15)
+		const dry = knot.bed > knot.water
 		// At a fall the two banks can be ten metres apart. The pass, not
 		// the local head of water, determines the grade through the cut.
 		const height: number = road.y
 		const bank = clamp(3.4 + 0.9 * Math.abs(height - knot.bed), 5, 10)
 		knot.bed = lerp(height, knot.bed, 1 - kept * (1 - smooth(Math.sqrt(road.d), 1.85, bank)))
-		if (road.d > 4 && away > 9 && knot.bed > knot.water + 0.15) {
-			const shelf = Option.getOrUndefined(this.shoulders.of(Math.floor(x / FIELD), Math.floor(z / FIELD)))
-			if (Predicate.isNotUndefined(shelf)) {
-				const r2 = (shelf.x - x) ** 2 + (shelf.z - z) ** 2
-				const share = (1 - smooth(r2, 10, 36)) * smooth(road.d, 4, 10)
-				const lift = clamp(shelf.y - knot.bed, -2, 2)
-				knot.bed += share * lift
-			}
-		}
+		this.verge(road.d, away, knot)
 		// A true gorge has two connected pools. Never cut the surface
 		// of either one to drain an approach on the bank.
 		const gorge = this.gorgeAt(x, z)
 		if (Predicate.isNotUndefined(gorge) && exactHypot(x - gorge.x, z - gorge.z) < 25) return
-		const ford = lerp(FORD, -0.4, river)
-		const channel = smooth(Math.sqrt(road.d), 1.8, bank)
-		knot.water = lerp(knot.water, smaller(knot.water, knot.bed + ford), kept * (1 - channel))
+		// A dry cut must not expose the hidden water table as a new
+		// river running up the bank. Leave actual lakes level beside a
+		// causeway. Only a submerged ford needs to limit wading depth.
+		if (dry) knot.water = smaller(knot.water, knot.bed - 0.4)
+		else if (road.d < 4) knot.water = smaller(knot.water, knot.bed + FORD)
 	}
 	// Levels the ground a settlement stands on.
 	private court(x: number, z: number, out: Knot) {

@@ -91,9 +91,14 @@ const BUILDERS = {
 		for (const u of m.roll() < 0.5 ? [0] : [-2.25, 2.25]) m.image(part, {u, v: 5.6, y: ground(u, 5.6)}, size)
 	},
 	streamers(m: Yard, ground: Ground) {
-		const y = smaller(ground(-3, 0), ground(3, 0))
-		m.put('streamers', {u: 0, v: 0, y: y - 0.06}, Facing.Down, [6.4, 5.4, 0.6])
-		for (const u of [-3, 3]) m.box({u, v: 0}, [0.2, 0.29], [y - 0.12, y + 5.28], 'mast')
+		const y = larger(ground(-3, 0), ground(3, 0))
+		m.put('streamers', {u: 0, v: 0, y}, Facing.Down, [6.4, 5.4, 0.6])
+		for (const u of [-3, 3]) {
+			const facing = u > 0 ? Facing.Down : Facing.Up
+			const seat = m.footing({u, v: 0, y: ground(u, 0)}, facing, [0.4, 5.4, 0.6])
+			m.put('lamp_post', {u, v: 0, y: seat}, facing, [1.6, y + 5.4 - seat, 0.6])
+			m.box({u, v: 0}, [0.2, 0.29], [seat - 0.5, y + 5.34], 'mast')
+		}
 	},
 	// One pier still stands, the next lies at its foot: the first step up.
 	stump(m: Yard, ground: Ground) {
@@ -115,12 +120,12 @@ const BUILDERS = {
 	// shorter than its roof; the high room takes the hook.
 	watch(m: Yard, ground: Ground) {
 		const at = {u: 0, v: 5.6}
-		const y = ground(0, at.v)
+		const y = m.footing({...at, y: ground(0, at.v)}, Facing.Down, [3.8, 1, 3.8])
 		const h = m.roll(8.5, 13.8)
-		m.put('watch', {...at, y: y - 0.09}, Facing.Down, [4.8, h, 4.8])
+		m.put('watch', {...at, y}, Facing.Down, [4.8, h, 4.8])
 		m.box(at, [1.78, 1.78], [y - 0.12, y + 0.53 * h], 'wall')
 		m.box(at, [2, 2], [y + 0.53 * h, y + 0.78 * h], 'wall')
-		m.box(at, [1.6, 1.6], [y + 0.78 * h, y + h - 0.09], 'roof')
+		m.box(at, [1.6, 1.6], [y + 0.78 * h, y + h], 'roof')
 		m.image(m.pick(IMAGES), {u: 3.85, v: 4.7, y: ground(3.85, 4.7)}, 1.05)
 	}
 }
@@ -133,17 +138,8 @@ export type Wayside = {
 	readonly z: number
 }
 
-// The high lantern posts share a single sill. Check each one's small
-// foot against that sill, not against the centre of the road.
 function planted(land: Watershed, plot: Plot, solid: Solid, bed: number) {
 	if (!isWhole(plot, solid, 0.8)) return false
-	if (
-		solid.name === 'mast' &&
-		solid.y1 - solid.y0 > 5 &&
-		Array.some(solid.outline, p => Math.abs(land.read(p.x, p.z, 'bed') - solid.y0 - 0.06) > 0.085)
-	) {
-		return false
-	}
 	if (
 		solid.name === 'wall' &&
 		solid.y0 <= bed + CLEAR &&

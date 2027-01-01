@@ -30,7 +30,8 @@ const BUILDERS = {
 		m.image(m.pick(IMAGES), {u: -2.6, v: 1.2, y}, 1.12)
 		return {u: 0, v: -1.4}
 	},
-	camp(m: Yard, y: number) {
+	camp(m: Yard, ground: number) {
+		const y = m.footing({u: 0, v: 0, y: ground}, Facing.Down, [3, 1.2, 3])
 		m.put('camp', {u: 0, v: 0, y}, Facing.Down, [3, 1.2, 3])
 		for (const u of [-1.18, 1.18]) m.box({u, v: 0}, [0.3, 0.96], [y - 0.3, y + 0.5], 'bench')
 		m.box({u: 0, v: 0}, [0.5, 0.5], [y - 0.3, y + 0.3], 'hearth')
@@ -197,11 +198,13 @@ export function placeAt(
 	const guard = furnish(m, y, cell.i + 2 * cell.j + land.seed, kinds)
 	if (wide && land.biomeAt(x, z).style === 'comb') {
 		// Snow hides what is low: a flag stands over the drifts to walk to.
-		m.mast({u: -5.6, v: -5.2}, y - 0.6)
+		m.mast({u: -5.6, v: -5.2}, y, 0.6)
 	}
 	if (!m.fits) return Option.none<Place>()
+	const east = m.frame.east(guard.u, guard.v)
+	const south = m.frame.south(guard.u, guard.v)
 	return Option.some<Place>({
-		guard: {x: m.frame.east(guard.u, guard.v), y, yaw: turn + Math.PI, z: m.frame.south(guard.u, guard.v)},
+		guard: {x: east, y: land.read(east, south, 'bed'), yaw: turn + Math.PI, z: south},
 		solids: m.solids,
 		stamps: m.stamps,
 		x,

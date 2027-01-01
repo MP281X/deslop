@@ -3,7 +3,7 @@
 import {Number} from 'effect'
 
 import {Facing} from './mason.ts'
-import type {Mark, PartName, Stamp} from './mason.ts'
+import type {Mark, Stamp} from './mason.ts'
 import {forRange, larger, smaller} from './math.ts'
 import {PITCH} from './survey.ts'
 import type {Watershed} from './watershed.ts'
@@ -71,13 +71,13 @@ export class Bank extends Yard {
 		return range.high - y < 0.13 && y - range.low < 0.05
 	}
 
-	override thing(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
+	override readonly footing = (at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) => {
 		const foot = {...this.locate(at, facing), size}
 		const range = relief(this.land, foot)
 		const seat = range.high - range.low < 0.126 ? range.low - 0.01 : range.high - 0.08
 		const bottom = range.low - 0.025
 		if (seat - bottom > 0.4 || Math.abs(seat - at.y) > 0.45) this.fits = false
 		if (seat - bottom > 0.04) this.put('flags', {...at, y: bottom}, facing, [size[0], seat - bottom, size[2]])
-		super.thing(part, {...at, y: seat}, facing, size)
+		return seat
 	}
 }

@@ -550,13 +550,15 @@ box(14, 0, 9.46, 0, .33, .28, .33)
 
 # The cord is hung between two uprights six metres apart. The coloured
 # panels are sewn to its catenary; only the loose hems can move.
+# Set each post on its own bank, stretching it to the shared cable.
+begin('lamp_post', 1.6, 5.4, .6)
+box(6, 0, 2.67, 0, .19, 5.34, .19)
+box(4, 0, .48, 0, .4, .96, .59)
+box(14, 0, 5.09, 0, .27, .19, .27)
+box(6, -.3, 4.38, 0, .78, .09, .1)
+lamp(-.58, 0, 3.92)
+
 begin('streamers', 6.4, 5.4, .6)
-for s in signs:
-    box(6, s*3, 2.67, 0, .19, 5.34, .19)
-    box(4, s*3, .48, 0, .4, .96, .59)
-    box(14, s*3, 5.09, 0, .27, .19, .27)
-    box(6, s*2.7, 4.38, 0, .78, .09, .1)
-    lamp(s*2.42, 0, 3.92)
 
 
 def line(x):

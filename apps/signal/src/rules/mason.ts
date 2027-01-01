@@ -33,6 +33,7 @@ export type PartName = typeof PartName.Type
 export const PartName = Schema.Literals([
 	'watch',
 	'streamers',
+	'lamp_post',
 	'shutters',
 	'porch',
 	'wall_a',
