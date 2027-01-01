@@ -105,7 +105,7 @@ fn dapple(w:vec3f)->f32{
 }
 const landings=array<vec2f,3>(vec2f(-9.22,-5.51),vec2f(-7.71,-6.31),vec2f(-5.9,-7.05));
 fn sun(w:vec3f,n:vec3f)->f32{
- return sunlight(w+frame.sun*.025,n);
+ return sunlight(w+frame.sun*.025,n,wavers(w),0.);
 }
 fn contactTile(p:vec2f)->vec4u{
  let tile=vec2u(vec2i(floor(p*.5))&vec2i(15));
@@ -297,7 +297,12 @@ fn bows(w:vec3f,wobble:f32)->vec2f{
 fn shallows(i:BankVertex,koi:bool)->Sheet{
  let w=vec3f(i.w.x,0.,i.w.z);
  let material=select(SHALLOWS,KOI,koi);
- if(frame.style==0.){return sketch(w,vec3f(0.,1.,0.),0.,material,0.,.061);}
+ if(frame.style==0.){
+  // On bare paper only the pen tells where he wades.
+  let grit=noise4(w.xz*3.1);
+  let rings=stirred(w,vec3f(-9.,1.,.025),vec2f(0.),grit);
+  return sketch(w,vec3f(0.,1.,0.),0.,material,max(bows(w,.05*(grit.r-.5)).x,max(rings.x,rings.y)),.061);
+ }
  let v=normalize(frame.eye-w);
  let t=frame.time;
  let flow=t*run.moves;

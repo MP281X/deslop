@@ -48,6 +48,8 @@ describe('hardware timestamp decoding', () => {
 		const first = {
 			bloom: 0.2,
 			cull: -1,
+			gather: -1,
+			glimpse: -1,
 			impression: 1.4,
 			late: -1,
 			light: -1,

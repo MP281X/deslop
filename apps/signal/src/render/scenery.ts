@@ -4,7 +4,7 @@ import {Array, Effect} from 'effect'
 
 import {groupOf} from './bindings.ts'
 import blocks from './blocks.wgsl?raw'
-import {uploadBook, uploadLevels, uploadPlate} from './brushwork.ts'
+import {uploadLevels, uploadPlate} from './brushwork.ts'
 import {bufferOf} from './buffers.ts'
 import type {Cast} from './cast.ts'
 import commonWgsl from './common.wgsl?raw'
@@ -17,6 +17,7 @@ import haze from './haze.wgsl?raw'
 import hills from './highlands.wgsl?raw'
 import lagoon from './lagoon.wgsl?raw'
 import {Land} from './land.ts'
+import light from './light.wgsl?raw'
 import {Held} from './meter.ts'
 import {Paper, buildPrint, drawSheet} from './paper.ts'
 import type {Page} from './paper.ts'
@@ -153,14 +154,13 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 		device,
 		'Signal landscape',
 		Array.join(
-			[commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), blocks, HAZE_WGSL, lagoon, hills, haze, sketchbook],
+			[commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), blocks, HAZE_WGSL, lagoon, hills, haze, light, sketchbook],
 			'\n'
 		)
 	)
 	const loaded = yield* Effect.all(
 		{
 			asset: Effect.flatMap(loadParcel(parcel), readLagoon),
-			book: Effect.flatMap(loadParcel(book), bytes => uploadBook(device, bytes)),
 			clouds: Effect.map(loadParcel(stratus), plate =>
 				uploadLevels(device, {format: 'r8unorm', height: 652, held: Held.Atlas, width: 4096}, [plate])
 			),
@@ -178,7 +178,8 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 				{concurrency: 'unbounded'}
 			),
 			print: buildPrint(engine, shader),
-			programs: buildPrograms(engine, shader)
+			programs: buildPrograms(engine, shader),
+			strokes: Effect.flatMap(loadParcel(book), bytes => uploadPlate(device, new Blob([bytes])))
 		},
 		{concurrency: 'unbounded'}
 	)
@@ -197,11 +198,11 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 			grove,
 			steps: environment.contacts.length
 		}),
-		paper: new Paper(engine, loaded.print, loaded.book.nib),
+		paper: new Paper(engine, loaded.print),
 		plates: {
 			clouds: loaded.clouds,
 			ground: yield* uploadPlate(device, new Blob([loaded.asset.image])),
-			strokes: loaded.book.strokes
+			strokes: loaded.strokes
 		},
 		programs: loaded.programs
 	})

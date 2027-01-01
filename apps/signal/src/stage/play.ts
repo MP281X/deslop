@@ -208,7 +208,8 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	// A device can die of its first picture, and hears of it only later. The loss ends this wait.
 	const outlives = Effect.promise(() => engine.device.queue.onSubmittedWorkDone()).pipe(
 		Effect.andThen(Effect.sleep('1 second')),
-		Effect.andThen(Effect.sync(() => page.retries.works()))
+		Effect.andThen(Effect.sync(() => page.retries.works())),
+		Effect.andThen(lagoon.scenery.paper.warm)
 	)
 	// A page nobody looks at is not drawn: the wait for a seat begins with its first picture.
 	watch.opens('unseen')

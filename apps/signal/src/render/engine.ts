@@ -17,6 +17,7 @@ import type {Frame} from './frame.ts'
 import {hourOf} from './hour.ts'
 import {Held, Meter} from './meter.ts'
 import type {Timer} from './meter.ts'
+import {Mood} from './mood.ts'
 import {drawPool} from './paper.ts'
 import type {Page, Paper} from './paper.ts'
 import {Passes} from './passes.ts'
@@ -24,6 +25,7 @@ import type {Scenery} from './scenery.ts'
 import {aimSoil} from './soil.ts'
 import {Sunlight} from './sunlight.ts'
 import type {Look} from './sunlight.ts'
+import {seesFrom} from './survey.ts'
 import {Tear} from './tear.ts'
 
 import {f32, smooth} from '#rules/math.ts'
@@ -136,6 +138,7 @@ export class Engine {
 	readonly frameBuffer: GPUBuffer
 	readonly frameLayout: GPUBindGroupLayout
 	readonly glass: GlassPassInfo
+	readonly grain: GPUTexture
 	readonly meter: Meter
 	// Of the pool's own picture, of the whole.
 	readonly poolScale: number
@@ -154,6 +157,7 @@ export class Engine {
 	private readonly eyeGroup: GPUBindGroup
 	private readonly poolGroup: GPUBindGroup
 	private readonly sunlight: Sunlight
+	private readonly mood = new Mood()
 	private readonly tear: Tear
 	private fences = 0
 
@@ -166,6 +170,7 @@ export class Engine {
 		this.effects = options.effects
 		this.frameLayout = parts.layouts.frame
 		this.glass = parts.glass
+		this.grain = parts.grain
 		this.meter = parts.meter
 		this.poolScale = options.mobile ? 0.25 : 0.32
 		this.shadowLayout = parts.layouts.shadow
@@ -214,6 +219,7 @@ export class Engine {
 		this.meter.watch.mark(Step.Encode)
 		this.sunlight.aim(this.frame, look.eye, {cove: scenery.land.cove, hour: hourOf(options.sky)})
 		this.tell(options, picture.colour, look, page)
+		this.tint(options, scenery.land.cold(look.eye[0], look.eye[2]))
 		aimSoil(this.frame, look.eye)
 		this.pose(passes, look)
 		this.tread(scenery.environment.contacts, time)
@@ -242,6 +248,13 @@ export class Engine {
 		projectEye({...look, fov: angle, out: this.frame.viewProj, pitch, reach: this.frame.reach, yaw})
 		lightHour(this.frame, hourOf(options.sky), {calm: options.state.calm})
 		return look
+	}
+
+	// The colours of the light at this hour, in this weather and place.
+	private tint(options: DrawOptions, cold: number) {
+		this.mood.step(hourOf(options.sky), options.time, cold)
+		this.frame.mood.set(this.mood.words)
+		this.frame.wet.set([this.mood.wet])
 	}
 
 	// The fight in the picture's numbers.
@@ -300,14 +313,38 @@ export class Engine {
 		paper: Paper,
 		options: {readonly glass: ReturnType<DrawOptions['picture']>['glass']; readonly painted: boolean}
 	) {
-		if (options.painted) paper.bloom(passes, page)
+		if (options.painted) {
+			paper.bloom(passes, page)
+			paper.look(passes, page)
+		}
+		const seamless = this.seamless()
 		paper.print(passes, page, {
+			inkless: seamless && !this.reclaims(),
 			over: pass => {
 				this.effects(pass)
 				options.glass(pass, this.frame.viewProj)
 			},
+			rainless: f32(this.frame.rain, 0) <= 0,
+			seamless,
 			view: this.context.getCurrentTexture().createView()
 		})
+	}
+
+	// Whether all is paint, and no torn edge crosses the picture.
+	private seamless() {
+		const frame: Frame = this.frame
+		return f32(frame.style, 0) >= 1 && f32(frame.zone, 2) <= 0 && f32(frame.ebb, 3) <= 0
+	}
+
+	// Whether stones in the picture are still ink, until the fire of their shrine brings their colour back.
+	private reclaims() {
+		const frame: Frame = this.frame
+		if (f32(frame.shrine, 3) <= 0.5 || f32(frame.shrine, 2) >= 19) return false
+		return seesFrom(f32(frame.eye, 0), f32(frame.eye, 2), frame.viewProj)(
+			f32(frame.shrine, 0),
+			f32(frame.shrine, 1),
+			19
+		)
 	}
 
 	// Numbers the pictures from here on: times of earlier ones no longer count.
@@ -321,7 +358,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	canvas: HTMLCanvasElement,
 	options: EngineOptions
 ) {
-	const grain = yield* Effect.forkScoped(synthesize())
+	const grain = yield* Effect.forkScoped(synthesize(512))
 	const asked = performance.now()
 	const opened = yield* openDevice(canvas)
 	const device: GPUDevice = opened.device
@@ -351,7 +388,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		...opened,
 		cast: new Cast(device, programs),
 		glass,
-		grain: uploadLevels(device, {format: 'rgba8unorm', height: 512, held: Held.Atlas, width: 512}, noise),
+		grain: uploadLevels(device, {format: 'rgba8unorm', height: 512, held: Held.Atlas, width: 512}, [noise]),
 		layouts,
 		meter,
 		options

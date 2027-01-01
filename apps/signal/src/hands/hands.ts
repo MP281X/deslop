@@ -347,6 +347,15 @@ export class Hands {
 		return aim
 	}
 
+	// Where the free end of his rope is, while he has one out.
+	hookEnd(nth: number) {
+		return pipe(
+			MutableHashMap.get(this.cords, nth),
+			Option.filter(rope => rope.live > 0),
+			Option.map(rope => rope.end)
+		)
+	}
+
 	private readonly anchor = new Vec()
 
 	private ropes(scene: Scene, lens: Lens, how: {readonly still: boolean}) {

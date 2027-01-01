@@ -110,6 +110,7 @@ const Onto = Schema.Literals(Record.keys(ONTO))
 
 export type ProgramOptions = {
 	readonly buffers: readonly GPUVertexBufferLayout[]
+	// Set in every stage.
 	readonly constants?: Record<string, number>
 	readonly cullMode?: GPUCullMode
 	// None where only depth is drawn.
@@ -130,7 +131,13 @@ export const makeProgram = Effect.fn('Programs.makeProgram')(function* (
 	const onto = ONTO[program.onto]
 	const fragment = Predicate.isUndefined(program.fragment)
 		? {}
-		: {fragment: {...bench.shader.stage(program.fragment), targets: onto.targets(bench.glass.format)}}
+		: {
+				fragment: {
+					...bench.shader.stage(program.fragment),
+					constants: program.constants ?? {},
+					targets: onto.targets(bench.glass.format)
+				}
+			}
 	const depth = program.onto === 'shade' ? 'depth16unorm' : bench.glass.depthFormat
 	return yield* Effect.promise(() =>
 		bench.device.createRenderPipelineAsync({

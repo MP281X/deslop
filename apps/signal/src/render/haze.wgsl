@@ -91,26 +91,29 @@ fn thrown(j:u32,index:u32)->Haze{
  let centre=vec3f(p.x,water+y,p.y);
  let uv=quadUV(j);
  let right=billboardRight(centre);
- let size=(.018+.013*power)*(.54+.83*seed.y);
- let axis=vec3f(fan.x,up-15.*age,fan.y);
+ let size=(.022+.016*power)*(.54+.83*seed.y);
+ // Longer the faster it flies, but never more than a fleck.
+ let flight=vec3f(fan.x,up-15.*age,fan.y);
+ let axis=flight*min(1.,1.9/length(flight));
  let w=centre+(right*uv.x+axis*uv.y*1.12)*size;
  return Haze(frame.viewProj*vec4f(w,1.),uv,smoothstep(.0,.052,y),w,DROP);
 }
-// Thin mist at the foot of a waterfall, never over the curtain.
+// The foam a fall throws up where it strikes, heap beside heap.
 fn cloud(emitter:vec4f,j:u32,idx:u32)->Haze{
  let uv=quadUV(j);
  let seed=emitter.w;
  let t=frame.time*run.moves;
- let age=fract(t*(.38+.14*seed)+seed*3.7+f32(idx)*.23);
- let spread=vec2f(sin(seed*41.+f32(idx)*2.1),cos(seed*29.-f32(idx)*1.7));
- let wind=frame.wind*breeze(emitter.xz,.12)*1.1;
- let centre=emitter.xyz+vec3f(spread.x*age*.73+wind.x*age*age*.4,.04+age*(1.-age)*1.8,spread.y*age*.73+wind.y*age*age*.4);
- let size=vec2f(.83,.42)*(1.+.35*age);
+ // It stands on the pool and heaves.
+ let heave=sin(t*(1.1+.5*seed)+seed*37.+f32(idx)*2.1);
+ let size=vec2f(1.75,1.)*(.72+.5*seed+.09*heave);
+ let centre=emitter.xyz+vec3f(.5*sin(seed*41.),.3*size.y,.5*cos(seed*29.));
  let right=billboardRight(centre);
  let w=centre+right*(uv.x*size.x)+vec3f(0.,uv.y*size.y,0.);
- let fade=smoothstep(0.,.22,age)*(1.-smoothstep(.52,1.,age))*smoothstep(2.5,7.,distance(frame.eye,centre));
+ let fade=smoothstep(2.5,7.,distance(frame.eye,centre));
  return Haze(frame.viewProj*vec4f(w,1.),uv,fade,w,CLOUD);
 }
+// What white spray looks like at this hour: half in the sun, half under the sky.
+fn daylit()->vec3f{return min(vec3f(1.),.55*frame.mood.sun+.75*frame.mood.above);}
 // Composite the pencil over the wash before fading the whole wisp. Using
 // its coverage for both colour and alpha would square away the fine ends.
 fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
@@ -119,16 +122,19 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
 }
 @fragment fn vapour(i:Haze)->@location(0) vec4f{
  let r=dot(i.uv,i.uv);
- if(i.kind==DROP){
-  let rim=smoothstep(.43,.88,r);
-  return vec4f(mix(PAPER,vec3f(.17,.31,.34),rim*.76),i.opacity*(1.-smoothstep(.72,1.,r)));
- }
  let pigment=coreWipe(i.w);
+ if(i.kind==DROP){
+  // One dab, round ahead and drawn out behind, with the line of the pen round it.
+  let across=abs(i.uv.x)/max(.01,sqrt(1.-i.uv.y*i.uv.y)*(.62+.38*i.uv.y));
+  return vec4f(mix(stitchAt(vec3f(1.,1.01,.97)*daylit(),PAPER),GRAPHITE,smoothstep(.62,.74,across)),i.opacity*(1.-smoothstep(.9,1.,across)));
+ }
  if(i.kind==CLOUD){
-  let p=noise4(i.uv*3.2+i.w.xz*.65).rgb-.5;
-  let density=smoothstep(.16,.84,1.-r+p.r*.95+p.g*.6)*(1.-smoothstep(.68,1.,r));
-  let col=stitchAt(vec3f(.93,.96,.97)+p.b*.08,PAPER*(.96+.10*p.b));
-  return vec4f(col,density*i.opacity*.83*mix(.50,1.,pigment));
+  let p=noise4(i.uv*vec2f(3.6,2.9)+i.w.xz*.65-vec2f(0.,.9*frame.time*run.moves)).rgb-.5;
+  // Torn paper, not fog: it goes by wearing away from its edge, and its foot is in the shade.
+  let density=smoothstep(.40,.47,1.-r+p.r*.95+p.g*.6-.9*(1.-i.opacity))*(1.-smoothstep(.86,.95,r));
+  let lit=smoothstep(-.05,.02,.7*i.uv.y+.12+1.5*p.b+.6*p.r);
+  let col=stitchAt(mix(frame.mood.shadow,vec3f(.98,.98,.95)*daylit(),lit),PAPER*(.96+.10*p.b));
+  return vec4f(col,density*smoothstep(0.,.2,i.opacity)*mix(.50,1.,pigment));
  }
  if(i.kind==LAMP){
   return vec4f(.95,.48,.12,(.17*exp(-r*13.)+.044*exp(-r*4.))*pigment);
@@ -145,19 +151,19 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
   let body=(1.-smoothstep(-.24,.0,gap))*(1.-smoothstep(.46,1.,r));
   // A soft graphite underside separates white spray from white water.
   let shade=.31*smoothstep(.04,.35,-gap)*(1.-smoothstep(.35,.68,-gap));
-  let froth=stitchAt(vec3f(1.02,1.06,1.11),PAPER*(1.-shade));
+  let froth=stitchAt(vec3f(1.02,1.06,1.11)*daylit(),PAPER*(1.-shade));
   return sprayEdge(froth,body,crest*(1.-pigment),i.opacity*smoothstep(0.,.11,i.w.y));
  }
  if(i.kind==FLICK){
   // A hard, tapered white flick follows the arc, not a blurred mist sprite.
   let edge=abs(i.uv.x)+.54*abs(i.uv.y)+.27*i.uv.y;
   let coverage=1.-smoothstep(.63,.98,edge);
-  let tip=mix(stitchAt(vec3f(1.81,1.67,1.42),vec3f(1.)),GRAPHITE,(1.-pigment)*smoothstep(.14,.55,edge));
+  let tip=mix(stitchAt(vec3f(1.81,1.67,1.42)*daylit(),vec3f(1.)),GRAPHITE,(1.-pigment)*smoothstep(.14,.55,edge));
   return vec4f(tip,i.opacity*coverage);
  }
  let plume=(noise4(i.uv*3.7+i.w.xz*.87).rgb-.5)*.49+(noise4(i.uv*10.4).rgb-.5)*.19;
  let density=smoothstep(.03,.78,1.-r+plume.r*1.34+plume.g*.88)*(1.-smoothstep(.71,1.,r));
- let foam=stitchAt(vec3f(1.04,1.04,1.01)+plume.b*.25,PAPER*(.975+.23*plume.b));
+ let foam=stitchAt((vec3f(1.04,1.04,1.01)+plume.b*.25)*daylit(),PAPER*(.975+.23*plume.b));
 
  let curl=pencil(i.uv.x*72.,(r-.54-plume.r*.66)/max(.005,fwidth(r)),8.,.27,1.1);
  let edge=saturate(1.48*curl*smoothstep(-.09,.49,i.uv.y)*smoothstep(-.12,.15,plume.g));

@@ -66,7 +66,7 @@ fn painted(i:Seen,a:vec4f)->vec4f{
  let sun=frame.sun;let nl=dot(n,sun);
  let grit=noise4(i.uv*vec2f(1900.,950.*high)+seed).rg-.5;
  let tone=(a.g-.5)*select(1.,.5,m==27u);
- let rawOpen=sunlight(i.w,n);
+ let rawOpen=sunlight(i.w,n,wavers(i.w),0.);
  // Moving dappled pools of light & shade across the hero under/near canopy shadows (stops under reduced motion via frame.moves).
  let driftT=frame.time*frame.moves;
  let ray=i.w.xz-i.w.y*sun.xz/max(.15,sun.y)-frame.wind*driftT*.38;
@@ -118,7 +118,7 @@ fn painted(i:Seen,a:vec4f)->vec4f{
 fn castSheet(w:vec3f,n:vec3f,c:vec4f,accent:bool,weight:f32)->Sheet{
  let value=luminance(c.rgb);
  let crease=.38*smoothstep(.15,.55,length(vec2f(dpdx(value),dpdy(value))));
- var sheet=sketch(w,n,c.a,select(25.,26.,accent),crease,1.);
+ var sheet=sketch(w,n,c.a,select(FIGURE,ACCENT,accent),crease,1.);
  sheet.dye=pack4x8unorm(vec4f(c.rgb,saturate(weight)));
  return sheet;
 }
@@ -179,9 +179,9 @@ fn fire(i:Pane)->vec3f{
  if(i.fade>=1.||(i.fade<0.&&tornAway(i.w,-i.fade))){discard;}
  let m=i.k.x&255u;
  let cloak=m==2u||m==9u;
- // Only clean cloak dye stays accented in Ink; the ragged hem and stains stay monochrome.
+ // The cloak's dye stays accented in Ink; its ragged hem stays monochrome.
  let rim=((i.k.x>>8u)&255u)==1u;
- let clean=select((1.-smoothstep(.44,.56,a.a))*(1.-smoothstep(.15,.45,a.b)),0.,rim);
+ let clean=select(1.,0.,rim);
  let dye=mix(colour,vec4f(PAPER,0.),max(0.,i.fade));
  return castSheet(i.w,normalize(i.n),dye,cloak,clean);
 }

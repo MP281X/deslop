@@ -4,6 +4,7 @@ import {Number} from 'effect'
 import {MASK_WORDS} from './contacts.ts'
 import type {hourOf} from './hour.ts'
 import {LOOK} from './materials.ts'
+import {MOOD} from './mood.ts'
 import {shared} from './words.ts'
 
 import {f32, forRange} from '#rules/math.ts'
@@ -13,6 +14,8 @@ import {ACTORS} from '#rules/wire.ts'
 
 // Metres from the eye where the picture begins.
 const NEAR = 0.18
+// The lights nearest to him that reach the picture.
+export const LAMPS = 3
 
 export const FRAME = shared('Frame', {
 	// Colour of the far air.
@@ -32,7 +35,6 @@ export const FRAME = shared('Frame', {
 	// From him to who he is locked to.
 	fight: 'vec2f',
 	flameY: 'f32',
-	fog: 'f32',
 	footCount: 'f32',
 	// How hard it blows, 0 to 1.
 	gale: 'f32',
@@ -40,9 +42,13 @@ export const FRAME = shared('Frame', {
 	guide: 'vec4f',
 	hero: 'vec3f',
 	key: 'vec3f',
+	// What burns nearest to him: where, and how strong.
+	lamps: ['vec4f', LAMPS],
 	lightVP: 'mat4x4f',
 	// The biome he stands in.
 	look: LOOK,
+	// What colours the light has, by mood.ts.
+	mood: MOOD,
 	// 0 under reduced motion.
 	moves: 'f32',
 	night: 'f32',
@@ -62,6 +68,8 @@ export const FRAME = shared('Frame', {
 	sun: 'vec3f',
 	time: 'f32',
 	viewProj: 'mat4x4f',
+	// How much of the rain still lies, 0 to 1.
+	wet: 'f32',
 	wind: 'vec2f',
 	windBed: 'vec4f',
 	// Ink that lies on the ground: middle x z, radius, how far torn.
@@ -92,7 +100,6 @@ export function lightHour(frame: Frame, hour: ReturnType<typeof hourOf>, options
 	])
 	const [theta, height] = hour.sun
 	frame.sun.set([Math.sin(theta) * Math.cos(height), Math.sin(height), Math.cos(theta) * Math.cos(height)])
-	frame.fog.set([hour.fog])
 	frame.night.set([hour.night])
 	frame.rain.set([hour.rain])
 	frame.wind.set([WIND_UNIT.x, WIND_UNIT.z])

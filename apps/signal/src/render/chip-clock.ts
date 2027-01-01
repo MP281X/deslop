@@ -10,7 +10,9 @@ import {forRange, larger, u32} from '#rules/math.ts'
 export const PASS_ORDER = {
 	bloom: 10,
 	cull: 6,
-	impression: 11,
+	gather: 12,
+	glimpse: 11,
+	impression: 13,
 	late: 9,
 	light: 1,
 	movingShadow: 3,

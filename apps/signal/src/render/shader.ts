@@ -4,6 +4,7 @@ import {Array, MutableHashMap, MutableHashSet, Number, Option, Predicate, Record
 
 import {FRAME} from './frame.ts'
 import {LOOK, MATERIAL_WGSL} from './materials.ts'
+import {MOOD} from './mood.ts'
 
 const NOTE_RE = /\/\/[^\n]*|\/\*[\s\S]*?\*\//gu
 const EDGE_RE = /[(){};]/gu
@@ -103,7 +104,7 @@ export class Shader {
 		this.label = label
 		// Every text may read the picture's own numbers.
 		this.text = new ShaderText(
-			`diagnostic(off, derivative_uniformity);${LOOK.wgsl}${FRAME.wgsl}${MATERIAL_WGSL}${code}`
+			`diagnostic(off, derivative_uniformity);${LOOK.wgsl}${MOOD.wgsl}${FRAME.wgsl}${MATERIAL_WGSL}${code}`
 		)
 	}
 
