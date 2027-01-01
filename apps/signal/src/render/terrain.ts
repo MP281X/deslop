@@ -9,8 +9,8 @@ import type {Country} from '#rules/country.ts'
 import {PAINT} from '#rules/highlands.ts'
 import {clamp, f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
+import type {Solid} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
-import type {Feature} from '#rules/structures.ts'
 import {FIELD, PITCH, scatter} from '#rules/survey.ts'
 import {trailAt} from '#rules/watershed.ts'
 
@@ -106,7 +106,7 @@ function crownAt(
 // The land under one tile.
 class Ground {
 	private readonly country: Country
-	private readonly decks: readonly Feature[]
+	private readonly cover: readonly Solid[]
 	private readonly roads: Parameters<typeof trailAt>[0]
 	private readonly step: number
 	private readonly way = new Way()
@@ -119,7 +119,17 @@ class Ground {
 		const field =
 			step <= 2 ? country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)) : undefined
 		this.country = country
-		this.decks = step === 1 ? Array.filter(field?.features ?? [], f => structureOf(f.solid).tread === 'deck') : []
+		// Roadside floors and the quarry's convex feet aren't features.
+		// Use their collision outlines, clipped to this tile.
+		this.cover =
+			step === 1
+				? Array.filter(
+						field?.walls ?? [],
+						wall =>
+							wall.beside(x * PITCH + SIDE / 2, z * PITCH + SIDE / 2, SIDE / 2 + PITCH) &&
+							(wall.polygon || wall.name === 'slab' || structureOf(wall).tread === 'deck')
+					)
+				: []
 		this.roads = field?.roads ?? []
 		this.step = step
 		this.x = x
@@ -131,8 +141,10 @@ class Ground {
 		this.paving = 0
 		const x = u + PITCH * 0.5
 		const z = v + PITCH * 0.5
-		if (Array.some(this.decks, f => f.solid.beside(x, z, 0.43) && f.solid.away(x, z, this.way).d < 0.43)) return -1
 		if (this.country.map.settled(u, v, 0.6)) return -1.3
+		// A fan can put its root anywhere in the cell, even at a corner.
+		const reach = PITCH * Math.SQRT1_2
+		if (Array.some(this.cover, wall => wall.beside(x, z, reach) && wall.away(x, z, this.way).d <= reach)) return -1
 		if (!options.dry || Array.isReadonlyArrayEmpty(this.roads)) return 0
 		const trail = trailAt(this.roads, u, v)
 		if (trail.spans || trail.d >= 3.2 * 3.2) return 0
