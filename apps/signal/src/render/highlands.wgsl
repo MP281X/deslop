@@ -189,7 +189,8 @@ fn daylightAt(w:vec3f,n:vec3f)->f32{
  if(n.y<.86){bough=mix(vec4f(.45,0.,bough.zw),bough,smoothstep(.15,.5,toward+smoothstep(.62,.86,n.y)));}
  let open=bough.y*smoothstep(-.62,-.3,toward);
  var shade=bough.x;
- if(shade<.7&&distance(w,frame.eye)<25.){shade=max(shade,1.-sunlight(w,n,.24*(bough.zwz-.5),open));}
+ let reach=distance(w,frame.eye);
+ if(shade<.7&&reach<26.){shade=max(shade,(1.-sunlight(w,n,.24*(bough.zwz-.5),open))*(1.-smoothstep(17.,26.,reach)));}
  // What the light only grazes lies in its own shade, instead of in rows of teeth.
  return 1.-max(saturate(.49-toward*.72)*(1.-.5*open),max(shade,(1.-smoothstep(.01,.1,toward))*(1.-open))*.72);
 }
@@ -324,7 +325,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  let n=course.n;
  let near=1.-smoothstep(42.,105.,d);
  let mass=noise4(w.xz*.119+w.y*vec2f(.057,-.09));
- let exposure=saturate(.46-dot(n,normalize(vec3f(.94,.33,-.1)))*.82);
+ let exposure=saturate(.46-dot(n,frame.sun)*.82);
  var shade=max(mix(exposure,1.-daylightAt(w,n),near*.77),1.-ao);
  shade=saturate(shade+course.shade);
  if(d<15.){shade=max(shade,bootContact(w));}
@@ -350,11 +351,11 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   let width=.007+.00048*d;
   ink=max(ink,(1.-smoothstep(9.,40.,d))*select(1.,(1.-smoothstep(.62,.84,n.y))*(1.-climate),ground)*max(run*(1.-smoothstep(.002,width,a)),spur*(1.-smoothstep(.001,width,b))));
  }
- // Snow lies where a foot can stand and slides off what is steeper: its torn edge is where the climbing ends.
+ // Snow lies where a foot can stand and slides off what is steeper: its torn edge, never a blur, is where the climbing ends.
  let torn=.1*(mass.a-.5)+.05*(paperNoise(w.xz*1.3+w.y)-.5);
- let snow=climate*smoothstep(.716,.724,select(n.y,face.y,family==0.||ground)+torn);
+ let snow=smoothstep(.46,.54,climate+4.*torn)*smoothstep(.716,.724,select(n.y,face.y,family==0.||ground)+torn);
  let blown=select(vec2f(0.),drifts(w.xz,d)*snow*smoothstep(.8,.93,face.y),snow>.05&&d<240.);
- let detail=max(max(ink,.8*plate.y)*(1.-snow),.6*blown.y*(1.-frame.style));
+ let detail=max(max(ink,.8*plate.y)*(1.-snow),.6*blown.y);
  let dark=smoothstep(.28,.81,shade);
  var dye=mix(vec3f(.83,.757,.625),vec3f(.60,.59,.57),dark);
  if(slate){
@@ -395,7 +396,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
    let cold=i.climate.y+.3*(smoothN(p*.23)-.5)>.2;
    if(cold||i.climate.x< -1.2){
     let bare=select(vec3f(.44,.47,.5),vec3f(.8,.84,.88),cold);
-    return dyed(sketch(w,n,shade,select(DYED,SNOW,cold&&!flag),select(0.,stone.joint,flag),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,flag),1.));
+    return splashed(dyed(sketch(w,n,shade,select(DYED,SNOW,cold&&!flag),select(0.,stone.joint,flag),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,flag),1.)),w,n);
    }
    return splashed(sketch(w,n,saturate(shade+select(0.,.2*stone.tone,flag)),select(SAND,TRIM+KEPT,flag),select(.0,stone.joint,flag),.59),w,n);
   }
@@ -404,12 +405,12 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  // Where nothing grows the ground is slate, and snow keeps a torn edge on it.
  if(i.climate.x+.6*(smoothN(p*.31)-.5)+.32*(smoothN(p*1.3)-.5)+.22*(paperNoise(p*4.3)-.5)< -1.2){
   let edge=.62*(smoothN(p*.23+w.y*.11)-.5)+.34*(smoothN(p*1.1)-.5)+.12*(paperNoise(p*5.)-.5);
-  return outcrop(w,n,d,smoothstep(.4,.6,i.climate.y+edge),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),5.5,1.);
+  return splashed(outcrop(w,n,d,smoothstep(.4,.6,i.climate.y+edge),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),5.5,1.),w,n);
  }
  // Snow ends in a torn edge on grass, and so does grass on rock.
  let snowed=step(.5,i.climate.y+.42*(smoothN(p*.19)-.5)+.16*(smoothN(p*.9)-.5)+.07*(paperNoise(p*4.)-.5));
- if(n.y+.07*(smoothN(p*.7)-.5)<frame.look.crest.z||alpine>frame.look.crest.x||snowed>.5){
-  return outcrop(w,n,d,max(snowed,smoothstep(frame.look.crest.x,frame.look.crest.y,alpine)),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),0.,1.);
+ if(n.y+.10*(smoothN(p*.7)-.5)+.12*(smoothN(vec2f(p.x+p.y,w.y)*2.3)-.5)<frame.look.crest.z||alpine>frame.look.crest.x||snowed>.5){
+  return splashed(outcrop(w,n,d,max(snowed,smoothstep(frame.look.crest.x,frame.look.crest.y,alpine)),vec2f(w.x-.73*w.z,w.y+.24*w.x-.17*w.z),0.,1.),w,n);
  }
  let wash=smoothN(p*.72)+.46*smoothN(p*3.1)+.26*paperNoise(p*9.);
  var sh=1.-daylightAt(w,n);
@@ -485,8 +486,8 @@ fn stirred(w:vec3f,level:vec3f,way:vec2f,grit:vec4f)->vec2f{
 }
 // The same in what the rain left on the ground.
 fn splashed(base:Sheet,w:vec3f,n:vec3f)->Sheet{
- if(frame.wet<=.01||base.metres>18.||heelsAt(w.xz)==0u||dryAt(round(base.detail.g*64.)%KEPT,unpack4x8unorm(base.dye))){return base;}
- let pool=poolOn(round(base.detail.g*64.)%KEPT,unpack4x8unorm(base.dye),w,n,0.,noise4(planeAt(w,n)*1.62)-.5).x;
+ if(frame.wet<=.01||n.y<.955||base.metres>18.||heelsAt(w.xz)==0u||dryAt(round(base.detail.g*64.)%KEPT,unpack4x8unorm(base.dye))){return base;}
+ let pool=poolOn(round(base.detail.g*64.)%KEPT,unpack4x8unorm(base.dye),w,n,-.3,noise4(planeAt(w,n)*1.62)-.5).x;
  if(pool<=.02){return base;}
  let rings=stirred(w,vec3f(-.25,0.,.25),vec2f(0.),noise4(w.xz*3.1))*pool;
  var sheet=base;

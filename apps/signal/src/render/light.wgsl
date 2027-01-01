@@ -187,12 +187,13 @@ fn imageIn(pt:vec3f,ray:vec3f,d:f32,slope:vec2f)->vec3f{
 // Whether rain never comes there: a roof is over it, or snow lies on it, or it is a leaf or a body.
 fn dryAt(m:f32,dye:vec4f)->bool{return figureOf(m)||m==SNOW||m==WHITE||plantOf(m)||(m<SHALLOWS&&m!=TURF&&dye.b>.9);}
 // How much water stands on a place: pools with a torn edge in the hollows, of turf only where a path is worn, and a film
-// on the rest. `broad` is the hand's own unrest there.
-fn poolOn(m:f32,dye:vec4f,p:vec3f,n:vec3f,joint:f32,broad:vec4f)->vec2f{
+// on the rest. `broad` is the hand's own unrest there, `torn` how
+// far a stroke of paint pulls the edge in or out: the pen asks without that, and rings for a little further in.
+fn poolOn(m:f32,dye:vec4f,p:vec3f,n:vec3f,torn:f32,broad:vec4f)->vec2f{
  let film=smoothstep(.2,.8,n.y)*frame.wet;
  let bare=select(1.,smoothstep(.35,.8,dye.g),m==TURF)*smoothstep(.955,.985,n.y);
  if(bare<=0.||plantOf(m)){return vec2f(0.,film);}
- let hollow=noise4(p.xz*.23).r*.62+(broad.g+.5)*.38+.09*joint;
+ let hollow=noise4(p.xz*.23).r*.62+(broad.g+.5)*.38+.12*torn;
  let rises=mix(.72,.505,frame.wet);
  return vec2f(smoothstep(rises,rises+.03,hollow)*bare,film);
 }
@@ -203,9 +204,9 @@ fn poolOn(m:f32,dye:vec4f,p:vec3f,n:vec3f,joint:f32,broad:vec4f)->vec2f{
 fn penAt(xy:vec2i,a:vec3f,d:f32,m:f32,shade:f32,hand:vec4f)->vec2f{
  let soft=plantOf(m);
  // On bare paper the line carries the whole picture.
- let bare=1.-frame.style;
+ let bare=1.-here;
  let size=frame.screen.y/982.*select(1.,1.25,frame.screen.y<800.)*(1.+.45*bare);
- let w=max(1.,size*(.95+1.9*hand.r)*mix(select(select(2.3,1.3,soft),select(1.9,2.7,frame.style>.5||frame.screen.y>800.),figureOf(m)),.95,smoothstep(3.,46.,d)));
+ let w=max(1.,size*(.95+1.9*hand.r)*mix(select(select(2.3,1.3,soft),select(1.9,2.7,here>.5||frame.screen.y>800.),figureOf(m)),.95,smoothstep(3.,46.,d)));
  let own=1./max(d,.05);
  let last=vec2i(frame.screen)-1;
  var jump=0.;

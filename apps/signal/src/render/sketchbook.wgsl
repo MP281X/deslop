@@ -205,8 +205,7 @@ fn litPaint(i:Place)->vec3f{
  if(!river){marks=strokesOn(i.at,i.n,i.ray,i.d,grain,i.broad.a,m==TURF);}
  var water=vec2f(0.);
  if(frame.wet>.01&&!river&&(plantOf(m)||!dryAt(m,i.dye))){
-  // The strokes of the ground tear its edge.
-  water=poolOn(m,i.dye,i.at,i.n,i.pen+1.3*marks.tone,i.broad);
+  water=poolOn(m,i.dye,i.at,i.n,marks.tone,i.broad);
   water.x*=1.-smoothstep(20.,28.,i.d);
  }
  // One mirror for a river and for what the rain left.
@@ -270,8 +269,8 @@ fn litPaint(i:Place)->vec3f{
   let soaked=wash*(1.-select(.28,.15,green)*water.y*(1.-.6*steps.x));
   wash=mix(wash,max(vec3f(0.),mix(vec3f(luminance(soaked)),soaked,1.16)),water.y);
   // What stands in it is laid on with the brush as well, deeper than it is, and the pen goes along its shore.
-  wash=mix(wash,image*vec3f(.80,.85,.93)*(1.+.45*marks.tone),water.x*(1.-.35*steps.x)*(.46+.46*pow(1.-saturate(-i.ray.y),2.6)));
-  pen=max(pen*(1.-.5*water.x),3.2*water.x*(1.-water.x)*smoothstep(.42,.58,i.broad.b+.5));
+  wash=mix(wash,image*vec3f(.90,.92,.98)*(1.+.45*marks.tone),water.x*(1.-.35*steps.x)*(.46+.46*pow(1.-saturate(-i.ray.y),2.6)));
+  pen=max(pen*(1.-.5*water.x),2.2*water.x*(1.-water.x)*smoothstep(.42,.58,i.broad.b+.5));
  }
  if(i.d<60.&&frame.lamps[0].w>0.){wash+=lampPaint(base,green)*lampsOn(i.at,i.n,marks.tone)*select(1.,.6,figure);}
  wash=shoulder(wash);
@@ -314,21 +313,24 @@ const EMBER=vec3f(217.,154.,58.)/255.;
   var line=vec2f(0.);
   // Water is drawn by its own strokes: what stands in it has the line. Of the grass only a clump here and there has one.
   if(info.a>.02&&!water&&m!=FALLS&&((!inkless&&here<1.)||!plantOf(m)||(d<36.&&(m!=GRASS||broad.b>.02)))){line=penAt(xy,a.rgb,d,m,sh,broad)*vec2f(smoothstep(.02,.5,info.a),info.a);}
-  var pen=max(max(line.x,line.y),info.b*(.34+.9*press)*(1.-.4*smoothstep(10.,60.,d)));
+  var pen=max(max(line.x,line.y),info.b*select(1.,1.-here,m==SNOW)*(.34+.9*press)*(1.-.4*smoothstep(10.,60.,d)));
+  // The pen on water widens with its distance: asked for here, where every pixel comes by.
+  var ripples=0.;
+  if(!inkless){ripples=rippleInk(pt.xz,time,d);}
   // Far off a blade or a leaf is thinner than the pen, and its line would only flicker.
-  if(plantOf(m)){pen*=select(.87,mix(.06,.8,smoothstep(.02,.18,broad.b)),m==GRASS)*(1.-frame.style*smoothstep(10.,36.,d));}
+  if(plantOf(m)){pen*=select(.87,mix(.06,.8,smoothstep(.02,.18,broad.b)),m==GRASS)*(1.-here*smoothstep(10.,36.,d));}
   if(!inkless&&(here<1.||reclaims)){
    var amount=pen;
    if(water){
-    amount=max(rippleInk(pt.xz,time,d),select(smoothstep(.42,.6,info.b),.72,m==KOI));
+    amount=max(ripples,select(smoothstep(.42,.6,info.b),.72,m==KOI));
    }else if(m==FALLS){
     amount=smoothstep(.37,.68,info.b);
    }else{
     // His red stays whole.
     amount=max(amount,engraving(q,m,d,sh,dry,broad,pt,normal.y,footOf(m,colour.a))*f32(m!=ACCENT));
     if(frame.wet>.01&&d<70.&&!dryAt(m,colour)){
-     let pool=poolOn(m,colour,pt,normal,info.b,broad).x;
-     amount=mix(amount,max(pen*.5,rippleInk(pt.xz,time,d)),pool);
+     let pool=poolOn(m,colour,pt,normal,0.,broad).x;
+     amount=mix(amount,max(pen*.5,ripples),pool);
     }
    }
    let black=smoothstep(.3,.54,amount);

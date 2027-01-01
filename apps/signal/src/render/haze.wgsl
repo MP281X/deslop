@@ -134,7 +134,7 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
   let density=smoothstep(.40,.47,1.-r+p.r*.95+p.g*.6-.9*(1.-i.opacity))*(1.-smoothstep(.86,.95,r));
   let lit=smoothstep(-.05,.02,.7*i.uv.y+.12+1.5*p.b+.6*p.r);
   let col=stitchAt(mix(frame.mood.shadow,vec3f(.98,.98,.95)*daylit(),lit),PAPER*(.96+.10*p.b));
-  return vec4f(col,density*mix(.50,1.,pigment));
+  return vec4f(col,density*smoothstep(0.,.2,i.opacity)*mix(.50,1.,pigment));
  }
  if(i.kind==LAMP){
   return vec4f(.95,.48,.12,(.17*exp(-r*13.)+.044*exp(-r*4.))*pigment);

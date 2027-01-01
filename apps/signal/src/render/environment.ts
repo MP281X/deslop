@@ -7,7 +7,7 @@ import {shared} from './words.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {EventName} from '#rules/events.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {clamp, f32, forRange, lerp} from '#rules/math.ts'
+import {clamp, f32, forRange, larger, lerp} from '#rules/math.ts'
 import {WIND, WIND_UNIT, gustAt} from '#rules/weather.ts'
 import {HZ} from '#rules/wire.ts'
 
@@ -37,8 +37,14 @@ export const AIR = shared('Air', {
 	// The water over each heel.
 	surface: ['vec4f', COUNT / 4]
 })
+// How near a blade or a hook has to come to the ground to stir what the rain left there.
+const GRAZES = 0.12
 const EMPTY = new Float32Array(AIR.words)
 export type Focus = {readonly seconds: number; readonly x: number; readonly z: number}
+
+function stirs(body: Standing['body'], at: {readonly x: number; readonly y: number; readonly z: number}) {
+	return at.y < larger(body.land.water(at.x, at.z), body.land.ground(at.x, at.z) + GRAZES)
+}
 
 export class Environment {
 	readonly words = new Float32Array(AIR.words)
@@ -101,9 +107,9 @@ export class Environment {
 		for (const one of standing) this.sweep(one.body, focus)
 	}
 
-	// The end of his rope goes into the water once for every throw.
+	// The end of his rope goes into the water, or down where a puddle may lie, once for every throw.
 	dips(body: Standing['body'], end: Option.Option<{readonly x: number; readonly y: number; readonly z: number}>) {
-		const under = Option.filter(end, at => at.y < body.land.water(at.x, at.z))
+		const under = Option.filter(end, at => stirs(body, at))
 		if (Option.isNone(under)) {
 			this.dipped.delete(body)
 		} else if (!this.calm && !this.reset && !this.dipped.has(body)) {
@@ -119,7 +125,7 @@ export class Environment {
 		// The cut announcement can precede the tip reaching the water.
 		if (body.fast > 0) {
 			const tip: Standing['body']['blade']['tip'] = body.blade.tip
-			if (tip.y < body.land.water(tip.x, tip.z)) {
+			if (stirs(body, tip)) {
 				this.lastSweep.set(body, this.time)
 				this.plant(body, tip, {boots: false, power: 1.3 + body.fast, time: this.time, velocity: body.blade.tipSpeed})
 				return
@@ -137,11 +143,11 @@ export class Environment {
 	private cut(body: Standing['body'], event: WireEvent, time: number) {
 		// A low tip throws water directly. A high cut while wading kicks a
 		// fan off the leading foot, not out of the air at the sword tip.
-		const low = event.y < body.land.water(event.x, event.z)
+		const low = stirs(body, event)
 		const x = low ? event.x : body.place.x + 0.36 * Math.sin(body.yaw)
 		const z = low ? event.z : body.place.z + 0.36 * Math.cos(body.yaw)
 		const y = low ? event.y : body.place.y + body.alt
-		if (y >= body.land.water(x, z)) return
+		if (!low && y >= body.land.water(x, z)) return
 		this.lastSweep.set(body, time)
 		this.plant(
 			body,

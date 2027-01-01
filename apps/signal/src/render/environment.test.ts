@@ -113,3 +113,18 @@ it('splashes once for every throw of the hook into water, and leaves his boots d
 	assert.strictEqual(air.contacts[0][0], 0)
 	assert.strictEqual(air.contacts[0][7], 0)
 })
+
+it('stirs a puddle when the hook comes down on dry ground, and nothing while it hangs above', () => {
+	const game = new Game(createTestLand())
+	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
+	const body = Option.getOrThrow(game.m.fighter(0))
+	const air = new Environment()
+	air.step({...HERE, seconds: 0.9}, [], [], {...NORMAL, time: 0.9})
+	air.step(HERE, [], [], {...NORMAL, time: 1})
+	const ground = body.land.ground(3, 0)
+	air.dips(body, Option.some({x: 3, y: ground + 2, z: 0}))
+	assert.strictEqual(air.contacts[0][3], 0)
+	air.dips(body, Option.some({x: 3, y: ground, z: 0}))
+	assert.isAbove(air.contacts[0][3] ?? 0, 0)
+	assert.strictEqual(air.contacts[0][7], 0)
+})
