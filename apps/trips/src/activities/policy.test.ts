@@ -333,6 +333,29 @@ it('has nothing new to send for what the phone already does by its clock, or for
 		assert.notDeepEqual(shows('08:40', gate, '08:42'), shows('08:42', news, '08:42'))
 	}
 	assert.notDeepEqual(shows('08:40', gate, '09:35'), shows('09:35', gate, '09:35'))
+	// So is a departure moved by seconds: the phone turns to on board at that very moment.
+	const later = {...gate, departureEstimated: DateTime.toEpochMillis(at('09:30')) + 45_000}
+	assert.notDeepEqual(shows('09:28', gate, '09:28'), shows('09:28', later, '09:28'))
+})
+
+it('tells a phone still on the way what becomes of the ride after it, and nothing it does not draw', () => {
+	function shows(
+		now: string,
+		first: Partial<typeof RideTracking.Encoded>,
+		second: Partial<typeof RideTracking.Encoded>
+	) {
+		const rides = day(fresh(at(now), {state: 'airborne', ...first}), fresh(at(now), second))
+		return seenOf(projection(rides, stepOf(rides, at(now)), at(now)), at('13:44'))
+	}
+	// The ride to change to left without us: its gate is still on the card until the landing.
+	const flying = {arrivalEstimated: DateTime.toEpochMillis(at('14:05'))}
+	const gone = {departureActual: DateTime.toEpochMillis(at('13:40')), state: 'airborne'} as const
+	assert.notDeepEqual(shows('13:39', flying, {departureGate: 'D5'}), shows('13:44', flying, gone))
+	// Past its landing, all that shows of the next ride is its name and gate.
+	const moved = {arrivalEstimated: DateTime.toEpochMillis(at('15:05'))}
+	assert.deepStrictEqual(shows('11:40', {}, {}), shows('11:40', {}, moved))
+	const before = shows('11:40', {}, {departureGate: 'D5'})
+	assert.isFalse(Equal.equals(urgencyOf(before), urgencyOf(shows('11:40', {}, {departureGate: 'D6'}))))
 })
 
 function checked(now: string) {

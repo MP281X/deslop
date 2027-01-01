@@ -208,10 +208,10 @@ export function startAlert(ride: Ride, now: DateTime.Utc) {
 	}
 }
 
-// What the phone draws from now on by its own clock, whatever it was told: a leg that arrived is gone, one that left no longer says when to go or from where, and nobody sees the seconds of a time or the phase of a day that moves by the clock.
+// What the phone draws from now on by its own clock, whatever it was told: a leg that arrived is gone, one that left no longer says when to go or from where, nothing after a held leg shows but the change to it, and nobody sees the phase of a day that moves by the clock.
 export function seenOf(props: ActivityProps, now: DateTime.Utc) {
-	const held = Option.isSome(props.held)
-	const passed = held
+	const boards = Option.map(props.held, () => props.phase === 'boarding')
+	const passed = Option.isSome(boards)
 		? 0
 		: pipe(
 				props.legs,
@@ -221,23 +221,31 @@ export function seenOf(props: ActivityProps, now: DateTime.Utc) {
 			)
 	const legs = Array.drop(props.legs, passed)
 	return {
-		boards: Option.map(props.held, () => props.phase === 'boarding'),
+		boards,
+		// The ride to change to, where a held one on its way is all else that shows.
+		change: pipe(
+			Array.get(legs, 1),
+			Option.filter(() => Option.contains(boards, false)),
+			Option.map(Struct.pick(['post', 'title']))
+		),
 		done: props.done,
-		legs: Array.map(legs, (leg, index) => {
-			const waits =
-				Option.isSome(leg.problem) ||
-				(held && index === 0 ? props.phase === 'boarding' : DateTime.isGreaterThan(leg.departsAt, now))
-			return {
-				...Struct.pick(leg, ['arrives', 'arrivesWas', 'coach', 'departs', 'departsWas', 'from', 'glyph']),
-				...Struct.pick(leg, ['problem', 'seat', 'title', 'to']),
-				// Only told on the way to a leg that is drawn.
-				onward: Option.filter(leg.onward, () => Number.increment(index) < legs.length),
-				waiting: Option.liftPredicate(
-					{goAt: DateTime.startOf(leg.goAt, 'minute'), late: leg.late, paces: leg.paces, post: leg.post},
-					() => waits
+		legs: Array.map(Option.isSome(boards) ? Array.take(legs, 1) : legs, (leg, index) => ({
+			...Struct.pick(leg, ['arrives', 'arrivesAt', 'arrivesWas', 'coach', 'departs', 'departsWas', 'from', 'glyph']),
+			...Struct.pick(leg, ['problem', 'seat', 'title', 'to']),
+			// Only told on the way to a leg that is drawn.
+			onward: Option.filter(leg.onward, () => Number.increment(index) < legs.length && !Option.contains(boards, true)),
+			// The leg after this one shows its platform until this one arrives, even once it left.
+			waiting: pipe(
+				leg,
+				Struct.pick(['departsAt', 'goAt', 'late', 'paces', 'post']),
+				Option.liftPredicate(
+					() =>
+						index > 0 ||
+						Option.isSome(leg.problem) ||
+						Option.getOrElse(boards, () => DateTime.isGreaterThan(leg.departsAt, now))
 				)
-			}
-		})
+			)
+		}))
 	}
 }
 
@@ -257,8 +265,12 @@ export function urgencyOf(seen: ReturnType<typeof seenOf>) {
 		boards: seen.boards,
 		departs: Array.map(seen.legs, Struct.get('departs')),
 		paces: Array.map(seen.legs, leg => Option.map(leg.waiting, Struct.get('paces'))),
-		posts: Array.map(seen.legs, leg =>
-			pipe(leg.waiting, Option.flatMap(Struct.get('post')), Option.flatMap(Struct.get('value')))
+		posts: Array.map(
+			[
+				...Array.map(seen.legs, leg => Option.flatMap(leg.waiting, Struct.get('post'))),
+				Option.flatMap(seen.change, Struct.get('post'))
+			],
+			Option.flatMap(Struct.get('value'))
 		),
 		problems: Array.map(seen.legs, leg => [leg.problem, Option.flatMap(leg.onward, Struct.get('tone'))])
 	}
