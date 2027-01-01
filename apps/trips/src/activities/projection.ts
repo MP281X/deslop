@@ -1,6 +1,7 @@
 import {Array, DateTime, Number, Option, Schema, Struct, pipe} from 'effect'
 
 import {ActivityProps, ActivityPropsJson} from './contract.ts'
+import {PATIENCE} from './policy.ts'
 
 import {dayDoneOf} from '#day/shared.ts'
 import {legOf} from '#itinerary/shared.ts'
@@ -64,13 +65,16 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 		return ActivityProps.make({
 			done: ending(journey, last, current, {held}),
 			// Only a ride still to board shows where, so only its report can go quiet on the phone.
-			freshUntil: nextGateExpiry(
-				pipe(
-					remaining,
-					Array.take(count),
-					Array.filter(ride => !left || ride.id !== current.ride.id)
+			freshUntil: Option.map(
+				nextGateExpiry(
+					pipe(
+						remaining,
+						Array.take(count),
+						Array.filter(ride => !left || ride.id !== current.ride.id)
+					),
+					now
 				),
-				now
+				DateTime.addDuration(PATIENCE)
 			),
 			held: Option.liftPredicate(0, () => held),
 			legs: pipe(

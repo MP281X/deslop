@@ -27,7 +27,7 @@ import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
 import {Activity, ActivityProps, ActivityPropsJson, ChannelId} from './contract.ts'
 import type {ActivityLeg} from './contract.ts'
-import {holds, isSameSession, noticeOf, ridingOf, startAlert, startersOf, urgencyOf} from './policy.ts'
+import {holds, isSameSession, lapses, noticeOf, ridingOf, seenOf, startAlert, startersOf, urgencyOf} from './policy.ts'
 import type {Span, Starter, showPlan} from './policy.ts'
 import {alertText, projection} from './projection.ts'
 import {retirements} from './retirements.ts'
@@ -246,12 +246,9 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 
 			const key = Tuple.make('refresh', activity.channel)
 			if (yield* Cache.has(channels.retries, key)) return
-			if (
-				Option.isNone(riding) &&
-				pipe(activity.props.value, Struct.omit(['updatedAt']), Equal.equals(Struct.omit(showing.props, ['updatedAt'])))
-			) {
-				return
-			}
+			const shown = seenOf(activity.props.value, showing.now)
+			const seen = seenOf(showing.props, showing.now)
+			if (Option.isNone(riding) && Equal.equals(shown, seen) && !lapses(activity.props.value, showing.props)) return
 			if (!pipe(yield* signedIn, Array.map(Struct.get('bundle')), Array.contains(activity.bundle))) return
 			const updated = ActivityProps.make(Struct.assign(showing.props, {updatedAt: Option.some(showing.now)}))
 			const answer = yield* Effect.tapError(
@@ -271,9 +268,7 @@ export class Activities extends Context.Service<Activities>()('@deslop/trips/act
 					{
 						now: showing.now,
 						priority:
-							Equal.equals(urgencyOf(activity.props.value), urgencyOf(showing.props)) && Option.isNone(riding)
-								? (5 as const)
-								: (10 as const)
+							Equal.equals(urgencyOf(shown), urgencyOf(seen)) && Option.isNone(riding) ? (5 as const) : (10 as const)
 					}
 				),
 				() => Cache.set(channels.retries, key, undefined)

@@ -3,7 +3,7 @@ import {assert, it} from '@effect/vitest'
 import {Array, DateTime, Duration, Equal, Option, Schema, Struct, pipe} from 'effect'
 
 import {Activity, ActivityPropsJson, ChannelId} from './contract.ts'
-import {activeWindow, urgencyOf} from './policy.ts'
+import {activeWindow, lapses, seenOf, urgencyOf} from './policy.ts'
 import {projection, alertText} from './projection.ts'
 
 import {journeysOf} from '#connections/shared.ts'
@@ -309,10 +309,65 @@ it('tells the phone at once of every minute the departure moves, and lets the la
 				departureEstimated: DateTime.toEpochMillis(at(departs))
 			})
 		)
-		return urgencyOf(projection(rides, stepOf(rides, now), now))
+		return urgencyOf(seenOf(projection(rides, stepOf(rides, now), now), now))
 	}
 	assert.isFalse(Equal.equals(urgency('09:42', '11:47'), urgency('09:38', '11:47')))
 	assert.isTrue(Equal.equals(urgency('09:42', '11:47'), urgency('09:42', '11:49')))
+})
+
+it('has nothing new to send for what the phone already does by its clock, or for a report that says the same', () => {
+	const gate = {departureGate: 'D5'}
+	function shows(asked: string, fields: Partial<typeof RideTracking.Encoded>, now: string) {
+		const rides = day(fresh(at(asked), fields))
+		return seenOf(projection(rides, stepOf(rides, at(asked)), at(asked)), at(now))
+	}
+	const left = {...gate, departureActual: DateTime.toEpochMillis(at('09:30')), state: 'airborne'} as const
+	// Checked again, boarding, and gone as planned: the platform behind it no longer matters.
+	assert.deepStrictEqual(shows('08:40', gate, '08:42'), shows('08:42', gate, '08:42'))
+	assert.deepStrictEqual(shows('08:40', gate, '09:05'), shows('09:05', gate, '09:05'))
+	assert.deepStrictEqual(shows('08:40', gate, '09:35'), shows('09:35', left, '09:35'))
+	// Nor does a landing on time, after which the phone shows the next leg.
+	assert.deepStrictEqual(shows('09:35', left, '11:36').legs[0]?.title, 'FR 206')
+	// Another gate, a minute's delay, a later landing and a ride still at its gate are news.
+	for (const news of [{departureGate: 'D6'}, {...gate, ...LATE}, {...gate, ...LANDS}, {}]) {
+		assert.notDeepEqual(shows('08:40', gate, '08:42'), shows('08:42', news, '08:42'))
+	}
+	assert.notDeepEqual(shows('08:40', gate, '09:35'), shows('09:35', gate, '09:35'))
+	// So is a departure moved by seconds: the phone turns to on board at that very moment.
+	const later = {...gate, departureEstimated: DateTime.toEpochMillis(at('09:30')) + 45_000}
+	assert.notDeepEqual(shows('09:28', gate, '09:28'), shows('09:28', later, '09:28'))
+})
+
+it('tells a phone still on the way what becomes of the ride after it, and nothing it does not draw', () => {
+	function shows(
+		now: string,
+		first: Partial<typeof RideTracking.Encoded>,
+		second: Partial<typeof RideTracking.Encoded>
+	) {
+		const rides = day(fresh(at(now), {state: 'airborne', ...first}), fresh(at(now), second))
+		return seenOf(projection(rides, stepOf(rides, at(now)), at(now)), at('13:44'))
+	}
+	// The ride to change to left without us: its gate is still on the card until the landing.
+	const flying = {arrivalEstimated: DateTime.toEpochMillis(at('14:05'))}
+	const gone = {departureActual: DateTime.toEpochMillis(at('13:40')), state: 'airborne'} as const
+	assert.notDeepEqual(shows('13:39', flying, {departureGate: 'D5'}), shows('13:44', flying, gone))
+	// Past its landing, all that shows of the next ride is its name and gate.
+	const moved = {arrivalEstimated: DateTime.toEpochMillis(at('15:05'))}
+	assert.deepStrictEqual(shows('11:40', {}, {}), shows('11:40', {}, moved))
+	const before = shows('11:40', {}, {departureGate: 'D5'})
+	assert.isFalse(Equal.equals(urgencyOf(before), urgencyOf(shows('11:40', {}, {departureGate: 'D6'}))))
+})
+
+function checked(now: string) {
+	const rides = day(fresh(at(now), {departureGate: 'D5'}))
+	return projection(rides, stepOf(rides, at(now)), at(now))
+}
+
+it('renews a gate that still holds only before the phone would call it the last one seen', () => {
+	assert.deepStrictEqual(
+		Array.map(['08:45', '08:50', '08:55', '09:00'], now => lapses(checked('08:40'), checked(now))),
+		[false, false, true, true]
+	)
 })
 
 it('lets only the report of a ride still to board go quiet on the phone', () => {
