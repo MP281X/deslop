@@ -7,7 +7,7 @@ import {shared} from './words.ts'
 import type {Standing} from '#hands/subject.ts'
 import type {EventName} from '#rules/events.ts'
 import type {WireEvent} from '#rules/frame.ts'
-import {clamp, f32, forRange, larger, lerp} from '#rules/math.ts'
+import {clamp, f32, forRange, lerp} from '#rules/math.ts'
 import {WIND, WIND_UNIT, gustAt} from '#rules/weather.ts'
 import {HZ} from '#rules/wire.ts'
 
@@ -43,7 +43,9 @@ const EMPTY = new Float32Array(AIR.words)
 export type Focus = {readonly seconds: number; readonly x: number; readonly z: number}
 
 function stirs(body: Standing['body'], at: {readonly x: number; readonly y: number; readonly z: number}) {
-	return at.y < larger(body.land.water(at.x, at.z), body.land.ground(at.x, at.z) + GRAZES)
+	const water = body.land.water(at.x, at.z)
+	const ground = body.land.ground(at.x, at.z)
+	return at.y < (ground < water ? water : ground + GRAZES)
 }
 
 export class Environment {
@@ -191,7 +193,7 @@ export class Environment {
 		const water = body.land.water(at.x, at.z)
 		const depth = water - at.y
 		if (depth > 0 && push.boots) this.wet.set(body, push.time)
-		const wet = depth > 0 || push.time - (this.wet.get(body) ?? -Infinity) < 2
+		const wet = depth > 0 || (push.boots && push.time - (this.wet.get(body) ?? -Infinity) < 2)
 		const speed = Math.hypot(push.velocity.x, push.velocity.z)
 		const dx = speed > 0.3 ? push.velocity.x / speed : Math.sin(body.yaw)
 		const dz = speed > 0.3 ? push.velocity.z / speed : Math.cos(body.yaw)

@@ -301,6 +301,9 @@ const EMBER=vec3f(217.,154.,58.)/255.;
  let reclaims=id>=KEPT&&frame.shrine.w>.5&&frame.shrine.z<19.;
  var drawing=PAPER;
  var wash=colour.rgb;
+ // The pen on water widens with its distance: asked for here, where every pixel comes by.
+ var ripples=0.;
+ if(!inkless){ripples=rippleInk(pt.xz,time,d);}
  if(sky){
   drawing=mix(PAPER,GRAPHITE,smoothstep(.34,.6,info.b)*.8);
  }else{
@@ -314,9 +317,6 @@ const EMBER=vec3f(217.,154.,58.)/255.;
   // Water is drawn by its own strokes: what stands in it has the line. Of the grass only a clump here and there has one.
   if(info.a>.02&&!water&&m!=FALLS&&((!inkless&&here<1.)||!plantOf(m)||(d<36.&&(m!=GRASS||broad.b>.02)))){line=penAt(xy,a.rgb,d,m,sh,broad)*vec2f(smoothstep(.02,.5,info.a),info.a);}
   var pen=max(max(line.x,line.y),info.b*select(1.,1.-here,m==SNOW)*(.34+.9*press)*(1.-.4*smoothstep(10.,60.,d)));
-  // The pen on water widens with its distance: asked for here, where every pixel comes by.
-  var ripples=0.;
-  if(!inkless){ripples=rippleInk(pt.xz,time,d);}
   // Far off a blade or a leaf is thinner than the pen, and its line would only flicker.
   if(plantOf(m)){pen*=select(.87,mix(.06,.8,smoothstep(.02,.18,broad.b)),m==GRASS)*(1.-here*smoothstep(10.,36.,d));}
   if(!inkless&&(here<1.||reclaims)){
