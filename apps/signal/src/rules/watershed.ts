@@ -8,7 +8,6 @@ import {cirque, hollow, hollows} from './blackcomb.ts'
 import {climateAt} from './climate.ts'
 import {Errand, finish} from './errand.ts'
 import {exactHypot} from './exact.ts'
-import {settleFalls} from './falls.ts'
 import type {SpawnPoint} from './land.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from './math.ts'
 import type {Flat, Spot} from './math.ts'
@@ -19,7 +18,6 @@ import {AXES, PITCH, STRETCH, FIELD, DISTRICT, REALM, scatter, survey, fieldKey}
 import {gatesOf, outside, settle, shape} from './town.ts'
 import type {Town} from './town.ts'
 import {Vec} from './vector.ts'
-import {Site as Ward} from './ward.ts'
 import type {WardOptions} from './ward.ts'
 
 // Knots four and nine metres from the middle of a shelf.
@@ -477,20 +475,9 @@ export class Watershed {
 	private *survey(i: number, j: number) {
 		const bowl = cirque(i, j, this.seed)
 		yield
-		// The build has already chosen the winning lots around the starting region.
-		// Only the search is cached: streets, houses and their collisions still come from the same rules.
-		const plan = this.plans[fieldKey(i, j)]
-		if (Predicate.isNotUndefined(plan)) {
-			const places = Array.map(plan, place => Array.map(place, options => new Ward(options)))
-			return {
-				bowl,
-				town: Array.isArrayNonEmpty(places)
-					? Option.some<Town>({falls: settleFalls(i, j, this.seed), places, wards: Array.flatten(places)})
-					: Option.none<Town>()
-			}
-		}
 		const town = yield* settle(i, j, this.seed, {
 			bowl,
+			plan: Option.fromUndefinedOr(this.plans[fieldKey(i, j)]),
 			read: (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
 		})
 		return {bowl, town}
