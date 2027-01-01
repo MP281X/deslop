@@ -1,6 +1,6 @@
 // One instance per wreck. Each face is torn, folded or turned in the land
 // shader. Settled pieces use the same poses when a field comes back.
-import {Number, Option, Predicate} from 'effect'
+import {Array, Number, Option, Order, Predicate, String} from 'effect'
 
 import {bufferOf} from './buffers.ts'
 import {Held} from './meter.ts'
@@ -8,12 +8,20 @@ import {Held} from './meter.ts'
 import type {Flat} from '#rules/math.ts'
 import {FIELD} from '#rules/survey.ts'
 import {HZ} from '#rules/wire.ts'
-import {LAMP_DROP, FALL} from '#rules/wreckage.ts'
+import {LAMP_DROP, FALL, TRACE} from '#rules/wreckage.ts'
 import type {Scar, Wreckage} from '#rules/wreckage.ts'
 
 const STOCK = {clay: 2, cloth: 3, earth: 6, iron: 0, plant: 5, rope: 4, sand: 7, stone: 0, wood: 1}
 const CAPACITY = 192
 const WORDS = 12
+
+// A season of old heel marks cannot crowd out a crate breaking right now.
+// Rebuild this order only on edits or field crossings, never per frame.
+const PRIORITY = Order.combineAll([
+	Order.mapInput(Number.Order, (s: Scar) => (s.length <= TRACE.chip ? 1 : 0)),
+	Order.mapInput(Number.Order, (s: Scar) => -s.tick),
+	Order.mapInput(String.Order, (s: Scar) => s.key)
+])
 
 export class Remains {
 	private readonly device: GPUDevice
@@ -38,7 +46,8 @@ export class Remains {
 			this.i = i
 			this.j = j
 			this.known = wreck.fields
-			this.nearby = wreck.nearby(focus.x, focus.z)
+			const list = wreck.nearby(focus.x, focus.z)
+			this.nearby = list.length > CAPACITY ? Array.sort(list, PRIORITY) : list
 		}
 		for (const s of this.nearby) {
 			if (this.count >= CAPACITY) {

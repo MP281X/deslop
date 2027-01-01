@@ -107,7 +107,12 @@ export class Swing {
 	private scoreFloor() {
 		// A miss can still bite the paving. Never run this on a dodge probe.
 		if (this.me.fast > 0 && this.me.blade.tip.y < this.me.place.y + 0.4) {
-			Option.getOrUndefined(this.me.land.breakage)?.trace('gouge', this.me.blade.tip, this.bearing, this.me.land)
+			Option.getOrUndefined(this.me.land.breakage)?.trace(
+				this.me.act.def.quake ? 'impact' : 'gouge',
+				this.me.blade.tip,
+				this.bearing,
+				this.me.land
+			)
 		}
 	}
 
@@ -117,6 +122,7 @@ export class Swing {
 		if (!Number.between(act.t, {maximum: act.def.bite[1], minimum: act.def.touch})) return
 		if (!act.boom) {
 			act.quakes()
+			Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.me.place, this.me.yaw, this.me.land)
 			this.chronicle.say('slam', this.me, {along: UP, at: this.me.place, power: this.power})
 		}
 		Array.forEach(others, foe => {
@@ -168,6 +174,7 @@ export class Swing {
 		if (act.t <= act.def.bite[1] && !(speed > 4 && act.t > act.def.lock[0] && lies)) return
 		act.quakes()
 		this.a.put(this.me.blade.tip.x, this.me.place.y + 0.02, this.me.blade.tip.z)
+		Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.me.blade.tip, this.bearing, this.me.land)
 		this.chronicle.say('slam', this.me, {along: UP, at: this.a, power: this.power})
 		this.me.bearing.liftSpeed -= 0.5
 	}
@@ -177,6 +184,7 @@ export class Swing {
 		if (act.boom || act.t < act.def.soars.lands) return
 		act.quakes()
 		this.a.put(this.me.tear.fall.x, this.me.place.y + 0.05, this.me.tear.fall.z)
+		Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.a, this.me.yaw, this.me.land)
 		this.chronicle.say('flop', this.me, {along: UP, at: this.a, power: this.power})
 		for (const foe of others) this.fallsOn(act, foe)
 		this.me.spares(others)
