@@ -9,9 +9,10 @@ function targetConfig(config) {
 			'keychain-access-groups': config.ios.entitlements['keychain-access-groups']
 		},
 		frameworks: ['SwiftUI', 'UIKit', 'UniformTypeIdentifiers', 'ImageIO', 'Security'],
-		icon: '../../../src/iphone/icon.png',
+		// The share menu draws an action in one colour, so this is the app's icon in shades of opacity.
+		icon: './icon.png',
 		name: 'TripsShare',
-		type: 'share'
+		type: 'action'
 	}
 }
 

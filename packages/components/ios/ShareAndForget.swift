@@ -4,7 +4,8 @@ import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
-// A share extension with no view: iOS closes the share menu at once while this copies the share out of the host app and hands its upload to a background session. Only a failure speaks up, in a notification.
+// An action extension with no view: iOS closes the share menu once this has copied the share out of the host app and handed its upload to a background session. Only a failure speaks up, in a notification.
+// It cannot be a share extension, which has its icon in colour among the apps: iOS puts a sheet up for each of those as its view loads, or after 3 seconds without one. One that ends sooner leaves the host app deaf to taps until then, and one that ends later shows the sheet empty.
 @MainActor class ShareAndForget: NSObject, NSExtensionRequestHandling {
   // ExtensionKit constructs the principal class on its request queue.
   nonisolated override init() { super.init() }
@@ -17,16 +18,14 @@ import UserNotifications
     nonisolated(unsafe) let context = context
     Task { @MainActor in
       var ended = false
-      var timeout: Task<Void, Never>?
       @MainActor func finish(_ error: Error?) async {
         guard !ended else { return }
         ended = true
-        timeout?.cancel()
         if let error {
           let body = [ShareFailure.name(of: context), error.localizedDescription].compactMap(\.self).joined(separator: ": ")
           await ShareFailure.post(UUID().uuidString.lowercased(), title: self.failure, cause: body)
         }
-        // Always complete rather than cancel: on iOS 27, cancelRequest from a headless share extension leaves a blank full-height sheet stuck on screen.
+        // A failed share completes too, as its alert has said why.
         context.completeRequest(returningItems: nil)
       }
       let queueing = Task { @MainActor in
@@ -37,10 +36,11 @@ import UserNotifications
           await finish(error)
         }
       }
-      timeout = Task { @MainActor in
+      Task { @MainActor in
         // One the other app never hands over does not hold the share menu for good.
         try? await Task.sleep(for: .seconds(30))
-        guard !Task.isCancelled else { return }
+        // A share that has ended may still wait for its alert, which a cancelled one would not.
+        guard !ended else { return }
         queueing.cancel()
         await finish(NotHandedOver())
       }
@@ -52,7 +52,7 @@ private struct NotHandedOver: LocalizedError {
   var errorDescription: String? { "The app you shared from did not hand it over. Try again." }
 }
 
-// Tells of a queued share that did not arrive, once its sheet is long gone: whichever process iOS gives the answer to says it, and the app lists the share until it is settled.
+// Tells of a queued share that did not arrive, once its share menu is long gone: whichever process iOS gives the answer to says it, and the app lists the share until it is settled.
 public enum ShareFailure {
   // For an app that asks for alerts for no other reason; iOS puts the question once.
   public static func ask() {
@@ -64,8 +64,15 @@ public enum ShareFailure {
     UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in if !waits() { settled(id) } }
   }
 
-  static func post(_ id: String, title: String, cause: String) async {
-    try? await UNUserNotificationCenter.current().add(request(id, title: title, cause: cause))
+  // iOS takes an alert in within milliseconds, or holds the call itself for good, so it is made aside and the share waits 2 seconds at most.
+  @MainActor static func post(_ id: String, title: String, cause: String) async {
+    let answered = AsyncStream<Void> { answer in
+      DispatchQueue.main.asyncAfter(deadline: .now() + 2) { answer.finish() }
+      DispatchQueue(label: "alert").async {
+        UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in answer.finish() }
+      }
+    }
+    for await _ in answered {}
   }
 
   // It arrived after all, or the person let it go; called once the share is gone, so no later alert finds it waiting.
