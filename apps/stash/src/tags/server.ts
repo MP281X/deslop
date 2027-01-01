@@ -23,7 +23,7 @@ import {AiGateway, aiFailure, isAccountFailure} from '@deslop/runtime/server/ai'
 import type {ClaudeModel} from '@deslop/runtime/shared/ai'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
-import {NotesError, Organization, TagSymbol} from '#notes/contract.ts'
+import {NotesError, Organization, SUMMARY_LIMIT, TITLE_LIMIT, TagSymbol} from '#notes/contract.ts'
 import type {NoteId, Picture, Rule, Tag} from '#notes/contract.ts'
 import type {Linked} from '#sources/document.ts'
 
@@ -41,6 +41,17 @@ function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutErro
 		message: Option.getOrElse(said, Function.constant('Stash could not organize this note.')),
 		reason: Option.liftPredicate('Unavailable' as const, () => isAccountFailure(cause))
 	})
+}
+
+// Keep the last complete word that fits, or a prefix of one long word without half a surrogate pair.
+export function fitLine(text: string, limit: number) {
+	if (text.length <= limit) return text
+	const line = String.trim(text)
+	if (String.isEmpty(line)) return String.slice(text, 0, limit)
+	if (line.length <= limit) return line
+	const start = String.slice(line, 0, limit)
+	if (Option.isSome(String.match(String.slice(line, limit), /^\s/u))) return String.trimEnd(start)
+	return String.replace(start, /(?:\s+\S*|[\uD800-\uDBFF])$/u, '')
 }
 
 // A tag is added once this many notes share its topic and fit no other.
@@ -183,17 +194,22 @@ Use only facts in the post. Keep every claim's scope, condition and certainty. W
 					model: 'claude-sonnet-5-6',
 					schema: Schema.Struct({
 						// The answer comes in this order, and the rest is easier told once the note is written.
-						...Struct.pick(Organization.fields, ['title', 'summary', 'note']),
+						...Struct.pick({note: Organization.fields.note, summary: Schema.String, title: Schema.NonEmptyString}, [
+							'title',
+							'summary',
+							'note'
+						]),
 						lessons: Schema.Array(Schema.Struct({heading: Schema.String, rule: Schema.String})),
 						tags: Schema.Array(Schema.Literals(Array.map(input.tags, Struct.get('name'))))
 					})
 				})
 				return yield* pipe(
 					{
-						...answer,
 						lessons: Array.take(answer.lessons, 6),
 						note: String.trim(answer.note),
-						tags: pipe(answer.tags, Array.dedupe, Array.take(2))
+						summary: fitLine(answer.summary, SUMMARY_LIMIT),
+						tags: pipe(answer.tags, Array.dedupe, Array.take(2)),
+						title: fitLine(answer.title, TITLE_LIMIT)
 					},
 					Schema.decodeEffect(Organization),
 					Effect.mapError(failure)

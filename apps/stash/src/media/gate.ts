@@ -71,20 +71,26 @@ const tunnel = Effect.fnUntraced(function* (exit: Option.Option<string>, host: s
 	const port = Option.getOrElse(Number.parse(target.url.port), Function.constant(443))
 	return yield* Effect.callback<Duplex, number>(resume => {
 		function fail(answer: {readonly statusCode?: number | undefined}) {
-			resume(Effect.fail(answer.statusCode ?? UNREACHABLE))
+			const status = answer.statusCode ?? UNREACHABLE
+			resume(Effect.fail(status >= 300 ? status : UNREACHABLE))
 		}
 		const name = `${target.url.hostname}:${port}`
 		Option.match(exit, {
 			onNone: () => {
 				const socket = net.connect(port, NetAddress.formatIp(target.address))
-				socket.once('error', () => fail({})).once('connect', () => resume(Effect.succeed(socket)))
+				socket.on('error', () => fail({})).once('connect', () => resume(Effect.succeed(socket)))
 			},
 			onSome: proxy => {
 				askExit(proxy, name, {headers: {host: name}, method: 'CONNECT'})
-					.once('error', () => fail({}))
+					.on('error', () => fail({}))
 					.once('response', fail)
 					.once('connect', (answer, socket) => {
-						if (answer.statusCode !== 200) return fail(answer)
+						// CONNECT transfers the socket even on refusal. Cover the handoff to pipeline too.
+						socket.on('error', Function.constVoid)
+						if (answer.statusCode !== 200) {
+							socket.destroy()
+							return fail(answer)
+						}
 						return resume(Effect.succeed(socket))
 					})
 					.end()
@@ -92,6 +98,12 @@ const tunnel = Effect.fnUntraced(function* (exit: Option.Option<string>, host: s
 		})
 	})
 })
+
+// Node accepts some answers it cannot send (e.g. 099, or Trailer with a fixed length).
+// A throw in the response handler would escape the reader's Effect.
+const sendHead = Option.liftThrowable((response: http.ServerResponse, answer: http.IncomingMessage) =>
+	response.writeHead(answer.statusCode ?? UNREACHABLE, Struct.omit(answer.headers, ['trailer']))
+)
 
 const openGate = Effect.fnUntraced(function* (exit: Option.Option<string>) {
 	const run = yield* FiberSet.makeRuntime<Dns.Dns | Origins>()
@@ -113,7 +125,10 @@ const openGate = Effect.fnUntraced(function* (exit: Option.Option<string>) {
 					asked
 						.on('error', () => refuse(UNREACHABLE))
 						.on('response', answer => {
-							response.writeHead(answer.statusCode ?? UNREACHABLE, answer.headers)
+							if (Option.isNone(sendHead(response, answer))) {
+								answer.destroy()
+								return refuse(UNREACHABLE)
+							}
 							pipeline(answer, response, Function.constVoid)
 						})
 					response.on('close', () => {

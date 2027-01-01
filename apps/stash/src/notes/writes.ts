@@ -1,5 +1,5 @@
 import type {Cause, PlatformError, SchemaIssue} from 'effect'
-import {Array, Clock, Effect, Option, Queue, Schema, Struct, flow, pipe} from 'effect'
+import {Array, DateTime, Effect, Option, Queue, Schema, Struct, flow, pipe} from 'effect'
 
 import {Reactivity} from 'effect/reactivity'
 import type {SqlClient, SqlError} from 'effect/sql'
@@ -14,6 +14,10 @@ import type {Staged, pictureRows} from './pictures.ts'
 import type {Runs} from './runs.ts'
 
 const CHANGED = {notes: []}
+
+// The first three retries cover a short interruption. The last two reach past a 12-hour outage
+// (13h10 in total), without paying indefinitely for a page that will never work.
+export const RETRY_MINUTES = [10, 20, 40, 180, 540]
 
 export function asStorageNotesError(
 	cause:
@@ -107,7 +111,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 	// Called in the transaction that leaves the note organizing: once it commits, its read starts, in place of one still running, and links back to this request.
 	function organizeLater(id: NoteId) {
 		return Effect.flatMap(Effect.option(Effect.currentSpan), request =>
-			sql.afterCommit(Effect.asVoid(Queue.offer(runs.requests, {id, onlyIfMissing: false, request})))
+			sql.afterCommit(Effect.asVoid(Queue.offer(runs.requests, {alone: false, id, onlyIfMissing: false, request})))
 		)
 	}
 
@@ -180,15 +184,19 @@ export const noteWrites = Effect.fnUntraced(function* (
 			Reactivity.mutation(CHANGED),
 			asNotesError
 		),
-		// The end of a run that failed, unless the note changed or was read since it started. It is asked again after ten minutes, then twenty and forty, and never where asking cannot help.
+		// A handled failure gives back the crash reservation; only the scheduler consumes the next try.
 		fail: Effect.fnUntraced(
-			function* (id: NoteId, end: {failure: Failure; issue: string}, text: string) {
-				const now = yield* Clock.currentTimeMillis
-				yield* sql`
-				UPDATE notes SET status = 'failed', issue = ${end.issue}, failure = ${end.failure}, retryAt =
-					CASE WHEN ${end.failure} != 'Permanent' AND retries < 3 THEN ${now} + (600000 << retries) END
-				WHERE id = ${id} AND status = 'organizing' AND text = ${text}
-			`
+			function* (note: Note, end: {failure: Failure; issue: string}) {
+				const now = yield* DateTime.now
+				const retryAt = yield* Schema.encodeEffect(Note.fields.retryAt)(
+					Option.map(
+						end.failure === 'Permanent' ? Option.none<number>() : Array.get(RETRY_MINUTES, note.retries),
+						minutes => DateTime.add(now, {minutes})
+					)
+				)
+				yield* sql`UPDATE notes SET status = 'failed', issue = ${end.issue}, failure = ${end.failure},
+					retries = ${note.retries}, retryAt = ${retryAt}
+					WHERE id = ${note.id} AND status = 'organizing' AND text = ${note.text}`
 			},
 			Reactivity.mutation(CHANGED),
 			asNotesError

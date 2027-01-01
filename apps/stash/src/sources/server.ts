@@ -109,11 +109,12 @@ const youTubeOEmbed = Effect.fnUntraced(function* (url: URL) {
 	})
 })
 
-const xOEmbed = Effect.fnUntraced(function* (url: URL) {
+const xOEmbed = Effect.fnUntraced(function* (url: URL, error: NotesError) {
 	const embed = yield* decode(
 		OEmbed,
 		new URL(`https://publish.x.com/oembed?omit_script=true&dnt=true&url=${encodeURIComponent(url.href)}`)
 	)
+	yield* Effect.logWarning('The X thread could not be read; using the post text alone', error.message)
 	const text = pipe(
 		elements(parse(Option.getOrElse(embed.html, Function.constant(''))), /^p$/u),
 		Array.map(textOf),
@@ -280,7 +281,7 @@ export class Sources extends Context.Service<Sources>()('@deslop/stash/sources/s
 						// TikTok answers some exits with a login page instead of the post, always from this host.
 						return yield* retryElsewhere('www.tiktok.com', 'UnreadablePhoto')(tikTokPhotos(url))
 					}
-					if (source === 'X') return yield* Effect.catchTag(xThread(url), 'NotesError', () => xOEmbed(url))
+					if (source === 'X') return yield* Effect.catchTag(xThread(url), 'NotesError', error => xOEmbed(url, error))
 					// YouTube answers a datacenter address with a bot check, but its oEmbed still answers.
 					if (source === 'YouTube') return yield* youTubeOEmbed(url)
 					const chosen = yield* webUrl(captured)

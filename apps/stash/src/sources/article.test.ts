@@ -43,3 +43,13 @@ it('reads a page nested thousands deep as empty, so the reader takes it', () => 
 	const deep = `${String.repeat('<div>', 20_000)}Soup`
 	assert.strictEqual(pageText(deep, new URL('https://example.com/soup')).text, '')
 })
+
+it('counts link text across nested markup without hiding the article beside the menu', () => {
+	const links = String.repeat('<a href="/item"> A <b>link</b> </a>', 4)
+	const extraction = pageText(
+		`<main><div><section>${links}</section></div><p>Keep this sentence with the links that explain it. ${links}</p></main>`,
+		new URL('https://example.com/')
+	)
+	assert.include(extraction.text, 'Keep this sentence')
+	assert.lengthOf(String.split(extraction.text, 'https://example.com/item'), 5)
+})

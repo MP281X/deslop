@@ -434,12 +434,21 @@ export function* makeReader() {
 			() => Effect.succeed(draft),
 			() => Effect.void
 		)
-	}, Semaphore.withPermit(linksInFlight))
+	})
 	// What agents were answered, kept ten minutes. A long answer is asked for piece by piece, and the pieces of two reads would not fit together: stills that came for one alone move every word after them.
 	function answersFor(options: {textOnly: boolean}) {
 		return Cache.makeWith(
 			Effect.fnUntraced(function* (link: string) {
-				return yield* readFor(link, yield* Clock.currentTimeMillis, options)
+				// Leave room in the two minutes for a queued page and for a stopped download to release its files.
+				return yield* readFor(link, yield* Clock.currentTimeMillis, options).pipe(
+					timeLimit(
+						'110 seconds',
+						'Reading this link took too long. Check the saved note with read_note later.',
+						Option.none()
+					),
+					Semaphore.withPermit(linksInFlight),
+					timeLimit('2 minutes', 'The reader is busy. Check the saved note with read_note later.', Option.none())
+				)
 			}),
 			{capacity: 4, timeToLive: exit => (Exit.isSuccess(exit) ? Duration.minutes(10) : Duration.zero)}
 		)
