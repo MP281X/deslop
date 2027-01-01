@@ -194,8 +194,8 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 // Dry all round, and off the roads.
 function fits(land: Watershed, plot: Plot, rock: Solid) {
 	return (
-		Array.every(rock.outline, at => land.read(at.x, at.z, 'bed') > land.read(at.x, at.z, 'water') + 1.55) &&
-		!isAcross(plot, rock, [1.55, 3.2])
+		!isAcross(plot, rock, [1.55, 3.2]) &&
+		Array.every(rock.outline, at => land.read(at.x, at.z, 'bed') > land.read(at.x, at.z, 'water') + 1.55)
 	)
 }
 
@@ -244,35 +244,38 @@ export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 		const turn = scatter(i, j, land.seed + 812)
 		// If the grid centre falls on a road, water or the flat top,
 		// search the four shoulders for the actual exposed face.
+		const tests = [
+			[0, 0],
+			[0, 3],
+			[0, -3],
+			[-3, 0],
+			[3, 0]
+		] as const
+		function exposed(x: number, z: number) {
+			return noise(x, z, 52, land.seed + 821) + 0.5 * (turn - 0.5) >= 0
+		}
+		// If no shoulder can show rock, skip the whole cell. Otherwise the
+		// first usable face still decides, even when it turns out to be bare.
+		if (!Array.some(tests, shift => exposed((i * 10 + 5 + shift[0]) * PITCH, (j * 10 + 5 + shift[1]) * PITCH))) return
 		const found = Option.getOrUndefined(
-			Array.findFirst(
-				[
-					[0, 0],
-					[0, 3],
-					[0, -3],
-					[-3, 0],
-					[3, 0]
-				] as const,
-				shift => {
-					const a = i * 10 + 5 + shift[0]
-					const b = j * 10 + 5 + shift[1]
-					const x = a * PITCH
-					const z = b * PITCH
-					const p = land.node(a, b)
-					if (climateAt(x, z, land.seed).comb > 0.5) return Option.none()
-					if (p.bed < p.water + 1.8 || p.fall > 0 || larger(Math.abs(x), Math.abs(z)) < 32) return Option.none()
-					const dx = land.node(a - 2, b).bed - land.node(a + 2, b).bed
-					const dz = land.node(a, b - 2).bed - land.node(a, b + 2).bed
-					const rise = exactHypot(dx, dz)
-					if (rise < 3.2 * GRADE || !isFree(x, z, 1.1)) return Option.none()
-					const room = distanceToRoad(plot.roads, x, z) - 1.48
-					if (room < 1) return Option.none()
-					return Option.some({out: new Vec(dx / rise, 0, dz / rise), p, rise: rise * 1.5, room, x, z})
-				}
-			)
+			Array.findFirst(tests, shift => {
+				const a = i * 10 + 5 + shift[0]
+				const b = j * 10 + 5 + shift[1]
+				const x = a * PITCH
+				const z = b * PITCH
+				if (climateAt(x, z, land.seed).comb > 0.5 || larger(Math.abs(x), Math.abs(z)) < 32) return Option.none()
+				const room = distanceToRoad(plot.roads, x, z) - 1.48
+				if (room < 1 || !isFree(x, z, 1.1)) return Option.none()
+				const p = land.node(a, b)
+				if (p.bed < p.water + 1.8 || p.fall > 0) return Option.none()
+				const dx = land.node(a - 2, b).bed - land.node(a + 2, b).bed
+				const dz = land.node(a, b - 2).bed - land.node(a, b + 2).bed
+				const rise = exactHypot(dx, dz)
+				if (rise < 3.2 * GRADE) return Option.none()
+				return Option.some({out: new Vec(dx / rise, 0, dz / rise), p, rise: rise * 1.5, room, x, z})
+			})
 		)
-		// Blocks work loose here and there. Everywhere else the bank itself shows its beds.
-		if (Predicate.isUndefined(found) || noise(found.x, found.z, 52, land.seed + 821) + 0.5 * (turn - 0.5) < 0) return
+		if (Predicate.isUndefined(found) || !exposed(found.x, found.z)) return
 		const face = found
 		const height = smaller(15, face.rise * 0.89 + 1.25)
 		const reach = smaller(face.room * 0.85, smaller(3.35, 1.8 + face.rise * 0.16))

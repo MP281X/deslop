@@ -68,7 +68,6 @@ type Patch = Spot & {
 	readonly own: number
 	readonly roll: number
 	readonly seed: number
-	readonly slope: number
 	readonly snow: number
 }
 
@@ -109,12 +108,22 @@ function tree(trees: Biome['trees'], spot: Patch) {
 	)
 }
 
+// Do not survey four more triangles until the roll actually calls for a tree or stone.
+function slopeAt(land: Watershed, spot: Flat) {
+	return (
+		exactHypot(
+			land.read(spot.x + 1.5, spot.z, 'bed') - land.read(spot.x - 1.5, spot.z, 'bed'),
+			land.read(spot.x, spot.z + 1.5, 'bed') - land.read(spot.x, spot.z - 1.5, 'bed')
+		) / 3
+	)
+}
+
 // Trees only on dry banks: none in the water, on a sheer cliff or beside a fall.
 function takesTree(land: Watershed, chance: Biome['trees']['chance'], spot: Patch) {
 	const fall = land.gorgeAt(spot.x, spot.z)
 	return (
 		spot.roll <= chance.anywhere + spot.grove * chance.grove - spot.snow * chance.snow &&
-		spot.slope <= 0.46 &&
+		slopeAt(land, spot) <= 0.46 &&
 		(Predicate.isUndefined(fall) || exactHypot(fall.x - spot.x, fall.z - spot.z) >= 10) &&
 		dryBank(land, spot.x, spot.z)
 	)
@@ -127,7 +136,7 @@ function grown(land: Watershed, spot: Patch) {
 	const biome = land.biomeAt(spot.x, spot.z)
 	const kind = biome.stones[wet ? 'shore' : 'dry']
 	if (spot.roll < kind.chance[0] + spot.snow * kind.chance[1]) {
-		return spot.slope <= kind.slope ? Option.some(stone(kind, spot)) : Option.none<Feature>()
+		return slopeAt(land, spot) <= kind.slope ? Option.some(stone(kind, spot)) : Option.none<Feature>()
 	}
 	return !wet && takesTree(land, biome.trees.chance, spot) ? tree(biome.trees, spot) : Option.none<Feature>()
 }
@@ -148,11 +157,6 @@ export function growth(land: Watershed, plot: Plot, isFree: Free) {
 				own: dice(k + 270),
 				roll: dice(k + 220),
 				seed: plot.seed,
-				slope:
-					exactHypot(
-						land.read(x + 1.5, z, 'bed') - land.read(x - 1.5, z, 'bed'),
-						land.read(x, z + 1.5, 'bed') - land.read(x, z - 1.5, 'bed')
-					) / 3,
 				snow: land.read(x, z, 'snow'),
 				x,
 				y: land.read(x, z, 'bed'),

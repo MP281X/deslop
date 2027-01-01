@@ -63,12 +63,6 @@ function inside(k: number) {
 	return k % 26 < CELLS && k < GRID - 26
 }
 
-// Cache sparse roots with the tile. The same lattice survives all
-// three resolutions.
-function rooted(k: number, i: number, j: number) {
-	return i % ROOT === 0 && j % ROOT === 0 && inside(k)
-}
-
 // On dry, gentle ground without snow, off the roads and decks.
 function bears(values: Float32Array, at: number) {
 	return (
@@ -78,6 +72,12 @@ function bears(values: Float32Array, at: number) {
 		f32(values, at + AT.grove) >= BARE &&
 		Math.hypot(f32(values, at + AT.dx), f32(values, at + AT.dz)) < 0.79
 	)
+}
+
+// Cache sparse roots with the tile. The same lattice survives all
+// three resolutions.
+function rooted(k: number, i: number, j: number, values: Float32Array) {
+	return i % ROOT === 0 && j % ROOT === 0 && inside(k) && bears(values, k * PLOT)
 }
 
 function crownAt(
@@ -136,15 +136,18 @@ class Ground {
 		this.z = z
 	}
 
-	// Under 0 what keeps grass away: a town, a deck above it, or a road and how near its middle is.
-	verge(u: number, v: number, options: {readonly dry: boolean}) {
-		this.paving = 0
+	// Shade stays with the ground. A buried cliff foot or a deck can
+	// exclude a whole fan without painting a square of road beside it.
+	private covered(u: number, v: number) {
 		const x = u + PITCH * 0.5
 		const z = v + PITCH * 0.5
-		if (this.country.map.settled(u, v, 0.6)) return -1.3
-		// A fan can put its root anywhere in the cell, even at a corner.
 		const reach = PITCH * Math.SQRT1_2
-		if (Array.some(this.cover, wall => wall.beside(x, z, reach) && wall.away(x, z, this.way).d <= reach)) return -1
+		return Array.some(this.cover, wall => wall.beside(x, z, reach) && wall.away(x, z, this.way).d <= reach)
+	}
+
+	verge(u: number, v: number, options: {readonly dry: boolean}) {
+		this.paving = 0
+		if (this.country.map.settled(u, v, 0.6)) return -1.3
 		if (!options.dry || Array.isReadonlyArrayEmpty(this.roads)) return 0
 		const trail = trailAt(this.roads, u, v)
 		if (trail.spans || trail.d >= 3.2 * 3.2) return 0
@@ -192,7 +195,12 @@ class Ground {
 	// Writes every plot of the tile. Returns what grows and foams on it.
 	rise(values: Float32Array) {
 		const growth: Look['growth'] = PAINT.growth
-		const state = {crowns: Array.empty<readonly number[]>(), foam: Array.empty<readonly number[]>(), wet: false}
+		const state = {
+			covered: new Uint8Array(GRID),
+			crowns: Array.empty<readonly number[]>(),
+			foam: Array.empty<readonly number[]>(),
+			wet: false
+		}
 		forRange(0, GRID, k => {
 			const i = this.x + (k % 26) * this.step
 			const j = this.z + Math.floor(k / 26) * this.step
@@ -227,8 +235,12 @@ class Ground {
 				],
 				k * PLOT
 			)
+			if (this.covered(u, v)) {
+				state.covered[k] = 1
+				return
+			}
 			const seed = scatter(i, j, this.country.map.seed)
-			if (seed < growth.crown && rooted(k, i, j) && bears(values, k * PLOT)) {
+			if (seed < growth.crown && rooted(k, i, j, values)) {
 				state.crowns[state.crowns.length] = crownAt(values, k * PLOT, {i, j, seed, spire: seed < growth.spire})
 			}
 		})
@@ -279,6 +291,7 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 			const i = k * PLOT
 			return (
 				inside(k) &&
+				surface.covered[k] === 0 &&
 				f32(values, i + AT.verge) >= Math.fround(-0.46) &&
 				f32(values, i + AT.snow) < Math.fround(0.42) &&
 				f32(values, i + AT.grove) >= BARE &&

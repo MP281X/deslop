@@ -158,7 +158,6 @@ function surveySite(i: number, j: number, map: Watershed) {
 	)
 }
 
-const byRough = Order.mapInput(Number.Order, (shelf: Spot & {readonly rough: number}) => shelf.rough)
 export type Leg = Spot & {
 	readonly dx: number
 	readonly dy: number
@@ -386,19 +385,54 @@ function linkPass(map: Watershed, site: Site, other: Site) {
 	const dx = other.x - site.x
 	const dz = other.z - site.z
 	const east = Math.abs(dx) >= Math.abs(dz)
-	const run = exactHypot(dx, dz) === 40 ? 16.8 : 18
+	const adjacent = exactHypot(dx, dz) === FIELD
+	const run = adjacent ? 16.8 : 18
 	const u = east ? Math.sign(dx) * run : 0
 	const v = east ? 0 : Math.sign(dz) * run
 	const start = {x: site.x + u, y: site.y, z: site.z + v}
 	const end = {x: other.x - u, y: other.y, z: other.z - v}
-	if (Math.abs(site.y - other.y) > exactHypot(end.x - start.x, end.z - start.z) * 0.48) return []
-	const trail = passBetween(map, start, end, {east})
-	if (Array.isReadonlyArrayEmpty(trail)) return []
-	return stationed([
-		...leaves(site, start),
-		...bridged(map, trail),
-		...Array.reverse(Array.map(leaves(other, end), leg => legOf(headOf(leg), leg)))
-	])
+	function connect(from: Spot, to: Spot, trail: readonly Leg[]) {
+		if (Array.isReadonlyArrayEmpty(trail)) return []
+		return stationed([
+			...leaves(site, from),
+			...bridged(map, trail),
+			...Array.reverse(Array.map(leaves(other, to), leg => legOf(headOf(leg), leg)))
+		])
+	}
+	const rise = Math.abs(site.y - other.y)
+	if (rise <= exactHypot(end.x - start.x, end.z - start.z) * 0.48) {
+		return connect(start, end, passBetween(map, start, end, {east}))
+	}
+	// Two neighbouring terraces can leave only six metres for the whole climb.
+	// Use the full length of their common flank instead of losing a trial's path.
+	if (!adjacent || rise > FIELD * 0.48) return []
+	const trial = Option.getOrUndefined(
+		Array.findFirst([site, other], at => Array.some(TRIALS, kind => at.kind === kind))
+	)
+	if (Predicate.isUndefined(trial)) return []
+	// Only reclaim a sole approach. A second climb can cut across a pass
+	// already serving the same trial, at a different height.
+	const i = Math.floor(trial.x / DISTRICT)
+	const j = Math.floor(trial.z / DISTRICT)
+	if (Array.countBy(AXES, axis => Predicate.isNotUndefined(map.districts.of(i + axis[0], j + axis[1]))) > 1) return []
+	const clear = pipe(
+		[-1, 1],
+		Array.map(hand => {
+			const x = east ? 0 : (hand * FIELD) / 2
+			const z = east ? (hand * FIELD) / 2 : 0
+			return legOf({...site, x: site.x + x, z: site.z + z}, {...other, x: other.x + x, z: other.z + z})
+		}),
+		Array.filter(leg => clearOfTown(map, leg))
+	)
+	if (!Array.isArrayNonEmpty(clear)) return []
+	const flank = Array.min(
+		clear,
+		Order.mapInput(Number.Order, (leg: Leg) => {
+			const bank = map.raw(Math.floor((leg.x + leg.dx / 2) / PITCH), Math.floor((leg.z + leg.dz / 2) / PITCH))
+			return Math.abs(bank.bed - (site.y + other.y) / 2)
+		})
+	)
+	return connect(flank, headOf(flank), [flank])
 }
 
 type Exit = {readonly gate: ReturnType<typeof gatesOf>[number]; readonly site: Site}
@@ -666,7 +700,7 @@ export class Watershed {
 		)
 	}
 	// One spot of a field that might carry a place, and how far the ground falls or rises about it.
-	private shelf(i: number, j: number, k: number) {
+	private shelf(i: number, j: number, k: number, limit: number) {
 		const radius = k < 5 ? 4 : 8
 		const x = i * FIELD + 20 + radius * Number.decrement(2 * scatter(i, j, this.seed + 1200 + k))
 		const z = j * FIELD + 20 + radius * Number.decrement(2 * scatter(i, j, this.seed + 1300 + k))
@@ -678,9 +712,10 @@ export class Watershed {
 		const result = {k, rough: 0, x, y, z}
 		for (const way of AROUND) {
 			const one = this.raw(a + way[0], b + way[1])
+			if (one.bed <= one.water + 0.18 || y <= one.water + 0.55) return Option.none()
 			result.rough = larger(result.rough, Math.abs(one.bed - y))
-			// A five metre bank would need a wall that stops a walker.
-			if (one.bed <= one.water + 0.18 || y <= one.water + 0.55 || result.rough >= 5) return Option.none()
+			// Once a peg is rougher than the best shelf the rest cannot improve it.
+			if (result.rough >= limit) return Option.none()
 		}
 		return Option.some(result)
 	}
@@ -689,19 +724,22 @@ export class Watershed {
 		const planned = this.plans.watches[i + radius]?.[j + radius]
 		if (Predicate.isNotUndefined(planned)) {
 			const k = Number.decrement(Option.getOrUndefined(String.indexOf(SHELVES, planned)) ?? 0)
-			return k < 0 ? Option.none() : this.shelf(i, j, k)
+			return k < 0 ? Option.none() : this.shelf(i, j, k, 5)
 		}
 		const x = i * FIELD + 20
 		const z = j * FIELD + 20
 		if (this.isCourt(i, j) || this.reserved(x, z, 12) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)) {
 			return Option.none()
 		}
-		return pipe(
-			Array.range(0, 20),
-			Array.flatMap(k => Option.toArray(this.shelf(i, j, k))),
-			Option.liftPredicate(Array.isArrayNonEmpty),
-			Option.map(list => Array.min(list, byRough))
-		)
+		// Even the first candidate has to fit on a five metre bank.
+		const best = {at: Option.none<Spot & {readonly k: number}>(), rough: 5}
+		forRange(0, 21, k => {
+			Option.map(this.shelf(i, j, k, best.rough), shelf => {
+				best.rough = shelf.rough
+				best.at = Option.some(shelf)
+			})
+		})
+		return best.at
 	}
 
 	readonly seed: number
@@ -797,19 +835,26 @@ export class Watershed {
 	// Test the six edges of the actual triangles, always against the unfilled
 	// grade. A filled neighbour must not lift a second one on a later visit.
 	node(i: number, j: number) {
-		const point = this.graded(i, j)
-		const key = (i % 256) * 256 + (j % 256) + 65_536
+		return this.fillPit(this.graded(i, j), Infinity)
+	}
+	private unfilled(i: number, j: number) {
+		const near = this.graded(i, j)
+		const raw = this.settledBed[(i % 256) * 256 + (j % 256) + 65_536] ?? Infinity
+		return raw === Infinity ? near.bed : raw
+	}
+	private fillPit(out: Knot, neighbour: number) {
+		const point = out
+		const key = (point.i % 256) * 256 + (point.j % 256) + 65_536
 		const bed = this.settledBed[key]
 		if (Predicate.isNotUndefined(bed) && bed !== Infinity) return point
 		this.settledBed[key] = point.bed
-		if (point.bed <= point.water || larger(Math.abs(i), Math.abs(j)) <= 25) return point
+		if (point.bed <= point.water || larger(Math.abs(point.i), Math.abs(point.j)) <= 25) return point
 		const limit = point.bed + 0.35
+		if (neighbour <= limit) return point
 		const rim = {low: Infinity}
 		for (const pair of RIM) {
 			const [di, dj] = pair
-			const near = this.graded(i + di, j + dj)
-			const raw = this.settledBed[((i + di) % 256) * 256 + ((j + dj) % 256) + 65_536]
-			const h = Predicate.isUndefined(raw) || raw === Infinity ? near.bed : raw
+			const h = this.unfilled(point.i + di, point.j + dj)
 			if (h <= limit) return point
 			rim.low = smaller(rim.low, h)
 		}
@@ -929,9 +974,14 @@ export class Watershed {
 		const t = Number.increment(j)
 		this.asked.x = x
 		this.asked.z = z
-		this.asked.near = this.node(i, j)
-		this.asked.far = this.node(r, t)
-		this.asked.beside = this.node(a > b ? r : i, a > b ? j : t)
+		// A triangle already supplies two of each corner's six neighbours.
+		// Even a previously filled corner can rule out a pit: fills only raise the bed.
+		const near = this.graded(i, j)
+		const far = this.graded(r, t)
+		const beside = this.graded(a > b ? r : i, a > b ? j : t)
+		this.asked.near = this.fillPit(near, smaller(far.bed, beside.bed))
+		this.asked.far = this.fillPit(far, smaller(near.bed, beside.bed))
+		this.asked.beside = this.fillPit(beside, smaller(near.bed, far.bed))
 		this.asked.toNear = 1 - larger(a, b)
 		this.asked.toFar = smaller(a, b)
 		this.asked.toBeside = Math.abs(a - b)

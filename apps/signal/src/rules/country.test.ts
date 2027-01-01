@@ -11,7 +11,7 @@ import {forRange} from './math.ts'
 import {Passage, ROPE} from './passage.ts'
 import {Shelf} from './shelf.ts'
 import {Way} from './solid.ts'
-import {FIELD} from './survey.ts'
+import {AXES, FIELD, fieldKey} from './survey.ts'
 import {Vec} from './vector.ts'
 import {ActorInput, RUN} from './wire.ts'
 
@@ -43,6 +43,32 @@ it('surveys a square of the country anew only when so many others were asked for
 	assert.isFalse(shelf.has(0, 0))
 	assert.strictEqual(shelf.of(-1, 37), known[2])
 	assert.deepEqual(shelf.of(0, 0), {i: 0, j: 0})
+})
+
+it.each(AXES)('uses the flank to a trial’s only neighbour (%i, %i), six metres lower', (a, b) => {
+	const map = new Country(Function.constant(1)).map
+	// Adjacent fields astride a district border, with no other approach.
+	const i = a < 0 ? 8 : 11
+	const j = b < 0 ? 8 : 11
+	const x = (i + 0.5) * FIELD
+	const z = (j + 0.5) * FIELD
+	function terrace(u: number, v: number, y: number) {
+		const at = {x: x + u * FIELD, y, yaw: 0, z: z + v * FIELD}
+		return {...at, at, key: fieldKey(i + u, j + v), seed: 0.3}
+	}
+	map.districts.put(2, 2, {...terrace(0, 0, 24), kind: 'ascent'})
+	for (const axis of AXES) {
+		const [u, v] = axis
+		map.districts.put(2 + u, 2 + v, u === a && v === b ? {...terrace(a, b, 18), kind: 'tower'} : undefined)
+	}
+	const legs = map.roads.of(i, j)
+	assert.isTrue(Array.some(legs, leg => Math.abs(leg.dy) === 6 && leg.length2 === FIELD * FIELD))
+	assert.isTrue(
+		Array.some(
+			legs,
+			leg => Math.hypot(leg.x - x, leg.z - z) === 9 || Math.hypot(leg.x + leg.dx - x, leg.z + leg.dz - z) === 9
+		)
+	)
 })
 
 it('regenerates the same terrain, encounter homes and solid bounds in another copy', () => {

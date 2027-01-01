@@ -912,17 +912,19 @@ fn hash22(p:vec2f)->vec2f{
  let root=i.p.xyz+vec3f(offset.x*.8,dy,offset.y*.8)*select(1.-broad,0.,anchor)+vec3f(0.,(i.b.x-i.p.y)*terrainMorph(i)-.044,0.);
  let patchNoise=noise4(root.xz*.42+vec2f(2.1,5.7));
  let clump=patchNoise.r*.72+tuftHash.y*.28;
- let slope=length(i.a.xy);
+ // At a cut the averaged normal can describe a meadow even on the
+ // vertical side. Check the triangle carrying this root as well.
+ let riseAlong=select(vec2f(i.cell.z-i.cell.y,i.cell.y),vec2f(i.cell.x,i.cell.z-i.cell.x),offset.x>offset.y);
+ let grade=length(riseAlong)/.8;
+ let slope=max(length(i.a.xy),grade*smoothstep(.84,1.02,grade));
  let aboveWater=root.y-i.b.z;
  let isReed=aboveWater>-.14 && aboveWater<.33 && slope<.84 && i.b.w<.14 && patchNoise.b>frame.look.luck.x;
  let camDist=distance(root,frame.eye);
 
  let onTrail=trackWear(root.xz)*smoothstep(-.45,.16,-i.a.z)*(1.-smoothstep(.19,.42,slope));
  let meadow=smoothstep(.10,.38,aboveWater)*(1.-smoothstep(.56,1.01,slope))*(1.-onTrail*.84)*frame.look.growth.x;
- // Short, broad ferns in the rock joints beside fast water. Use the
- // actual supporting triangle, not just the averaged bank gradient.
- let riseAlong=select(vec2f(i.cell.z-i.cell.y,i.cell.y),vec2f(i.cell.x,i.cell.z-i.cell.x),offset.x>offset.y);
- let shelf=smoothstep(.34,.72,slope)*(1.-smoothstep(1.63,2.78,length(riseAlong)));
+ // Short ferns can take a steeper bank than grass, not a sheer wall.
+ let shelf=smoothstep(.34,.72,length(i.a.xy))*(1.-smoothstep(1.,1.6,grade));
  let damp=1.-smoothstep(1.8,5.,aboveWater);
  let fern=(1.-smoothstep(.12,.62,i.b.w))*shelf*damp*smoothstep(.02,.25,aboveWater)*smoothstep(.26,.55,clump)*(1.12+.56*patchNoise.b)*frame.look.growth.y;
  let allow=select(max(fern,meadow),1.,isReed)*(1.-smoothstep(.08,.42,i.a.w))*bandFade;
@@ -1009,7 +1011,10 @@ fn hash22(p:vec2f)->vec2f{
 
  let lod=smoothstep(9.,27.,tileDist);
  let side=select(.135+.097*bladeHash.x+.34*lod+.28*fern,.29,isReed);
- let spread=.69+.31*smoothstep(0.,.49,t);
+ // On a broken bank pinch just the foot of the fan. A broad, level
+ // lower edge can hang out over the next triangle even with a buried pivot.
+ let pinch=smoothstep(.84,1.02,grade)*(1.-smoothstep(0.,.49,t));
+ let spread=.69+.31*smoothstep(0.,.49,t)-.66*pinch;
  let width=H*side*signX*spread*(1.+.93*broad+.85*smoothstep(75.,132.,tileDist));
  // A gust straight into the lens can fold an entire patch edge-on.
  // Keep the side sway but soften the forward curl of the closest sprays.
