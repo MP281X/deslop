@@ -134,7 +134,7 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	yield
 	const place = pipe(
 		land.stations.of(plot.i, plot.j),
-		Option.filter(at => isFree(span, at.x, at.z, ROOM)),
+		Option.filter(at => !land.reserved(at.x, at.z, ROOM + 2) && isFree(span, at.x, at.z, ROOM)),
 		Option.flatMap(at => placeAt(land, plot, at))
 	)
 	yield
