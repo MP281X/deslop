@@ -20,6 +20,7 @@ import type {Kind} from './kinds.ts'
 import type {Land, SpawnPoint, SurfaceKind} from './land.ts'
 import {clamp, ease, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Motion} from './motion.ts'
+import {BACK} from './rope.ts'
 import {Rig} from './skeleton.ts'
 import {Slab} from './slab.ts'
 import type {Tape} from './tape.ts'
@@ -277,6 +278,8 @@ export abstract class Body {
 		this.bearing.hold(def.blend)
 		this.act = new Act(name, def, options)
 		this.begun = Number.increment(this.begun)
+		// What he has done since is not taken back for a rope that is long gone.
+		this.hook.rope.down = BACK
 		this.bearing.coil = 0
 		if (this.alt > 0) for (const step of this.act.steps) step.done = true
 		this.tellStart()

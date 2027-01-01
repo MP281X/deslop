@@ -64,8 +64,8 @@ export class Cord {
 	}
 
 	private cast(body: Fighter, dt: number, prey: Option.Option<Held>) {
-		// Thrown again before the last one was back.
-		if (this.live < 1) {
+		// Thrown again before the last one was back, or while he still hung on it.
+		if (this.live < 1 || (this.held >= 0 && body.hook.flying)) {
 			this.age = 0
 			this.held = -1
 			this.grip = 0

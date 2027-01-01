@@ -77,6 +77,13 @@ class Alone {
 		assert.isTrue(this.me.hook.swings)
 	}
 
+	// Until the rope sets him down. How many steps that took.
+	hangs() {
+		const from = this.game.m.tick
+		this.runs(() => this.me.hook.swings)
+		return this.game.m.tick - from
+	}
+
 	// Past the hold and up, at that share of his speed.
 	rises() {
 		this.runs(() => !this.me.hook.rope.ripe || this.me.vy / this.speed < 0.4 || this.me.place.z < this.me.hook.at.z)
@@ -171,12 +178,8 @@ describe('a swing', () => {
 	it('flies on from where he let go although the rope has set him down since', () => {
 		const low = [oak(0, 20, 3.5)] as const
 		const [first, page, server] = [caught(low), caught(low), caught(low)]
-		const hangs = {steps: 0}
-		first.runs(() => {
-			hangs.steps += 1
-			return first.me.hook.swings
-		})
-		for (const one of [page, server]) one.run(hangs.steps - 6)
+		const steps = first.hangs()
+		for (const one of [page, server]) one.run(steps - 6)
 		page.ask(Word.Loose)
 		page.run(24)
 		server.run(24)
@@ -188,6 +191,15 @@ describe('a swing', () => {
 		const stands: number = server.me.place.z
 		server.ask(Word.Loose, {late: 2})
 		assert.isBelow(Math.abs(server.me.place.z - stands), 0.2)
+	})
+
+	it.each([Word.Jump, Word.Dodge, Word.Cut])('takes back nothing he has done since the rope set him down: %i', word => {
+		const one = caught([oak(0, 20, 3.5)])
+		one.hangs()
+		one.ask(word)
+		const does: string = one.me.act.name
+		one.ask(Word.Loose, {late: 6})
+		assert.strictEqual(one.me.act.name, does)
 	})
 
 	it.each([Word.Loose, Word.Jump])('hears that he let go however late, and how late, but no other word: %i', word => {

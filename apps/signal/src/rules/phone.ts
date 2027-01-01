@@ -437,7 +437,8 @@ export class Phone {
 		if (letsIn(asked.gesture) && wordOfGesture(asked.gesture) !== came) {
 			this.missed.gesture = asked.gesture
 			this.missed.from = tick
-			this.missed.last = tick + latest(asked.gesture)
+			// After so long no packet says it any more: then he hangs there still, and lets go anew.
+			this.missed.last = tick + smaller(latest(asked.gesture), 2 * WAIT)
 		}
 		this.missed.step = Number.increment(tick)
 		if (tick > this.missed.last) this.missed.gesture = 0

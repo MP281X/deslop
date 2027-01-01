@@ -126,6 +126,11 @@ export class Hook {
 		return this.fighter.act.name === 'swing'
 	}
 
+	// His arms are out for a rope, or still are from one.
+	get stretches() {
+		return this.swings || this.arm > 0 || this.coasts
+	}
+
 	// Whom he flies to, or round.
 	get hauled() {
 		return (this.fighter.act.hauls || this.swings) && this.who !== LAND
@@ -385,7 +390,9 @@ export class Hook {
 		const steps = this.rope.rewind(late)
 		this.loose()
 		forRange(0, steps, () => {
+			this.rest(DT)
 			this.fighter.travel(DT)
+			this.fighter.ground.shore(DT)
 		})
 	}
 
@@ -402,10 +409,10 @@ export class Hook {
 	// It drew him over the ground until he stood.
 	private stands() {
 		this.drop()
-		this.rope.down = 0
 		this.fighter.start('leap', {from: 'swing', t: 0.3})
 		this.fighter.vy = -1
 		this.fighter.touchdown()
+		this.rope.down = 0
 	}
 
 	private tug(dt: number) {

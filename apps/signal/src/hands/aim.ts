@@ -73,11 +73,11 @@ export class Aim {
 	}
 
 	find(from: Sighting) {
-		if (!this.me.hook.available) {
+		if (this.me.hook.available) {
+			this.was = this.looks() ? this.still(from) : this.nearest(from)
+		} else {
 			this.was = Option.none()
 			MutableHashSet.clear(this.hidden)
-		} else if (!this.looks()) {
-			this.was = this.nearest(from)
 		}
 		return this.was
 	}
@@ -106,6 +106,17 @@ export class Aim {
 		this.offers.look(feet, {most: ONCE.looks, reach: feel.hook.sees})
 		this.passage.around(feet, AROUND)
 		return true
+	}
+
+	// The one he had, as long as it can be seen.
+	private still(from: Sighting) {
+		return Option.filter(
+			this.was,
+			was =>
+				!MutableHashSet.has(this.hidden, was.code) &&
+				from.shows(was.at, {kept: true}) &&
+				this.passage.clear(from.eye, was.at)
+		)
 	}
 
 	private isSame(one: {readonly code: number; readonly who: number}) {
@@ -178,9 +189,7 @@ export class Aim {
 				who: one.who
 			}))
 		)
-		if (Option.isNone(found) && this.tries < 0) {
-			return Option.filter(this.was, was => !MutableHashSet.has(this.hidden, was.code))
-		}
+		if (Option.isNone(found) && this.tries < 0) return this.still(from)
 		MutableHashSet.clear(this.hidden)
 		return found
 	}
