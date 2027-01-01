@@ -106,8 +106,6 @@ export class Sheet {
 		const mini = this.mini.g.canvas
 		mini.id = 'sheet-corner'
 		mini.style.backgroundImage = `url("${cornerUrl}")`
-		// The cover can lift before the first layout. Don't flash over the health bar.
-		mini.hidden = true
 		this.benchBtn = makeButton('Stop benchmark', () => {
 			Option.map(this.dev, dev => dev.stopBenchmark())
 		})
@@ -220,7 +218,10 @@ export class Sheet {
 		this.draw()
 	}
 
-	private layout(edges: Edges) {
+	layout(edges: Edges) {
+		const shape = `${edges.wide} ${edges.high} ${edges.top} ${edges.left} ${edges.right} ${edges.low}`
+		if (edges.wide <= 0 || this.shape === shape) return
+		this.shape = shape
 		const free = edges.wide - edges.left - edges.right
 		const topBar = larger(edges.top + 6, 8)
 		const from = topBar + HUD.height + 2
@@ -237,7 +238,6 @@ export class Sheet {
 		// Always-on compact hand-drawn FPS sparkline at top-right, cleanly clear of the top-left health bar.
 		this.mini.g.canvas.style.setProperty('right', `${edges.right + HUD.sign}px`)
 		this.mini.g.canvas.style.setProperty('top', `${topBar}px`)
-		this.mini.g.canvas.hidden = false
 		const stack = free < 480
 		this.benchBtn.style.setProperty('right', `${edges.right + (stack ? HUD.sign : CORNER + HUD.gap)}px`)
 		this.benchBtn.style.setProperty('top', `${stack ? topBar + HUD.height + HUD.gap : topBar - 3}px`)
@@ -469,11 +469,7 @@ export class Sheet {
 		if (hand.open && this.visiting) this.friends.sync()
 		if (this.name.renamed() && this.currentTab() === 'settings') this.draw()
 		this.syncAdmin()
-		const shape = `${edges.wide} ${edges.high} ${edges.top} ${edges.left} ${edges.right} ${edges.low}`
-		if (edges.wide > 0 && this.shape !== shape) {
-			this.shape = shape
-			this.layout(edges)
-		}
+		this.layout(edges)
 		this.sinks(edges.high, dt)
 		if (this.speed.picture(at, metrics)) this.drawFps()
 	}

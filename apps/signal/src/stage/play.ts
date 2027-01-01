@@ -236,6 +236,8 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		friends: options.friends,
 		lagoon,
 		lifts: () => {
+			// The first view shows through the cover before the controls start ticking.
+			world.sheet.layout(world.hands.edges)
 			page.lifts()
 			watch.opens('uncover')
 			watch.gate('uncover')
