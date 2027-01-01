@@ -1019,6 +1019,19 @@ describe('one lobby', () => {
 		assert.strictEqual(next.game.v[0]?.x, hero.place.x)
 	})
 
+	it('remembers the landing but not a seat when the line drops before the first input', () => {
+		const lobby = newLobby(0)
+		const slot = Option.getOrThrow(lobby.connect('opening', silent))
+		lobby.game.m.relocate(slot, {x: 1, y: lobby.game.land.floor(1, 55, 10), yaw: 0, z: 55})
+		lobby.game.read()
+		lobby.disconnect(slot, silent, {lost: true})
+		assert.deepStrictEqual(lobby.connect('other', silent), Option.some(slot))
+		const back = Option.getOrThrow(lobby.connect('opening', silent))
+		assert.strictEqual(lobby.game.v[back]?.z, 55)
+		lobby.disconnect(back, silent, {lost: true})
+		assert.isFalse(lobby.holds(back))
+	})
+
 	it('reserves seats for players, not for unused connections', () => {
 		const lobby = newLobby(0)
 		lobby.connect('unused-seat', silent)

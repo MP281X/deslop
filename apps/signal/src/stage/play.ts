@@ -225,8 +225,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	// A page nobody looks at is not drawn: the wait for a seat begins with its first picture.
 	watch.opens('unseen')
 	yield* pictured
-	// The server releases a silent seat after three seconds. Only join once a visible page
-	// can send input on its very next frame, even when compiling and unpacking took longer.
+	// Don't spend the line's three seconds of silence compiling shaders or waiting for the tab.
 	options.onLand(() => lagoon.land)
 	watch.opens('seat')
 	const pictures = new Pictures({
