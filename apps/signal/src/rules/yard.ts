@@ -78,10 +78,10 @@ export class Yard extends Mason {
 		this.box(at, [1.3, 1.6], [foot + 7.8, foot + 9.1], 'stump')
 	}
 	// One that lies where it fell.
-	fallen(at: Mark, level: number) {
-		const y = this.footing({...at, y: level}, Facing.Down, [5, 1.6, 1.6])
-		this.put('fallen', {...at, y}, Facing.Down, [5, 1.6, 1.6])
-		this.box(at, [2.4, 0.6], [y - 0.6, y + 1.2], 'fallen')
+	fallen(at: Mark, level: number, facing: Facing = Facing.Down) {
+		const y = this.footing({...at, y: level}, facing, [5, 1.6, 1.6])
+		this.put('fallen', {...at, y}, facing, [5, 1.6, 1.6])
+		this.box(at, facing === Facing.Down ? [2.4, 0.6] : [0.6, 2.4], [y - 0.6, y + 1.2], 'fallen')
 	}
 	mast(at: Mark, level: number, sunk = 0) {
 		const y = this.footing({...at, y: level}, Facing.Down, [1.4, 11, 1.4])

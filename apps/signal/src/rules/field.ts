@@ -146,7 +146,10 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 				land,
 				plot,
 				(x, z, r) =>
-					!land.reserved(x, z, r + 2) && isFree(span, x, z, r) && distanceToRoad(bridges, x, z) > Number.increment(r)
+					!land.reserved(x, z, r + 2) &&
+					isAlone(land, {x, z}) &&
+					isFree(span, x, z, r) &&
+					distanceToRoad(bridges, x, z) > Number.increment(r)
 			)
 	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
 	yield
@@ -166,7 +169,7 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 			Option.map(post, one =>
 				pipe(
 					patrol(plot, one.fight, 14),
-					Option.filter(beat => plot.seed < 0.6 && !isCrowded(land, beat.at.x, beat.at.z)),
+					Option.filter(beat => plot.seed < 0.6 && isAlone(land, beat.at) && !isCrowded(land, beat.at.x, beat.at.z)),
 					Option.getOrElse(() => one.fight)
 				)
 			)

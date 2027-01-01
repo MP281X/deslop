@@ -67,9 +67,7 @@ const BUILDERS = {
 			for (const side of [-1, 1]) m.box({u: side * 3.2, v}, [1, 0.9], [y - 0.6, y + 3.1])
 			m.box({u: 0, v}, [2.4, 0.85], [y + 3.2, y + 4.4], 'perch')
 		}
-		const lying = {u: 6.6, v: 0.2}
-		m.put('fallen', {...lying, y: y - 0.2}, Facing.Back, [5, 1.6, 1.6])
-		m.box(lying, [0.6, 2.4], [y - 0.4, y + 1.2], 'fallen')
+		m.fallen({u: 6.6, v: 0.2}, y, Facing.Back)
 		return {u: 0, v: 0.2}
 	},
 	hall(m: Yard, y: number) {
