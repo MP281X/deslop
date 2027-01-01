@@ -63,7 +63,11 @@ var<private> kept:f32=9.;   // how far to the rim, under 0 ink, in the units of 
 var<private> wet:f32=1.;    // how much colour is back behind the rim, 0 to 1
 var<private> pale:f32=0.;   // the line where colour comes back after a blow
 var<private> dome:f32=-1.;  // the sky: how high
-fn whole()->bool{return frame.style>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.;}
+// Set for the program of a picture that is paint from edge to edge, and for one without rain: what neither needs is then
+// not left in it.
+override inkless:bool=false;
+override rainless:bool=false;
+fn whole()->bool{return inkless||(frame.style>=1.&&frame.zone.z<=0.&&frame.ebb.w<=0.);}
 fn unitAt(w:vec3f)->f32{return clamp(distance(frame.eye,w)/7.,.35,14.);}
 // How far the edge of a boss's ground is torn at a place, 1.1 at most: as paper, in courses of stone with water running
 // off them, or raked by claws. All of it lies still in the world.

@@ -4,6 +4,7 @@ import {Number} from 'effect'
 import {MASK_WORDS} from './contacts.ts'
 import type {hourOf} from './hour.ts'
 import {LOOK} from './materials.ts'
+import {MOOD} from './mood.ts'
 import {shared} from './words.ts'
 
 import {f32, forRange} from '#rules/math.ts'
@@ -13,6 +14,8 @@ import {ACTORS} from '#rules/wire.ts'
 
 // Metres from the eye where the picture begins.
 const NEAR = 0.18
+// The lights nearest to him that reach the picture.
+export const LAMPS = 6
 
 export const FRAME = shared('Frame', {
 	// Colour of the far air.
@@ -40,9 +43,13 @@ export const FRAME = shared('Frame', {
 	guide: 'vec4f',
 	hero: 'vec3f',
 	key: 'vec3f',
+	// What burns nearest to him: where, and how strong.
+	lamps: ['vec4f', LAMPS],
 	lightVP: 'mat4x4f',
 	// The biome he stands in.
 	look: LOOK,
+	// What colours the light has, by mood.ts.
+	mood: MOOD,
 	// 0 under reduced motion.
 	moves: 'f32',
 	night: 'f32',
@@ -62,6 +69,8 @@ export const FRAME = shared('Frame', {
 	sun: 'vec3f',
 	time: 'f32',
 	viewProj: 'mat4x4f',
+	// How much of the rain still lies, 0 to 1.
+	wet: 'f32',
 	wind: 'vec2f',
 	windBed: 'vec4f',
 	// Ink that lies on the ground: middle x z, radius, how far torn.

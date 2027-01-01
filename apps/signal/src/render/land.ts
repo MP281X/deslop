@@ -1,9 +1,10 @@
 // The generated land: tiles, water, grass, trees and everything that stands on them.
-import {Array} from 'effect'
+import {Array, Number, Option, Record, pipe} from 'effect'
 
-import {boundStamps, extent} from './bounds.ts'
+import {STAMP, boundStamps, extent} from './bounds.ts'
 import {bufferOf} from './buffers.ts'
 import type {Engine, Journey} from './engine.ts'
+import {LAMPS} from './frame.ts'
 import type {GroveKit} from './grove.ts'
 import {Guide} from './guide.ts'
 import {Haze} from './haze.ts'
@@ -13,15 +14,33 @@ import type {Meter} from './meter.ts'
 import {Pieces} from './pieces.ts'
 import type {Tile} from './pieces.ts'
 import type {Programs} from './programs.ts'
+import {PARTS} from './props.ts'
 import {Survey, seesFrom} from './survey.ts'
 import {CELLS, CROWNS, ROOTS, TERRAIN_COUNT, VERTICES, triangleOrder} from './terrain.ts'
 import {Props} from './visibility.ts'
 
+import {climateAt} from '#rules/climate.ts'
 import type {Country} from '#rules/country.ts'
 import {PAINT} from '#rules/highlands.ts'
+import {clamp, f32, forRange} from '#rules/math.ts'
 import {KIND} from '#rules/structures.ts'
 import {FIELD, scatter} from '#rules/survey.ts'
 import {Step} from '#stage/steps.ts'
+
+// Who gives light: how high over its foot it burns, how far before its wall, how strong, and whether only where a shrine
+// is awake.
+const BURNS: Readonly<Record<string, Burning>> = {
+	lantern: {out: 0, sacred: true, strong: 1, up: 1.72},
+	ward_camp: {out: 0, sacred: false, strong: 1.25, up: 0.55},
+	ward_comb_window: {out: 0.75, sacred: false, strong: 0.5, up: 1.5},
+	ward_hearth: {out: 0.6, sacred: false, strong: 0.9, up: 0.6},
+	ward_lamp: {out: 0, sacred: false, strong: 0.8, up: 0.2},
+	ward_window_a: {out: 0.75, sacred: false, strong: 0.5, up: 1.5},
+	ward_window_b: {out: 0.75, sacred: false, strong: 0.5, up: 1.5}
+}
+const UNLIT: Lamp = [0, 0, 0, 0]
+type Burning = {readonly out: number; readonly sacred: boolean; readonly strong: number; readonly up: number}
+type Lamp = readonly [x: number, y: number, z: number, strong: number]
 
 // The recessed limestone buttresses flanking the Lagoon curtain.
 const LIMESTONE = Float32Array.from(
@@ -71,6 +90,9 @@ export class Land {
 	// Whether the pool in the middle of the authored shore may be in the picture.
 	pool = false
 	private readonly eye = {x: 0, z: 0}
+	private readonly seed: number
+	// What burns in the fields drawn now.
+	private burning: readonly Lamp[] = []
 	private readonly warmed = {x: Infinity, z: Infinity}
 
 	constructor(
@@ -96,6 +118,7 @@ export class Land {
 		})
 		this.survey = new Survey(this.pieces)
 		this.guide = new Guide(options.country)
+		this.seed = options.country.map.seed
 		this.look = lookOf(PAINT)
 		this.props = new Props(engine, options.grove, programs.culling)
 		this.shelves = boundStamps(LIMESTONE, options.grove.bounds[this.props.bed] ?? extent())
@@ -138,6 +161,7 @@ export class Land {
 		// The workers go on baking what lies ahead and behind; only what this picture draws holds it back.
 		if (this.pieces.waits) return false
 		this.place()
+		this.light(journey)
 		this.haze.gather(this.survey.rivers)
 		this.engine.meter.watch.mark(Step.Props)
 		return true
@@ -151,9 +175,56 @@ export class Land {
 		return true
 	}
 
+	// How much of this place lies under snow and wind.
+	cold(x: number, z: number) {
+		return climateAt(x, z, this.seed).comb
+	}
+
+	// The nearest to him. Each fades out before another takes its place.
+	private light(journey: Journey) {
+		const [x, y, z] = journey.state.hero
+		function far(lamp: Lamp) {
+			return Math.hypot(lamp[0] - x, lamp[1] - y, lamp[2] - z)
+		}
+		const near = Array.sortWith(this.burning, far, Number.Order)
+		const edge = pipe(near, Array.get(LAMPS), Option.match({onNone: () => Infinity, onSome: far}))
+		forRange(0, LAMPS, i => {
+			const lamp = near[i] ?? UNLIT
+			journey.frame.lamps.set([lamp[0], lamp[1], lamp[2], lamp[3] * clamp(4 * (1 - far(lamp) / edge))], 4 * i)
+		})
+	}
+
+	private burns() {
+		return pipe(
+			this.survey.fields,
+			Array.flatMap(field => Array.map(field.props.packets, packet => ({lit: field.lit, packet}))),
+			Array.flatMap(one =>
+				pipe(
+					Record.get(BURNS, PARTS[one.packet.index]?.name ?? ''),
+					Option.filter(burning => !burning.sacred || one.lit > 0),
+					Option.match({
+						onNone: () => [],
+						onSome: burning =>
+							// Out of the wall, the way it faces.
+							Array.makeBy(one.packet.words.length / STAMP, i => {
+								const at = STAMP * i
+								return [
+									f32(one.packet.words, at) - f32(one.packet.words, at + 9) * burning.out,
+									f32(one.packet.words, Number.increment(at)) + burning.up,
+									f32(one.packet.words, at + 2) + f32(one.packet.words, at + 8) * burning.out,
+									burning.strong
+								] satisfies Lamp
+							})
+					})
+				)
+			)
+		)
+	}
+
 	private place() {
 		if (!this.survey.changed) return
 		this.survey.changed = false
+		this.burning = this.burns()
 		if (this.cove) this.props.add(this.props.bed, {lit: 1, near: 1, words: this.shelves})
 		for (const field of this.survey.fields) {
 			const seen = Array.filter(field.props.packets, one => one.site === field.band < 0 && field.band < one.limit)

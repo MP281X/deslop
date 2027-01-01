@@ -20,7 +20,9 @@ struct PropVertex {
  @location(5) @interpolate(flat) kind:f32,
  @location(6) extra:vec2f,
  // Metres aside of the middle of a door, and how tall the piece is.
- @location(7) build:vec2f
+ @location(7) build:vec2f,
+ // The dice of this one stone of a wall, by the corner its face begins at.
+ @location(8) @interpolate(flat) own:f32
 }
 
 // Coherent traveling pressure wave synced at WIND.speed = 7.0 m/s with hero cloak, Lagoon foliage & water.
@@ -42,30 +44,78 @@ fn cutout(tile:f32,uv:vec2f)->vec4f{
 }
 // The same azimuthal brush plate for the sky, pool and the pen's lifted edges.
 @group(1) @binding(4) var stratus:texture_2d<f32>;
+// White heaps with a flat foot, each piled up from five lumps: how much of one covers this place, how lit it is, and its
+// edge. Eleven places go round the sky, so none ever meets a seam.
+fn heapsAt(round_:f32,h:f32)->vec3f{
+ var found=vec3f(0.);
+ let x=round_*11.;
+ for(var k=-1;k<=1;k++){
+  let cell=floor(x)+f32(k);
+  let id=cell-11.*floor(cell/11.);
+  let dice=hash22(vec2f(id,5.3));
+  let more=hash22(vec2f(id,19.7));
+  if(more.x>frame.mood.heaps){continue;}
+  let wide=.38+.66*dice.x*dice.x;
+  // In halves of its own width, upright as well.
+  let q=vec2f(x-cell-.5-.5*(dice.y-.5),(h-.045-.17*more.y*more.y)/.571)/wide;
+  if(abs(q.x)>1.15||q.y<-.12||q.y>1.05){continue;}
+  let torn=noise4(vec2f(q.x*4.1+id*31.,q.y*4.7+id*3.)).rg-.5;
+  let chips=noise4(vec2f(q.x*15.+id*7.,q.y*17.)).rg-.5;
+  let side=sign(sin(atan2(frame.sun.x,-frame.sun.z)-6.283185*(round_-.5))+.001);
+  var near=9.;
+  var lit=0.;
+  for(var j=0;j<5;j++){
+   let roll=fract(vec2f(.618,.383)*f32(j)+dice.yx*vec2f(7.,5.));
+   let at=-.76+.38*f32(j)+.16*(roll.x-.5);
+   let r=(.20+.27*roll.y)*(1.15-.62*abs(at));
+   let away=q-vec2f(at,r*(.55+.5*roll.x));
+   let gap=length(away)-r+.16*torn.r+.05*chips.r;
+   if(gap<near){near=gap;lit=dot(away/r,vec2f(.45*side,.89))+.85*torn.g+.35*chips.g;}
+  }
+  // Under its middle it is filled down to the foot.
+  near=max(min(near,max(abs(q.x)-.84+1.6*q.y+.3*torn.g,q.y-.2)),-q.y+.05*torn.g+.03*chips.g);
+  let cover=1.-smoothstep(-.012,.004,near);
+  if(cover<=found.x){continue;}
+  found=vec3f(cover,smoothstep(-.17,-.11,lit-.35*(1.-smoothstep(.05,.3,q.y))),(1.-smoothstep(.0,.02,abs(near+.012)))*smoothstep(-.2,.15,torn.g));
+ }
+ return found;
+}
 fn skyPaint(ray:vec3f)->vec4f{
  let h=max(0.,ray.y);
- let wind=frame.time*frame.moves*frame.gale;
- let uv=vec2f(atan2(ray.x,-ray.z)/6.283185+.5,1.-h+.473*smoothstep(.24,.57,h)*max(0.,h-.386));
- let p=uv-vec2f(.00036*wind,0.);
- let pigment=textureSampleLevel(stratus,coreRepeat,p,0.).r;
- let billow=textureSampleLevel(stratus,coreRepeat,uv*vec2f(1.,.817)+vec2f(.00019*wind,.077),0.).r;
- let edge=textureSampleLevel(stratus,coreRepeat,p+vec2f(.000023,.0021),0.).r;
- let line=smoothstep(.055,.105,pigment-edge)*step(.43,pigment)*smoothstep(.07,.22,h);
- let dusk=smoothstep(.51,1.,frame.night);
- let heat=sunsetAmount();
- let storm=frame.rain;
+ let drift=frame.time*frame.moves*frame.gale;
+ let round_=atan2(ray.x,-ray.z)/6.283185+.5;
+ let uv=vec2f(round_,1.-h+.473*smoothstep(.24,.57,h)*max(0.,h-.386));
+ let pigment=textureSampleLevel(stratus,coreRepeat,uv-vec2f(.00036*drift,0.),0.).r;
  let opening=exp(-4.8*length(ray-frame.sun));
- let f=min(1.,mix(pigment,max(pigment,billow),.25*smoothstep(.34,.72,h))+.47*opening);
- let zenith=mix(mix(vec3f(.072,.164,.292),vec3f(.242,.13,.255),heat),vec3f(.044,.075,.176),dusk);
- let middle=mix(mix(vec3f(.292,.562,.684),vec3f(.663,.321,.362),heat),vec3f(.206,.282,.471),dusk);
- let horizon=mix(mix(vec3f(.855,.916,.849),vec3f(1.,.667,.325),heat),vec3f(.433,.494,.671),dusk);
- let cloud=mix(mix(zenith,middle,smoothstep(.01,.43,f)),horizon,smoothstep(.4,.91,f));
- var c=mix(horizon,cloud,smoothstep(.03,.44,h));
- c=mix(c,c*vec3f(.42,.54,.67)+.025,storm*(1.-opening));
- c+=opening*mix(vec3f(.58,.47,.29),vec3f(.21,.17,.13),dusk);
+ // The brush goes round the sky: every band of it keeps its strokes.
+ let high=h+.16*(pigment-.5)*smoothstep(.02,.2,h);
+ var c=mix(frame.mood.horizon,frame.mood.middle,smoothstep(.01,.34,high));
+ c=mix(c,frame.mood.zenith,smoothstep(.3,.86,high));
+ c*=1.+.16*(pigment-.5);
+ var line=0.;
+ if(frame.mood.lid<1.){
+  // Thin strokes of cloud, and the heaps before them.
+  let wisp=smoothstep(.62,.86,pigment+.3*opening)*smoothstep(.06,.3,h)*.5;
+  c=mix(c,mix(frame.mood.middle,frame.mood.cloud,.6),wisp);
+  let heap=heapsAt(round_-.0011*drift*.1,h);
+  c=mix(c,mix(frame.mood.shadow,frame.mood.cloud,heap.y),heap.x);
+  line=heap.z;
+ }
+ if(frame.mood.lid>0.&&ray.y>-.02){
+  // A lid seen from below: it runs away to the horizon and is torn open along it.
+  let p=ray.xz/(h+.11)+frame.wind*drift*.011;
+  let mass=noise4(p*.93).r*.52+noise4(p*2.3+7.).g*.30+noise4(p*6.1).b*.18+.10*(pigment-.5);
+  let tones=mix(mix(frame.mood.zenith,frame.mood.middle,smoothstep(.43,.47,mass)),frame.mood.cloud,smoothstep(.57,.61,mass));
+  let edge=h+.05*(mass-.5)+.03*(pigment-.5);
+  let cover=frame.mood.lid*smoothstep(.055,.085,edge);
+  c=mix(c,tones,cover);
+  line=max(line*(1.-cover),cover*(1.-smoothstep(.0,.012,abs(mass-.45)))*.7);
+ }
+ c+=opening*frame.mood.glow*mix(.42,.16,frame.mood.lid)*(1.-.6*smoothstep(.5,1.,frame.night));
  let r=distance(ray,frame.sun);
+ let dusk=smoothstep(.51,1.,frame.night);
  let crescent=smoothstep(.032,.034,distance(ray,normalize(frame.sun+vec3f(.009,.013,0.))));
- c=mix(c,vec3f(1.,.975,.818),(1.-smoothstep(.031,.033,r))*mix(1.,crescent,dusk));
+ c=mix(c,vec3f(1.,.975,.86),(1.-smoothstep(.031,.033,r))*mix(1.,crescent,dusk)*(1.-.75*frame.mood.lid));
  return vec4f(c,line);
 }
 
@@ -73,13 +123,23 @@ fn terrainMorph(i:Plot)->f32{
  let dist=abs(i.p.xz-frame.eye.xz);
  return smoothstep(2.65,3.3,max(dist.x,dist.y)/i.p.w)*smoothstep(20.,40.,max(abs(i.p.x),abs(i.p.z)));
 }
+// How steeply its water falls, and which way it runs: both lie in one number.
+fn fallOf(i:Plot)->f32{return i.b.w%32.;}
+fn runOf(i:Plot)->vec2f{let code=floor(i.b.w/32.);return (vec2f(code%64.,floor(code/64.))-32.)/31.;}
 fn highPoint(i:Plot,isWater:bool)->CountryVertex{
  let morph=terrainMorph(i);
  let bed=mix(i.p.y,i.b.x,morph);
- let water=mix(i.b.z,i.b.y,morph);
+ var water=mix(i.b.z,i.b.y,morph);
+ if(isWater){
+  // Deep water heaves a little, and only near by.
+  let t=frame.time*frame.moves;
+  let swell=sin(dot(i.p.xz,vec2f(1.51,.78))-t*1.94+.7*sin(i.p.z*.72+t*.45))+.44*sin(dot(i.p.xz,vec2f(-1.3,1.92))-t*1.62);
+  water+=.05*smoothstep(.35,2.4,water-bed)*swell*(1.-smoothstep(25.,70.,distance(frame.eye.xz,i.p.xz)));
+ }
  let w=vec3f(i.p.x,select(bed,water,isWater),i.p.z);
  let n=normalize(vec3f(i.a.x,1.,i.a.y));
- return CountryVertex(frame.viewProj*vec4f(w,1.),w-frame.eye,n,vec4f(select(i.a.zw,vec2f(max(0.,i.cell.w),0.),isWater),water-bed,i.b.w),0.,max(0.,-i.cell.w*.5));
+ let way=runOf(i);
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w-frame.eye,n,vec4f(select(i.a.zw,vec2f(max(0.,i.cell.w),way.x),isWater),water-bed,fallOf(i)),0.,select(max(0.,-i.cell.w*.5),way.y,isWater));
 }
 @vertex fn earth(i:Plot)->CountryVertex{return highPoint(i,false);}
 @vertex fn river(i:Plot)->CountryVertex{return highPoint(i,true);}
@@ -259,7 +319,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  let torn=.1*(mass.a-.5)+.05*(paperNoise(w.xz*1.3+w.y)-.5);
  let snow=climate*smoothstep(.705,.735,select(n.y,face.y,family==0.||ground)+torn);
  let blown=select(vec2f(0.),drifts(w.xz,d)*snow*smoothstep(.8,.93,face.y),snow>.05&&d<240.);
- let detail=max(max(ink,.8*plate.y)*(1.-snow),.7*blown.y);
+ let detail=max(max(ink,.8*plate.y)*(1.-snow),.6*blown.y*(1.-frame.style));
  let dark=smoothstep(.28,.81,shade);
  var dye=mix(vec3f(.83,.757,.625),vec3f(.35,.44,.555),dark);
  if(slate){
@@ -276,7 +336,8 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   dye=mix(dye*.84,vec3f(.325,.415,.179),moss);
  }
  dye*=(.19+.81*ao)+.11*(mass.r-.5);
- return dyed(sketch(w,n,max(.43*shade,.98-ao)*(1.-.49*snow)+.12*blown.x,DYED,detail,1.),vec4f(mix(dye,mix(vec3f(.96,.969,.916),vec3f(.67,.775,.86),blown.x),snow),1.));
+ // Only what the sun does not reach is told of snow: the light finds its own colours for it.
+ return dyed(sketch(w,n,max(mix(.43,.94,snow)*shade,.98-ao)+.06*blown.x,select(DYED,SNOW,snow>.5),detail,1.),vec4f(mix(dye,mix(vec3f(.945,.945,.945),vec3f(.80,.85,.92),blown.x),snow),1.));
 }
 @fragment fn hillside(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye;
@@ -299,7 +360,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
    let cold=i.climate.y+.3*(smoothN(p*.23)-.5)>.2;
    if(cold||i.climate.x< -1.2){
     let bare=select(vec3f(.44,.47,.5),vec3f(.8,.84,.88),cold);
-    return dyed(sketch(w,n,shade,DYED,select(0.,stone.joint,flag),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,flag),1.));
+    return dyed(sketch(w,n,shade,select(DYED,SNOW,cold&&!flag),select(0.,stone.joint,flag),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,flag),1.));
    }
    return sketch(w,n,saturate(shade+select(0.,.2*stone.tone,flag)),select(SAND,TRIM+KEPT,flag),select(.0,stone.joint,flag),.59);
   }
@@ -347,79 +408,71 @@ fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
  let threads=.85*lines+.23*smoothstep(.64,.89,a)+.23*smoothstep(.77,.96,paperNoise(vec2f(lane*29.,w.y*1.42+time*3.)));
  return sketch(w,vec3f(0.,0.,.09),froth,FALLS,threads*(1.-froth),.08);
 }
-// A river going over an edge: ropes of white water that part, join again and burst on the ledges, the rock dark between
-// them. What stands still across the sheet comes from the plan of the ground, so it hangs straight down any face.
-fn cataract(w:vec3f,depth:f32,froth:f32,time:f32)->Sheet{
- let sway=.21*sin(w.y*.83+smoothN(w.xz*.7)*9.)+.09*sin(w.y*2.3-time*1.9);
- let p=w.xz+sway*vec2f(.71,-.7);
- let ropes=smoothN(p*1.37);
- let strands=paperNoise(p*3.9);
- // Water gathers in clots that fall faster than the eye can hold, and stretches as it goes.
- let clots=smoothN(vec2f(ropes*7.+strands*1.3,w.y*.55+time*3.4));
- let fine=paperNoise(vec2f(strands*6.+p.x*2.1+p.y*1.7,w.y*.9+time*4.6));
- // Ledges of the bed throw it out white, each at its own height along the sheet.
- let ledge=fract(w.y*.29+.9*smoothN(w.xz*.31));
- let burst=smoothstep(.58,.8,ledge)*(1.-smoothstep(.9,1.,ledge));
- let thin=smoothstep(.62,.2,ropes+.34*strands)*smoothstep(.34,.12,ledge);
- if(depth<.07+.5*(1.-ropes)*strands || thin*(1.-froth)>.68+.3*fine){discard;}
- let mass=.62*ropes+.36*clots+.3*fine+.3*burst+.75*froth;
- let white=smoothstep(.76,.84,mass);
- let hollow=smoothstep(.62,.48,mass);
- let edge=(1.-smoothstep(.0,.045,abs(mass-.76)))*smoothstep(.3,.5,fine);
- let strokes=smoothstep(.72,.6,mass)*(1.-smoothstep(.05,.16,abs(fract(dot(p,vec2f(2.9,2.3))+.8*strands)-.5)))*smoothstep(.3,.6,clots);
- return sketch(w,vec3f(0.,0.,.09),1.1*white-.42*hollow,FALLS,max(edge,.9*strokes)*(1.-froth),.08);
+// A river going over an edge: heavy ropes of white that start slowly at the lip, stretch and tear as they fall, with the
+// deep colour of the water between them and a line of the pen along each.
+fn cataract(w:vec3f,froth:f32,time:f32)->Sheet{
+ // Seconds since the lip, for whatever falls through ten metres at a time.
+ let h=clamp(10.4-(w.y-10.2*floor(w.y/10.2)),.1,10.6);
+ let flight=sqrt(.2*h+.032)-time;
+ let across=dot(w.xz,vec2f(.972,-.24));
+ let lane=across+.078*sin(2.4*across+1.6*flight)+.03*sin(w.y*1.6+time*3.);
+ let ropes=noise4(vec2f(lane*2.7,.34*lane));
+ let rush=noise4(vec2f(lane*5.2,flight*6.));
+ let hairs=noise4(vec2f(lane*21.,flight*11.));
+ let mass=.54*ropes.r+.33*rush.g+.13*hairs.b+froth*.42;
+ let line=(1.-smoothstep(.007,.032,abs(mass-.392)))*smoothstep(.16,.42,hairs.r);
+ let thread=(1.-smoothstep(.01,.085,abs(fract(lane*4.+ropes.g*.6)-.5)))*smoothstep(.31,.67,rush.b);
+ return sketch(w,vec3f(0.,0.,.09),.11+.36*smoothstep(.38,.435,mass)+.53*smoothstep(.47,.59,mass),FALLS,max(line,thread*.79)*(1.-froth),.31);
 }
+// What the water is made of at a place: how deep, which way it runs, and the white on it. Its strokes, its light and what
+// stands in it are painted by `waterPaint`.
 @fragment fn rapids(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye;
  let t=frame.time*run.moves;
  let reach=length(i.w);
- let flow=w.xz-frame.wind*(.28*t+.04*breeze(w.xz,.16));
- let ripple=noise4(flow*vec2f(1.35,2.45)+t*.3)-.5;
- let falls=smoothstep(.18,.84,i.climate.w)*smoothstep(.03,.14,i.climate.z);
- var froth=smoothstep(.56,.94,i.climate.x*.88+ripple.b*.39);
- if(falls>.24){return cataract(w,i.climate.z,froth,t);}
- // The water and bed use the same morphed triangles. Keep their colours
- // and normals together at the contact, then glaze over the submerged sand.
- let depth=max(0.,i.climate.z);
  let p=w.xz;
- let pool=noise4(p*.94+ripple.rg*.26);
- let broken=noise4(mat2x2f(2.7,-1.9,1.9,2.7)*p+pool.gb*.76+t*vec2f(.19,-.37));
- let light=ripple.g+.43*(broken.r-.5);
- let close=1.-smoothstep(18.,68.,reach);
- let glint=(1.-smoothstep(.012,.076,abs(light-.13)))*smoothstep(.53,.82,broken.b)*close;
- let curl=(1.-smoothstep(.008,.045,abs(light+.08)))*smoothstep(.42,.75,pool.a)*close;
- let margin=depth+.076*(pool.r-.5)+.043*(broken.g-.5)+.022*ripple.b;
- let shore=(1.-smoothstep(.008,.044,abs(margin-.081)))*smoothstep(.16,.76,broken.a);
- var wake=bows(w,ripple.r*.07).x;
+ let depth=max(0.,i.climate.z);
+ let pool=noise4(p*.76);
+ let broken=noise4(p*vec2f(3.1,4.7)+pool.gb*.54);
+ var froth=smoothstep(.34,.80,i.climate.x*.94+(broken.b-.5)*.6+.3*(pool.r-.5));
+ if(i.climate.w>.31 && depth>.04){return cataract(w,froth,t);}
+ let way=vec2f(i.climate.y,i.light);
+ // It comes up the shore and draws back: one line that breaks, and a thinner one where it was before.
+ let thin=max(.006,.9*fwidth(depth));
+ let edge=depth+.05*(broken.g-.5)+.03*(pool.g-.5);
+ let lap=.065+.030*sin(t*1.7+pool.g*7.+p.x*.6)+.03*pool.b;
+ let shore=max((1.-smoothstep(thin,thin+.022,abs(edge-lap)))*smoothstep(.30,.60,broken.a),
+  .7*(1.-smoothstep(.5*thin,thin+.006,abs(edge-lap-.075)))*smoothstep(.45,.66,pool.a))*(1.-smoothstep(40.,90.,reach));
+ var wake=bows(w,.05*(broken.r-.5)).x;
  var wakeEdge=0.;
  if(reach<18. && run.moves>0.){
-  for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
+  for(var bits=heelsAt(p);bits!=0u;bits&=bits-1u){
    let k=firstTrailingBit(bits);
    let heel=run.heels[k].at;
+   let push=run.heels[k].push;
    let age=frame.time-heel.w;
-   if(heel.w>0. && age>=0. && age<1.3 && heel.z<w.y+.025 && run.heels[k].push.w>0.){
-    let delta=w.xz-heel.xy;
+   if(heel.w>0. && age>=0. && age<1.3 && heel.z<w.y+.025 && push.w>0.){
+    // A ring runs out and the stream takes it along: two thin strokes, each broken somewhere else, neither of them round.
+    let delta=p-heel.xy-way*age*.3;
     let r=length(delta);
-    let push=run.heels[k].push;
-    let facing=dot(delta,push.xy)/max(r,.001);
     let bent=noise4(delta/max(r,.001)*1.9+heel.xy*3.1);
-    let front=r-.09-age*(.93+.32*push.z+.28*facing)*(.62+.76*bent.r)+ripple.g*.11+(broken.g-.5)*.07;
-    let ring=1.-smoothstep(.016,.061,abs(front));
-    let ring2=(1.-smoothstep(.006,.036,abs(r-.04-age*.62+ripple.r*.06)))*.55;
-    let fade=(1.-smoothstep(.15,1.3,age))*saturate(.64+.46*run.heels[k].push.z);
-    let brokenArc=smoothstep(.36,.6,.7*bent.g+.3*broken.b+.28*ripple.r);
-    let splash=(1.-smoothstep(.03,.31,age))*(1.-smoothstep(.06,.32,r))*broken.g;
-    wake=max(wake,max(max(ring,ring2)*brokenArc,splash)*fade);
-    wakeEdge=max(wakeEdge,(1.-smoothstep(.003,.019,abs(front+.048)))*brokenArc*fade);
+    let far=.09+age*(.93+.32*push.z+.28*dot(delta,push.xy)/max(r,.001))*(.84+.32*bent.r)+.05*(broken.g-.5);
+    let wide=mix(.026,.010,smoothstep(0.,1.,age))*(.4+1.2*bent.b);
+    let ring=(1.-smoothstep(wide,wide+.012+.0012*reach,abs(r-far)))*smoothstep(.42,.54,bent.g+.25*(broken.b-.5));
+    let second=(1.-smoothstep(.6*wide,wide+.008,abs(r-.62*far)))*smoothstep(.48,.58,bent.a+.25*(broken.b-.5));
+    let splash=(1.-smoothstep(.03,.31,age))*(1.-smoothstep(.06,.32,r))*step(.45,broken.g);
+    let fade=(1.-smoothstep(.5,1.3,age))*saturate(.64+.46*push.z);
+    wake=max(wake,max(max(ring,.8*second),splash)*fade);
+    wakeEdge=max(wakeEdge,(1.-smoothstep(.008,.022,abs(r-far+wide+.02)))*smoothstep(.46,.58,bent.g)*fade);
    }
   }
  }
- let wet=smoothstep(0.,.16,depth*(.72+.65*pool.g));
- froth=max(max(froth,glint*.81),max(shore,wake))*smoothstep(.0,.034,depth);
+ let wet=smoothstep(0.,.26,depth*(.86+.25*pool.g));
+ froth=max(froth,max(shore*.9,wake))*smoothstep(.0,.034,depth);
  // On paper what he stirs up is drawn itself, not only its edge.
- let ink=select(max(curl*.42*wet,max(shore*.19,wakeEdge*.72))*(1.-wake),max(wake,wakeEdge),frame.style==0.);
- let n=mix(normalize(i.n),vec3f(0.,.6,0.),wet);
- return dyed(sketch(w,n,froth,RIVER,ink,.06),vec4f(wet,smoothstep(.06,1.08,depth),pool.r,1.-daylightAt(w,n)));
+ let ink=select(.9*wakeEdge*(1.-wake),max(max(wake,wakeEdge),shore),frame.style==0.);
+ let n=mix(normalize(i.n),vec3f(.24*way.x,.6,.24*way.y),wet);
+ return dyed(sketch(w,n,froth,RIVER,ink,.06),vec4f(wet,smoothstep(.10,1.9,depth),pool.r,1.-daylightAt(w,vec3f(0.,1.,0.))));
 }
 
 // What stands at the horizon sinks away instead of vanishing.
@@ -511,7 +564,8 @@ fn parted(w:vec3f)->vec3f{
 fn propVertex(v:Vertex,inst:PropInst,isLeaf:bool,env:f32,kind:f32)->PropVertex{
  var w=propTransform(v,inst,isLeaf);
  if(isLeaf){w=parted(w);}
- return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,kind,vec2f(inst.scaleSeed.w,f32(v.p.w)),vec2f(9.));
+ return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,kind,vec2f(inst.scaleSeed.w,f32(v.p.w)),vec2f(9.),
+  hash22(vec2f(f32(v.p.x)*.37+f32(v.p.z)*.11,f32(v.p.y)*.53)+inst.scaleSeed.w*91.+inst.posKind.xz*.013).x);
 }
 
 @vertex fn trunk(v:Vertex,inst:PropInst)->PropVertex{return standing(v,inst);}
@@ -597,7 +651,13 @@ fn rooted(base:Sheet,i:PropVertex)->Sheet{
  let d=base.metres;
  var weather=i.snow;
  if(i.kind>RING){weather-=floor(i.snow*.25)*4.+2.;}
- if(d>94.||(i.kind==BUILT&&abs(weather)<.01)||round(i.extra.y)==FLAGS||any(base.colour.rgb>vec3f(0.))){return base;}
+ if(i.kind==BUILT&&abs(weather)<.01){
+  // Under a roof it stays dry: `dryAt` reads it back.
+  var inside=base;
+  if(round(base.detail.g*64.)<SHALLOWS){inside.dye|=0xff0000u;}
+  return inside;
+ }
+ if(d>94.||round(i.extra.y)==FLAGS||any(base.colour.rgb>vec3f(0.))){return base;}
  let n=base.marks.xyz*2.-1.;
  // The ground before it, not the one inside it.
  let p=i.w.xz+.4*n.xz;
@@ -772,6 +832,7 @@ fn propSurface(i:PropVertex)->Sheet{
    let bounce=(.16+.52*max(dusk,sunset*.6))*lit*here*(.35+.65*saturate(.5-n.y*.5));
    sheet.colour=vec4f(vec3f(.85,.48,.12)*bounce,0.);
   }
+  if(m<=MOSSY){sheet.dye=pack4x8unorm(vec4f(i.own,1.,0.,0.));}
   return wall(sheet,n);
  }
 
@@ -794,6 +855,7 @@ fn propSurface(i:PropVertex)->Sheet{
   sheet.detail.b=(1.-smoothstep(.007,.042+width,mark))*smoothstep(.28,.65,smoothN(vec2f(floor(p.x),p.y*2.7)))*.74;
   sheet.detail.r=.11+.77*shade+.18*sin(p.x*1.77);
  }
+ if(!tree&&m<=MOSSY){sheet.dye=pack4x8unorm(vec4f(i.own,1.,0.,0.));}
  if(i.kind==ARCH||i.kind==BLOCK){return wall(sheet,n);}
  return sheet;
 }
@@ -883,7 +945,7 @@ fn hash22(p:vec2f)->vec2f{
  let clump=patchNoise.r*.72+tuftHash.y*.28;
  let slope=length(i.a.xy);
  let aboveWater=root.y-i.b.z;
- let isReed=aboveWater>-.14 && aboveWater<.33 && slope<.84 && i.b.w<.14 && patchNoise.b>frame.look.luck.x;
+ let isReed=aboveWater>-.14 && aboveWater<.33 && slope<.84 && fallOf(i)<.14 && patchNoise.b>frame.look.luck.x;
  let camDist=distance(root,frame.eye);
 
  let onTrail=trackWear(root.xz)*smoothstep(-.45,.16,-i.a.z)*(1.-smoothstep(.19,.42,slope));
@@ -893,7 +955,7 @@ fn hash22(p:vec2f)->vec2f{
  let riseAlong=select(vec2f(i.cell.z-i.cell.y,i.cell.y),vec2f(i.cell.x,i.cell.z-i.cell.x),offset.x>offset.y);
  let shelf=smoothstep(.34,.72,slope)*(1.-smoothstep(1.63,2.78,length(riseAlong)));
  let damp=1.-smoothstep(1.8,5.,aboveWater);
- let fern=(1.-smoothstep(.12,.62,i.b.w))*shelf*damp*smoothstep(.02,.25,aboveWater)*smoothstep(.26,.55,clump)*(1.12+.56*patchNoise.b)*frame.look.growth.y;
+ let fern=(1.-smoothstep(.12,.62,fallOf(i)))*shelf*damp*smoothstep(.02,.25,aboveWater)*smoothstep(.26,.55,clump)*(1.12+.56*patchNoise.b)*frame.look.growth.y;
  let allow=select(max(fern,meadow),1.,isReed)*(1.-smoothstep(.08,.42,i.a.w))*bandFade;
  if(allow<.08){return blankBlade;}
  let isFlower=!isReed && fern<.22 && bladeIdx==0u && patchNoise.g>frame.look.luck.y && tileDist<20. && tuftHash.x>.57;

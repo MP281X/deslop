@@ -131,7 +131,7 @@ class Ground {
 		return options.dry ? -2 * larger(0, 1 - distanceToTrail(this.roads, u, v) / 2.8) : 0
 	}
 
-	// How it and its water fall here, by the four neighbours.
+	// How it and its water fall here, by the four neighbours, and which way that runs: along the bank where it is shallow.
 	lie(i: number, j: number) {
 		const point = this.country.map.node(i, j)
 		const west = this.country.map.node(i - this.step, j)
@@ -144,14 +144,24 @@ class Ground {
 		const ahead = point.water - smaller(smaller(west.water, east.water), smaller(north.water, south.water))
 		const impact =
 			point.fall * smooth(plunge / (span * 0.5), 0.13, 1.12) * (1 - smooth(ahead / (span * 0.5), 0.05, 0.72))
+		const dx = (west.bed - east.bed) / span
+		const dz = (north.bed - south.bed) / span
+		const ux = (west.water - east.water) / span
+		const uz = (north.water - south.water) / span
+		const shallow = 1 - smooth(point.water - point.bed, 0.1, 1.3)
+		const against = ((ux * dx + uz * dz) / (dx * dx + dz * dz + 0.002)) * shallow
+		const vx = ux - dx * against
+		const vz = uz - dz * against
+		const pace = 31 / larger(0.005, Math.hypot(vx, vz))
 		return {
-			dx: (west.bed - east.bed) / span,
-			dz: (north.bed - south.bed) / span,
+			dx,
+			dz,
 			east: east.bed - point.bed,
-			fall: point.fall * Math.hypot((west.water - east.water) / span, (north.water - south.water) / span),
+			fall: point.fall * Math.hypot(ux, uz),
 			foams: this.step <= 2 && impact > 0.58 && point.water > point.bed + 0.08,
 			impact,
-			south: south.bed - point.bed
+			south: south.bed - point.bed,
+			way: Math.floor(vx * pace + 32.5) + 64 * Math.floor(vz * pace + 32.5)
 		}
 	}
 
@@ -196,7 +206,7 @@ class Ground {
 					coarse.bed,
 					coarse.water,
 					point.water,
-					lie.fall,
+					lie.way * 32 + smaller(31, lie.fall),
 					lie.east,
 					lie.south,
 					this.country.map.node(i + this.step, j + this.step).bed - point.bed,

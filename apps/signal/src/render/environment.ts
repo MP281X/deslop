@@ -47,6 +47,8 @@ export class Environment {
 	readonly contacts = Array.makeBy(COUNT, i =>
 		this.run.heels.subarray(i * STEP.words, Number.increment(i) * STEP.words)
 	)
+	// Whose hook is under water: it splashes once, going in.
+	private readonly dipped = new WeakSet<Standing['body']>()
 	private lastSweep = new WeakMap<Standing['body'], number>()
 	private wet = new WeakMap<Standing['body'], number>()
 	private since = -Infinity
@@ -97,6 +99,18 @@ export class Environment {
 		if (this.reset) return
 		for (const event of events) this.contact(event, focus, standing)
 		for (const one of standing) this.sweep(one.body, focus)
+	}
+
+	// The end of his rope goes into the water once for every throw.
+	dips(body: Standing['body'], end: Option.Option<Standing['body']['hook']['at']>) {
+		const under = Option.filter(end, at => at.y < body.land.water(at.x, at.z))
+		if (Option.isNone(under)) {
+			this.dipped.delete(body)
+		} else if (!this.calm && !this.dipped.has(body)) {
+			this.dipped.add(body)
+			const velocity = {x: under.value.x - body.place.x, z: under.value.z - body.place.z}
+			this.plant(body, under.value, {power: 1.75, time: this.time, velocity})
+		}
 	}
 
 	private sweep(body: Standing['body'], focus: Focus) {

@@ -118,7 +118,7 @@ fn painted(i:Seen,a:vec4f)->vec4f{
 fn castSheet(w:vec3f,n:vec3f,c:vec4f,accent:bool,weight:f32)->Sheet{
  let value=luminance(c.rgb);
  let crease=.38*smoothstep(.15,.55,length(vec2f(dpdx(value),dpdy(value))));
- var sheet=sketch(w,n,c.a,select(25.,26.,accent),crease,1.);
+ var sheet=sketch(w,n,c.a,select(FIGURE,ACCENT,accent),crease,1.);
  sheet.dye=pack4x8unorm(vec4f(c.rgb,saturate(weight)));
  return sheet;
 }

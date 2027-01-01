@@ -4,11 +4,6 @@
 @group(1) @binding(5) var nib:texture_2d<f32>;
 @group(1) @binding(6) var dyes:texture_2d<u32>;
 
-fn edge(a:vec4f,uv:vec2f)->vec2f{
- let b=textureSampleLevel(sheetNormals,edgeSampler,uv,0.);
- let dd=select(b.w,1.,b.w<.001)-a.w;
- return vec2f(smoothstep(.003,.017,dd),smoothstep(.12,.48,length(a.xyz-b.xyz)));
-}
 // Keep the small ray and the large translation separate. Multiplying
 // world-space inverse VP by device depth loses nib-scale precision a few
 // kilometres from the Lagoon. The range target is in metres, not log Z.
@@ -80,7 +75,7 @@ fn engraving(q:vec2f,m:f32,d:f32,shade:f32,grit:vec4f,broad:vec4f,point:vec3f,up
  let leaf=m==NEEDLE||m==LEAF;
  let lift=select(select(0.,.109,m==WETROCK||m==TIMBER),.19,leaf);
  // Stone is a few rough lines and whole shapes of shade: its tone changes by the hand, never by the grain.
- let rock=(m>=ASHLAR&&m<=WETROCK)||m==DYED;
+ let rock=(m>=ASHLAR&&m<=WETROCK)||m==DYED||m==FIGURE||m==SNOW;
  let tone=select(shade+.13*grit.b+.08*grit.r,shade+.19*broad.b+.03*grit.r,rock)-lift;
  // Crossfade marks instead of rescaling their phase as the eye moves.
  var density=hatch(uv,tone,grit.g,foot);
@@ -140,8 +135,8 @@ fn ownPigment(i:Dab,dye:vec4f,at:vec3f)->vec4f{
  if(m==SHALLOWS||m==KOI){return vec4f(dye.rgb,0.);}
  if(m>SHALLOWS){return vec4f(dye.rgb,i.shade);}
  let own=PIGMENTS[u32(m)];
- let falls=m==FALLS;
- return vec4f(mix(own.low,own.high,saturate(own.tone.x+own.tone.y*tone+own.tone.z*i.up+select(0.,i.shade,falls))),select(i.shade,.09,falls));
+ if(m==FALLS){return vec4f(mix(own.low*.62,own.high,i.shade),.05);}
+ return vec4f(mix(own.low,own.high,saturate(own.tone.x+own.tone.y*tone+own.tone.z*i.up)),i.shade);
 }
 // The same surface at a glance, for what is only seen in the water.
 fn glance(sheet:Sheet,w:vec3f)->vec3f{
@@ -151,12 +146,120 @@ fn glance(sheet:Sheet,w:vec3f)->vec3f{
  let paint=pigmentOf(Dab(m,sheet.detail.r,n.y,.8*grain.r,grain),unpack4x8unorm(sheet.dye),w);
  return gouache(paint.rgb,1.-paint.a,w)+sheet.colour.rgb;
 }
+// A place in the picture, as the sheet tells it. `broad` and `dry` are the hand's own unrest there, `pen` what is drawn.
+struct Place { m:f32, shade:f32, d:f32, pen:f32, n:vec3f, at:vec3f, ray:vec3f, uv:vec2f, dye:vec4f, broad:vec4f, dry:vec4f }
+// The water of sea, lake and river: flat strokes of two or three tones that go with the stream, a cream one here and
+// there, the image that stands in it between them, and white over all.
+fn waterPaint(i:Place,seen:vec3f)->vec3f{
+ let wet=i.dye.r;
+ let way=i.n.xz/max(.2,i.n.y)*2.5*wet;
+ let running=smoothstep(.1,.6,length(way));
+ let going=mix(frame.wind*.3,way,running);
+ let metres=i.d*2.*length(frame.reach[1].xyz)/frame.screen.y;
+ let size=mix(4.6,3.2,running);
+ let level=log2(metres*1024./size)-.55*log2(max(.05,-i.ray.y));
+ // Two lots of strokes take turns, so that none is ever carried far from where it was laid; the stronger covers.
+ let clock=vec2f(0.,.5)+frame.time*frame.moves*.21+.35*noise4(i.at.xz*.06).r;
+ let age=fract(clock);
+ let heave=.05*sin(dot(i.at.xz,vec2f(.7,1.9))+frame.time*frame.moves*1.3);
+ let one=textureSampleLevel(daubs,coreRepeat,(i.at.xz-going*(age.x-.5)*2.4)/size+heave*.3,level);
+ let two=textureSampleLevel(daubs,coreRepeat,(i.at.zx-going.yx*(age.y-.5)*2.4)/size+.43-heave*.3,level);
+ let share=1.-abs(2.*age-1.);
+ let stroke=select(two,one,share.x+.55*one.r>share.y+.55*two.r);
+ let broad=noise4(i.at.xz*.21+.02*going).g-.5;
+ let tone=stroke.r-.5+.55*broad;
+ let paint=pigmentOf(Dab(i.m,0.,1.,.3*tone,vec4f(i.broad.rgb,i.dry.a)),vec4f(wet,saturate(i.dye.g+.5*tone*wet),.5,i.dye.a),i.at).rgb;
+ let steps=stepsOf(i.dye.a);
+ let light=lightOn(vec3f(0.,1.,0.),vec3f(steps.x,0.,0.),0.,vec3f(0.));
+ let shallow=1.-i.dye.g;
+ var wash=paint*light*(.80+.20*smoothstep(-.16,-.08,tone)+.24*smoothstep(.07,.13,tone)*wet);
+ let facing=saturate(-i.ray.y);
+ // The flatter one looks at water, the more of it is mirror; strokes of its own colour always stay between.
+ let gleam=wet*(.14+.74*pow(1.-facing,2.6))*mix(.45,1.1,smoothstep(-.10,.0,tone));
+ wash=mix(wash,seen*vec3f(.84,.95,.97),saturate(gleam));
+ let cream=vec3f(.95,.97,.93)*light;
+ let close=1.-smoothstep(30.,80.,i.d);
+ wash=mix(wash,mix(cream,openSkyAt(vec3f(0.,.3,0.)),.35),.72*wet*close*smoothstep(.20,.235,tone-.07*shallow));
+ return mix(mix(wash,cream,smoothstep(.25,.6,i.shade)),inkOn(wash),saturate(i.pen)*.72);
+}
+// The paint of one place: what it is made of, the strokes on it, the light, the water that stands there, and the pen.
+fn litPaint(i:Place)->vec3f{
+ let m=i.m;
+ if(m==FLAME){return i.dye.rgb;}
+ if(m==SHALLOWS||m==KOI){return mix(shoulder(i.dye.rgb*mix(vec3f(1.),frame.mood.above*1.6,smoothstep(.5,1.,frame.night))),inkOn(i.dye.rgb),saturate(i.pen)*.8);}
+ // One mirror for a river and for what the rain left.
+ let river=m==RIVER;
+ var water=vec2f(0.);
+ if(frame.wet>.01&&!river&&(plantOf(m)||!dryAt(m,i.dye))){
+  water=puddled(i.at,i.n,i.pen)*select(vec2f(1.),vec2f(smoothstep(.35,.8,i.dye.g),1.),m==TURF);
+  water.x*=f32(!plantOf(m))*(1.-smoothstep(60.,70.,i.d));
+ }
+ var seen=vec3f(0.);
+ if(river||water.x>.02){
+  seen=imageIn(i.at,i.ray,i.d,.06*(noise4(i.at.xz*1.1+frame.time*frame.moves*f32(river)*.4).rg-.5));
+ }
+ if(river){return shoulder(waterPaint(i,seen));}
+ let plant=plantOf(m);
+ let figure=figureOf(m);
+ let snow=m==SNOW||m==WHITE;
+ let grain=grainOf(m);
+ let marks=strokesOn(i.at,i.n,i.ray,i.d,grain);
+ let paint=pigmentOf(Dab(m,i.shade,i.n.y,.53*i.broad.r+.16*i.dry.g+.3*marks.tone,vec4f(i.broad.rgb,i.dry.a)),i.dye,i.at);
+ var base=select(paint.rgb,vec3f(.94,.945,.95),m==WHITE);
+ // A lighter stroke is a warmer one.
+ base*=(1.+2.1*grain.tone*marks.tone)*mix(vec3f(1.),mix(vec3f(.90,.985,1.10),vec3f(1.09,1.,.90),saturate(marks.tone+.5)),min(1.,3.2*grain.tone));
+ // No two stones of a wall are quite the same.
+ if(m>=ASHLAR&&m<=MOSSY&&i.dye.a==0.&&i.dye.g>.5){
+  base*=(.84+.30*i.dye.r)*mix(vec3f(1.),mix(vec3f(.88,.95,1.10),vec3f(1.10,.98,.86),fract(i.dye.r*7.3)),.7);
+ }
+ let lift=marks.lift*grain.relief;
+ var value=paint.a+.18*marks.tone-.16*lift;
+ if(snow){
+  // Wind has combed it: long tongues of light between long tongues of shade, more of them the lower the sun.
+  let low=1.-smoothstep(.2,.6,frame.sun.y);
+  let p=mat2x2f(frame.wind.x,-frame.wind.y,frame.wind.y,frame.wind.x)*i.at.xz;
+  let comb=noise4(p*vec2f(.11,1.05)+vec2f(0.,1.1*i.broad.b)).r*.66+noise4(p*vec2f(.42,3.7)).g*.34-.5;
+  value+=((.55+.60*low)*comb+.05+.20*low)*(1.-smoothstep(60.,190.,i.d))*smoothstep(.5,.8,i.n.y);
+ }
+ let close=gatheredAt(i.uv);
+ // The brush sets what is shut in down in two flat steps, never as a blur.
+ let h=close.a+.10*marks.tone+.05*i.broad.g;
+ let held=select(select(1.,.6,m==TURF),.5,plant)*(.52*smoothstep(.16,.24,h)+.48*smoothstep(.40,.50,h))*smoothstep(.06,.16,close.a);
+ let steps=stepsOf(value);
+ var light=lightOn(i.n,steps,held,close.rgb);
+ // Leaves let the sky through: their shade stays green.
+ if(plant||m==TURF){light+=skyLight(i.n)*.34*(1.-steps.x);}
+ // Snow is white first: it takes only a part of the colour of its light.
+ if(snow){light=mix(light,vec3f(luminance(light)),.62*steps.x+.34*(1.-steps.x));}
+ var wash:vec3f;
+ if(figure){
+  // He brings his own light and dark; the hour only lends them its colour and its strength.
+  wash=i.dye.rgb*mix(vec3f(1.),light/max(luminance(light),.05),.5)*mix(1.14,1.36,steps.x)*mix(1.,luminance(frame.mood.sun),.72)*(1.-.35*held)+i.dye.rgb*close.rgb*.6;
+ }else{
+  // Shade is paint of its own: it lends its colour to dark ground too, where a product alone would go black.
+  wash=base*light*(1.+.34*lift*mix(.45,1.,steps.x))+skyLight(i.n)*(select(.30,.20,plant||m==TURF)*(1.-steps.x)*(1.-.7*held)*(1.-luminance(base)));
+ }
+ if(frame.shrine.w>.5){
+  let r=distance(i.at,vec3f(frame.shrine.x+.925,frame.flameY,frame.shrine.y-4.77));
+  wash+=vec3f(.64,.213,.042)*max(.21,-i.n.y+.46)/(1.+1.72*r*r);
+ }
+ var pen=max(i.pen,marks.pen*grain.pen);
+ if(water.y>0.){
+  // Wet paint is deeper and fuller.
+  let soaked=wash*(1.-select(.30,.15,plant||m==TURF)*water.y);
+  wash=mix(wash,max(vec3f(0.),mix(vec3f(luminance(soaked)),soaked,1.16)),water.y);
+  wash=mix(wash,seen*vec3f(.93,.95,.98),water.x*(.46+.46*pow(1.-saturate(-i.ray.y),2.6)));
+  pen*=1.-.5*water.x;
+ }
+ if(i.d<60.){wash+=lampPaint(base,plant||m==TURF)*lampsOn(i.at,i.n,marks.tone)*select(1.,.6,figure);}
+ wash=shoulder(wash);
+ return mix(wash,inkOn(select(base,i.dye.rgb,figure)),saturate(pen)*(.55+.45*(1.-smoothstep(25.,169.,i.d))));
+}
 // No red: that is only ever a blow to get out of.
 const EMBER=vec3f(217.,154.,58.)/255.;
 @fragment fn impression(i:Horizon)->@location(0) vec4f{
  let xy=vec2i(i.pos.xy);
  let p=i.uv;
- let pixel=1./frame.screen;
  let a=textureLoad(sheetNormals,xy,0);
  let info=textureLoad(details,xy,0);
  let overlay=textureLoad(page,xy,0);
@@ -169,12 +272,8 @@ const EMBER=vec3f(217.,154.,58.)/255.;
  let pt=frame.eye+ray*d;
  let normal=a.rgb*2.-1.;
  let sky=m==0.||m==SKY;
- let river=m==RIVER;
- let water=river||m==SHALLOWS||m==KOI;
+ let water=waterOf(m);
  let time=frame.time*frame.moves;
- let solar=frame.sun;
- let sunset=sunsetAmount();
- let dusk=saturate(frame.night*2.-1.);
  // Let rip's whole() fast path return before the cut; folding it away moves fine grain.
  if(sky){dome=smoothstep(.02,.67,ray.y);}
  rip(pt);
@@ -189,17 +288,12 @@ const EMBER=vec3f(217.,154.,58.)/255.;
   let broad=noise4(q*1.62)-.5;
   let dry=noise4(q*17.+broad.rg*.58)-.5;
   let press=saturate(.55+.79*broad.g+.49*dry.b);
-  let far=1.-smoothstep(25.,169.,d);
-  let width=(.54+.77*press+.52*sh)*(.61+.39*far);
-  let u=vec2f(pixel.x*width,0.);
-  let b=vec2f(0.,pixel.y*width);
-  let e=max(max(edge(a,p+u),edge(a,p-u)),max(edge(a,p+b),edge(a,p-b)));
-  let plant=m==NEEDLE||m==LEAF||m==GRASS||m==PETAL;
-  let fold=smoothstep(.44,.89,e.y)*smoothstep(.09,.34,press);
-  let outline=max(e.x,fold*(.52+.41*far))*info.a;
-  var pen=max(outline,info.b*(.61+.84*press));
-  if(plant){pen*=select(.87,.64,m==GRASS);}
-  if(here<1.||reclaims){
+  var line=vec2f(0.);
+  // Water is drawn by its own strokes: what stands in it has the line.
+  if(info.a>.02&&!water&&m!=FALLS){line=penAt(xy,a.rgb,d,m,sh,broad)*vec2f(smoothstep(.02,.5,info.a),info.a);}
+  var pen=max(max(line.x,line.y),info.b*(.34+.9*press)*(1.-.4*smoothstep(10.,60.,d)));
+  if(plantOf(m)){pen*=select(.87,.58,m==GRASS);}
+  if(!inkless&&(here<1.||reclaims)){
    var amount=pen;
    if(water){
     amount=max(rippleInk(pt.xz,time,d),select(smoothstep(.42,.6,info.b),.72,m==KOI));
@@ -207,6 +301,10 @@ const EMBER=vec3f(217.,154.,58.)/255.;
     amount=smoothstep(.37,.68,info.b);
    }else{
     amount=max(amount,engraving(q,m,d,sh,dry,broad,pt,normal.y,footOf(m,colour.a)));
+    if(frame.wet>.01&&d<70.&&!dryAt(m,colour)){
+     let pool=puddled(pt,normal,info.b).x*select(1.,smoothstep(.35,.8,colour.g),m==TURF);
+     amount=mix(amount,max(pen*.5,rippleInk(pt.xz,time,d)),pool);
+    }
    }
    let black=smoothstep(.3,.54,amount);
    drawing=mix(PAPER,GRAPHITE,black);
@@ -218,37 +316,7 @@ const EMBER=vec3f(217.,154.,58.)/255.;
   // Keep the same quad control flow through the derivative-based engraving.
   // In uniform Ink, rip sets here to zero and the whole wash is skipped.
   if(here>0.){
-   let brushUV=vec2f(q.x+.34*q.y,q.y-.24*q.x);
-   let plaster=noise4(brushUV*vec2f(2.4,8.2)+broad.gb*.78)-.5;
-   let fibre=textureSampleLevel(nib,coreRepeat,brushUV*.32,clamp(log2(max(.001,d*280.*pixel.y)),0.,6.));
-   let tone=.53*broad.r+.31*plaster.r+.16*dry.g;
-   let tip=smoothstep(.12,.23,tone+.14*dry.a);
-   // The point of a blade takes its light from the dry brush, not from the plaster.
-   let paint=pigmentOf(Dab(m,sh,normal.y,tone,vec4f(plaster.rgb,dry.a)),colour,pt);
-   var base=paint.rgb;
-   let shade=paint.a;
-   if(plant&&m!=PETAL){
-    let fleck=noise4(brushUV*vec2f(21.,31.)+broad.rg).b;
-    base+=vec3f(.112,.103,.057)*smoothstep(.59,.71,fleck+plaster.g*.32);
-   }
-   let value=shade+.18*tone+.09*plaster.a;
-   let plane=.31*smoothstep(.116,.195,value)+.42*smoothstep(.412,.486,value)+.27*smoothstep(.657,.721,value);
-   let light=mix(vec3f(1.075,1.015,.925),vec3f(1.34,.903,.493),sunset);
-   let bounce=vec3f(.116,.059,.022)*saturate(-normal.y+.24);
-   let cool=mix(vec3f(.042,.111,.167),vec3f(.115,.087,.211),sunset);
-   let shadow=base*mix(vec3f(.303,.357,.453),vec3f(.277,.222,.382),sunset)+cool*.51+bounce;
-   let rim=pow(1.-saturate(dot(normal,-ray)),3.)*smoothstep(-.22,.64,dot(normal,solar));
-   let grain=.107*tone+.046*plaster.g+.039*(fibre.g-.5)+.043*tip;
-   wash=mix(base*light,shadow,plane)+grain+rim*vec3f(.34,.273,.168);
-   if(m==DYED||m==ACCENT){wash=mix(wash,base,.48);}
-   wash*=mix(vec3f(1.),vec3f(.48,.602,.856),dusk);
-   if(m==FLAME){wash=base;}
-   if(frame.shrine.w>.5&&m!=FLAME){
-    let flame=vec3f(frame.shrine.x+.925,frame.flameY,frame.shrine.y-4.77);
-    let r=distance(pt,flame);
-    wash+=vec3f(.64,.213,.042)*max(.21,-normal.y+.46)/(1.+1.72*r*r);
-   }
-   wash=mix(wash,vec3f(.042,.056,.076),saturate(pen*.61+fibre.r*.119*shade)*(.48+.52*far));
+   wash=litPaint(Place(m,sh,d,pen,normalize(normal),pt,ray,p,colour,broad,dry));
    if(reclaims){
     let radius=distance(pt.xz,frame.shrine.xy)+.21*broad.g+.07*dry.b;
     let front=radius-frame.shrine.z;
@@ -263,13 +331,13 @@ const EMBER=vec3f(217.,154.,58.)/255.;
  // Rain falls in both looks: pale over the wash, dark on the paper.
  let rain=frame.rain;
  var wetness=0.;
- if(rain>0.&&frame.moves>0.){
+ if(!rainless&&rain>0.&&frame.moves>0.){
   let lean=.13+.30*frame.gale*dot(frame.wind,normalize(transpose(frame.viewProj)[0].xz));
   let at=i.pos.xy/frame.screen.y;
   let streak=drops(at,time,lean,rain)+.62*drops(at*1.65+9.,time*1.27,lean,rain);
   var splash=0.;
   if(!sky&&d<19.&&normal.y>.54){
-   splash=impacts(pt.xz,time,rain,m==TURF||m==SAND||m==GRASS||m==NEEDLE||m==LEAF||m==PETAL)*(1.-smoothstep(8.,19.,d));
+   splash=impacts(pt.xz,time,rain,m==TURF||m==SAND||m==SNOW||m==GRASS||m==NEEDLE||m==LEAF||m==PETAL)*(1.-smoothstep(8.,19.,d));
   }
   wetness=saturate(.64*streak+.94*splash);
   drawing=mix(drawing,GRAPHITE,.72*wetness);
@@ -282,22 +350,13 @@ const EMBER=vec3f(217.,154.,58.)/255.;
  if(here<=0.&&tear.x==0.&&tear.y==0.){return vec4f(drawing,1.);}
  var picture=wash*(1.-overlay.a)+overlay.rgb;
  let bloom=textureSampleLevel(glow,edgeSampler,p,0.);
- let warmth=mix(vec3f(1.,.936,.638),vec3f(1.,.579,.227),sunset);
- let fog=frame.fog;
- let light=min(frame.key,vec3f(1.));
  if(!sky){
-  let bank=noise4(pt.xz*.053).r;
-  let low=1.-smoothstep(-2.,23.,pt.y-frame.hero.y+bank*5.);
-  let depth=max(0.,d-4.)*(.0047+.004*low+(.018+.046*low)*fog+.009*rain);
-  let veil=1.-exp(-depth);
-  let mist=mix(mix(vec3f(.535,.688,.725),vec3f(.818,.49,.359),sunset),vec3f(.253,.326,.521),dusk);
-  picture=mix(picture,mix(mist,PAPER*light,fog*.64),veil*(.68+.21*low));
-  picture+=warmth*bloom.a*(.41+.34*sunset+.22*rain)*smoothstep(1.,14.,d)*(1.-.81*dusk);
+  picture=airOver(picture,pt,ray,d,noise4(pt.xz*.053).r+.3*noise4(pt.xz*.31+pt.y*.2).g-.65);
+  picture+=frame.mood.glow*bloom.a*.5*smoothstep(1.,14.,d)*(1.-saturate(frame.night*2.-1.)*.8);
  }
+ let bar=shaftsAt(ray,d);
+ picture=mix(picture,picture*.5+frame.mood.glow*.62,.85*bar);
  picture+=bloom.rgb*.17;
- if(rain>0.){
-  picture*=mix(vec3f(1.),vec3f(.72,.80,.88),rain);
-  picture=mix(picture,light*vec3f(.86,.92,.95),.8*wetness);
- }
+ if(rain>0.){picture=mix(picture,mix(frame.mood.air,frame.mood.glow,.5)*1.1,.6*wetness);}
  return vec4f(stitchAt(picture,drawing),1.);
 }

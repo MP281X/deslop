@@ -319,6 +319,7 @@ export class Pictures {
 			time: moment.now / 1000,
 			wind: moment.focus.sky.wind
 		})
+		for (const one of standing) environment.dips(one.body, this.on.world.hands.hookEnd(one.nth))
 		this.unseen = {away: false, events: [], seconds: 0}
 		const eye = new Vec(cam[0], cam[1], cam[2])
 		this.cloth = this.on.world.actors.show([...standing, ...moment.folk], eye, seconds, {

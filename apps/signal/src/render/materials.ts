@@ -39,6 +39,8 @@ const MATERIALS = {
 	dyed: {...NONE, id: 25},
 	// White, and more of it the more it froths.
 	falls: {high: [0.96, 0.976, 0.936], id: 23, low: [0.358, 0.628, 0.689], tone: [0.54, 1, 0]},
+	// A fighter, who brings his own light and dark.
+	figure: {...NONE, id: 30},
 	flame: {...NONE, id: 28},
 	grass: {...NONE, id: 20},
 	iron: {high: [0.144, 0.102, 0.083], id: 16, low: [0.144, 0.102, 0.083], tone: [0, 0, 0]},
@@ -54,6 +56,8 @@ const MATERIALS = {
 	shallows: {...NONE, id: 24},
 	silver: {high: [0.904, 0.894, 0.822], id: 13, low: [0.674, 0.664, 0.592], tone: [0.5, 1, 0]},
 	sky: {...NONE, id: 21},
+	// Dyed as well, but it holds no water and takes the light in streaks along the wind.
+	snow: {...NONE, id: 31},
 	timber: mixed(LATH, 6, one => one * 0.74),
 	trim: mixed(ASHLAR, 3, one => one + 0.065),
 	turf: {...NONE, id: 17},

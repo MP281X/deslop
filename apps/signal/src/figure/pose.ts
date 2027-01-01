@@ -119,9 +119,9 @@ export class Pose {
 			: this.thread(dyes.trim, 65_536) + this.thread(dyes.trim, 256) + this.thread(dyes.trim, 1)
 	}
 
-	// One channel of the second dye, darker where it is wet and white where it froze.
+	// One channel of the second dye, darker where it is wet and a little where it froze: his red stays red.
 	private thread(trim: number, place: number) {
 		const channel = Math.floor(trim / place) % 256
-		return place * Math.floor(channel * (1 - 0.41 * this.soaked) * (1 - 0.55 * this.frost) + 0.55 * this.frost * 241)
+		return place * Math.floor(channel * (1 - 0.41 * this.soaked) * (1 - 0.1 * this.frost))
 	}
 }

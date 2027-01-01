@@ -17,6 +17,7 @@ import haze from './haze.wgsl?raw'
 import hills from './highlands.wgsl?raw'
 import lagoon from './lagoon.wgsl?raw'
 import {Land} from './land.ts'
+import light from './light.wgsl?raw'
 import {Held} from './meter.ts'
 import {Paper, buildPrint, drawSheet} from './paper.ts'
 import type {Page} from './paper.ts'
@@ -153,7 +154,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 		device,
 		'Signal landscape',
 		Array.join(
-			[commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), blocks, HAZE_WGSL, lagoon, hills, haze, sketchbook],
+			[commonWgsl, STEP.wgsl, AIR.wgsl, numbers(KIND), blocks, HAZE_WGSL, lagoon, hills, haze, light, sketchbook],
 			'\n'
 		)
 	)
