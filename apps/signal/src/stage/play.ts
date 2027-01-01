@@ -133,13 +133,9 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	watch.opens('land')
 	options.opening.progress(0.68)
 	const started = performance.now()
-	const lagoon = yield* openScenery(
-		engine,
-		() => {
-			Deferred.doneUnsafe(lost, Effect.die('Terrain worker failed'))
-		},
-		options.onLand
-	)
+	const lagoon = yield* openScenery(engine, () => {
+		Deferred.doneUnsafe(lost, Effect.die('Terrain worker failed'))
+	})
 	watch.unpacked('lagoon', performance.now() - started)
 	const wardrobe = new Wardrobe<StretchError, HttpClient.HttpClient>(lagoon.land.encounters, {
 		gone: cause => {
@@ -152,7 +148,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 			}),
 		renew: options.renew
 	})
-	// Start the known outfits while joining, before the first pose asks for them.
+	// Start the known outfits while the controls load, before the first pose asks for them.
 	for (const task of wardrobe.asks([])) run(task)
 	yield* Effect.gen(function* () {
 		const program = yield* Fiber.join(brushes)
@@ -229,6 +225,9 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	// A page nobody looks at is not drawn: the wait for a seat begins with its first picture.
 	watch.opens('unseen')
 	yield* pictured
+	// The server releases a silent seat after three seconds. Only join once a visible page
+	// can send input on its very next frame, even when compiling and unpacking took longer.
+	options.onLand(() => lagoon.land)
 	watch.opens('seat')
 	const pictures = new Pictures({
 		calm: page.calm,
