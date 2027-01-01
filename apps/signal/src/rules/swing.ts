@@ -174,8 +174,11 @@ export class Swing {
 		if (act.t <= act.def.bite[1] && !(speed > 4 && act.t > act.def.lock[0] && lies)) return
 		act.quakes()
 		const tip = this.me.blade.tip
-		this.a.put(tip.x, this.me.ground.beneath(tip.x, tip.z) + 0.02, tip.z)
+		// Test the underside of the striking edge, not its centre or a
+		// projection onto a floor that might be well below the swing.
+		this.a.put(tip.x, tip.y - this.width, tip.z)
 		Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.a, this.bearing, this.me.land)
+		this.a.y = this.me.ground.beneath(tip.x, tip.z) + 0.02
 		this.chronicle.say('slam', this.me, {along: UP, at: this.a, power: this.power})
 		this.me.bearing.liftSpeed -= 0.5
 	}

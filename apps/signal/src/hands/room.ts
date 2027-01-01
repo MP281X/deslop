@@ -78,12 +78,12 @@ export class Around {
 			Math.abs(at.y - this.was.y) >= 2.5 ||
 			r > this.radius + 0.25 ||
 			this.age >= 0.5 ||
-			this.surveyed !== Option.getOrUndefined(this.land.breakage)?.fields
+			this.surveyed !== Option.getOrUndefined(this.land.breakage)?.removed
 		) {
 			this.was.set(at)
 			this.radius = r
 			this.age = 0
-			this.surveyed = Option.getOrUndefined(this.land.breakage)?.fields
+			this.surveyed = Option.getOrUndefined(this.land.breakage)?.removed
 			this.all = this.land.near(at.x, at.z, r + 2.5)
 		}
 		return this.near.within(this.all, wall => {

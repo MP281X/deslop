@@ -102,18 +102,29 @@ export class Terrain {
 	private readonly faces = new Faces()
 	private readonly known = MutableHashMap.empty<string, readonly Floor[]>()
 	private readonly land: Land
+	private readonly surveyed: unknown
 	private readonly step: number
 	private readonly wade: number
 	private readonly way = new Way()
 
 	constructor(land: Land, ground: Handling['ground']) {
 		this.land = land
+		this.surveyed = Option.getOrUndefined(land.breakage)?.removed
 		this.step = ground.step
 		this.wade = ground.wade
 	}
 
+	get current() {
+		return this.surveyed === Option.getOrUndefined(this.land.breakage)?.removed
+	}
+
 	serves(ground: Handling['ground']) {
-		return this.step === ground.step && this.wade === ground.wade && MutableHashMap.size(this.known) <= 40_000
+		return (
+			this.current &&
+			this.step === ground.step &&
+			this.wade === ground.wade &&
+			MutableHashMap.size(this.known) <= 40_000
+		)
 	}
 
 	private height(x: number, z: number, y: number) {
