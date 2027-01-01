@@ -21,8 +21,8 @@ export type Stock = Spot & {
 }
 
 // Use the very same coordinates as the GPU's instance, even after the field is evicted and surveyed anew.
-export function locationOf(x: number, y: number, z: number) {
-	return `${Math.fround(x)}:${Math.fround(y)}:${Math.fround(z)}`
+export function locationOf(x: number, y: number, z: number, length = 0) {
+	return `${length === -2 ? 'chip:' : ''}${Math.fround(x)}:${Math.fround(y)}:${Math.fround(z)}`
 }
 
 function stock(at: Spot, material: Stock['material'], length = 0) {

@@ -49,7 +49,7 @@ function broken(
 		changed: tick,
 		fire: 0,
 		ground: Math.fround(flight.ground),
-		key: locationOf(x, y, z),
+		key: locationOf(x, y, z, flight.length),
 		length: Math.fround(flight.length),
 		material,
 		out: 0,
@@ -112,8 +112,8 @@ export class Breakage extends Wreckage {
 	// A standing wall sheds chips at the blade, never a hole in a house or a bridge.
 	chip(wall: Solid, at: Vec, angle: number) {
 		const material = structureOf(wall).material
-		if (material === 'iron' || Predicate.isNotUndefined(wall.stock)) return
-		const ground = this.land.floor(at.x - 0.23 * exactSin(angle), at.z - 0.23 * exactCos(angle), at.y)
+		if (material !== 'stone' && material !== 'wood') return
+		const ground = wall.stock?.y ?? this.land.floor(at.x - 0.23 * exactSin(angle), at.z - 0.23 * exactCos(angle), at.y)
 		if (!isFiniteNumber(ground)) return
 		const one = broken(at, material, this.tick, {angle: angle + Math.PI, ground, length: -2})
 		if (Array.some(this.nearby(at.x, at.z), s => (s.x - at.x) ** 2 + (s.z - at.z) ** 2 + (s.y - at.y) ** 2 < 0.8)) {

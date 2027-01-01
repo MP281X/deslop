@@ -58,7 +58,7 @@ function scar(read: () => number) {
 		changed: tick,
 		fire: read(),
 		ground,
-		key: locationOf(x, y, z),
+		key: locationOf(x, y, z, length),
 		length,
 		material,
 		out: read(),

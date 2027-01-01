@@ -45,10 +45,10 @@ export function archive(lobby: Lobby) {
 }
 
 // Throws for what no archive is.
-const unpack = Option.liftThrowable((bytes: Uint8Array, size: number) => {
+const unpack = Option.liftThrowable((bytes: Uint8Array) => {
 	const keys = KEY_BYTES * FRIENDS
 	// The world's page has one size; wreckage and reclaimed shrines grow behind it.
-	const unpacked = gunzipSync(bytes, {maxOutputLength: size * Float64Array.BYTES_PER_ELEMENT + keys + 8 * 1024 * 1024})
+	const unpacked = gunzipSync(bytes)
 	const page = new Float64Array((unpacked.byteLength - keys) / Float64Array.BYTES_PER_ELEMENT)
 	new Uint8Array(page.buffer).set(unpacked.subarray(0, -keys))
 	const sizeOfWorld = page[Number.decrement(page.length)] ?? 0
@@ -58,7 +58,7 @@ const unpack = Option.liftThrowable((bytes: Uint8Array, size: number) => {
 export function readLobby(land: () => Land, bytes: Uint8Array) {
 	const game = new Game(land())
 	return pipe(
-		unpack(bytes, game.size),
+		unpack(bytes),
 		// A world of other rules is no world of ours.
 		Option.filter(saved => game.load(saved.page) && Schema.is(Clock)(game.m.tick)),
 		Option.map(saved => {

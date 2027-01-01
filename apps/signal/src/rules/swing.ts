@@ -1,5 +1,5 @@
 // The whole edge, everywhere it was between two steps, against all that is solid on its way.
-import {Array, Option, Number} from 'effect'
+import {Array, Option, Number, Predicate} from 'effect'
 
 import type {Act} from './act.ts'
 import type {Blow} from './blow.ts'
@@ -333,7 +333,7 @@ export class Swing {
 	private cutsSolid(solid: Solid) {
 		return (
 			Option.getOrUndefined(this.me.land.breakage)?.stands(solid) !== false &&
-			this.cut.through(solid, this.root, this.tip) &&
+			this.cut.through(solid, this.root, this.tip, Predicate.isNotUndefined(solid.stock) ? EDGE : 0) &&
 			this.cut.from < this.end
 		)
 	}
