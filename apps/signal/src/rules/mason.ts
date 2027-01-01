@@ -31,6 +31,10 @@ const INSTEAD: Readonly<Record<Style, Partial<Record<PartName, PartName>>>> = {
 
 export type PartName = typeof PartName.Type
 export const PartName = Schema.Literals([
+	'watch',
+	'streamers',
+	'shutters',
+	'porch',
 	'wall_a',
 	'wall_b',
 	'window_a',
@@ -207,16 +211,21 @@ export class Mason {
 	pick<A>(options: readonly [A, ...A[]]) {
 		return options[Math.floor(this.roll(0, options.length))] ?? options[0]
 	}
-	put(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
+	protected locate(at: Mark & {readonly y: number}, facing: Facing) {
 		const [c, s] = TURNS[facing]
-		const frame = this.frame
-		this.stamps[this.stamps.length] = {
+		const frame: Frame = this.frame
+		return {
 			at: [frame.east(at.u, at.v), at.y, frame.south(at.u, at.v)],
+			turn: [c * frame.ux + s * frame.vx, c * frame.uz + s * frame.vz]
+		} as const
+	}
+	put(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
+		this.stamps[this.stamps.length] = {
+			...this.locate(at, facing),
 			outdoors: this.outdoors,
 			part: INSTEAD[this.style][part] ?? part,
 			seed: this.roll(),
-			size,
-			turn: [c * frame.ux + s * frame.vx, c * frame.uz + s * frame.vz]
+			size
 		}
 	}
 	solid(block: Block, name: string, options: {readonly stand?: boolean} = {}) {

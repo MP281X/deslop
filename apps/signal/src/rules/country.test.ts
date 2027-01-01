@@ -223,7 +223,7 @@ it('has something for the rope within reach of nearly every dry place', () => {
 it('stops a body at a rail however much of the land round it is asked for, even one wholly in the next field', () => {
 	const country = new Country(Function.constant(1), 1655)
 	const land = country.land(createTestLand())
-	const rails = Array.filter(country.field(-154, 215).walls, solid => solid.z0 > 216 * FIELD)
+	const rails = Array.filter(country.field(-15, 5).walls, solid => solid.z0 > 6 * FIELD && solid.name === 'parapet')
 	assert.isNotEmpty(rails)
 	for (const asked of Array.cartesian(rails, [1, 9, 16])) {
 		const rail = asked[0]

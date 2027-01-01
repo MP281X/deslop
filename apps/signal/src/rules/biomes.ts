@@ -12,9 +12,9 @@ const SPLITWATER: Biome = {
 	folk: ['first', 'half', 'first', 'caged'],
 	map: {grove: [141, 172, 134], high: [233, 226, 203], meadow: [238, 219, 166], rise: [30, 72]},
 	places: {
-		road: ['course', 'arcade', 'wall', 'load', 'ribs', 'statues', 'stump'],
+		road: ['course', 'arcade', 'wall', 'watch', 'streamers', 'load', 'ribs', 'statues', 'stump'],
 		small: ['pillar', 'sign', 'vault', 'image'],
-		wide: ['course', 'market', 'cloister', 'lookout', 'camp']
+		wide: ['course', 'market', 'cloister', 'lookout', 'camp', 'inn']
 	},
 	trees: {
 		...HIGHLANDS.trees,
@@ -35,9 +35,9 @@ const BLACK_COMB: Biome = {
 	folk: ['half', 'torn', 'half', 'first'],
 	map: {grove: [150, 160, 166], high: [240, 243, 246], meadow: [186, 188, 191], rise: [14, 42]},
 	places: {
-		road: ['roof', 'poles', 'wall', 'course', 'load', 'statues', 'poles'],
+		road: ['roof', 'watch', 'poles', 'wall', 'course', 'load', 'statues', 'streamers', 'watch'],
 		small: ['banner', 'sign', 'image', 'pillar'],
-		wide: ['refuge', 'lookout', 'tank', 'camp', 'course']
+		wide: ['refuge', 'lookout', 'tank', 'camp', 'course', 'inn']
 	},
 	settlements: [
 		{above: -Infinity, name: 'tower', upTo: 0.2},
@@ -63,9 +63,9 @@ const ROOTVAULT: Biome = {
 	folk: ['torn', 'caged', 'first', 'caged'],
 	map: {grove: [96, 128, 92], high: [170, 178, 138], meadow: [190, 184, 116], rise: [26, 62]},
 	places: {
-		road: ['arch', 'wall', 'arcade', 'ribs', 'arch', 'statues', 'load'],
+		road: ['arch', 'wall', 'arcade', 'ribs', 'watch', 'statues', 'streamers', 'load'],
 		small: ['arch', 'vault', 'image', 'sign'],
-		wide: ['cloister', 'gateway', 'hall', 'camp', 'lookout']
+		wide: ['cloister', 'gateway', 'hall', 'camp', 'lookout', 'inn']
 	},
 	settlements: [
 		{above: -Infinity, name: 'aqueduct', upTo: 0.18},

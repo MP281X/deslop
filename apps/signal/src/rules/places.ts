@@ -2,15 +2,18 @@
 // watercourse. The country decides which kinds there are; two neighbours are never the same.
 import {Array, Number, Option, Schema, Struct} from 'effect'
 
-import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {Bank} from './bank.ts'
+import {house} from './courts.ts'
+import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Stamp} from './mason.ts'
 import {Facing, Frame} from './mason.ts'
 import {forRange} from './math.ts'
 import type {Solid} from './solid.ts'
 import {FIELD, scatter} from './survey.ts'
-import {distanceToRoad} from './watershed.ts'
+import {trailAt} from './watershed.ts'
 import type {Leg, Watershed} from './watershed.ts'
-import {IMAGES, Yard} from './yard.ts'
+import {IMAGES} from './yard.ts'
+import type {Yard} from './yard.ts'
 
 export const ROOM = 8
 
@@ -23,6 +26,7 @@ const BUILDERS = {
 	},
 	banner(m: Yard, y: number) {
 		m.mast({u: 0, v: 1.6}, y)
+		m.image(m.pick(IMAGES), {u: -2.6, v: 1.2, y}, 1.12)
 		return {u: 0, v: -1.4}
 	},
 	camp(m: Yard, y: number) {
@@ -40,7 +44,7 @@ const BUILDERS = {
 		m.arcade({u: 4.4, v: 0}, Facing.On, y, m.roll() < 0.5 ? [1] : [-1, 1])
 		m.fallen({u: 1.6, v: -5}, y)
 		const middle = m.roll()
-		if (middle < 0.4) m.thing('altar_niche', {u: 0, v: 3.85, y}, Facing.Down, [1.6, 2.4, 0.6])
+		if (middle < 0.4) m.thing('altar_niche', {u: 0, v: 3.05, y}, Facing.Down, [1.6, 2.4, 0.6])
 		else if (middle < 0.7) m.thing('statue', {u: 0, v: 1.5, y}, Facing.Down, [1.2, 3.1, 1.2])
 		else m.thing('basin', {u: 0, v: 1, y}, Facing.Down, [2.4, 1.1, 2.4])
 		return {u: 0, v: -1.8}
@@ -79,6 +83,12 @@ const BUILDERS = {
 		m.image(m.pick(IMAGES), {u: 0, v: 1.8, y}, size)
 		return {u: 0, v: -1.2}
 	},
+	// The keeper can cross the house from either side. Its lantern is
+	// visible from the path; its other door opens into the hillside.
+	inn(m: Yard, y: number) {
+		house(m, y, {landmark: false, u: 0, v: 0})
+		return {u: 0, v: -6.2}
+	},
 	// One who watches the land, and the horn he would blow.
 	lookout(m: Yard, y: number) {
 		m.horn({u: 1.8, v: 0.6}, y)
@@ -87,7 +97,7 @@ const BUILDERS = {
 			m.put(k === 1 ? 'ruin_b' : 'ruin_a', {...at, y: y - 1.4}, Facing.Down, [2.8, 3.4, 0.5])
 			m.box(at, [1.4, 0.26], [y - 1.4, y + 0.4])
 		})
-		m.goods({u: -3, v: 2.3, y}, Facing.Back)
+		m.goods({u: -3, v: 1.65, y}, Facing.Back)
 		return {u: -0.4, v: -0.6}
 	},
 	market(m: Yard, y: number) {
@@ -111,6 +121,7 @@ const BUILDERS = {
 	// Where a road or a bank leaves no more room than for one thing and whoever minds it.
 	sign(m: Yard, y: number) {
 		m.horn({u: 0, v: 1.6}, y)
+		m.goods({u: 2.4, v: 1.4, y}, Facing.Down)
 		return {u: 0, v: -1.4}
 	},
 	tank(m: Yard, y: number) {
@@ -153,7 +164,8 @@ export function placeAt(
 ) {
 	const x = shelf.x
 	const z = shelf.z
-	const away = distanceToRoad(cell.roads, x, z)
+	const walk = trailAt(cell.roads, x, z)
+	const away = Math.sqrt(walk.d)
 	if (away < 5) return Option.none<Place>()
 	const y = land.read(x, z, 'bed')
 	function level(r: number) {
@@ -165,15 +177,19 @@ export function placeAt(
 	const wide = away > ROOM + 1.6 && level(6)
 	if (!fits(x, z) || !level(3)) return Option.none<Place>()
 	const kinds = land.biomeAt(x, z).places[wide ? 'wide' : 'small']
-	const turn = scatter(cell.i, cell.j, land.seed + 610) * Math.PI * 2
-	const m = new Yard(new Frame({x, z}, {x: exactSin(turn), z: exactCos(turn)}), [cell.i, cell.j, land.seed + 600])
+	// Open the court to the path, with its tall back visible on both approaches.
+	const turn =
+		walk.d < 100 ? exactAtan2(walk.sideX, walk.sideZ) : scatter(cell.i, cell.j, land.seed + 610) * Math.PI * 2
+	const m = new Bank(land, new Frame({x, z}, {x: exactSin(turn), z: exactCos(turn)}), [cell.i, cell.j, land.seed + 600])
 	// Stepping one field aside or two along changes the kind.
 	const nth = (cell.i + 2 * cell.j + land.seed) % kinds.length
-	const guard = BUILDERS[kinds[nth < 0 ? nth + kinds.length : nth] ?? kinds[0]](m, y)
+	const kind = kinds[nth < 0 ? nth + kinds.length : nth] ?? kinds[0]
+	const guard = BUILDERS[kind === 'inn' && !level(7) ? 'refuge' : kind](m, y)
 	if (wide && land.biomeAt(x, z).style === 'comb') {
 		// Snow hides what is low: a flag stands over the drifts to walk to.
 		m.mast({u: -5.6, v: -5.2}, y - 0.6)
 	}
+	if (!m.fits) return Option.none<Place>()
 	return Option.some<Place>({
 		guard: {x: m.frame.east(guard.u, guard.v), y, yaw: turn + Math.PI, z: m.frame.south(guard.u, guard.v)},
 		solids: m.solids,

@@ -140,5 +140,5 @@ export function sanctuary(m: Yard, y: number) {
 	const near = {u: breach.u === 0 ? hand : breach.u, v: breach.v === 0 ? hand : breach.v}
 	// Against the wall: nobody squeezes past it.
 	m.thing('basin', {u: near.u * -5.95, v: 3.6, y}, Facing.Down, [2.4, 1.1, 2.4])
-	m.thing('statue', {u: near.u * -4.6, v: near.v * -4.6, y}, Facing.Down, [1.2, 3.1, 1.2])
+	m.thing('statue', {u: near.u * -3.25, v: near.v * -3.55, y}, Facing.Down, [1.2, 3.1, 1.2])
 }

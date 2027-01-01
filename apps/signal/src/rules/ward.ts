@@ -330,7 +330,7 @@ function flank(m: Mason, options: WardOptions) {
 
 // Over the end of the lowest street where the road comes in.
 function gate(m: Mason, options: WardOptions) {
-	const u = m.roll() < 0.5 ? 0 : options.length
+	const u = m.roll() < 0.5 ? -0.89 : options.length + 0.89
 	const v = STREET / 2
 	const y: number = options.y
 	const side = {u0: u - 0.9, u1: u + 0.9}
@@ -525,10 +525,10 @@ export class Site {
 export function groundOf(plan: Site, x: number, z: number) {
 	const u = plan.frame.along(x, z)
 	const v = plan.frame.up(x, z)
-	if ((plan.options.river === 0 && u < -0.1) || (plan.options.river === 1 && u > plan.options.length + 0.1)) {
-		return {away: Infinity, bed: 0}
-	}
-	const beside = larger(0, larger(-u, u - plan.options.length))
+	// The river end needs a short bank, not a discontinuity at the last ten centimetres.
+	const end = plan.options.river === 1 ? u - plan.options.length : 0
+	const river = plan.options.river === 0 ? -u : end
+	const beside = larger(river * (FADE / 4), larger(0, larger(-u, u - plan.options.length)))
 	const away = larger(beside, larger(0, larger(-v, v - rowAt(plan.options.rows) - STREET)))
 	const level =
 		plan.options.y +

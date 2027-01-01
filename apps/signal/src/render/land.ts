@@ -14,7 +14,7 @@ import {Pieces} from './pieces.ts'
 import type {Tile} from './pieces.ts'
 import type {Programs} from './programs.ts'
 import {Survey, seesFrom} from './survey.ts'
-import {CELLS, CROWNS, ROOTS, STEMS, TERRAIN_COUNT, VERTICES, triangleOrder} from './terrain.ts'
+import {BLADES, CELLS, CROWNS, ROOTS, STEMS, TERRAIN_COUNT, VERTICES, triangleOrder} from './terrain.ts'
 import {Props} from './visibility.ts'
 
 import type {Country} from '#rules/country.ts'
@@ -254,7 +254,7 @@ export class Land {
 		for (const tile of this.survey.meadow) {
 			if (tile.mesh.crowns > 0) {
 				pass.setVertexBuffer(0, tile.buffer, CROWNS)
-				pass.drawIndexed(12 * 12 * 6, tile.mesh.crowns, TERRAIN_COUNT + 72)
+				pass.drawIndexed(12 * 12 * 6, tile.mesh.crowns, TERRAIN_COUNT + BLADES)
 			}
 		}
 		pass.setPipeline(programs.blade)

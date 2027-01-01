@@ -38,12 +38,6 @@ export function scatter(x: number, z: number, seed: number) {
 	return ((c ^ (c >>> 16)) >>> 0) / 4_294_967_296
 }
 
-// How far each upright block of a bare wall stands out of it or back, from -0.5 to 0.5. Joints run two ways across the
-// whole country, so that no wall is one smooth sheet.
-export function jutAt(x: number, z: number, seed: number) {
-	return scatter(Math.floor((0.83 * x + 0.55 * z) / 4.3), Math.floor((0.87 * z - 0.49 * x) / 3.7), seed + 77) - 0.5
-}
-
 export function noise(x: number, z: number, scale: number, key: number) {
 	const u = x / scale
 	const v = z / scale
@@ -60,6 +54,12 @@ export function noise(x: number, z: number, scale: number, key: number) {
 			b
 		) * 2
 	)
+}
+
+// How far each upright block of a bare wall stands out of it or back, from -0.5 to 0.5. Joints run two ways across the
+// whole country, so that no wall is one smooth sheet.
+export function jutAt(x: number, z: number, seed: number) {
+	return noise((0.83 * x + 0.55 * z) / 4.3, (0.87 * z - 0.49 * x) / 3.7, 1, seed + 77) * 0.5
 }
 
 // What the kinds of country shape their ground from: how high the land lies there, and how rough.

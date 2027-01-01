@@ -2,7 +2,7 @@
 // go through. A road never runs far without one.
 import {Array, Number, Option, Predicate, Schema, Struct} from 'effect'
 
-import {exactHypot} from './exact.ts'
+import {Bank} from './bank.ts'
 import {Facing, Frame} from './mason.ts'
 import {forRange, larger, smaller} from './math.ts'
 import type {Solid} from './solid.ts'
@@ -11,14 +11,15 @@ import {FIELD, scatter} from './survey.ts'
 import type {Watershed} from './watershed.ts'
 import {isAcross, isWhole} from './wilds.ts'
 import type {Free, Plot} from './wilds.ts'
-import {IMAGES, Yard} from './yard.ts'
+import {IMAGES} from './yard.ts'
+import type {Yard} from './yard.ts'
 
 // Metres from the middle of the road that stay free.
 const FREE = 2
 // Metres above it, for whoever jumps.
 const CLEAR = 2.6
 // How many spots are looked at for each kind.
-const TRIES = 12
+const TRIES = 8
 // Metres to each side of a thing where the ground must be as high as under it.
 const AROUND = [
 	[-1.1, 0],
@@ -87,7 +88,12 @@ const BUILDERS = {
 	statues(m: Yard, ground: Ground) {
 		const size = m.roll(1, 1.5)
 		const part = m.pick(IMAGES)
-		for (const u of m.roll() < 0.5 ? [0] : [-3.2, 3.2]) m.image(part, {u, v: 4.4, y: ground(u, 4.4)}, size)
+		for (const u of m.roll() < 0.5 ? [0] : [-2.25, 2.25]) m.image(part, {u, v: 5.6, y: ground(u, 5.6)}, size)
+	},
+	streamers(m: Yard, ground: Ground) {
+		const y = smaller(ground(-3, 0), ground(3, 0))
+		m.put('streamers', {u: 0, v: 0, y: y - 0.06}, Facing.Down, [6.4, 5.4, 0.6])
+		for (const u of [-3, 3]) m.box({u, v: 0}, [0.2, 0.29], [y - 0.12, y + 5.28], 'mast')
 	},
 	// One pier still stands, the next lies at its foot: the first step up.
 	stump(m: Yard, ground: Ground) {
@@ -104,6 +110,18 @@ const BUILDERS = {
 			m.put(m.roll() < 0.4 ? 'ruin_b' : 'ruin_a', {...at, y}, Facing.Down, [2.8, 3.4, 0.5])
 			m.box(at, [1.4, 0.26], [y - 0.6, y + 1.8])
 		})
+	},
+	// The lamp is visible from both ends of a bend. Its foot is
+	// shorter than its roof; the high room takes the hook.
+	watch(m: Yard, ground: Ground) {
+		const at = {u: 0, v: 5.6}
+		const y = ground(0, at.v)
+		const h = m.roll(8.5, 13.8)
+		m.put('watch', {...at, y: y - 0.09}, Facing.Down, [4.8, h, 4.8])
+		m.box(at, [1.78, 1.78], [y - 0.12, y + 0.53 * h], 'wall')
+		m.box(at, [2, 2], [y + 0.53 * h, y + 0.78 * h], 'wall')
+		m.box(at, [1.6, 1.6], [y + 0.78 * h, y + h - 0.09], 'roof')
+		m.image(m.pick(IMAGES), {u: 3.85, v: 4.7, y: ground(3.85, 4.7)}, 1.05)
 	}
 }
 export const WaysideName = Schema.Literals(Struct.keys(BUILDERS))
@@ -128,7 +146,21 @@ function stands(land: Watershed, plot: Plot, solid: Solid, first: Solid) {
 		return false
 	}
 	if (!isWhole(plot, solid, 0.8)) return false
+	if (
+		solid.name === 'mast' &&
+		solid.y1 - solid.y0 > 5 &&
+		Array.some(solid.outline, p => Math.abs(land.read(p.x, p.z, 'bed') - solid.y0 - 0.06) > 0.085)
+	) {
+		return false
+	}
 	if (solid.y0 > bed + CLEAR || solid.name === 'roof') return true
+	if (
+		solid.name === 'wall' &&
+		solid.y1 - bed > 4 &&
+		Array.some(solid.outline, p => Math.abs(land.read(p.x, p.z, 'bed') - bed) > 0.13)
+	) {
+		return false
+	}
 	return (
 		solid.y0 < bed + 0.1 &&
 		solid.y1 > bed + 0.3 &&
@@ -146,15 +178,18 @@ export function waysideAt(land: Watershed, plot: Plot, isFree: Free) {
 		return scatter(plot.i, plot.j, land.seed + k)
 	}
 	// What stands anywhere must not follow whatever did not fit: each field tries the rest in an order of its own.
-	const stride = Number.increment(Math.floor(dice(620) * Number.decrement(kinds.length)))
-	const legs = Array.filter(plot.roads, leg => Option.isNone(leg.spans) && !leg.gate && leg.length2 > 9)
+	const stride = dice(620) < 0.5 ? 1 : Number.decrement(kinds.length)
+	const shelf = Option.getOrUndefined(land.shoulders.of(plot.i, plot.j))
+	const legs = Array.filter(plot.roads, leg => Option.isNone(leg.spans) && leg.length2 > 9)
+	if (Array.isReadonlyArrayEmpty(legs)) return Option.none<Wayside>()
 	return Array.findFirst(Array.range(0, Number.decrement(kinds.length * TRIES)), k => {
-		const leg = legs[Math.floor(dice(k + 650) * legs.length)]
-		if (Predicate.isUndefined(leg)) return Option.none<Wayside>()
-		const along = dice(k + 750)
 		const kind = kinds[(nth + stride * Math.floor(k / TRIES)) % kinds.length] ?? kinds[0]
-		const isOver = kind === 'arch' || kind === 'course' || kind === 'ribs'
-		const hand = (dice(k + 850) < 0.5 ? 1 : -1) / exactHypot(leg.dx, leg.dz)
+		const isOver = kind === 'arch' || kind === 'course' || kind === 'ribs' || kind === 'streamers'
+		const stop = k % TRIES === 0 ? shelf : undefined
+		const leg = stop?.leg ?? legs[Math.floor(dice(k + 650) * legs.length)]
+		if (Predicate.isUndefined(leg)) return Option.none<Wayside>()
+		const along = stop?.t ?? dice(k + 750)
+		const hand = (stop?.hand ?? (dice(k + 850) < 0.5 ? 1 : -1)) / Math.sqrt(leg.length2)
 		const way = {x: hand * leg.dx, z: hand * leg.dz}
 		const frame = new Frame(
 			{x: leg.x + leg.dx * along, z: leg.z + leg.dz * along},
@@ -164,10 +199,11 @@ export function waysideAt(land: Watershed, plot: Plot, isFree: Free) {
 		const middle = isOver || kind === 'poles' ? 0 : 5
 		const at = {x: frame.east(0, middle), z: frame.south(0, middle)}
 		if (!isFree(at.x, at.z, 7)) return Option.none<Wayside>()
-		const m = new Yard(frame, [plot.i, plot.j, land.seed + 640])
+		const m = new Bank(land, frame, [plot.i, plot.j, land.seed + 640])
 		BUILDERS[kind](m, (u, v) => land.read(frame.east(u, v), frame.south(u, v), 'bed'))
-		return Option.liftPredicate({solids: m.solids, stamps: m.stamps, ...at}, one =>
-			Array.every(one.solids, solid => stands(land, plot, solid, one.solids[0] ?? solid))
+		return Option.liftPredicate(
+			{solids: m.solids, stamps: m.stamps, ...at},
+			one => m.fits && Array.every(one.solids, solid => stands(land, plot, solid, one.solids[0] ?? solid))
 		)
 	})
 }

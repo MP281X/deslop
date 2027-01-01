@@ -181,9 +181,13 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	// Rock and wood keep clear of towns, of bowls and of whatever is built or grown there.
 	function isOpen(x: number, z: number, r: number, margin: number) {
 		return !(
-			land.reserved(x, z, r + margin) ||
-			Option.exists(elder, tree => exactHypot(tree.x - x, tree.z - z) < r + 6.5) ||
-			Array.some(kept, one => exactHypot(one.x - x, one.z - z) < r + ROOM) ||
+			land.reserved(x, z, r + margin + 2.1) ||
+			Option.exists(elder, tree => exactHypot(tree.x - x, tree.z - z) < r + 8.5) ||
+			Array.some(
+				kept,
+				one =>
+					exactHypot(one.x - x, one.z - z) < r + ROOM || Array.some(one.solids, solid => solid.beside(x, z, r + 0.8))
+			) ||
 			Option.exists(fight, one => exactHypot(one.at.x - x, one.at.z - z) < r + 3.2)
 		)
 	}

@@ -84,6 +84,8 @@ export function elderOf(land: Watershed, cell: Plot, isFree: (x: number, z: numb
 		if (climateAt(at.x, at.z, land.seed).root < 0.5 + 0.3 * scatter(cell.i, cell.j, land.seed + 560)) {
 			return Option.none()
 		}
+		// Even the longest root must leave a passage to the next field.
+		if (larger(Math.abs(at.x - cell.i * FIELD - 20), Math.abs(at.z - cell.j * FIELD - 20)) > 11.8) return Option.none()
 		if (land.reserved(at.x, at.z, 11) || distanceToRoad(bridges, at.x, at.z) < 10 || !isFree(at.x, at.z)) {
 			return Option.none()
 		}

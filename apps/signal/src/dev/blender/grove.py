@@ -173,35 +173,28 @@ def build_oak():
 
 
 def build_orchard():
-    """Tall airy woodland tree: slender high-arched trunk, open delicate upper crown clouds (NOT a flat umbrella!)."""
+    """Wind-pruned tree. A crook below the forks, then branches grow out
+    over the lane. Each ends in a fan of overlapping, uneven leaf masses."""
     rng = random.Random(211)
     wood = Part('orchard_wood')
     leaf = Part('orchard_leaf', alpha=True)
-
-    # Tall slender graceful curving trunk rising high before branching
-    trunk = [
-        Vector((0.0, -0.50, 0.0)),
-        Vector((-0.02, -0.10, 0.01)),
-        Vector((-0.06, 0.26, 0.04)),
-        Vector((-0.04, 0.56, 0.06)),
-        Vector((0.04, 0.80, 0.04)),
-        Vector((0.10, 1.02, 0.01)),
-    ]
-    wood.tube(trunk, [0.068, 0.056, 0.046, 0.034, 0.022, 0.008], sides=9, tile=0, tint=0.80, sway_base=0.0, sway_tip=0.34)
-
-    # Tall airy staggered vertical crown plumes (varied height & negative space!)
-    plumes = [
-        (trunk[3], Vector((-0.26, 0.72, 0.14)), 0.24, 0.22),
-        (trunk[4], Vector((0.26, 0.88, 0.18)), 0.26, 0.24),
-        (trunk[4], Vector((-0.18, 0.94, -0.22)), 0.25, 0.24),
-        (trunk[5], Vector((0.18, 1.08, -0.12)), 0.28, 0.26),
-        (trunk[5], Vector((-0.06, 1.14, 0.08)), 0.24, 0.24),
-    ]
-    for p0, p2, rx, ry in plumes:
-        p1 = p0.lerp(p2, 0.5) + UP * 0.04
-        wood.tube([p0, p1, p2], [0.019, 0.012, 0.004], sides=6, tile=0, tint=0.78, sway_base=0.16, sway_tip=0.52)
-        add_leaf_cloud(leaf, p2 + UP * 0.02, (rx, ry, rx), rng.uniform(0, tau), 0.56)
-
+    trunk = [Vector(q) for q in [(0, -.25, 0), (0, 0, 0), (.02, .26, -.02),
+                                (-.064, .43, .01), (-.03, .55, .045), (.08, .73, .02), (.04, .91, 0)]]
+    wood.tube(trunk, [.078, .066, .046, .038, .033, .02, .007], sides=8, tint=.77, sway_tip=.26)
+    for k, (joint, x, height, z) in enumerate([
+        (3, -.36, .58, .08), (4, -.16, .69, -.24), (4, .18, .66, .32),
+        (5, .4, .79, -.09), (5, -.27, .85, .17), (6, .08, .95, -.08)
+    ]):
+        fork = trunk[joint]
+        tip = Vector((x, height, z))
+        elbow = fork.lerp(tip, .54) - UP*.053
+        wood.tube([fork, elbow, tip], [.026, .016, .005], sides=6, tint=.72, sway_base=.14, sway_tip=.43)
+        spread = rng.uniform(.14, .21)
+        add_leaf_cloud(leaf, tip, (spread*1.25, .095, spread), k*1.7, .52)
+        for side in (-1, 1):
+            twig = tip + Vector((z*side*.45, rng.uniform(-.046, .061), -x*side*.45))
+            wood.tube([elbow, twig], [.012, .003], sides=4, tint=.79, sway_base=.29, sway_tip=.49)
+            add_leaf_cloud(leaf, twig, (spread*.87, .072, spread*.8), rng.random()*tau, .65, 5)
     return wood, leaf
 
 

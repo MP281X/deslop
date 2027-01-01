@@ -7,12 +7,12 @@ import {stageField} from './props.ts'
 import type {Look} from '#rules/biome.ts'
 import type {Country} from '#rules/country.ts'
 import {PAINT} from '#rules/highlands.ts'
-import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
+import {clamp, f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
 import type {Feature} from '#rules/structures.ts'
 import {FIELD, PITCH, scatter} from '#rules/survey.ts'
-import {distanceToTrail} from '#rules/watershed.ts'
+import {trailAt} from '#rules/watershed.ts'
 
 // Bare slate: neither grass nor bush roots where the grove reads below this.
 const BARE = -1.2
@@ -26,15 +26,16 @@ export const MEADOW = 268
 export const ROOT = 4
 export const SIDE = CELLS * PITCH
 export const VERTICES = GRID * PLOT * 4
+export const BLADES = 12 * 12
 export const TERRAIN_COUNT = CELLS * CELLS * 6
 // Behind its corners a tile keeps the triangles of its water, the roots of its grass and its far trees.
 export const ROOTS = VERTICES + 2 * TERRAIN_COUNT
 export const CROWNS = ROOTS + 4 * CELLS * CELLS
 
 export type PlotRequest = {readonly step: number; readonly x: number; readonly z: number}
-export const STEMS = TERRAIN_COUNT + 72 + 12 * 12 * 6
+export const STEMS = TERRAIN_COUNT + BLADES + 12 * 12 * 6
 export function triangleOrder() {
-	const crownStart = TERRAIN_COUNT + 72
+	const crownStart = TERRAIN_COUNT + BLADES
 	const indices = new Uint16Array(STEMS + 24)
 	// Share ring vertices across the seam and the neighbouring tiers.
 	forRange(0, 12 * 12, k => {
@@ -42,7 +43,7 @@ export function triangleOrder() {
 		indices.set([k, next, k + 12, next, next + 12, k + 12], crownStart + 6 * k)
 	})
 
-	forRange(0, 72, k => {
+	forRange(0, BLADES, k => {
 		const start = k - (k % 12)
 		const corner = [0, 1, 2, 1, 4, 2, 2, 4, 8, 4, 10, 8][k % 12] ?? 0
 		indices[TERRAIN_COUNT + k] = k < 12 ? k : start + corner
@@ -106,9 +107,10 @@ function crownAt(
 class Ground {
 	private readonly country: Country
 	private readonly decks: readonly Feature[]
-	private readonly roads: Parameters<typeof distanceToTrail>[0]
+	private readonly roads: Parameters<typeof trailAt>[0]
 	private readonly step: number
 	private readonly way = new Way()
+	private paving = 0
 	private readonly x: number
 	private readonly z: number
 
@@ -126,11 +128,18 @@ class Ground {
 
 	// Under 0 what keeps grass away: a town, a deck above it, or a road and how near its middle is.
 	verge(u: number, v: number, options: {readonly dry: boolean}) {
+		this.paving = 0
 		const x = u + PITCH * 0.5
 		const z = v + PITCH * 0.5
 		if (Array.some(this.decks, f => f.solid.beside(x, z, 0.43) && f.solid.away(x, z, this.way).d < 0.43)) return -1
 		if (this.country.map.settled(u, v, 0.6)) return -1.3
-		return options.dry ? -2 * larger(0, 1 - distanceToTrail(this.roads, u, v) / 2.8) : 0
+		if (!options.dry || Array.isReadonlyArrayEmpty(this.roads)) return 0
+		const trail = trailAt(this.roads, u, v)
+		if (trail.spans || trail.d >= 3.2 * 3.2) return 0
+		// In the dry strip use the sign of the unused fall word. A float
+		// holds 16 bits of chainage and 8 across (1/128 and 1/32 m).
+		this.paving = -(Math.floor(trail.along * 128) * 256 + clamp(Math.floor(trail.across * 32) + 128, 1, 255))
+		return -2 * larger(0, 1 - Math.sqrt(trail.d) / 3.2)
 	}
 
 	// How it and its water fall here, by the four neighbours.
@@ -198,7 +207,7 @@ class Ground {
 					coarse.bed,
 					coarse.water,
 					point.water,
-					lie.fall,
+					this.paving < 0 ? this.paving : lie.fall,
 					lie.east,
 					lie.south,
 					this.country.map.node(i + this.step, j + this.step).bed - point.bed,

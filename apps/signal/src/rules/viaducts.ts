@@ -78,7 +78,7 @@ function build(
 		if (top(k) - PAVING > under) {
 			m.put('pier', {u: u0 + step / 2, v: 0, y: under}, Facing.Down, [step, top(k) - PAVING - under, HALF * 2 - 0.1])
 		}
-		m.solid({u0, u1: u0 + step, v0: -HALF, v1: HALF, y0: under - 0.1, y1: top(k)}, 'span')
+		m.solid({u0: u0 - 0.002, u1: u0 + step + 0.002, v0: -HALF, v1: HALF, y0: under - 0.1, y1: top(k)}, 'span')
 	})
 	forRange(0, bays, k => {
 		const high = crown(k)

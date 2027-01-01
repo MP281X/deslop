@@ -195,7 +195,7 @@ function slate(land: Watershed, plot: Plot, seat: Seat) {
 function fits(land: Watershed, plot: Plot, rock: Solid) {
 	return (
 		Array.every(rock.outline, at => land.read(at.x, at.z, 'bed') > land.read(at.x, at.z, 'water') + 1.55) &&
-		!isAcross(plot, rock, [1.55, 1.55])
+		!isAcross(plot, rock, [1.55, 3.2])
 	)
 }
 
