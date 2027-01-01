@@ -18,6 +18,7 @@ import {
 	Queue,
 	Result,
 	Schedule,
+	Schema,
 	Stream,
 	pipe
 } from 'effect'
@@ -33,6 +34,7 @@ import type {Lobby, Line} from './room.ts'
 
 import {readLagoon} from '#rules/lagoon.ts'
 import {forRange} from '#rules/math.ts'
+import {Plans} from '#rules/watershed.ts'
 import {HZ} from '#rules/wire.ts'
 
 // The RPC server owns one client object for the lifetime of a socket, across streams.
@@ -226,9 +228,13 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 
 export class WorldLobby extends Context.Service<WorldLobby>()('@deslop/signal/lobby/server/WorldLobby', {
 	make: Effect.gen(function* () {
-		const plan = yield* (yield* FileSystem.FileSystem).readFile(`${import.meta.dirname}/../bin/lagoon.bin`)
+		const fs = yield* FileSystem.FileSystem
+		const plan = yield* fs.readFile(`${import.meta.dirname}/../bin/lagoon.bin`)
 		const bytes = Uint8Array.from(gunzipSync(plan)).buffer
 		const lagoon = yield* readLagoon(bytes)
+		lagoon.country.map.plans = yield* Schema.decodeEffect(Schema.fromJsonString(Plans))(
+			yield* fs.readFileString(`${import.meta.dirname}/plans.json`)
+		)
 		return yield* makeWorldLobby(yield* openWorld(() => lagoon.land))
 	})
 }) {
