@@ -102,7 +102,7 @@ it.effect(
 )
 
 it.effect(
-	'says which operator failed and why, and never which train',
+	'says that the station board and the operator failed and why, and never which train',
 	Effect.fnUntraced(function* () {
 		const spans = MutableList.make<Tracer.NativeSpan>()
 		const tracer = Tracer.make({
@@ -117,13 +117,15 @@ it.effect(
 				HttpClientResponse.fromWeb(request, HttpServerResponse.toWeb(HttpServerResponse.empty({status: 502})))
 			)
 		)
+		const now = yield* DateTime.now
 		const train = Ride.make({
 			...Struct.pick(
-				ticket(yield* DateTime.now, RideId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123', '9611'),
+				ticket(now, RideId.make('1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d'), 'ABC123', '9611'),
 				Struct.keys(Ride.fields)
 			),
 			airline: 'Trenitalia',
 			airlineCode: 'FR',
+			departs: DateTime.addDuration(now, Duration.hours(1)),
 			mode: 'train'
 		})
 		yield* Effect.provideService(
@@ -150,6 +152,8 @@ it.effect(
 			]),
 			Array.join('\n')
 		)
+		assert.include(said, 'Tracking.board')
+		assert.include(said, 'unreadable')
 		assert.include(said, 'trenitalia')
 		assert.include(said, 'The operator’s answer could not be read: 502')
 		assert.isFalse(String.includes(said, '9611'))

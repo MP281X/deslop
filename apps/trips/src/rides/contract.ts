@@ -102,11 +102,14 @@ export const TrackingState = Schema.Literals([
 export class RideTracking extends Schema.Class<RideTracking, {readonly brand: unique symbol}>('trips/RideTracking')({
 	arrivalActual: absent(DateTimeUtcFromFiniteMillis),
 	arrivalEstimated: absent(DateTimeUtcFromFiniteMillis),
+	// The platform the station's board and the operator each named last, to tell a source that moved from two that disagree.
+	boardGate: absent(Schema.String),
 	checkedAt: DateTimeUtcFromFiniteMillis,
 	departureActual: absent(DateTimeUtcFromFiniteMillis),
 	departureEstimated: absent(DateTimeUtcFromFiniteMillis),
 	departureGate: absent(Schema.String),
 	departureTerminal: absent(Schema.String),
+	operatorGate: absent(Schema.String),
 	previousGate: absent(Schema.String),
 	providerId: absent(ProviderFlightId),
 	state: TrackingState

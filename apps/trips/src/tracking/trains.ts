@@ -15,16 +15,11 @@ import {
 
 import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 
+import {ROME, platform} from './board.ts'
+
 import {RideTracking, nonBlank} from '#rides/contract.ts'
 import type {Ride} from '#rides/contract.ts'
 import {localDate, wallTime} from '#rides/shared.ts'
-
-const ROME = 'Europe/Rome'
-// Only whole platforms are numeric. A suffix such as 1A distinguishes a different platform.
-const ROMAN = String.split(
-	'I II III IV V VI VII VIII IX X XI XII XIII XIV XV XVI XVII XVIII XIX XX XXI XXII XXIII XXIV XXV XXVI XXVII XXVIII XXIX XXX',
-	' '
-)
 
 // ViaggiaTreno answers a normal browser and refuses the rest.
 export const BROWSER =
@@ -170,30 +165,6 @@ function stateOf(options: {readonly left: boolean; readonly over: boolean}) {
 	return 'scheduled'
 }
 
-function platform(value: Option.Option<string>) {
-	return Option.map(value, raw => {
-		const label = String.toUpperCase(raw)
-		return pipe(
-			ROMAN,
-			Array.findFirstIndex(numeral => numeral === label),
-			Option.match({onNone: () => label, onSome: index => `${Number.increment(index)}`})
-		)
-	})
-}
-
-// Prefer an observed move over the printed timetable. Keep the warning on subsequent identical reports.
-function previousPlatform(train: Ride, current: Option.Option<string>, planned: Option.Option<string>) {
-	const observed = platform(Option.flatMap(train.live, Struct.get('departureGate')))
-	const previous = platform(Option.flatMap(train.live, Struct.get('previousGate')))
-	return Option.flatMap(current, now =>
-		Option.firstSomeOf([
-			Option.filter(observed, old => old !== now),
-			Option.filter(previous, old => old !== now),
-			Option.filter(platform(planned), old => old !== now)
-		])
-	)
-}
-
 // Only the operator's own word cancels a train: the whole run, or its stop at the boarding station. One that drops the booked destination still runs, but not to there.
 function trenitaliaState(
 	run: TrenitaliaRun,
@@ -244,7 +215,8 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, now: DateTim
 				departureActual: departed,
 				departureEstimated: Option.filter(due, () => Option.isNone(departed)),
 				departureGate,
-				previousGate: previousPlatform(train, departureGate, leg.board.plannedPlatform),
+				// Only what the timetable printed: a move seen between two reports is told from both.
+				previousGate: Option.filter(platform(leg.board.plannedPlatform), old => !Option.contains(departureGate, old)),
 				state: trenitaliaState(run, {...leg, left: Option.isSome(departed)})
 			})
 		})
@@ -360,7 +332,6 @@ export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 						Option.liftPredicate(() => Option.isSome(board) && Option.isNone(departed))
 					),
 					departureGate,
-					previousGate: previousPlatform(train, departureGate, Option.none()),
 					state: stateOf({
 						left: Array.some([departed, ...reached], Option.isSome),
 						over: Array.some(ended, Option.isSome)
