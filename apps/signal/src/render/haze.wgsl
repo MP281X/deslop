@@ -92,7 +92,9 @@ fn thrown(j:u32,index:u32)->Haze{
  let uv=quadUV(j);
  let right=billboardRight(centre);
  let size=(.022+.016*power)*(.54+.83*seed.y);
- let axis=vec3f(fan.x,up-15.*age,fan.y);
+ // Longer the faster it flies, but never more than a fleck.
+ let flight=vec3f(fan.x,up-15.*age,fan.y);
+ let axis=flight*min(1.,1.9/length(flight));
  let w=centre+(right*uv.x+axis*uv.y*1.12)*size;
  return Haze(frame.viewProj*vec4f(w,1.),uv,smoothstep(.0,.052,y),w,DROP);
 }
@@ -121,17 +123,19 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
 }
 @fragment fn vapour(i:Haze)->@location(0) vec4f{
  let r=dot(i.uv,i.uv);
- if(i.kind==DROP){
-  let rim=smoothstep(.43,.88,r);
-  return vec4f(mix(PAPER,vec3f(.17,.31,.34),rim*.76),i.opacity*(1.-smoothstep(.72,1.,r)));
- }
  let pigment=coreWipe(i.w);
+ if(i.kind==DROP){
+  // One dab, round ahead and drawn out behind, with the line of the pen round it.
+  let across=abs(i.uv.x)/max(.01,sqrt(1.-i.uv.y*i.uv.y)*(.62+.38*i.uv.y));
+  return vec4f(mix(stitchAt(vec3f(1.,1.01,.97)*daylit(),PAPER),GRAPHITE,smoothstep(.62,.74,across)),i.opacity*(1.-smoothstep(.9,1.,across)));
+ }
  if(i.kind==CLOUD){
   let p=noise4(i.uv*3.2+i.w.xz*.65).rgb-.5;
-  // Torn paper, not fog.
-  let density=smoothstep(.40,.47,1.-r+p.r*.95+p.g*.6)*(1.-smoothstep(.86,.95,r));
-  let col=stitchAt((vec3f(.93,.96,.97)+p.b*.08)*daylit(),PAPER*(.96+.10*p.b));
-  return vec4f(col,density*i.opacity*.83*mix(.50,1.,pigment));
+  // Torn paper, not fog: it goes by wearing away from its edge, and its foot is in the shade.
+  let density=smoothstep(.40,.47,1.-r+p.r*.95+p.g*.6-.9*(1.-i.opacity))*(1.-smoothstep(.86,.95,r));
+  let lit=smoothstep(-.07,.0,i.uv.y+.3+p.b);
+  let col=stitchAt(mix(frame.mood.shadow,vec3f(.98,.98,.95)*daylit(),lit),PAPER*(.96+.10*p.b));
+  return vec4f(col,density*mix(.50,1.,pigment));
  }
  if(i.kind==LAMP){
   return vec4f(.95,.48,.12,(.17*exp(-r*13.)+.044*exp(-r*4.))*pigment);
