@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Duration, Option} from 'effect'
+import {Array, Duration, Option, Struct} from 'effect'
 
-import {pieceOf, placePictures, withStills} from './document.ts'
+import {linksOf, pieceOf, placePictures, withStills} from './document.ts'
 
 it('numbers each web picture once in order after the ones placed already, and keeps only the words of any other', () => {
 	assert.deepStrictEqual(
@@ -50,4 +50,11 @@ it('ends a piece at a whole character within its tokens, and prices an escape at
 	assert.strictEqual(pieceOf('%E0%A4 5%', {offset: 0, tokens: 6}), '%E0%A4')
 	assert.strictEqual(pieceOf('日本語', {offset: 0, tokens: 4}), '日本')
 	assert.strictEqual(pieceOf('a🙂🙂', {offset: 0, tokens: 4}), 'a🙂')
+})
+
+it('starts labels anew after stray brackets and takes only the first name of a repeated link', () => {
+	const target = 'https://example.com/post'
+	const text = `[[[Read](${target}) [Again](${target}) ![ ![See](${target})`
+	assert.deepStrictEqual(Array.map(linksOf(text), Struct.get('text')), ['Read'])
+	assert.include(placePictures(text, 0).markdown, '![ ![See](picture:0)')
 })

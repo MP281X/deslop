@@ -111,7 +111,7 @@ export const noteWrites = Effect.fnUntraced(function* (
 	// Called in the transaction that leaves the note organizing: once it commits, its read starts, in place of one still running, and links back to this request.
 	function organizeLater(id: NoteId) {
 		return Effect.flatMap(Effect.option(Effect.currentSpan), request =>
-			sql.afterCommit(Effect.asVoid(Queue.offer(runs.requests, {id, onlyIfMissing: false, request})))
+			sql.afterCommit(Effect.asVoid(Queue.offer(runs.requests, {alone: false, id, onlyIfMissing: false, request})))
 		)
 	}
 

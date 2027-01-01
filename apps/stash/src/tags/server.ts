@@ -45,7 +45,9 @@ function failure(cause: AiError.AiError | AiUnavailableError | Cause.TimeoutErro
 
 // Keep the last complete word that fits, or a prefix of one long word without half a surrogate pair.
 export function fitLine(text: string, limit: number) {
+	if (text.length <= limit) return text
 	const line = String.trim(text)
+	if (String.isEmpty(line)) return String.slice(text, 0, limit)
 	if (line.length <= limit) return line
 	const start = String.slice(line, 0, limit)
 	if (Option.isSome(String.match(String.slice(line, limit), /^\s/u))) return String.trimEnd(start)

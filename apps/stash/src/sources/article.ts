@@ -115,21 +115,59 @@ function markdown(node: DefaultTreeAdapterTypes.Node, base: URL): string {
 	)
 }
 
+// Measure each subtree once. Walking all descendants again for every enclosing div
+// can block all reads. Keep boundary spaces so adjacent nodes count exactly as plainText.
+type Measure = {characters: number; firstSpace: boolean; lastSpace: boolean; linked: number; links: number}
+
+function withoutMenus(node: DefaultTreeAdapterTypes.Node): Measure {
+	if (defaultTreeAdapter.isTextNode(node)) {
+		const value = String.replaceAll(node.value, /\s+/gu, ' ')
+		return {
+			characters: value.length,
+			firstSpace: String.startsWith(value, ' '),
+			lastSpace: String.endsWith(value, ' '),
+			linked: 0,
+			links: 0
+		}
+	}
+	// A menu detaches itself, so visit a snapshot of the children.
+	const total = Array.reduce(
+		[...childrenOf(node)],
+		{characters: 0, firstSpace: false, lastSpace: false, linked: 0, links: 0},
+		(left, child) => {
+			const right = withoutMenus(child)
+			const length = left.characters + right.characters
+			return {
+				characters: left.lastSpace && right.firstSpace ? Number.decrement(length) : length,
+				firstSpace: left.characters === 0 ? right.firstSpace : left.firstSpace,
+				lastSpace: right.characters === 0 ? left.lastSpace : right.lastSpace,
+				linked: left.linked + right.linked,
+				links: left.links + right.links
+			}
+		}
+	)
+	if (!defaultTreeAdapter.isElementNode(node)) return total
+	const text = Number.max(0, total.characters - (total.firstSpace ? 1 : 0) - (total.lastSpace ? 1 : 0))
+	if (node.tagName === 'a') return {...total, linked: total.linked + text, links: Number.increment(total.links)}
+	if (
+		total.links >= 4 &&
+		text > 0 &&
+		total.linked / text > 0.7 &&
+		text / total.links < 40 &&
+		Array.contains(['ul', 'ol', 'div', 'section', 'p', 'table'], node.tagName)
+	) {
+		defaultTreeAdapter.detachNode(node)
+	}
+	return total
+}
+
 // Markdown with its pictures where the page shows them, so the AI keeps headings, lists, link targets and images.
 export function pageText(html: string, url: URL) {
 	const document = parsePage(html)
 	Array.forEach(elements(document, UNREAD_TAGS), node => {
 		defaultTreeAdapter.detachNode(node)
 	})
-	Array.forEach(elements(document, /^(?:ul|ol|div|section|p|table)$/u), node => {
-		// A site's menus are short lists of links and little else, wherever the markup puts them.
-		const links = elements(node, /^a$/u)
-		const text = String.length(plainText(textOf(node)))
-		const linked = Number.sumAll(Array.map(links, link => String.length(plainText(textOf(link)))))
-		if (links.length >= 4 && text > 0 && linked / text > 0.7 && text / links.length < 40) {
-			defaultTreeAdapter.detachNode(node)
-		}
-	})
+	withoutMenus(document)
 	const metas = elements(document, /^meta$/u)
 	function meta(key: string, value: string) {
 		return pipe(

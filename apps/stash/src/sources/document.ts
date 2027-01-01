@@ -1,17 +1,33 @@
-import {Array, Duration, Function, Number, Option, Order, Schema, String, Struct, Tuple, pipe} from 'effect'
+import {
+	Array,
+	Duration,
+	Function,
+	HashMap,
+	MutableHashSet,
+	Number,
+	Option,
+	Order,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import type {Still} from '#media/contract.ts'
 import {clock} from '#media/media-text.ts'
 import type {Extraction} from '#notes/contract.ts'
 import {canonical, sourceOf} from '#notes/shared.ts'
 
+// A new opening bracket starts a new label. Otherwise a run of unmatched brackets
+// makes each one scan the rest of the page, stopping the server for minutes.
 // An address can hold parentheses of its own, in pairs. One left open ends before the next link.
-const IMAGE = /!\[(?<alt>[^\]]*)\]\((?<target>(?:\([^()\s]*\)|(?!\]\()[^)\s])+)\)/gu
-const LINK = /(?<!!)\[(?<text>[^\]]*)\]\((?<url>https?:\/\/(?:\([^()\s]*\)|(?!\]\()[^)\s])+)\)/gu
+const IMAGE = /!\[(?<alt>[^[\]]*)\]\((?<target>(?:\([^()\s]*\)|(?!\]\()[^)\s])+)\)/gu
+const LINK = /(?<!!)\[(?<text>[^[\]]*)\]\((?<url>https?:\/\/(?:\([^()\s]*\)|(?!\]\()[^)\s])+)\)/gu
 const ESCAPE = /%[\dA-F]{2}/giu
 // The start of a picture at the end of a text, wherever it was cut. Its words end at the next `![`, so a stray one hides no picture and costs no time.
 const HALF_PICTURE = /!(?:\[(?:(?!!\[)[^\]])*(?:\](?:\([^)]*)?)?)?$/u
-const PLACED = /!\[(?<label>[^\]]*)\]\(picture:(?<position>\d+)\)/gu
+const PLACED = /!\[(?<label>[^[\]]*)\]\(picture:(?<position>\d+)\)/gu
 const TIMED = /^\[(?<minutes>\d+):(?<seconds>\d{2})\]/u
 const WEB = /^https?:\/\//u
 export const AUDIO_SKIPPED = '_The audio was not listened to because of its length or an unknown duration._'
@@ -38,14 +54,15 @@ export function placePictures(markdown: string, first: number) {
 		Array.filter(target => Option.isSome(String.match(target, WEB))),
 		Array.dedupe
 	)
+	const positions = HashMap.fromIterable(Array.map(urls, (url, index) => Tuple.make(url, first + index)))
 	return {
 		// oxlint-disable-next-line effecttsgo/prefer-effect-string -- Effect's replaceAll accepts only constant replacements.
 		markdown: markdown.replaceAll(IMAGE, (_, alt: string, target: string) => {
 			if (String.startsWith(target, 'picture:')) return `![${alt}](${target})`
 			return pipe(
-				urls,
-				Array.findFirstIndex(url => url === target),
-				Option.match({onNone: () => alt, onSome: index => `![${alt}](picture:${first + index})`})
+				positions,
+				HashMap.get(target),
+				Option.match({onNone: () => alt, onSome: index => `![${alt}](picture:${index})`})
 			)
 		}),
 		urls
@@ -64,6 +81,15 @@ export function renumberPictures(markdown: string, numbers: readonly Option.Opti
 	)
 }
 
+function firstBy<K extends string>(key: K) {
+	const seen = MutableHashSet.empty<string | number>()
+	return (value: Record<K, string | number>) => {
+		if (MutableHashSet.has(seen, value[key])) return false
+		MutableHashSet.add(seen, value[key])
+		return true
+	}
+}
+
 // The web links the Markdown names, each once, in order, without its pictures.
 export function linksOf(markdown: string): readonly Linked[] {
 	return pipe(
@@ -71,7 +97,7 @@ export function linksOf(markdown: string): readonly Linked[] {
 		Array.map(match =>
 			Linked.make({text: String.trim(match.groups?.['text'] ?? ''), url: match.groups?.['url'] ?? ''})
 		),
-		Array.dedupeWith((left, right) => left.url === right.url)
+		Array.filter(firstBy('url'))
 	)
 }
 
@@ -111,7 +137,7 @@ export function picturesIn(document: string) {
 			label: match.groups?.['label'] ?? '',
 			position: Option.getOrElse(Number.parse(match.groups?.['position'] ?? ''), Function.constant(0))
 		})),
-		Array.dedupeWith((left, right) => left.position === right.position),
+		Array.filter(firstBy('position')),
 		Array.sortWith(Struct.get('position'), Order.Number)
 	)
 }
@@ -177,7 +203,7 @@ export function section(draft: Draft, found: Found, options: {textOnly?: boolean
 					: '',
 				pipe(
 					found.extraction.image,
-					Option.filter(() => Option.isNone(String.match(found.extraction.text, /!\[[^\]]*\]\(https?:\/\//u))),
+					Option.filter(() => Option.isNone(String.match(found.extraction.text, /!\[[^[\]]*\]\(https?:\/\//u))),
 					Option.match({onNone: Function.constant(''), onSome: image => `![Cover](${image})`})
 				),
 				found.extraction.text

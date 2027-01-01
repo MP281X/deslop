@@ -15,6 +15,7 @@ export class Runs extends Context.Service<Runs>()('@deslop/stash/notes/runs', {
 				return fiber
 			}),
 			requests: yield* Queue.unbounded<{
+				readonly alone: boolean
 				readonly id: NoteId
 				readonly onlyIfMissing: boolean
 				readonly request: Option.Option<Tracer.Span>
