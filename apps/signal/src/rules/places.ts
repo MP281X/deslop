@@ -10,6 +10,7 @@ import {Facing, Frame} from './mason.ts'
 import {forRange} from './math.ts'
 import type {Solid} from './solid.ts'
 import {FIELD, scatter} from './survey.ts'
+import {HAMLET} from './ward.ts'
 import {trailAt} from './watershed.ts'
 import type {Leg, Watershed} from './watershed.ts'
 import {IMAGES} from './yard.ts'
@@ -87,6 +88,8 @@ const BUILDERS = {
 	// visible from the path; its other door opens into the hillside.
 	inn(m: Yard, y: number) {
 		house(m, y, {landmark: false, u: 0, v: 0})
+		m.goods({u: -5.3, v: -2.7, y}, Facing.Back)
+		m.goods({u: -5.3, v: 0.1, y}, Facing.Back)
 		return {u: 0, v: -6.2}
 	},
 	// One who watches the land, and the horn he would blow.
@@ -110,7 +113,8 @@ const BUILDERS = {
 	},
 	pillar(m: Yard, y: number) {
 		m.stump({u: 0, v: 1.6}, y - m.roll(1, 4.5))
-		return {u: 0, v: -1.6}
+		m.image('altar_niche', {u: 0, v: -0.46, y}, 1)
+		return {u: 0, v: -2.2}
 	},
 	refuge(m: Yard, y: number) {
 		m.shelter({u: 0, v: 2}, y)
@@ -118,7 +122,7 @@ const BUILDERS = {
 		m.mast({u: 5, v: 2}, y)
 		return {u: 0, v: -2.4}
 	},
-	// Where a road or a bank leaves no more room than for one thing and whoever minds it.
+	// Where a road or a bank leaves only room for a guard and his load.
 	sign(m: Yard, y: number) {
 		m.horn({u: 0, v: 1.6}, y)
 		m.goods({u: 2.4, v: 1.4, y}, Facing.Down)
@@ -134,6 +138,7 @@ const BUILDERS = {
 	},
 	vault(m: Yard, y: number) {
 		m.put('vault_rib', {u: -0.6, v: 1.6, y: y - 0.1}, Facing.Up, [6, 6.5, 0.8])
+		m.image(m.pick(IMAGES), {u: 0, v: 1.6, y}, 1.12)
 		m.box({u: -3.21, v: 1.6}, [0.39, 0.4], [y - 0.6, y + 2.8])
 		m.box({u: -1, v: 1.6}, [1.1, 0.31], [y + 4.4, y + 5.9])
 		m.box({u: 1.2, v: 1.6}, [1.2, 0.31], [y + 5.4, y + 6.4], 'perch')
@@ -184,7 +189,7 @@ export function placeAt(
 	// Stepping one field aside or two along changes the kind.
 	const nth = (cell.i + 2 * cell.j + land.seed) % kinds.length
 	const kind = kinds[nth < 0 ? nth + kinds.length : nth] ?? kinds[0]
-	const guard = BUILDERS[kind === 'inn' && !level(7) ? 'refuge' : kind](m, y)
+	const guard = BUILDERS[kind === 'inn' && !m.hasFloor(7.4, HAMLET + 2, y) ? 'refuge' : kind](m, y)
 	if (wide && land.biomeAt(x, z).style === 'comb') {
 		// Snow hides what is low: a flag stands over the drifts to walk to.
 		m.mast({u: -5.6, v: -5.2}, y - 0.6)

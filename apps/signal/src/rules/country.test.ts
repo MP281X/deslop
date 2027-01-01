@@ -253,3 +253,38 @@ it('posts nobody inside the pier of a bridge', () => {
 		)
 	}
 })
+
+it('fills only enclosed lows, independently of the order in which the triangle fan is visited', () => {
+	const forward = new Country(Function.constant(0)).map
+	const reverse = new Country(Function.constant(0)).map
+	const fan = [
+		[0, 0],
+		[1, 0],
+		[1, 1],
+		[0, 1],
+		[-1, 0],
+		[-1, -1],
+		[0, -1]
+	] as const
+	for (const origin of Array.cartesian(Array.range(-180, -150), Array.range(70, 100))) {
+		const [i, j] = origin
+		const heights = Array.map(fan, point => forward.node(i + point[0], j + point[1]).bed)
+		const other = pipe(
+			fan,
+			Array.reverse,
+			Array.map(point => reverse.node(i + point[0], j + point[1]).bed),
+			Array.reverse
+		)
+		assert.deepStrictEqual(heights, other)
+		const centre = forward.node(i, j)
+		if (centre.bed > centre.water) {
+			assert.isTrue(
+				pipe(
+					heights,
+					Array.drop(1),
+					Array.some(y => y <= centre.bed + 0.45)
+				)
+			)
+		}
+	}
+})

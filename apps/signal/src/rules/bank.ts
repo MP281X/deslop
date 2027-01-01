@@ -2,7 +2,8 @@
 // without tall masonry has to try the next shoulder as a whole.
 import {Number} from 'effect'
 
-import type {Facing, Mark, PartName, Stamp} from './mason.ts'
+import {Facing} from './mason.ts'
+import type {Mark, PartName, Stamp} from './mason.ts'
 import {forRange, larger, smaller} from './math.ts'
 import {PITCH} from './survey.ts'
 import type {Watershed} from './watershed.ts'
@@ -25,7 +26,6 @@ function relief(
 		range.high = larger(range.high, y)
 	}
 	function edge(u: number, v: number, dx: number, dz: number) {
-		touch(u, v)
 		function cross(from: number, delta: number) {
 			const first = Math.floor(smaller(from, from + delta) / PITCH)
 			const last = Math.ceil(larger(from, from + delta) / PITCH)
@@ -39,6 +39,8 @@ function relief(
 		cross(u - v, dx - dz)
 	}
 	for (const hand of [-1, 1]) {
+		touch(x + hand * a * c + b * s, z + hand * a * s - b * c)
+		touch(x + hand * a * c - b * s, z + hand * a * s + b * c)
 		edge(x - a * c - hand * b * s, z - a * s + hand * b * c, 2 * a * c, 2 * a * s)
 		edge(x + hand * a * c + b * s, z + hand * a * s - b * c, -2 * b * s, 2 * b * c)
 	}
@@ -60,6 +62,13 @@ export class Bank extends Yard {
 	constructor(land: Watershed, frame: Yard['frame'], key: readonly [number, number, number]) {
 		super(frame, key, land.biomeAt(frame.x, frame.z).style)
 		this.land = land
+	}
+
+	// A through-house needs both thresholds flush with the ground,
+	// not just a flat patch at the middle of the floor.
+	hasFloor(width: number, depth: number, y: number) {
+		const range = relief(this.land, {...this.locate({u: 0, v: 0, y}, Facing.Down), size: [width, 0, depth]})
+		return range.high - y < 0.13 && y - range.low < 0.05
 	}
 
 	override thing(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
