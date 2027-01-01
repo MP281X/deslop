@@ -17,14 +17,13 @@ const GATHER = 1 / 4
 export const buildPrint = Effect.fn('World.buildPrint')(function* (engine: Engine, shader: Shader) {
 	const device: GPUDevice = engine.device
 	const bright = [engine.frameLayout, layoutOf(device, ['picture', 'picture'])]
-	// The sheet, the glow, the nib, and what the light needs: the small picture, what lies close together and the strokes.
+	// The sheet, the glow, and what the light needs: the small picture, what lies close together and the strokes.
 	const record = layoutOf(device, [
 		'picture',
 		'picture',
 		'picture',
 		'picture',
 		'exact',
-		'picture',
 		'whole',
 		'picture',
 		'picture',
@@ -96,13 +95,11 @@ export function drawSheet(passes: Passes, page: Page, half: GpuPass, work: (pass
 export class Paper {
 	private readonly daubs: GPUTexture
 	private readonly engine: Engine
-	private readonly nib: GPUTexture
 	private readonly programs: Print
 	private page = Option.none<Page>()
 
-	constructor(engine: Engine, programs: Print, nib: GPUTexture) {
+	constructor(engine: Engine, programs: Print) {
 		this.engine = engine
-		this.nib = nib
 		this.programs = programs
 		this.daubs = this.strokes()
 	}
@@ -124,11 +121,11 @@ export class Paper {
 			return plate.createView({baseMipLevel, mipLevelCount: 1})
 		}
 		for (const level of Array.range(0, Number.decrement(levels))) {
-			const from = level === 0 ? this.nib : at(Number.decrement(level))
+			const from = level === 0 ? this.engine.grain : at(Number.decrement(level))
 			const pass = encoder.beginRenderPass({colorAttachments: [{loadOp: 'clear', storeOp: 'store', view: at(level)}]})
 			pass.setPipeline(level === 0 ? this.programs.daub : this.programs.shrunk)
 			pass.setBindGroup(0, frame)
-			pass.setBindGroup(1, groupOf(device, this.programs.bloom.getBindGroupLayout(1), [from, this.nib]))
+			pass.setBindGroup(1, groupOf(device, this.programs.bloom.getBindGroupLayout(1), [from, this.engine.grain]))
 			pass.draw(3)
 			pass.end()
 		}
@@ -171,7 +168,7 @@ export class Paper {
 		const sheet = [colour, marks, detail, metres, dye]
 		const glimpse = target('rgba16float', 0.25)
 		const gather = target('rgba8unorm', GATHER)
-		// Each reads only what was drawn before it: the nib stands in for the rest.
+		// Each reads only what was drawn before it: the grain stands in for the rest.
 		const recordOf = (small: GPUTexture, close: GPUTexture) =>
 			groupOf(device, this.programs.print.getBindGroupLayout(1), [
 				colour,
@@ -179,7 +176,6 @@ export class Paper {
 				glow,
 				detail,
 				metres,
-				this.nib,
 				dye,
 				small,
 				close,
@@ -190,9 +186,9 @@ export class Paper {
 			depth,
 			frame: engine.frameGroup(pool),
 			gather,
-			gatherFrom: recordOf(glimpse, this.nib),
+			gatherFrom: recordOf(glimpse, this.engine.grain),
 			glimpse,
-			glimpseFrom: recordOf(this.nib, this.nib),
+			glimpseFrom: recordOf(this.engine.grain, this.engine.grain),
 			glow,
 			height,
 			pool,

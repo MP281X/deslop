@@ -194,44 +194,38 @@ export class Land {
 		})
 	}
 
-	private burns() {
-		return pipe(
-			this.survey.fields,
-			Array.flatMap(field => Array.map(field.props.packets, packet => ({lit: field.lit, packet}))),
-			Array.flatMap(one =>
-				pipe(
-					Record.get(BURNS, PARTS[one.packet.index]?.name ?? ''),
-					Option.filter(burning => !burning.sacred || one.lit > 0),
-					Option.match({
-						onNone: () => [],
-						onSome: burning =>
-							// Out of the wall, the way it faces.
-							Array.makeBy(one.packet.words.length / STAMP, i => {
-								const at = STAMP * i
-								return [
-									f32(one.packet.words, at) - f32(one.packet.words, at + 9) * burning.out,
-									f32(one.packet.words, Number.increment(at)) + burning.up,
-									f32(one.packet.words, at + 2) + f32(one.packet.words, at + 8) * burning.out,
-									burning.strong
-								] satisfies Lamp
-							})
-					})
-				)
-			)
-		)
-	}
-
 	private place() {
 		if (!this.survey.changed) return
 		this.survey.changed = false
-		this.burning = this.burns()
+		const seen = Array.flatMap(this.survey.fields, field =>
+			pipe(
+				field.props.packets,
+				Array.filter(one => one.site === field.band < 0 && field.band < one.limit),
+				Array.map(packet => ({lit: field.lit, near: field.near, packet}))
+			)
+		)
+		this.burning = Array.flatMap(seen, one =>
+			pipe(
+				Record.get(BURNS, PARTS[one.packet.index]?.name ?? ''),
+				Option.filter(burning => !burning.sacred || one.lit > 0),
+				Option.match({
+					onNone: () => [],
+					onSome: burning =>
+						// Out of the wall, the way it faces.
+						Array.makeBy(one.packet.words.length / STAMP, i => {
+							const at = STAMP * i
+							return [
+								f32(one.packet.words, at) - f32(one.packet.words, at + 9) * burning.out,
+								f32(one.packet.words, Number.increment(at)) + burning.up,
+								f32(one.packet.words, at + 2) + f32(one.packet.words, at + 8) * burning.out,
+								burning.strong
+							] satisfies Lamp
+						})
+				})
+			)
+		)
 		if (this.cove) this.props.add(this.props.bed, {lit: 1, near: 1, words: this.shelves})
-		for (const field of this.survey.fields) {
-			const seen = Array.filter(field.props.packets, one => one.site === field.band < 0 && field.band < one.limit)
-			for (const packet of seen) {
-				this.props.add(packet.index, {lit: field.lit, near: field.near, words: packet.words})
-			}
-		}
+		for (const one of seen) this.props.add(one.packet.index, {lit: one.lit, near: one.near, words: one.packet.words})
 		this.props.update()
 	}
 

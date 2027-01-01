@@ -102,14 +102,14 @@ export class Environment {
 	}
 
 	// The end of his rope goes into the water once for every throw.
-	dips(body: Standing['body'], end: Option.Option<Standing['body']['hook']['at']>) {
+	dips(body: Standing['body'], end: Option.Option<{readonly x: number; readonly y: number; readonly z: number}>) {
 		const under = Option.filter(end, at => at.y < body.land.water(at.x, at.z))
 		if (Option.isNone(under)) {
 			this.dipped.delete(body)
-		} else if (!this.calm && !this.dipped.has(body)) {
+		} else if (!this.calm && !this.reset && !this.dipped.has(body)) {
 			this.dipped.add(body)
 			const velocity = {x: under.value.x - body.place.x, z: under.value.z - body.place.z}
-			this.plant(body, under.value, {power: 1.75, time: this.time, velocity})
+			this.plant(body, under.value, {boots: false, power: 1.75, time: this.time, velocity})
 		}
 	}
 
@@ -121,7 +121,7 @@ export class Environment {
 			const tip: Standing['body']['blade']['tip'] = body.blade.tip
 			if (tip.y < body.land.water(tip.x, tip.z)) {
 				this.lastSweep.set(body, this.time)
-				this.plant(body, tip, {power: 1.3 + body.fast, time: this.time, velocity: body.blade.tipSpeed})
+				this.plant(body, tip, {boots: false, power: 1.3 + body.fast, time: this.time, velocity: body.blade.tipSpeed})
 				return
 			}
 		}
@@ -130,7 +130,7 @@ export class Environment {
 		this.plant(
 			body,
 			{x: body.place.x, y: body.place.y + body.alt, z: body.place.z},
-			{power: 1.45, time: this.time, velocity: body.velocity}
+			{boots: true, power: 1.45, time: this.time, velocity: body.velocity}
 		)
 	}
 
@@ -143,7 +143,11 @@ export class Environment {
 		const y = low ? event.y : body.place.y + body.alt
 		if (y >= body.land.water(x, z)) return
 		this.lastSweep.set(body, time)
-		this.plant(body, {x, y, z}, {power: event.n === 'heavy' ? 2.4 : 1.75, time, velocity: {x: event.dx, z: event.dz}})
+		this.plant(
+			body,
+			{x, y, z},
+			{boots: !low, power: event.n === 'heavy' ? 2.4 : 1.75, time, velocity: {x: event.dx, z: event.dz}}
+		)
 	}
 
 	private contact(event: WireEvent, focus: Focus, standing: readonly Standing[]) {
@@ -164,18 +168,24 @@ export class Environment {
 			event.y < body.land.water(event.x, event.z)
 				? tread.splash(event.power, Math.hypot(body.velocity.x, body.velocity.z))
 				: clamp(event.power, tread.least, 1.8)
-		this.plant(body, event, {power, time, velocity: body.velocity})
+		this.plant(body, event, {boots: true, power, time, velocity: body.velocity})
 	}
 
 	private plant(
 		body: Standing['body'],
 		at: {readonly x: number; readonly y: number; readonly z: number},
-		push: {readonly power: number; readonly time: number; readonly velocity: {readonly x: number; readonly z: number}}
+		push: {
+			// Whether his own boots are in it, or only his blade or his hook.
+			readonly boots: boolean
+			readonly power: number
+			readonly time: number
+			readonly velocity: {readonly x: number; readonly z: number}
+		}
 	) {
 		const water = body.land.water(at.x, at.z)
 		const depth = water - at.y
-		if (depth > 0) this.wet.set(body, push.time)
-		const wet = push.time - (this.wet.get(body) ?? -Infinity) < 2
+		if (depth > 0 && push.boots) this.wet.set(body, push.time)
+		const wet = depth > 0 || push.time - (this.wet.get(body) ?? -Infinity) < 2
 		const speed = Math.hypot(push.velocity.x, push.velocity.z)
 		const dx = speed > 0.3 ? push.velocity.x / speed : Math.sin(body.yaw)
 		const dz = speed > 0.3 ? push.velocity.z / speed : Math.cos(body.yaw)

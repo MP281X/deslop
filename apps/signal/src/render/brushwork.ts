@@ -1,24 +1,24 @@
 // The painter's own tools, made or decoded once: the grain of paper and brush, the plates of strokes and the sky.
 import {Array, Effect} from 'effect'
 
+import type {GrainWork} from './grain-worker.ts'
 import {Held, blockOf, levelOf} from './meter.ts'
 import {withMips} from './mips.ts'
-import type {Levels, NibWork} from './nib-worker.ts'
 
 import {hire} from '#stretch/workers.ts'
 
-export const synthesize = Effect.fn('Brushwork.synthesize')((plate: ArrayBuffer = new ArrayBuffer(0)) =>
-	Effect.callback<Levels>(resume => {
-		const worker = hire<NibWork>(new Worker(new URL('nib-worker.ts', import.meta.url), {type: 'module'}), {
-			answers: levels => {
+export const synthesize = Effect.fn('Brushwork.synthesize')((side: number) =>
+	Effect.callback<Uint8Array<ArrayBuffer>>(resume => {
+		const worker = hire<GrainWork>(new Worker(new URL('grain-worker.ts', import.meta.url), {type: 'module'}), {
+			answers: bytes => {
 				worker.terminate()
-				resume(Effect.succeed(levels))
+				resume(Effect.succeed(bytes))
 			},
 			fails: reason => {
 				resume(Effect.die(`Brush worker failed: ${reason}`))
 			}
 		})
-		worker.send(plate, [plate])
+		worker.send(side, [])
 		return Effect.sync(worker.terminate)
 	})
 )
@@ -78,12 +78,3 @@ export function uploadImages(
 export function uploadPlate(device: GPUDevice, image: Blob) {
 	return withMips(image, chain => uploadImages(device, chain, {held: Held.Atlas, premultipliedAlpha: false}))
 }
-
-// One parcel holds the seed of the nib and, behind it, the plate of strokes.
-export const uploadBook = Effect.fn('Brushwork.uploadBook')(function* (device: GPUDevice, bytes: ArrayBuffer) {
-	const plate = new Blob([new Uint8Array(bytes, 1024 * 1024)])
-	const [levels, strokes] = yield* Effect.all([synthesize(bytes), uploadPlate(device, plate)], {
-		concurrency: 'unbounded'
-	})
-	return {nib: uploadLevels(device, {format: 'rg8unorm', height: 1024, held: Held.Atlas, width: 1024}, levels), strokes}
-})

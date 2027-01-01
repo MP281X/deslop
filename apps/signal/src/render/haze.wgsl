@@ -128,7 +128,8 @@ fn sprayEdge(wash:vec3f,body:f32,mark:f32,fade:f32)->vec4f{
  let pigment=coreWipe(i.w);
  if(i.kind==CLOUD){
   let p=noise4(i.uv*3.2+i.w.xz*.65).rgb-.5;
-  let density=smoothstep(.16,.84,1.-r+p.r*.95+p.g*.6)*(1.-smoothstep(.68,1.,r));
+  // Torn paper, not fog.
+  let density=smoothstep(.40,.47,1.-r+p.r*.95+p.g*.6)*(1.-smoothstep(.86,.95,r));
   let col=stitchAt((vec3f(.93,.96,.97)+p.b*.08)*daylit(),PAPER*(.96+.10*p.b));
   return vec4f(col,density*i.opacity*.83*mix(.50,1.,pigment));
  }

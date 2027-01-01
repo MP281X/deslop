@@ -70,13 +70,15 @@ fn heapsAt(round_:f32,h:f32)->vec3f{
    let r=(.20+.27*roll.y)*(1.15-.62*abs(at));
    let away=q-vec2f(at,r*(.55+.5*roll.x));
    let gap=length(away)-r+.16*torn.r+.05*chips.r;
-   if(gap<near){near=gap;lit=dot(away/r,vec2f(.45*side,.89))+.85*torn.g+.35*chips.g;}
+   // One lies before the other, so that they meet in arcs.
+   if(gap<max(near,0.)){lit=dot(away/r,vec2f(.45*side,.89))+.85*torn.g+.35*chips.g;}
+   near=min(near,gap);
   }
   // Under its middle it is filled down to the foot.
   near=max(min(near,max(abs(q.x)-.84+1.6*q.y+.3*torn.g,q.y-.2)),-q.y+.05*torn.g+.03*chips.g);
   let cover=1.-smoothstep(-.012,.004,near);
   if(cover<=found.x){continue;}
-  found=vec3f(cover,smoothstep(-.17,-.11,lit-.35*(1.-smoothstep(.05,.3,q.y))),(1.-smoothstep(.0,.02,abs(near+.012)))*smoothstep(-.2,.15,torn.g));
+  found=vec3f(cover,.55*smoothstep(-.42,-.37,lit-.35*(1.-smoothstep(.05,.3,q.y))+.1*chips.r)+.45*smoothstep(-.14,-.09,lit-.35*(1.-smoothstep(.05,.3,q.y))),(1.-smoothstep(.0,.02,abs(near+.012)))*smoothstep(-.2,.15,torn.g));
  }
  return found;
 }
@@ -339,7 +341,8 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  // Only what the sun does not reach is told of snow: the light finds its own colours for it.
  return dyed(sketch(w,n,max(mix(.43,.94,snow)*shade,.98-ao)+.06*blown.x,select(DYED,SNOW,snow>.5),detail,1.),vec4f(mix(dye,mix(vec3f(.945,.945,.945),vec3f(.80,.85,.92),blown.x),snow),1.));
 }
-@fragment fn hillside(i:CountryVertex)->Sheet{
+@fragment fn hillside(i:CountryVertex)->Sheet{return splashed(ground(i),i.w+frame.eye,normalize(i.n));}
+fn ground(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye;
  let d=length(i.w);
  var n=normalize(i.n);
@@ -424,6 +427,42 @@ fn cataract(w:vec3f,froth:f32,time:f32)->Sheet{
  let thread=(1.-smoothstep(.01,.085,abs(fract(lane*4.+ropes.g*.6)-.5)))*smoothstep(.31,.67,rush.b);
  return sketch(w,vec3f(0.,0.,.09),.11+.36*smoothstep(.38,.435,mass)+.53*smoothstep(.47,.59,mass),FALLS,max(line,thread*.79)*(1.-froth),.31);
 }
+// What feet, blades and hooks stir up in the water at a place: how white it is, and the line beside that. `level` is how
+// far over and under it they may have touched, `way` where a stream takes it.
+fn stirred(w:vec3f,level:vec3f,way:vec2f,grit:vec4f)->vec2f{
+ var found=vec2f(0.);
+ let reach=distance(w,frame.eye);
+ if(reach>18.||run.moves<=0.){return found;}
+ for(var bits=heelsAt(w.xz);bits!=0u;bits&=bits-1u){
+  let heel=run.heels[firstTrailingBit(bits)];
+  let push=heel.push;
+  let age=frame.time-heel.at.w;
+  if(heel.at.w<=0.||age<0.||age>=1.3||heel.at.z>w.y+level.z||heel.at.z<w.y+level.x||push.w<level.y){continue;}
+  // A ring runs out and the stream takes it along: two thin strokes, each broken somewhere else, neither of them round.
+  let delta=w.xz-heel.at.xy-way*age*.3;
+  let r=length(delta);
+  let bent=noise4(delta/max(r,.001)*1.9+heel.at.xy*3.1);
+  let far=.09+age*(.93+.32*push.z+.28*dot(delta,push.xy)/max(r,.001))*(.84+.32*bent.r)+.05*(grit.g-.5);
+  let wide=mix(.026,.010,smoothstep(0.,1.,age))*(.4+1.2*bent.b);
+  let ring=(1.-smoothstep(wide,wide+.012+.0012*reach,abs(r-far)))*smoothstep(.42,.54,bent.g+.25*(grit.b-.5));
+  let second=(1.-smoothstep(.6*wide,wide+.008,abs(r-.62*far)))*smoothstep(.48,.58,bent.a+.25*(grit.b-.5));
+  let splash=(1.-smoothstep(.03,.31,age))*(1.-smoothstep(.06,.32,r))*step(.45,grit.g);
+  let fade=(1.-smoothstep(.5,1.3,age))*saturate(.64+.46*push.z);
+  found=max(found,vec2f(max(max(ring,.8*second),splash),(1.-smoothstep(.008,.022,abs(r-far+wide+.02)))*smoothstep(.46,.58,bent.g))*fade);
+ }
+ return found;
+}
+// The same in what the rain left on the ground.
+fn splashed(base:Sheet,w:vec3f,n:vec3f)->Sheet{
+ if(frame.wet<=.01||base.metres>18.||heelsAt(w.xz)==0u||dryAt(round(base.detail.g*64.)%KEPT,unpack4x8unorm(base.dye))){return base;}
+ let pool=puddled(w,n,0.).x;
+ if(pool<=.02){return base;}
+ let rings=stirred(w,vec3f(-.25,0.,.25),vec2f(0.),noise4(w.xz*3.1))*pool;
+ var sheet=base;
+ sheet.colour=max(sheet.colour,vec4f(frame.mood.cloud*min(1.,luminance(frame.mood.sun)),1.)*.8*rings.x);
+ sheet.detail.b=max(sheet.detail.b,max(rings.x,rings.y));
+ return sheet;
+}
 // What the water is made of at a place: how deep, which way it runs, and the white on it. Its strokes, its light and what
 // stands in it are painted by `waterPaint`.
 @fragment fn rapids(i:CountryVertex)->Sheet{
@@ -435,7 +474,8 @@ fn cataract(w:vec3f,froth:f32,time:f32)->Sheet{
  let pool=noise4(p*.76);
  let broken=noise4(p*vec2f(3.1,4.7)+pool.gb*.54);
  var froth=smoothstep(.34,.80,i.climate.x*.94+(broken.b-.5)*.6+.3*(pool.r-.5));
- if(i.climate.w>.31 && depth>.04){return cataract(w,froth,t);}
+ // Where it only leans towards the edge it is still a river.
+ if(i.climate.w>.31&&depth>.04&&abs(flatFace(i.w).y)<.8){return cataract(w,froth,t);}
  let way=vec2f(i.climate.y,i.light);
  // It comes up the shore and draws back: one line that breaks, and a thinner one where it was before.
  let thin=max(.006,.9*fwidth(depth));
@@ -443,35 +483,13 @@ fn cataract(w:vec3f,froth:f32,time:f32)->Sheet{
  let lap=.065+.030*sin(t*1.7+pool.g*7.+p.x*.6)+.03*pool.b;
  let shore=max((1.-smoothstep(thin,thin+.022,abs(edge-lap)))*smoothstep(.30,.60,broken.a),
   .7*(1.-smoothstep(.5*thin,thin+.006,abs(edge-lap-.075)))*smoothstep(.45,.66,pool.a))*(1.-smoothstep(40.,90.,reach));
- var wake=bows(w,.05*(broken.r-.5)).x;
- var wakeEdge=0.;
- if(reach<18. && run.moves>0.){
-  for(var bits=heelsAt(p);bits!=0u;bits&=bits-1u){
-   let k=firstTrailingBit(bits);
-   let heel=run.heels[k].at;
-   let push=run.heels[k].push;
-   let age=frame.time-heel.w;
-   if(heel.w>0. && age>=0. && age<1.3 && heel.z<w.y+.025 && push.w>0.){
-    // A ring runs out and the stream takes it along: two thin strokes, each broken somewhere else, neither of them round.
-    let delta=p-heel.xy-way*age*.3;
-    let r=length(delta);
-    let bent=noise4(delta/max(r,.001)*1.9+heel.xy*3.1);
-    let far=.09+age*(.93+.32*push.z+.28*dot(delta,push.xy)/max(r,.001))*(.84+.32*bent.r)+.05*(broken.g-.5);
-    let wide=mix(.026,.010,smoothstep(0.,1.,age))*(.4+1.2*bent.b);
-    let ring=(1.-smoothstep(wide,wide+.012+.0012*reach,abs(r-far)))*smoothstep(.42,.54,bent.g+.25*(broken.b-.5));
-    let second=(1.-smoothstep(.6*wide,wide+.008,abs(r-.62*far)))*smoothstep(.48,.58,bent.a+.25*(broken.b-.5));
-    let splash=(1.-smoothstep(.03,.31,age))*(1.-smoothstep(.06,.32,r))*step(.45,broken.g);
-    let fade=(1.-smoothstep(.5,1.3,age))*saturate(.64+.46*push.z);
-    wake=max(wake,max(max(ring,.8*second),splash)*fade);
-    wakeEdge=max(wakeEdge,(1.-smoothstep(.008,.022,abs(r-far+wide+.02)))*smoothstep(.46,.58,bent.g)*fade);
-   }
-  }
- }
+ let rings=stirred(w,vec3f(0.,0.,.025),way,broken);
+ let wake=max(bows(w,.05*(broken.r-.5)).x,rings.x);
  let wet=smoothstep(0.,.26,depth*(.86+.25*pool.g));
  froth=max(froth,max(shore*.9,wake))*smoothstep(.0,.034,depth);
- // On paper what he stirs up is drawn itself, not only its edge.
- let ink=select(.9*wakeEdge*(1.-wake),max(max(wake,wakeEdge),shore),frame.style==0.);
- let n=mix(normalize(i.n),vec3f(.24*way.x,.6,.24*way.y),wet);
+ let ink=max(max(wake,rings.y),shore);
+ // Level, and the way it runs: nobody lights it by this.
+ let n=vec3f(.24*way.x,.6,.24*way.y);
  return dyed(sketch(w,n,froth,RIVER,ink,.06),vec4f(wet,smoothstep(.10,1.9,depth),pool.r,1.-daylightAt(w,vec3f(0.,1.,0.))));
 }
 
@@ -626,7 +644,8 @@ fn opens(w:vec3f)->bool{
  return rooted(propSurface(i),i);
 }
 @fragment fn propPaint(i:PropVertex)->Sheet{
- var sheet=rooted(propSurface(i),i);
+ let base=rooted(propSurface(i),i);
+ var sheet=splashed(base,i.w,base.marks.xyz*2.-1.);
  let tag=round(i.extra.y);
  if(i.kind>=ARCADE&&i.kind<=VIGIL&&(tag<=MOSSY||tag==RUNE)){
   sheet.detail.g+=KEPT/64.;

@@ -1,11 +1,10 @@
 // Shared surface record; independent dip pen and painted-light resolves.
 @group(1) @binding(3) var details:texture_2d<f32>;
 @group(1) @binding(4) var ranges:texture_2d<f32>;
-@group(1) @binding(5) var nib:texture_2d<f32>;
-@group(1) @binding(6) var dyes:texture_2d<u32>;
+@group(1) @binding(5) var dyes:texture_2d<u32>;
 
 // Keep the small ray and the large translation separate. Multiplying
-// world-space inverse VP by device depth loses nib-scale precision a few
+// world-space inverse VP by device depth loses line-scale precision a few
 // kilometres from the Lagoon. The range target is in metres, not log Z.
 fn viewRay(uv:vec2f)->vec3f{
  let front=transpose(frame.viewProj)[3].xyz;
@@ -173,14 +172,16 @@ fn waterPaint(i:Place,seen:vec3f)->vec3f{
  let light=lightOn(vec3f(0.,1.,0.),vec3f(steps.x,0.,0.),0.,vec3f(0.));
  let shallow=1.-i.dye.g;
  var wash=paint*light*(.80+.20*smoothstep(-.16,-.08,tone)+.24*smoothstep(.07,.13,tone)*wet);
+ // On its bed the shade is that of the ground beside it.
+ wash+=skyLight(vec3f(0.,1.,0.))*.34*(1.-steps.x)*(1.-wet)*(1.-.5*luminance(paint));
  let facing=saturate(-i.ray.y);
  // The flatter one looks at water, the more of it is mirror; strokes of its own colour always stay between.
  let gleam=wet*(.14+.74*pow(1.-facing,2.6))*mix(.45,1.1,smoothstep(-.10,.0,tone));
  wash=mix(wash,seen*vec3f(.84,.95,.97),saturate(gleam));
- let cream=vec3f(.95,.97,.93)*light;
+ let cream=vec3f(.95,.97,.93)*mix(light,vec3f(luminance(light)),.5);
  let close=1.-smoothstep(30.,80.,i.d);
  wash=mix(wash,mix(cream,openSkyAt(vec3f(0.,.3,0.)),.35),.72*wet*close*smoothstep(.20,.235,tone-.07*shallow));
- return mix(mix(wash,cream,smoothstep(.25,.6,i.shade)),inkOn(wash),saturate(i.pen)*.72);
+ return mix(mix(wash,cream,smoothstep(.25,.6,i.shade)),inkOn(wash),saturate(i.pen)*.72*(1.-smoothstep(.1,.45,i.shade)));
 }
 // The paint of one place: what it is made of, the strokes on it, the light, the water that stands there, and the pen.
 fn litPaint(i:Place)->vec3f{
@@ -246,9 +247,9 @@ fn litPaint(i:Place)->vec3f{
  var pen=max(i.pen,marks.pen*grain.pen);
  if(water.y>0.){
   // Wet paint is deeper and fuller.
-  let soaked=wash*(1.-select(.30,.15,plant||m==TURF)*water.y);
+  let soaked=wash*(1.-select(.40,.15,plant||m==TURF)*water.y*(1.-.6*steps.x));
   wash=mix(wash,max(vec3f(0.),mix(vec3f(luminance(soaked)),soaked,1.16)),water.y);
-  wash=mix(wash,seen*vec3f(.93,.95,.98),water.x*(.46+.46*pow(1.-saturate(-i.ray.y),2.6)));
+  wash=mix(wash,seen*vec3f(.93,.95,.98),water.x*(1.-.35*steps.x)*(.46+.46*pow(1.-saturate(-i.ray.y),2.6)));
   pen*=1.-.5*water.x;
  }
  if(i.d<60.){wash+=lampPaint(base,plant||m==TURF)*lampsOn(i.at,i.n,marks.tone)*select(1.,.6,figure);}
@@ -282,7 +283,7 @@ const EMBER=vec3f(217.,154.,58.)/255.;
  var drawing=PAPER;
  var wash=colour.rgb;
  if(sky){
-  drawing=mix(PAPER,GRAPHITE,info.b*.76);
+  drawing=mix(PAPER,GRAPHITE,smoothstep(.34,.6,info.b)*.8);
  }else{
   let q=planeAt(pt,normal);
   let broad=noise4(q*1.62)-.5;

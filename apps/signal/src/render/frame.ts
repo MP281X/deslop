@@ -35,7 +35,6 @@ export const FRAME = shared('Frame', {
 	// From him to who he is locked to.
 	fight: 'vec2f',
 	flameY: 'f32',
-	fog: 'f32',
 	footCount: 'f32',
 	// How hard it blows, 0 to 1.
 	gale: 'f32',
@@ -101,7 +100,6 @@ export function lightHour(frame: Frame, hour: ReturnType<typeof hourOf>, options
 	])
 	const [theta, height] = hour.sun
 	frame.sun.set([Math.sin(theta) * Math.cos(height), Math.sin(height), Math.cos(theta) * Math.cos(height)])
-	frame.fog.set([hour.fog])
 	frame.night.set([hour.night])
 	frame.rain.set([hour.rain])
 	frame.wind.set([WIND_UNIT.x, WIND_UNIT.z])

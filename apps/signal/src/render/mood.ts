@@ -40,45 +40,45 @@ const FIELDS = {
 const ROWS = {
 	day: {
 		above: [0.4, 0.49, 0.74],
-		air: [0.5, 0.66, 0.84],
+		air: [0.55, 0.7, 0.83],
 		away: [0.33, 0.4, 0.62],
 		below: [0.47, 0.41, 0.36],
-		cloud: [1, 0.955, 0.865],
+		cloud: [1, 0.965, 0.88],
 		glow: [0.88, 0.89, 0.83],
 		haze: 0.0046,
 		heaps: 0.8,
-		horizon: [0.6, 0.79, 0.93],
+		horizon: [0.7, 0.84, 0.92],
 		ink: [0.085, 0.07, 0.085],
 		lamp: [1, 0.62, 0.24],
 		lamps: 0,
 		lid: 0,
-		middle: [0.19, 0.48, 0.83],
-		shadow: [0.63, 0.7, 0.83],
+		middle: [0.27, 0.55, 0.84],
+		shadow: [0.76, 0.79, 0.88],
 		shafts: 0,
-		sun: [1.25, 1.15, 0.96],
+		sun: [1.42, 1.31, 1.09],
 		toward: [0.48, 0.46, 0.54],
-		zenith: [0.08, 0.27, 0.62]
+		zenith: [0.07, 0.27, 0.62]
 	},
 	dusk: {
-		above: [0.5, 0.46, 0.68],
-		air: [0.64, 0.45, 0.53],
-		away: [0.38, 0.35, 0.56],
-		below: [0.45, 0.34, 0.37],
-		cloud: [1, 0.7, 0.42],
-		glow: [1, 0.68, 0.4],
+		above: [0.4, 0.33, 0.6],
+		air: [0.6, 0.42, 0.53],
+		away: [0.3, 0.24, 0.48],
+		below: [0.38, 0.27, 0.33],
+		cloud: [1, 0.74, 0.44],
+		glow: [1.12, 0.76, 0.37],
 		haze: 0.0044,
-		heaps: 0.42,
+		heaps: 0.34,
 		horizon: [1, 0.69, 0.37],
 		ink: [0.085, 0.055, 0.085],
 		lamp: [1, 0.58, 0.2],
 		lamps: 0.72,
 		lid: 0,
 		middle: [0.78, 0.4, 0.39],
-		shadow: [0.55, 0.32, 0.44],
+		shadow: [0.74, 0.41, 0.43],
 		shafts: 0,
-		sun: [1.36, 0.97, 0.66],
-		toward: [0.62, 0.43, 0.48],
-		zenith: [0.3, 0.19, 0.37]
+		sun: [1.55, 1.06, 0.62],
+		toward: [0.58, 0.36, 0.44],
+		zenith: [0.34, 0.2, 0.38]
 	},
 	night: {
 		above: [0.28, 0.37, 0.62],
@@ -103,23 +103,23 @@ const ROWS = {
 	},
 	// After the rain: violet air, cream where the sun comes through, lamps lit early.
 	rained: {
-		above: [0.49, 0.45, 0.63],
+		above: [0.4, 0.36, 0.58],
 		air: [0.49, 0.43, 0.62],
-		away: [0.38, 0.34, 0.51],
-		below: [0.45, 0.34, 0.35],
+		away: [0.31, 0.27, 0.46],
+		below: [0.36, 0.28, 0.32],
 		cloud: [0.66, 0.57, 0.74],
-		glow: [0.96, 0.76, 0.62],
+		glow: [1, 0.8, 0.6],
 		haze: 0.0084,
 		heaps: 0.3,
-		horizon: [0.75, 0.63, 0.76],
+		horizon: [0.82, 0.68, 0.74],
 		ink: [0.075, 0.055, 0.075],
 		lamp: [1, 0.58, 0.2],
-		lamps: 0.75,
+		lamps: 0.42,
 		lid: 0,
 		middle: [0.5, 0.42, 0.63],
 		shadow: [0.45, 0.38, 0.57],
 		shafts: 0,
-		sun: [1.32, 1.07, 0.8],
+		sun: [1.46, 1.16, 0.8],
 		toward: [0.56, 0.45, 0.51],
 		zenith: [0.33, 0.27, 0.47]
 	},
@@ -168,7 +168,8 @@ const ROWS = {
 		zenith: [0.17, 0.2, 0.27]
 	}
 } satisfies Readonly<Record<string, Readonly<Record<string, number | Vec3>>>>
-// Of the mist, by day.
+// What mist covers, the sky as well, and its colour by day.
+const MISTY = ['air', 'cloud', 'glow', 'horizon', 'middle', 'shadow', 'zenith'] as const
 const PALE: Vec3 = [0.8, 0.82, 0.84]
 // Seconds until the ground is wet: soon after the rain begins.
 const SOAKS = 9
@@ -213,8 +214,9 @@ export class Mood {
 		blend(this.words, this.storm, hour.rain * (1 - 0.72 * late))
 		const thick = 0.62 * hour.fog
 		const dim = 1 - 0.7 * late
-		this.run.air.set(Array.map(PALE, (one, i) => lerp(f32(this.run.air, i), one * dim, thick)))
-		this.run.glow.set(Array.map(PALE, (one, i) => lerp(f32(this.run.glow, i), one * dim, thick)))
+		for (const part of MISTY) {
+			this.run[part].set(Array.map(PALE, (one, i) => lerp(f32(this.run[part], i), one * dim, thick)))
+		}
 		this.run.haze.set([f32(this.run.haze, 0) * (1 + 5 * hour.fog)])
 	}
 }

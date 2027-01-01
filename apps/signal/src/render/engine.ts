@@ -345,7 +345,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	canvas: HTMLCanvasElement,
 	options: EngineOptions
 ) {
-	const grain = yield* Effect.forkScoped(synthesize())
+	const grain = yield* Effect.forkScoped(synthesize(512))
 	const asked = performance.now()
 	const opened = yield* openDevice(canvas)
 	const device: GPUDevice = opened.device
@@ -375,7 +375,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 		...opened,
 		cast: new Cast(device, programs),
 		glass,
-		grain: uploadLevels(device, {format: 'rgba8unorm', height: 512, held: Held.Atlas, width: 512}, noise),
+		grain: uploadLevels(device, {format: 'rgba8unorm', height: 512, held: Held.Atlas, width: 512}, [noise]),
 		layouts,
 		meter,
 		options

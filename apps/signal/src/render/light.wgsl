@@ -1,8 +1,8 @@
 // One way of lighting for every surface of every country. What a thing is made of comes from its row in `grainOf`, which
 // colours the light has from `frame.mood`. Nothing here knows a biome, an hour or a weather.
-@group(1) @binding(7) var glimpsed:texture_2d<f32>;
-@group(1) @binding(8) var gathered:texture_2d<f32>;
-@group(1) @binding(9) var daubs:texture_2d<f32>;
+@group(1) @binding(6) var glimpsed:texture_2d<f32>;
+@group(1) @binding(7) var gathered:texture_2d<f32>;
+@group(1) @binding(8) var daubs:texture_2d<f32>;
 
 fn plantOf(m:f32)->bool{return m==NEEDLE||m==LEAF||m==GRASS||m==PETAL;}
 fn figureOf(m:f32)->bool{return m==FIGURE||m==ACCENT;}
@@ -12,7 +12,7 @@ fn waterOf(m:f32)->bool{return m==RIVER||m==SHALLOWS||m==KOI;}
 struct Grain { tone:f32, relief:f32, pen:f32, size:f32 }
 fn grainOf(m:f32)->Grain{
  if(m==SNOW||m==WHITE){return Grain(.10,.34,0.,3.1);}
- if(plantOf(m)||m==TURF){return Grain(.36,.24,select(0.,.20,m==TURF),2.1);}
+ if(plantOf(m)||m==TURF){return Grain(.29,.24,select(0.,.20,m==TURF),2.1);}
  if(m==SAND){return Grain(.22,.62,.34,2.6);}
  if(m==TIMBER||m==LATH||m==SILVER){return Grain(.24,.40,.16,1.5);}
  if(figureOf(m)){return Grain(.08,0.,0.,.8);}
@@ -73,7 +73,7 @@ fn lampsOn(p:vec3f,n:vec3f,torn:f32)->vec3f{
   let r2=dot(v,v);
   if(r2>72.){continue;}
   let r=sqrt(r2);
-  let l=v/r;
+  let l=v/max(r,.01);
   var e=lamp.w*(.16+.84*saturate(dot(n,l)*1.15+.1))/(.55+.42*r2)*(1.-smoothstep(25.,70.,r2));
   if(k<2&&e>.03){
    let axis=frame.hero+vec3f(0.,.95,0.)-p;
@@ -155,7 +155,7 @@ fn mirrored(at:vec3f,r:vec3f,jitter:f32)->vec4f{
 }
 fn openSkyAt(r:vec3f)->vec3f{
  let h=max(r.y,0.);
- let warm=pow(saturate(dot(normalize(vec3f(r.x,0.,r.z)),normalize(vec3f(frame.sun.x,.0001,frame.sun.z)))*.5+.5),3.);
+ let warm=pow(saturate(dot(normalize(vec3f(r.x,.0001,r.z)),normalize(vec3f(frame.sun.x,.0001,frame.sun.z)))*.5+.5),3.);
  let low=mix(mix(frame.mood.horizon,frame.mood.glow,warm*.6),frame.mood.middle,smoothstep(.04,.42,h));
  return mix(low,frame.mood.zenith,smoothstep(.4,.95,h));
 }
