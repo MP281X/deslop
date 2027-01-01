@@ -1176,7 +1176,10 @@ fn groundStroke(inst:PropInst,piece:u32,uv:vec2f,dice:vec4f)->CountryVertex{
  let breadth=select(.039+.086*dice.z,.115+.08*dice.y,heap);
  let brokenEnd=uv.x+select(0.,.38*(dice.w-.5),uv.x>.35);
  var p=vec3f(brokenEnd*span,select(0.,select(.044,.094,heap)*face,middle),uv.y*breadth);
- if(kind==0.||chip){
+ if(chip&&kind==1.){
+  // The blade took a sliver of the grain, not a handful of brown pebbles.
+  p=vec3f(brokenEnd*(.068+r*.19),select(0.,.031*face,middle),uv.y*(.018+dice.y*.025));
+ }else if(kind==0.){
   let a=(f32(j)+r*.45)*1.0472;
   p=select(vec3f(cos(a)*(.13+r*.12),.03*uv.y,sin(a)*.117),vec3f(-.03,.095*face,0.),middle);
  }else if(kind==2.){
@@ -1188,7 +1191,7 @@ fn groundStroke(inst:PropInst,piece:u32,uv:vec2f,dice:vec4f)->CountryVertex{
  }
  let rotated=vec2f(cos(spin)*p.x-sin(spin)*p.y,sin(spin)*p.x+cos(spin)*p.y);
  let offset=lay*select(1.,.61,chip)+dir*rotated.x+axis*p.z;
- let rest=select(.052+.032*dice.z,.048+span*sin(lean)+select(0.,.046,piece==0u),timber);
+ let rest=select(select(.052+.032*dice.z,.03,chip&&kind==1.),.048+span*sin(lean)+select(0.,.046,piece==0u),timber);
  var w=base+vec3f(offset.x,rest+rotated.y+lift+high*fall,offset.y)*scale;
  if(kind==4. && inst.rotEnv.x<1.){
   let a=f32(piece)*1.0472;
