@@ -169,7 +169,7 @@ export type Leg = Spot & {
 	readonly spans: Option.Option<{readonly from: number; readonly to: number}>
 	readonly start: number
 }
-type Shoulder = Spot & {readonly hand: number; readonly leg: Leg; readonly t: number}
+export type Shoulder = Spot & {readonly hand: number; readonly leg: Leg; readonly t: number}
 // How far the nearest way is and how high it runs there. Where two meet, one eases over into the other.
 export function trailAt(legs: readonly Leg[], x: number, z: number) {
 	const best = {across: 0, along: 0, d: 100, deck: 0, gate: false, sideX: 0, sideZ: 0, spans: false, y: 0}

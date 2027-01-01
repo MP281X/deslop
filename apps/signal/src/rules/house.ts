@@ -172,10 +172,14 @@ function glazing(m: Mason, home: House, look: Look, bay: Bay) {
 	return lit ? m.pick(LIGHT) : m.pick(PLAIN)
 }
 
+function entryOf(home: House) {
+	if (home.trade === 'store' || home.trade === 'tavern') return 'arcade'
+	return home.side === 0 || home.top === 'crown' ? 'porch' : 'door'
+}
+
 function bayOf(m: Mason, home: House, look: Look, bay: Bay) {
 	if (bay.side.facing === Facing.Down && bay.storey === 0 && bay.k === home.door) {
-		if (home.trade === 'store' || home.trade === 'tavern') return 'arcade'
-		return home.side === 0 || home.top === 'crown' ? 'porch' : 'door'
+		return entryOf(home)
 	}
 	if (bay.side.facing === Facing.Up && bay.storey === home.exit && bay.k === exitBay(home, bay.side.bays)) return 'door'
 	if (!look.exposed(bay.side.facing, bay.storey)) return 'wall_a'

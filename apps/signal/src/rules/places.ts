@@ -145,6 +145,7 @@ const BUILDERS = {
 		return {u: 0, v: -1.2}
 	}
 }
+type PlaceName = typeof PlaceName.Type
 export const PlaceName = Schema.Literals(Struct.keys(BUILDERS))
 
 // Whole within its own field: only one field answers for what stands there.
@@ -162,6 +163,12 @@ export type Place = {
 	readonly z: number
 }
 // What stands on a shelf, unless a road runs across it.
+function furnish(m: Bank, y: number, index: number, kinds: readonly [PlaceName, ...PlaceName[]]) {
+	const nth = index % kinds.length
+	const kind = kinds[nth < 0 ? nth + kinds.length : nth] ?? kinds[0]
+	return BUILDERS[kind === 'inn' && !m.hasFloor(7.4, HAMLET + 2, y) ? 'refuge' : kind](m, y)
+}
+
 export function placeAt(
 	land: Watershed,
 	cell: {readonly i: number; readonly j: number; readonly roads: readonly Leg[]},
@@ -187,9 +194,7 @@ export function placeAt(
 		walk.d < 100 ? exactAtan2(walk.sideX, walk.sideZ) : scatter(cell.i, cell.j, land.seed + 610) * Math.PI * 2
 	const m = new Bank(land, new Frame({x, z}, {x: exactSin(turn), z: exactCos(turn)}), [cell.i, cell.j, land.seed + 600])
 	// Stepping one field aside or two along changes the kind.
-	const nth = (cell.i + 2 * cell.j + land.seed) % kinds.length
-	const kind = kinds[nth < 0 ? nth + kinds.length : nth] ?? kinds[0]
-	const guard = BUILDERS[kind === 'inn' && !m.hasFloor(7.4, HAMLET + 2, y) ? 'refuge' : kind](m, y)
+	const guard = furnish(m, y, cell.i + 2 * cell.j + land.seed, kinds)
 	if (wide && land.biomeAt(x, z).style === 'comb') {
 		// Snow hides what is low: a flag stands over the drifts to walk to.
 		m.mast({u: -5.6, v: -5.2}, y - 0.6)

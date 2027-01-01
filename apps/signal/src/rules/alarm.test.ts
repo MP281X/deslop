@@ -17,7 +17,8 @@ const ASKED = makeInputs()
 
 // Somebody a few steps from a lookout whom a patrol out of sight hears.
 function meetLookout() {
-	const country = new Country(Function.constant(1))
+	// Here the lookout and the patrol share the same open bank.
+	const country = new Country(Function.constant(1), 116)
 	const land = country.land(createTestLand())
 	// The ground so many fortieths of the way from one to the other.
 	function bed(from: Flat, to: Flat, k: number) {

@@ -8,7 +8,7 @@ import {forRange, larger, smaller} from './math.ts'
 import type {Solid} from './solid.ts'
 import {structureOf} from './structures.ts'
 import {FIELD, scatter} from './survey.ts'
-import type {Watershed} from './watershed.ts'
+import type {Leg, Shoulder, Watershed} from './watershed.ts'
 import {isAcross, isWhole} from './wilds.ts'
 import type {Free, Plot} from './wilds.ts'
 import {IMAGES} from './yard.ts'
@@ -133,6 +133,27 @@ export type Wayside = {
 	readonly z: number
 }
 
+// The high lantern posts share a single sill. Check each one's small
+// foot against that sill, not against the centre of the road.
+function planted(land: Watershed, plot: Plot, solid: Solid, bed: number) {
+	if (!isWhole(plot, solid, 0.8)) return false
+	if (
+		solid.name === 'mast' &&
+		solid.y1 - solid.y0 > 5 &&
+		Array.some(solid.outline, p => Math.abs(land.read(p.x, p.z, 'bed') - solid.y0 - 0.06) > 0.085)
+	) {
+		return false
+	}
+	if (
+		solid.name === 'wall' &&
+		solid.y0 <= bed + CLEAR &&
+		solid.y1 - bed > 4 &&
+		Array.some(solid.outline, p => Math.abs(land.read(p.x, p.z, 'bed') - bed) > 0.13)
+	) {
+		return false
+	}
+	return true
+}
 // Whole within its own field, dry, standing on the ground, and nothing of it in the way of a road.
 function stands(land: Watershed, plot: Plot, solid: Solid, first: Solid) {
 	const x: number = solid.centre.x
@@ -145,22 +166,8 @@ function stands(land: Watershed, plot: Plot, solid: Solid, first: Solid) {
 	) {
 		return false
 	}
-	if (!isWhole(plot, solid, 0.8)) return false
-	if (
-		solid.name === 'mast' &&
-		solid.y1 - solid.y0 > 5 &&
-		Array.some(solid.outline, p => Math.abs(land.read(p.x, p.z, 'bed') - solid.y0 - 0.06) > 0.085)
-	) {
-		return false
-	}
+	if (!planted(land, plot, solid, bed)) return false
 	if (solid.y0 > bed + CLEAR || solid.name === 'roof') return true
-	if (
-		solid.name === 'wall' &&
-		solid.y1 - bed > 4 &&
-		Array.some(solid.outline, p => Math.abs(land.read(p.x, p.z, 'bed') - bed) > 0.13)
-	) {
-		return false
-	}
 	return (
 		solid.y0 < bed + 0.1 &&
 		solid.y1 > bed + 0.3 &&
@@ -169,6 +176,24 @@ function stands(land: Watershed, plot: Plot, solid: Solid, first: Solid) {
 	)
 }
 
+function beside(
+	k: number,
+	plan: {readonly dice: (n: number) => number; readonly legs: readonly Leg[]; readonly shelf: Option.Option<Shoulder>},
+	options: {readonly over: boolean}
+) {
+	const point = (k % TRIES === 0 ? Option.getOrUndefined(plan.shelf) : undefined) ?? {
+		hand: plan.dice(k + 850) < 0.5 ? 1 : -1,
+		leg: plan.legs[Math.floor(plan.dice(k + 650) * plan.legs.length)],
+		t: plan.dice(k + 750)
+	}
+	if (Predicate.isUndefined(point.leg)) return undefined
+	const hand = point.hand / Math.sqrt(point.leg.length2)
+	const way = {x: hand * point.leg.dx, z: hand * point.leg.dz}
+	return new Frame(
+		{x: point.leg.x + point.leg.dx * point.t, z: point.leg.z + point.leg.dz * point.t},
+		options.over ? way : {x: way.z, z: -way.x}
+	)
+}
 // The first spot along the roads of a field, by the throw of its dice, where the kind that is due there can stand.
 export function waysideAt(land: Watershed, plot: Plot, isFree: Free) {
 	const kinds = land.biomeAt(plot.i * FIELD + 20, plot.j * FIELD + 20).places.road
@@ -179,22 +204,15 @@ export function waysideAt(land: Watershed, plot: Plot, isFree: Free) {
 	}
 	// What stands anywhere must not follow whatever did not fit: each field tries the rest in an order of its own.
 	const stride = dice(620) < 0.5 ? 1 : Number.decrement(kinds.length)
-	const shelf = Option.getOrUndefined(land.shoulders.of(plot.i, plot.j))
+	const shelf = land.shoulders.of(plot.i, plot.j)
 	const legs = Array.filter(plot.roads, leg => Option.isNone(leg.spans) && leg.length2 > 9)
 	if (Array.isReadonlyArrayEmpty(legs)) return Option.none<Wayside>()
+
 	return Array.findFirst(Array.range(0, Number.decrement(kinds.length * TRIES)), k => {
 		const kind = kinds[(nth + stride * Math.floor(k / TRIES)) % kinds.length] ?? kinds[0]
 		const isOver = kind === 'arch' || kind === 'course' || kind === 'ribs' || kind === 'streamers'
-		const stop = k % TRIES === 0 ? shelf : undefined
-		const leg = stop?.leg ?? legs[Math.floor(dice(k + 650) * legs.length)]
-		if (Predicate.isUndefined(leg)) return Option.none<Wayside>()
-		const along = stop?.t ?? dice(k + 750)
-		const hand = (stop?.hand ?? (dice(k + 850) < 0.5 ? 1 : -1)) / Math.sqrt(leg.length2)
-		const way = {x: hand * leg.dx, z: hand * leg.dz}
-		const frame = new Frame(
-			{x: leg.x + leg.dx * along, z: leg.z + leg.dz * along},
-			isOver ? way : {x: way.z, z: -way.x}
-		)
+		const frame = beside(k, {dice, legs, shelf}, {over: isOver})
+		if (Predicate.isUndefined(frame)) return Option.none<Wayside>()
 		// Poles stand on both sides.
 		const middle = isOver || kind === 'poles' ? 0 : 5
 		const at = {x: frame.east(0, middle), z: frame.south(0, middle)}
