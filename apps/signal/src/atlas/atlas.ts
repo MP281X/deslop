@@ -36,6 +36,7 @@ function span(scale: number) {
 	return scale < 6 ? 20 : 10
 }
 export type AtlasHost = {
+	readonly approach: (at: {readonly x: number; readonly yaw?: number; readonly z: number}) => void
 	readonly land: Land
 	readonly parcel: ArrayBuffer
 	readonly resume: () => void
@@ -200,6 +201,7 @@ export class Atlas {
 		this.hoveredKey = Option.none()
 		this.rejected = Option.none()
 		this.travelling = Option.some({key, started: performance.now()})
+		this.host.approach(picked)
 		this.surface.g.canvas.style.cursor = ''
 		this.dirty = true
 		this.host.run(

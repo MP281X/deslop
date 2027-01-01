@@ -169,7 +169,9 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	options.opening.progress(0.82)
 	document.body.classList.add('on')
 	const moving = performance.now()
+	const approach = lagoon.scenery.land.approach.bind(lagoon.scenery.land)
 	const world = yield* (yield* Fiber.join(motion)).running({
+		approach,
 		canvas: page.canvas.element,
 		engine,
 		land: lagoon.land,
@@ -186,6 +188,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		screen: options.screen
 	})
 	const admin = new Door({
+		approach,
 		engine,
 		friends: options.friends,
 		land: lagoon.land,

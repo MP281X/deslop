@@ -1,6 +1,6 @@
 // One lattice, in metres. The renderer decimates it only beyond reach of the actors.
 // Integer mixing and polynomial interpolation keep hosts and WebKit in agreement.
-import {Array, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
+import {Array, Number, Option, Order, Predicate, String, Struct, pipe} from 'effect'
 
 import type {Falls, Knot, Shore} from './biome.ts'
 import {biomeAt} from './biomes.ts'
@@ -20,6 +20,8 @@ import type {Town} from './town.ts'
 import {Vec} from './vector.ts'
 import type {WardOptions} from './ward.ts'
 
+// One character per field: absent station or the chosen shelf out of 21.
+const SHELVES = '-ABCDEFGHIJKLMNOPQRSTU'
 // Knots four and nine metres from the middle of a shelf.
 const AROUND = [
 	[-5, -5],
@@ -43,7 +45,20 @@ const NOWHERE: Knot = {bed: 0, fall: 0, grove: 0, i: 0, j: 0, snow: 0, water: 0}
 // The corners, the edges and the middle of a court.
 const PEGS = Array.cartesian([-14, 0, 14], [-14, 0, 14])
 
-export type Plans = Readonly<Record<string, readonly (readonly WardOptions[])[]>>
+export type Plans = {
+	readonly towns: Readonly<Record<string, readonly (readonly WardOptions[])[]>>
+	readonly watches: readonly string[]
+}
+export function watchesOf(map: Watershed, radius: number) {
+	const span = Array.range(-radius, Number.decrement(radius))
+	return Array.map(span, i =>
+		pipe(
+			span,
+			Array.map(j => SHELVES[Number.increment(Option.getOrUndefined(map.stations.of(i, j))?.k ?? -1)] ?? '-'),
+			Array.join('')
+		)
+	)
+}
 export type Site = Spot & {
 	readonly at: SpawnPoint
 	readonly key: number
@@ -477,7 +492,7 @@ export class Watershed {
 		yield
 		const town = yield* settle(i, j, this.seed, {
 			bowl,
-			plan: Option.fromUndefinedOr(this.plans[fieldKey(i, j)]),
+			plan: Option.fromUndefinedOr(this.plans.towns[fieldKey(i, j)]),
 			read: (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
 		})
 		return {bowl, town}
@@ -507,7 +522,7 @@ export class Watershed {
 
 	// A staggered watch line: diagonally adjacent fields are 56.6 m
 	// apart. Pick a dry shelf before grading it; never dam a channel.
-	readonly stations = new Shelf<Option.Option<Spot>>((i, j) => this.lookout(i, j))
+	readonly stations = new Shelf<Option.Option<Spot & {readonly k: number}>>((i, j) => this.lookout(i, j))
 	private isCourt(i: number, j: number) {
 		return this.districts.of(Math.floor(i / 4), Math.floor(j / 4))?.key === fieldKey(i, j)
 	}
@@ -533,17 +548,26 @@ export class Watershed {
 		const a = Math.floor(x / PITCH)
 		const b = Math.floor(z / PITCH)
 		const y: number = this.raw(a, b).bed
-		const around = Array.map(AROUND, way => this.raw(a + way[0], b + way[1]))
-		if (!Array.every(around, one => one.bed > one.water + 0.18 && y > one.water + 0.55)) return Option.none()
-		const rough = Array.reduce(around, 0, (most, one) => larger(most, Math.abs(one.bed - y)))
-		// What a bank of five metres can level out without a wall that stops a walker.
-		return rough < 5 ? Option.some({rough, x, y, z}) : Option.none()
+		const result = {k, rough: 0, x, y, z}
+		for (const way of AROUND) {
+			const one = this.raw(a + way[0], b + way[1])
+			result.rough = larger(result.rough, Math.abs(one.bed - y))
+			// A five metre bank would need a wall that stops a walker.
+			if (one.bed <= one.water + 0.18 || y <= one.water + 0.55 || result.rough >= 5) return Option.none()
+		}
+		return Option.some(result)
 	}
 	private lookout(i: number, j: number) {
+		const radius = this.plans.watches.length / 2
+		const planned = this.plans.watches[i + radius]?.[j + radius]
+		if (Predicate.isNotUndefined(planned)) {
+			const k = Number.decrement(Option.getOrUndefined(String.indexOf(SHELVES, planned)) ?? 0)
+			return k < 0 ? Option.none() : this.shelf(i, j, k)
+		}
 		const x = i * FIELD + 20
 		const z = j * FIELD + 20
 		if (this.isCourt(i, j) || this.reserved(x, z, 12) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)) {
-			return Option.none<Spot>()
+			return Option.none()
 		}
 		return pipe(
 			Array.range(0, 20),
@@ -554,7 +578,7 @@ export class Watershed {
 	}
 
 	readonly seed: number
-	plans: Plans = {}
+	plans: Plans = {towns: {}, watches: []}
 	private readonly shore: Shore
 	private readonly reaches = new Shelf<Option.Option<Falls>>((i, j) => fallsAt(i, j, this.seed))
 	private readonly samples = Array.allocate<Knot>(131_072)

@@ -212,6 +212,19 @@ export class Pieces {
 	settle() {
 		if (this.picture % 12 === 0) this.evict()
 		if (Array.some(this.lanes, lane => lane.isGone(this.picture))) this.failed()
+		this.dispatch()
+	}
+
+	// An explicit journey takes priority over an idle turn at the point of departure.
+	cross(book: () => void) {
+		const old = Array.copy(this.rear)
+		this.rear.length = 0
+		book()
+		for (const piece of old) this.rear[this.rear.length] = piece
+		this.dispatch()
+	}
+
+	private dispatch() {
 		for (const lane of this.lanes) this.feed(lane)
 	}
 	private evict() {

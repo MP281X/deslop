@@ -137,6 +137,27 @@ export class Survey {
 		if (options.landing) this.ahead(sees, STRIDE, {landing: true})
 		this.ahead(Function.constTrue, AHEAD, {landing: false})
 	}
+	// A destination is only a guess until the server answers. Never make
+	// the view at the point of departure wait on these jobs.
+	approach(at: {readonly x: number; readonly yaw?: number; readonly z: number}) {
+		this.begin(at.x, at.z)
+		if (Predicate.isUndefined(at.yaw)) {
+			this.ahead(Function.constTrue, STRIDE, {landing: false})
+			return
+		}
+		const along = Math.cos(at.yaw)
+		const across = Math.sin(at.yaw)
+		this.ahead(
+			(x, z, r) => {
+				const dx = x - at.x
+				const dz = z - at.z
+				const depth = dx * across + dz * along
+				return depth + r > -10 && Math.abs(dx * along - dz * across) < depth + r * 2 + 20
+			},
+			STRIDE,
+			{landing: false}
+		)
+	}
 	private ahead(sees: Sees, padding: number, options: {readonly landing: boolean}) {
 		const hold = (x: number, z: number, step: number) => {
 			const size = step * SIDE
@@ -213,8 +234,13 @@ export class Survey {
 		if (d < 48) this.shade[this.shade.length] = tile
 		if (!seen) return
 		tile.distance = d
-		tile.corners = cornersAt(d)
-		tile.count = Number.sumAll(Array.filter(tile.mesh.roots, (_, i) => d < (REACHES[i] ?? 0)))
+		// A circle around the eye, as in the shader. Skip a band only
+		// when even the nearest corner or edge is beyond its last blade.
+		const dx = larger(0, Math.abs(x * PITCH + size / 2 - this.x) - size / 2)
+		const dz = larger(0, Math.abs(z * PITCH + size / 2 - this.z) - size / 2)
+		const nearest = Math.hypot(dx, dz)
+		tile.corners = cornersAt(nearest)
+		tile.count = Number.sumAll(Array.filter(tile.mesh.roots, (_, i) => nearest < (REACHES[i] ?? 0)))
 		this.drawn[this.drawn.length] = tile
 		if (tile.mesh.waterCount > 0) this.rivers[this.rivers.length] = tile
 		if (d < MEADOW) this.meadow[this.meadow.length] = tile

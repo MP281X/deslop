@@ -14,7 +14,7 @@ import {Pieces} from './pieces.ts'
 import type {Tile} from './pieces.ts'
 import type {Programs} from './programs.ts'
 import {Survey, seesFrom} from './survey.ts'
-import {CELLS, CROWNS, ROOTS, TERRAIN_COUNT, VERTICES, triangleOrder} from './terrain.ts'
+import {CELLS, CROWNS, ROOTS, STEMS, TERRAIN_COUNT, VERTICES, triangleOrder} from './terrain.ts'
 import {Props} from './visibility.ts'
 
 import type {Country} from '#rules/country.ts'
@@ -112,6 +112,11 @@ export class Land {
 	// Whether the authored shore is near enough to be drawn.
 	get cove() {
 		return this.survey.cove
+	}
+
+	// Bake in parallel with the crossing, without replacing the survey being drawn.
+	approach(at: {readonly x: number; readonly yaw?: number; readonly z: number}) {
+		this.pieces.cross(() => new Survey(this.pieces).approach(at))
 	}
 
 	// Asks for what this picture needs. The last whole picture stays until all of it is here; the game never waits.
@@ -241,7 +246,7 @@ export class Land {
 			if (tile.count > 0) {
 				pass.setBindGroup(2, tile.plots)
 				pass.setVertexBuffer(0, tile.buffer, ROOTS)
-				pass.drawIndexed(tile.corners, tile.count, TERRAIN_COUNT)
+				pass.drawIndexed(tile.corners, tile.count, tile.corners <= 24 ? STEMS : TERRAIN_COUNT)
 			}
 		}
 	}

@@ -5,11 +5,12 @@ import {Array, Effect, FileSystem, Path, String, Option, Record, Struct, Tuple} 
 import type {Plugin} from 'vite-plus'
 
 import {readLagoon} from '#rules/lagoon.ts'
-import {fieldKey, REALM} from '#rules/survey.ts'
+import {FIELD, fieldKey, REALM} from '#rules/survey.ts'
+import {watchesOf} from '#rules/watershed.ts'
 import type {Plans} from '#rules/watershed.ts'
 import {PIECES} from '#stage/drawing.ts'
 
-const DEFINE: {SIGNAL_TOWNS: Plans} = {SIGNAL_TOWNS: {}}
+const DEFINE: {SIGNAL_PLANS: Plans} = {SIGNAL_PLANS: {towns: {}, watches: []}}
 const REST_PARTS = ['still', 'back', 'low', 'up'] as const
 
 const inlineWebp = Effect.fnUntraced(function* (file: string, id: string, extraClass: string) {
@@ -25,20 +26,23 @@ const plans = Effect.gen(function* () {
 	const parcel = yield* (yield* FileSystem.FileSystem).readFile('src/bin/lagoon.bin')
 	const lagoon = yield* readLagoon(Uint8Array.from(gunzipSync(parcel)).buffer)
 	const span = Array.range(-6, 5)
-	return Record.fromEntries(
-		Array.cartesianWith(span, span, (i, j) => {
-			const town = lagoon.country.map.realm(i * REALM, j * REALM).value.town
-			return Tuple.make(
-				fieldKey(i, j).toString(),
-				Array.map(Option.getOrUndefined(town)?.places ?? [], place => Array.map(place, Struct.get('options')))
-			)
-		})
-	) satisfies Plans
+	return {
+		towns: Record.fromEntries(
+			Array.cartesianWith(span, span, (i, j) => {
+				const town = lagoon.country.map.realm(i * REALM, j * REALM).value.town
+				return Tuple.make(
+					fieldKey(i, j).toString(),
+					Array.map(Option.getOrUndefined(town)?.places ?? [], place => Array.map(place, Struct.get('options')))
+				)
+			})
+		),
+		watches: watchesOf(lagoon.country.map, (5 * REALM) / FIELD)
+	} satisfies Plans
 })
 
 export const document = {
 	html: Effect.gen(function* () {
-		DEFINE.SIGNAL_TOWNS = yield* plans
+		DEFINE.SIGNAL_PLANS = yield* plans
 		const openingImgs = yield* Effect.forEach(
 			PIECES,
 			piece => inlineWebp(`opening-${piece.id}`, `part-${piece.id}`, ''),
@@ -86,7 +90,7 @@ export const document = {
 			config() {
 				return {define: DEFINE}
 			},
-			name: 'signal-towns'
+			name: 'signal-plans'
 		}
 	] satisfies Plugin[]
 }

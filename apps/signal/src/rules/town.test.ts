@@ -12,6 +12,7 @@ import {terrain} from './terrain.ts'
 import type {Floor} from './terrain.ts'
 import {rowAt, signature} from './ward.ts'
 import type {Site} from './ward.ts'
+import {watchesOf} from './watershed.ts'
 
 import {createTestLand} from '#test/land.ts'
 
@@ -114,9 +115,12 @@ it('builds the same land whether it was prepared ahead or asked for at once', ()
 	const asked = new Country(Function.constant(1))
 	const town = Option.getOrThrow(walker.map.realm(at.x, at.z).value.town)
 	asked.map.plans = {
-		[fieldKey(Math.floor(at.x / REALM), Math.floor(at.z / REALM))]: Array.map(town.places, place =>
-			Array.map(place, Struct.get('options'))
-		)
+		towns: {
+			[fieldKey(Math.floor(at.x / REALM), Math.floor(at.z / REALM))]: Array.map(town.places, place =>
+				Array.map(place, Struct.get('options'))
+			)
+		},
+		watches: []
 	}
 	assert.deepEqual(asked.map.townAt(at.x, at.z)?.falls, town.falls)
 	for (const a of [1, 0, -1]) {
@@ -126,4 +130,15 @@ it('builds the same land whether it was prepared ahead or asked for at once', ()
 			assert.deepEqual(built(asked, i, j), built(walker, i, j))
 		}
 	}
+})
+
+it('keeps the same lookout on either side of the planned region', () => {
+	const fresh = new Country(Function.constant(1))
+	const planned = new Country(Function.constant(1))
+	planned.map.plans = {towns: {}, watches: watchesOf(fresh.map, 5)}
+	forRange(-6, 6, i => {
+		forRange(-6, 6, j => {
+			assert.deepEqual(planned.map.stations.of(i, j), fresh.map.stations.of(i, j))
+		})
+	})
 })

@@ -36,7 +36,10 @@ export class ChipLoad {
 
 	// The chip has enough to do: a picture made now would only wait and be old when it is seen.
 	get full() {
-		return this.waiting >= LINED && performance.now() - this.quiet < MUTE
+		// Even a fast chip may report completions one refresh late. Allow one such
+		// report to be pending, but never extend the queue on wall-clock guesses.
+		const late = this.chipCost >= 0 && this.chipCost < 1000 / 120 ? 1 : 0
+		return this.waiting >= LINED + late && performance.now() - this.quiet < MUTE
 	}
 
 	begin() {
