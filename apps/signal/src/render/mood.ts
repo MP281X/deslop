@@ -34,6 +34,8 @@ const FIELDS = {
 	// How hard the light breaks through that lid.
 	shafts: 'f32',
 	sun: 'vec3f',
+	// How much of the sky the brush sweeps with thin cloud.
+	sweep: 'f32',
 	toward: 'vec3f',
 	zenith: 'vec3f'
 } as const
@@ -56,6 +58,7 @@ const ROWS = {
 		shadow: [0.76, 0.79, 0.88],
 		shafts: 0,
 		sun: [1.42, 1.31, 1.09],
+		sweep: 0.4,
 		toward: [0.48, 0.46, 0.54],
 		zenith: [0.07, 0.27, 0.62]
 	},
@@ -66,8 +69,8 @@ const ROWS = {
 		below: [0.38, 0.27, 0.33],
 		cloud: [1, 0.74, 0.44],
 		glow: [1.12, 0.76, 0.37],
-		haze: 0.0044,
-		heaps: 0.34,
+		haze: 0.003,
+		heaps: 0.08,
 		horizon: [1, 0.69, 0.37],
 		ink: [0.085, 0.055, 0.085],
 		lamp: [1, 0.58, 0.2],
@@ -77,6 +80,7 @@ const ROWS = {
 		shadow: [0.74, 0.41, 0.43],
 		shafts: 0,
 		sun: [1.55, 1.06, 0.62],
+		sweep: 1,
 		toward: [0.58, 0.36, 0.44],
 		zenith: [0.34, 0.2, 0.38]
 	},
@@ -98,6 +102,7 @@ const ROWS = {
 		shadow: [0.13, 0.18, 0.34],
 		shafts: 0,
 		sun: [0.5, 0.61, 0.84],
+		sweep: 0.35,
 		toward: [0.19, 0.22, 0.38],
 		zenith: [0.035, 0.06, 0.16]
 	},
@@ -120,6 +125,7 @@ const ROWS = {
 		shadow: [0.45, 0.38, 0.57],
 		shafts: 0,
 		sun: [1.46, 1.16, 0.8],
+		sweep: 0.6,
 		toward: [0.56, 0.45, 0.51],
 		zenith: [0.33, 0.27, 0.47]
 	},
@@ -142,6 +148,7 @@ const ROWS = {
 		shadow: [0.225, 0.19, 0.25],
 		shafts: 1,
 		sun: [1.3, 0.96, 0.74],
+		sweep: 0,
 		toward: [0.66, 0.52, 0.6],
 		zenith: [0.115, 0.1, 0.145]
 	},
@@ -164,6 +171,7 @@ const ROWS = {
 		shadow: [0.31, 0.36, 0.44],
 		shafts: 0.35,
 		sun: [0.98, 0.94, 0.86],
+		sweep: 0,
 		toward: [0.47, 0.47, 0.54],
 		zenith: [0.17, 0.2, 0.27]
 	}

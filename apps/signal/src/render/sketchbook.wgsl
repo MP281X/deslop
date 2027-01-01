@@ -176,8 +176,8 @@ fn waterPaint(i:Place,seen:vec3f)->vec3f{
  wash+=skyLight(vec3f(0.,1.,0.))*.34*(1.-steps.x)*(1.-wet)*(1.-.5*luminance(paint));
  let facing=saturate(-i.ray.y);
  // The flatter one looks at water, the more of it is mirror; strokes of its own colour always stay between.
- let gleam=wet*(.14+.74*pow(1.-facing,2.6))*mix(.45,1.1,smoothstep(-.10,.0,tone));
- wash=mix(wash,seen*vec3f(.84,.95,.97),saturate(gleam));
+ let gleam=wet*(.14+.56*pow(1.-facing,2.6))*mix(.45,1.1,smoothstep(-.10,.0,tone));
+ wash=mix(wash,seen*vec3f(.78,.93,.95),saturate(gleam));
  let cream=vec3f(.95,.97,.93)*mix(light,vec3f(luminance(light)),.5);
  let close=1.-smoothstep(30.,80.,i.d);
  wash=mix(wash,mix(cream,openSkyAt(vec3f(0.,.3,0.)),.35),.72*wet*close*smoothstep(.20,.235,tone-.07*shallow));

@@ -97,10 +97,11 @@ fn skyPaint(ray:vec3f)->vec4f{
  var line=0.;
  if(frame.mood.lid<1.){
   // Thin strokes of cloud, and the heaps before them.
-  let wisp=smoothstep(.62,.86,pigment+.3*opening)*smoothstep(.06,.3,h)*.5;
-  c=mix(c,mix(frame.mood.middle,frame.mood.cloud,.6),wisp);
+  let swept=min(1.,pigment+.4*opening);
+  let wisp=(.45*smoothstep(.3,.42,swept)+.55*smoothstep(.55,.66,swept))*smoothstep(.04,.2,h)*frame.mood.sweep;
+  c=mix(c,mix(frame.mood.horizon,frame.mood.cloud,.6),wisp);
   let heap=heapsAt(round_-.0011*drift*.1,h);
-  c=mix(c,mix(frame.mood.shadow,frame.mood.cloud,heap.y),heap.x);
+  c=mix(c,mix(frame.mood.shadow,frame.mood.cloud,saturate(heap.y+.5*(pigment-.5))),heap.x);
   line=heap.z;
  }
  if(frame.mood.lid>0.&&ray.y>-.02){
@@ -113,7 +114,7 @@ fn skyPaint(ray:vec3f)->vec4f{
   c=mix(c,tones,cover);
   line=max(line*(1.-cover),cover*(1.-smoothstep(.0,.012,abs(mass-.45)))*.7);
  }
- c+=opening*frame.mood.glow*mix(.42,.16,frame.mood.lid)*(1.-.6*smoothstep(.5,1.,frame.night));
+ c+=opening*frame.mood.glow*mix(.56,.16,frame.mood.lid)*(1.-.6*smoothstep(.5,1.,frame.night));
  let r=distance(ray,frame.sun);
  let dusk=smoothstep(.51,1.,frame.night);
  let crescent=smoothstep(.032,.034,distance(ray,normalize(frame.sun+vec3f(.009,.013,0.))));
