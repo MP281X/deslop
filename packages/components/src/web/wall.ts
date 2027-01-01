@@ -501,7 +501,8 @@ function openedParts<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 				marks: labelsOf(measure.hours),
 				steps: days
 					? Array.map(measure.hours, day => ({
-							reach: Option.some(Number.max(Hour.reach(day), 0.03 * Number.min(1, day.much)))
+							reach: Option.some(Number.max(Hour.reach(day), 0.03 * Number.min(1, day.much))),
+							tone: TONES[day.health]
 						}))
 					: daySteps(measure.hours),
 				to: days ? 'Today' : 'Now',

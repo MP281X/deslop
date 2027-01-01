@@ -49,6 +49,9 @@ import WidgetKit
       try Snapshot(app, entry).write(value)
     }.runOnQueue(Snapshot.queue)
 
+    AsyncFunction("readBatteryReports") { try Battery.read() }.runOnQueue(Battery.queue)
+    AsyncFunction("dropBatteryReports") { (names: [String]) in try Battery.drop(names) }.runOnQueue(Battery.queue)
+
     AsyncFunction("reloadWidgets") { WidgetCenter.shared.reloadAllTimelines() }
 
     AsyncFunction("takeLaunch") { () async -> Double? in await Launch.take() }
