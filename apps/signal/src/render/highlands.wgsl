@@ -987,8 +987,11 @@ fn hash22(p:vec2f)->vec2f{
  let side=select(.26+.21*bladeHash.x+.32*lod+.28*fern,.29,isReed);
  let spread=.69+.31*smoothstep(0.,.49,t);
  let width=H*side*signX*spread*(1.+.93*broad+.85*smoothstep(75.,132.,tileDist));
- let lean=windLean*(H*t*(.69+.31*t));
- let rise=H*t*(1.-t*(.24*g+.36*saturate(length(bootPush)))+.19*min(fern,1.)*signX*(tuftHash.y-.5));
+ // A gust straight into the lens can fold an entire patch edge-on.
+ // Keep the side sway but soften the forward curl of the closest sprays.
+ let shelter=.85*(1.-smoothstep(4.,12.,tileDist));
+ let lean=(windLean-(gustLean-across)*(.98*g*shelter))*(H*t*(.69+.31*t));
+ let rise=H*t*(1.-t*(.24*g*(1.-shelter)+.36*saturate(length(bootPush)))+.19*min(fern,1.)*signX*(tuftHash.y-.5));
  let point=root.xz+lean+bladeSide*width;
  let heel=abs(width)*.05*(1.-smoothstep(0.,.49,t));
  let w=vec3f(point.x,root.y+rise-dot(i.a.xy,bladeSide*width)*(1.-t)*(1.-saturate(fern))-heel,point.y);
