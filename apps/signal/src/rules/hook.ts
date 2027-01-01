@@ -14,7 +14,7 @@ import type {Flat} from './math.ts'
 import {clamp, EIGHTHS, forRange, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Pose} from './motion.ts'
 import {Passage, ROPE, shoulderOf} from './passage.ts'
-import {Rope} from './rope.ts'
+import {BACK, Rope} from './rope.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, DT, FRIENDS, LAND} from './wire.ts'
@@ -379,7 +379,9 @@ export class Hook {
 	// gone: back to where he was then, and on from there.
 	letsGo(late: number) {
 		if (this.flying || (this.swings && !this.rope.ripe)) this.rope.lets = true
-		if (!this.swings || !this.rope.ripe) return
+		// It had set him down before the word came, and not yet when he said it.
+		const isAfter = this.available && this.rope.down < late && late < BACK
+		if (this.swings ? !this.rope.ripe : !isAfter) return
 		const steps = this.rope.rewind(late)
 		this.loose()
 		forRange(0, steps, () => {
@@ -400,6 +402,7 @@ export class Hook {
 	// It drew him over the ground until he stood.
 	private stands() {
 		this.drop()
+		this.rope.down = 0
 		this.fighter.start('leap', {from: 'swing', t: 0.3})
 		this.fighter.vy = -1
 		this.fighter.touchdown()

@@ -1,12 +1,12 @@
 import {assert, describe, it} from '@effect/vitest'
 
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option, Struct, pipe} from 'effect'
 
 import {Commands, LET_IN} from './commands.ts'
 import {exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {Game} from './game.ts'
-import {codeOf, holdAt, holdsNear, isOpen} from './holds.ts'
+import {Offers, codeOf, holdAt, holdsNear, isOpen} from './holds.ts'
 import {HERO_KIND} from './kinds.ts'
 import type {Land} from './land.ts'
 import {forRange} from './math.ts'
@@ -168,6 +168,28 @@ describe('a swing', () => {
 		assert.closeTo(page.me.vy, server.me.vy, 1e-6)
 	})
 
+	it('flies on from where he let go although the rope has set him down since', () => {
+		const low = [oak(0, 20, 3.5)] as const
+		const [first, page, server] = [caught(low), caught(low), caught(low)]
+		const hangs = {steps: 0}
+		first.runs(() => {
+			hangs.steps += 1
+			return first.me.hook.swings
+		})
+		for (const one of [page, server]) one.run(hangs.steps - 6)
+		page.ask(Word.Loose)
+		page.run(24)
+		server.run(24)
+		assert.isFalse(server.me.hook.swings)
+		server.ask(Word.Loose, {late: 24})
+		assert.isBelow(page.me.place.distance(server.me.place), 0.05)
+		// Once he stands, a word about a rope that is long gone moves nobody.
+		server.run(40)
+		const stands: number = server.me.place.z
+		server.ask(Word.Loose, {late: 2})
+		assert.isBelow(Math.abs(server.me.place.z - stands), 0.2)
+	})
+
 	it.each([Word.Loose, Word.Jump])('hears that he let go however late, and how late, but no other word: %i', word => {
 		const [phone, host] = [new Commands(), new Commands()]
 		const asked = new ActorInput()
@@ -220,6 +242,20 @@ describe('holds of the land', () => {
 			Array.map(hold => Number.round(hold.at.y, 0))
 		)
 		assert.deepStrictEqual(Array.dedupe(open), [8])
+	})
+
+	it('offers the same ones a few at a time as all at once', () => {
+		const land = plain([oak(6, 9), ...front])
+		const offers = new Offers(land)
+		const [from, reach] = [new Vec(), ROPE.hold]
+		offers.look(from, {most: 1, reach})
+		assert.isTrue(offers.lacks)
+		forRange(0, 300, () => {
+			if (offers.lacks) offers.look(from, {most: 1, reach})
+		})
+		const codes = Array.map(holdsNear(land, from, reach), hold => codeOf(hold.at))
+		assert.isNotEmpty(codes)
+		assert.sameMembers(Array.map(offers.all, Struct.get('code')), codes)
 	})
 
 	it('finds the one that was meant from wherever he has come to, and none that is not there', () => {

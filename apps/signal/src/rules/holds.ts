@@ -1,6 +1,6 @@
 // What of the land the hook can bite: the boughs of a tree, the edge of a roof, a wall or a rock, the lip of a steep bank.
 // It follows from what stands there, so nothing is placed for it, and server and page find the same ones.
-import {Array, Number, Option, pipe} from 'effect'
+import {Array, MutableHashMap, Number, Option, Struct, pipe} from 'effect'
 
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import type {Land} from './land.ts'
@@ -19,6 +19,8 @@ const ACROSS = {count: 256, size: 0.25}
 const UPWARD = {count: 128, size: 0.5}
 // How far what was asked for may lie from what is there.
 const MEANT = 1
+// A bough reaches so far from its trunk.
+const BOUGH = 8
 const ROUND = Array.makeBy(6, nth => ({x: exactCos((nth * Math.PI) / 3), z: exactSin((nth * Math.PI) / 3)}))
 
 export type Hold = {
@@ -49,6 +51,7 @@ function round(post: Solid) {
 
 // What is less than half a metre wide on a side is no edge to throw at.
 function holdsOf(solid: Solid) {
+	if (!structureOf(solid).hides) return []
 	if (solid.radius > 0) return round(solid)
 	const up = solid.axes[1]
 	return Array.flatMap(solid.outline, edge => {
@@ -71,9 +74,8 @@ function holdsOf(solid: Solid) {
 }
 
 // Ground that rises by two metres in five or more.
-function bank(land: Land, x: number, z: number, above: number) {
+function bank(land: Land, x: number, z: number) {
 	const y = land.ground(x, z)
-	if (y < above) return Option.none<Hold>()
 	const dx = (land.ground(Number.decrement(x), z) - land.ground(Number.increment(x), z)) / 2
 	const dz = (land.ground(x, Number.decrement(z)) - land.ground(x, Number.increment(z))) / 2
 	const steep = exactHypot(dx, dz)
@@ -83,34 +85,15 @@ function bank(land: Land, x: number, z: number, above: number) {
 	return Option.some<Hold>({at: new Vec(x, y + 0.05, z), bare: true, out: Option.some({x: dx / steep, z: dz / steep})})
 }
 
-function banksIn(land: Land, at: Flat, options: {readonly above: number; readonly reach: number}) {
-	const reach: number = options.reach
+// Where bare ground is looked at, so far round.
+function nodesIn(at: Flat, reach: number) {
 	const from = {i: Math.ceil((at.x - reach) / APART.bare), j: Math.ceil((at.z - reach) / APART.bare)}
 	const to = {i: Math.floor((at.x + reach) / APART.bare), j: Math.floor((at.z + reach) / APART.bare)}
 	if (from.i > to.i || from.j > to.j) return []
-	return Array.getSomes(
-		Array.cartesianWith(Array.range(from.i, to.i), Array.range(from.j, to.j), (i, j) =>
-			exactHypot(i * APART.bare - at.x, j * APART.bare - at.z) > reach
-				? Option.none<Hold>()
-				: bank(land, i * APART.bare, j * APART.bare, options.above)
-		)
-	)
-}
-
-// Everything within `reach` of his boots that looks at him. Whether a rope gets there is another question.
-export function holdsNear(land: Land, from: Vec, reach: number): readonly Hold[] {
-	const above = from.y + AIR
 	return pipe(
-		land.near(from.x, from.z, reach),
-		Array.filter(solid => solid.y1 >= above && structureOf(solid).hides),
-		Array.flatMap(holdsOf),
-		Array.appendAll(banksIn(land, from, {above, reach})),
-		Array.filter(
-			one =>
-				one.at.y >= above &&
-				one.at.distance(from) < reach &&
-				!Option.exists(one.out, out => (from.x - one.at.x) * out.x + (from.z - one.at.z) * out.z < 0.1)
-		)
+		Array.range(from.i, to.i),
+		Array.cartesianWith(Array.range(from.j, to.j), (i, j) => ({x: i * APART.bare, z: j * APART.bare})),
+		Array.filter(node => exactHypot(node.x - at.x, node.z - at.z) <= reach)
 	)
 }
 
@@ -150,7 +133,7 @@ export function codeOf(at: Vec) {
 }
 
 // The hold that was meant, as the land has it. It is there wherever he has come to since.
-export function holdAt(land: Land, from: Vec, code: number) {
+export function holdAt(land: Land, from: Vec, code: number, on: (solid: Solid) => readonly Hold[] = holdsOf) {
 	const flat = Math.floor(code / UPWARD.count)
 	const meant = new Vec(
 		back(Math.floor(flat / ACROSS.count), ACROSS, from.x),
@@ -158,13 +141,124 @@ export function holdAt(land: Land, from: Vec, code: number) {
 		back(flat, ACROSS, from.z)
 	)
 	return pipe(
-		// A bough reaches so far from its trunk.
-		land.near(meant.x, meant.z, 8),
-		Array.filter(solid => structureOf(solid).hides),
-		Array.flatMap(holdsOf),
-		Array.appendAll(banksIn(land, meant, {above: -Infinity, reach: MEANT})),
+		land.near(meant.x, meant.z, BOUGH),
+		Array.filter(
+			solid =>
+				solid.y1 > meant.y - 2 * MEANT &&
+				solid.beside(meant.x, meant.z, structureOf(solid).sort === 'tree' ? BOUGH : 2 * MEANT)
+		),
+		Array.flatMap(on),
+		Array.appendAll(Array.getSomes(Array.map(nodesIn(meant, MEANT), node => bank(land, node.x, node.z)))),
 		Array.filter(one => one.at.distance(meant) < MEANT),
 		Array.sortWith(one => one.at.distance(meant), Number.Order),
 		Array.findFirst(one => isOpen(land, one))
 	)
+}
+
+// A hold as it is asked for, and what the land answers to that: looked for once.
+export class Offer {
+	readonly code: number
+	readonly hold: Hold
+	private known = Option.none<Option.Option<Hold>>()
+	private open = Option.none<boolean>()
+	private readonly land: Land
+	private readonly on: (solid: Solid) => readonly Hold[]
+
+	constructor(land: Land, hold: Hold, on: (solid: Solid) => readonly Hold[]) {
+		this.code = codeOf(hold.at)
+		this.hold = hold
+		this.land = land
+		this.on = on
+	}
+
+	get answer() {
+		const answer = Option.getOrElse(this.known, () => holdAt(this.land, this.hold.at, this.code, this.on))
+		this.known = Option.some(answer)
+		return answer
+	}
+
+	get isOpen() {
+		const open = Option.getOrElse(this.open, () => isOpen(this.land, this.hold))
+		this.open = Option.some(open)
+		return open
+	}
+}
+
+// What the land offers to somebody who goes through it. Of what he leaves behind nothing is kept, and of what is new to
+// him only so much is looked at in one go: what is left comes with the next.
+export class Offers {
+	all: readonly Offer[] = []
+	// There is more that it has not looked at yet.
+	lacks = false
+	private banks = MutableHashMap.empty<string, readonly Offer[]>()
+	private readonly land: Land
+	private left = 0
+	private solids = MutableHashMap.empty<Solid, readonly Offer[]>()
+
+	constructor(land: Land) {
+		this.land = land
+	}
+
+	private readonly on = (solid: Solid) =>
+		pipe(
+			this.solids,
+			MutableHashMap.get(solid),
+			Option.match({onNone: () => holdsOf(solid), onSome: Array.map(Struct.get('hold'))})
+		)
+
+	// Everything within `reach` of his boots that looks at him. Whether a rope gets there is another question.
+	look(from: Vec, options: {readonly most: number; readonly reach: number}) {
+		const above = from.y + AIR
+		this.left = options.most
+		this.lacks = false
+		const solids = MutableHashMap.empty<Solid, readonly Offer[]>()
+		const banks = MutableHashMap.empty<string, readonly Offer[]>()
+		const near = [
+			...Array.map(this.land.near(from.x, from.z, options.reach), solid =>
+				this.known(solid, {before: this.solids, find: () => holdsOf(solid), now: solids})
+			),
+			...Array.map(nodesIn(from, options.reach), node =>
+				this.known(`${node.x} ${node.z}`, {
+					before: this.banks,
+					find: () => Option.toArray(bank(this.land, node.x, node.z)),
+					now: banks
+				})
+			)
+		]
+		this.solids = solids
+		this.banks = banks
+		this.all = Array.filter(Array.flatten(near), offer => {
+			const at: Vec = offer.hold.at
+			if (at.y < above || at.distance(from) >= options.reach) return false
+			return !Option.exists(offer.hold.out, out => (from.x - at.x) * out.x + (from.z - at.z) * out.z < 0.1)
+		})
+	}
+
+	private known<Key>(
+		key: Key,
+		options: {
+			readonly before: MutableHashMap.MutableHashMap<Key, readonly Offer[]>
+			readonly find: () => readonly Hold[]
+			readonly now: MutableHashMap.MutableHashMap<Key, readonly Offer[]>
+		}
+	) {
+		const before = MutableHashMap.get(options.before, key)
+		if (Option.isNone(before) && this.left <= 0) {
+			this.lacks = true
+			return []
+		}
+		const offers = Option.getOrElse(before, () => {
+			this.left -= 1
+			return Array.map(options.find(), hold => new Offer(this.land, hold, this.on))
+		})
+		MutableHashMap.set(options.now, key, offers)
+		return offers
+	}
+}
+
+// All of them at once.
+export function holdsNear(land: Land, from: Vec, reach: number) {
+	const offers = new Offers(land)
+	offers.look(from, {most: Infinity, reach})
+	return Array.map(offers.all, Struct.get('hold'))
 }

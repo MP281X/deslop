@@ -14,9 +14,11 @@ import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {DT} from './wire.ts'
 
-// Steps that can be taken back, and what is kept of each: where he was and how he went.
-const BACK = 32
-const EACH = 6
+// What is kept of each step: where he was, how he went and how the ground lay under him, or what he could step over then
+// would be a wall now.
+const EACH = 9
+// Steps that can be taken back.
+export const BACK = 32
 
 export class Rope {
 	// What it holds on to.
@@ -38,6 +40,8 @@ export class Rope {
 	brought = 0
 	// The thumb is off it already.
 	lets = false
+	// Steps since it set him down on his feet by itself, as far as they can be taken back.
+	down = BACK
 	// Seconds for which what a rope gave him still counts on the ground.
 	fresh = 0
 	// He goes up over the edge it held, to a place behind it.
@@ -93,6 +97,7 @@ export class Rope {
 		this.skid = 0
 		this.steps = 0
 		this.spare = 0
+		this.down = BACK
 		if (fighter.alt <= 0) {
 			fighter.leave(larger(this.feel.hops, fighter.vy))
 			fighter.tell('jump', fighter.place, 1)
@@ -225,19 +230,29 @@ export class Rope {
 		const fighter: Fighter = this.fighter
 		const place: Vec = fighter.place
 		const v: Vec = fighter.velocity
-		this.past.set([place.x, place.y + fighter.alt, place.z, v.x, fighter.vy, v.z], (this.steps % BACK) * EACH)
+		const rail: Vec = fighter.ground.rail
+		this.past.set(
+			[place.x, place.y + fighter.alt, place.z, v.x, fighter.vy, v.z, rail.x, rail.z, fighter.ground.ride],
+			(this.steps % BACK) * EACH
+		)
 	}
 
-	// So many steps back, but not to before it was ripe. Returns how many it was.
+	// So many steps back, but not to before it was ripe. Returns how many he has to go again, with those since it set him
+	// down.
 	rewind(late: number) {
-		const by = clamp(late, 0, smaller(Number.decrement(this.spare), Number.decrement(BACK)))
+		const since = this.down < BACK ? this.down : 0
+		const by = clamp(late - since, 0, smaller(Number.decrement(this.spare), Number.decrement(BACK)))
 		if (by === 0) return 0
 		const at = ((this.steps - by) % BACK) * EACH
 		const fighter: Fighter = this.fighter
 		fighter.ground.hang(this.spot.put(f64(this.past, at), f64(this.past, Number.increment(at)), f64(this.past, at + 2)))
 		fighter.velocity.put(f64(this.past, at + 3), 0, f64(this.past, at + 5))
 		fighter.vy = f64(this.past, at + 4)
-		return by
+		fighter.ground.rail.put(f64(this.past, at + 6), 0, f64(this.past, at + 7))
+		fighter.ground.ride = f64(this.past, at + 8)
+		fighter.contact.leaves()
+		this.down = BACK
+		return by + since
 	}
 
 	// Free, with all he has. On his way up at a good slant the rope cracks and gives him a little more.
@@ -299,6 +314,7 @@ export class Rope {
 
 	// Off it: what it gave him fades once he stands, and he comes up over the edge.
 	rest(dt: number) {
+		this.down = smaller(Number.increment(this.down), BACK)
 		if (this.fighter.alt <= 0) this.fresh = larger(0, this.fresh - dt)
 		if (this.tops) this.climbs()
 	}
@@ -322,7 +338,21 @@ export class Rope {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'round', 'length', 'hung', 'skid', 'steps', 'spare', 'brought', 'lets', 'fresh', 'tops', 'ledged')
+		tape.keep(
+			this,
+			'round',
+			'length',
+			'hung',
+			'skid',
+			'steps',
+			'spare',
+			'brought',
+			'lets',
+			'fresh',
+			'tops',
+			'down',
+			'ledged'
+		)
 		tape.nums(this.past)
 	}
 }
