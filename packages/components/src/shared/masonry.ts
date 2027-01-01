@@ -1,4 +1,4 @@
-import {Array, Function, HashMap, Number, Option, Order, Struct, Tuple, pipe} from 'effect'
+import {Array, Function, HashMap, Number, Option, Order, Result, Struct, Tuple, pipe} from 'effect'
 
 // The newest tiles of a column share what it is too long or too short by, a few percent each, so that every older one stands still.
 const SHARED_BY = 10
@@ -23,14 +23,11 @@ const NEW = {at: 0, column: Infinity, over: 0, stretch: 1}
 // Where a tile stands, in columns across and column widths down, so it holds at any width.
 export type MasonryBox = {readonly column: number; readonly height: number; readonly span: number; readonly top: number}
 
-// How far a column is filled, with the gap after its last tile.
-type Column = {readonly at: number; readonly top: number}
+// A single deal owns these counters. Only the shortest column moves at each step.
+type Column = {readonly at: number; count: number; end: number; given: number; top: number}
 
 const byTop = Order.mapInput(Order.Number, (column: Column) => column.top)
-
-function shortest(columns: readonly Column[]) {
-	return Array.isReadonlyArrayNonEmpty(columns) ? Option.some(Array.min(columns, byTop)) : Option.none()
-}
+const byFoot = Order.mapInput(Order.Number, (column: Column) => column.end)
 
 function heightOf(shape: Option.Option<number>) {
 	return 1 / Option.match(shape, {onNone: () => PLAIN.tile, onSome: Number.clamp(SHAPES)})
@@ -38,23 +35,6 @@ function heightOf(shape: Option.Option<number>) {
 
 function leadHeightOf(shape: Option.Option<number>) {
 	return 2 / Option.match(shape, {onNone: () => PLAIN.lead, onSome: Number.clamp(LEAD_SHAPES)})
-}
-
-// The columns with one more tile at the foot of one of them, and where it stands.
-function put(
-	columns: readonly Column[],
-	tile: {readonly gap: number; readonly height: number; readonly on: Option.Option<Column>}
-) {
-	return Option.match(tile.on, {
-		onNone: () => Tuple.make(columns, Option.none<MasonryBox>()),
-		onSome: foot =>
-			Tuple.make(
-				Array.map(columns, column =>
-					column.at === foot.at ? {at: foot.at, top: foot.top + tile.height + tile.gap} : column
-				),
-				Option.some<MasonryBox>({column: foot.at, height: tile.height, span: 1, top: foot.top})
-			)
-	})
 }
 
 // How far down a column ends, and how much height in it may give.
@@ -80,47 +60,49 @@ export function masonry(
 		onNonEmpty: all => {
 			const large = leadHeightOf(Array.headNonEmpty(all))
 			const heights = Array.map(Array.tailNonEmpty(all), heightOf)
-			const empty: readonly Column[] = Array.makeBy(wall.columns, at => ({at, top: 0}))
-			const [heads, near] = Array.mapAccum(
-				heights,
-				Array.map(empty, column => (column.at < 2 ? {...column, top: large + wall.gap} : column)),
-				(columns: readonly Column[], height) =>
-					put(columns, {
-						gap: wall.gap,
-						height,
-						on: Option.filter(shortest(Array.drop(columns, 2)), column => column.top < large - SLACK)
-					})
-			)
-			const beside = Array.getSomes(near)
-			const [feet, up] = Array.mapAccum(Array.reverse(Array.drop(heights, beside.length)), empty, (columns, height) =>
-				put(columns, {gap: wall.gap, height, on: shortest(columns)})
-			)
-			const dealt = Array.reverse(Array.getSomes(up))
-			const byColumn = Array.groupBy(dealt, box => `${box.column}`)
-			const columns = Array.zipWith(heads, feet, (head, foot) => {
-				const newest = Array.take(byColumn[`${head.at}`] ?? [], SHARED_BY)
-				return {end: head.top + foot.top, given: Number.sumAll(Array.map(newest, Struct.get('height'))), newest}
-			})
-			const scales = levelled(columns)
-			// A short wall ends as it does.
-			const isShort = Array.some(columns, column => column.newest.length < SHARED_BY)
-			const shares = Array.zipWith(columns, scales, (column, scale) => ({
-				// Dealt from the foot up, the newest stand highest.
-				above: pipe(column.newest, Array.last, Option.match({onNone: Function.constant(0), onSome: Struct.get('top')})),
-				scale: isShort ? 1 : scale
+			const columns = Array.makeBy(wall.columns, at => ({
+				at,
+				count: 0,
+				end: 0,
+				given: 0,
+				top: at < 2 ? large + wall.gap : 0
 			}))
-			const [, rest] = Array.mapAccum(dealt, heads, (filled, box) =>
-				put(filled, {
-					gap: wall.gap,
-					height: pipe(
-						Array.get(shares, box.column),
-						Option.filter(share => box.top >= share.above),
-						Option.match({onNone: () => box.height, onSome: share => box.height * share.scale})
-					),
-					on: Array.get(filled, box.column)
+			const sides = Array.drop(columns, 2)
+			const beside = Array.takeWhileFilter(heights, height => {
+				if (!Array.isReadonlyArrayNonEmpty(sides)) return Result.failVoid
+				const side = Array.min(sides, byTop)
+				const top = side.top
+				if (top >= large - SLACK) return Result.failVoid
+				side.top = top + height + wall.gap
+				return Result.succeed({column: side.at, height, span: 1, top})
+			})
+			// Deal from the foot up, remembering the column, not a copy of every column.
+			const dealt = Array.reverse(
+				Array.map(Array.reverse(Array.drop(heights, beside.length)), height => {
+					const column = Array.min(columns, byFoot)
+					column.end = column.end + height + wall.gap
+					return {column, height}
 				})
 			)
-			return [{column: 0, height: large, span: 2, top: 0}, ...beside, ...Array.getSomes(rest)]
+			for (const tile of dealt) {
+				const column: Column = tile.column
+				if (column.count < SHARED_BY) {
+					column.given += tile.height
+					column.count += 1
+				}
+			}
+			const short = Array.some(columns, column => column.count < SHARED_BY)
+			const scales = levelled(Array.map(columns, column => ({end: column.top + column.end, given: column.given})))
+			const boxes = Array.map(dealt, tile => {
+				const column: Column = tile.column
+				const scale = !short && column.count > 0 ? (scales[column.at] ?? 1) : 1
+				const height = tile.height * scale
+				const top = column.top
+				column.count -= 1
+				column.top = top + height + wall.gap
+				return {column: column.at, height, span: 1, top}
+			})
+			return [{column: 0, height: large, span: 2, top: 0}, ...beside, ...boxes]
 		}
 	})
 }

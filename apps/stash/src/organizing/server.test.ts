@@ -300,6 +300,28 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
+		'loads article pictures during speech and places stills after them',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
+				frames: () => Effect.succeed([Still.make({bytes: new Uint8Array([9]), seconds: Duration.zero})]),
+				transcriptDelay: Duration.seconds(10)
+			})
+			const reading = yield* Effect.forkChild(server.reader.readUrl({textOnly: false, url: VIDEO}))
+			yield* TestClock.adjust('1 second')
+			assert.strictEqual(yield* Ref.get(server.images), 1)
+			assert.isUndefined(reading.pollUnsafe())
+			yield* TestClock.adjust('9 seconds')
+			const read = yield* Fiber.join(reading)
+			assert.deepStrictEqual(
+				Array.map(read.pictures, image => image.bytes[0]),
+				[7, 9]
+			)
+			assert.include(read.markdown, 'Spoken words.')
+			assert.strictEqual(yield* Ref.get(server.images), 1)
+		})
+	)
+
+	test.effect(
 		'answers agents with the words of slow videos within 40 seconds, says the stills are missing and keeps the answer for its next piece, while a saved note waits for them',
 		Effect.fnUntraced(function* () {
 			const asked = yield* Queue.unbounded<string>()

@@ -17,7 +17,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			WHERE peer.fingerprint = first.fingerprint AND peer.noteId != first.noteId
 		) AND EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 1)
 		THEN 1 ELSE 0 END`
-	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['icon', 'picture', 'pictures', 'shape'])))},
+	const itemColumns = sql`${sql.csv(Struct.keys(Struct.omit(NoteItem.insert.fields, ['icon', 'lessons', 'picture', 'pictures', 'shape'])))},
 			(SELECT '/api/icons/' || site || '?v=' || hash FROM site_icons WHERE site = notes.site AND hash IS NOT NULL) AS icon,
 			(SELECT '/api/notes/' || id || '/pictures/' || (${tilePosition}) || '?v=' || coalesce(first.folder, first.noteId)
 			 FROM note_pictures first WHERE first.noteId = notes.id AND first.position = 0) AS picture,
@@ -81,11 +81,16 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		)
 	)
 
+	const wall = SqlSchema.findAll({
+		Request: Schema.Void,
+		Result: Row,
+		execute: () => sql`SELECT ${itemColumns}, NULL AS lessons FROM notes ORDER BY ${NEWEST}`
+	})
 	const rowsOf = SqlSchema.findAll({
 		Request: Schema.Array(NoteId),
 		Result: Row,
 		execute: ids => sql`
-				SELECT ${itemColumns} FROM notes WHERE id IN ${sql.in(ids)}
+				SELECT ${itemColumns}, lessons FROM notes WHERE id IN ${sql.in(ids)}
 				ORDER BY instr(${Array.join(ids, ' ')}, id)
 			`
 	})
@@ -94,7 +99,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		Result: Row,
 		execute: request => {
 			const found = searched(request)
-			return sql`SELECT ${itemColumns} FROM ${found.source} ORDER BY ${found.order} LIMIT ${request.limit} OFFSET ${request.offset}`
+			return sql`SELECT ${itemColumns}, lessons FROM ${found.source} ORDER BY ${found.order} LIMIT ${request.limit} OFFSET ${request.offset}`
 		}
 	})
 
@@ -118,7 +123,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 	const pictures = SqlSchema.findAll({
 		Request: Schema.Void,
 		Result: Row,
-		execute: () => sql`SELECT ${itemColumns} FROM notes
+		execute: () => sql`SELECT ${itemColumns}, lessons FROM notes
 			WHERE EXISTS (SELECT 1 FROM note_pictures WHERE noteId = notes.id AND position = 0)
 			ORDER BY ${NEWEST} LIMIT ${PICTURES}`
 	})
@@ -131,7 +136,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		}),
 		// The notes with these ids, in their order.
 		itemsOf: (ids: readonly NoteId[]) => Effect.map(rowsOf(ids), Array.getSomes),
-		// The notes a search finds, the best match of its words first, else the newest; a limit of -1 is all of them.
+		// The notes a search finds, the best match of its words first, else the newest.
 		matching: (request: Parameters<typeof matchingRows>[0]) => Effect.map(matchingRows(request), Array.getSomes),
 		// What a note says as it opens.
 		pageOf: Effect.fnUntraced(function* (id: NoteId) {
@@ -144,6 +149,7 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 				})
 			)
 		}),
+		wall: Effect.map(wall(), Array.getSomes),
 		widget: Effect.fnUntraced(function* (since: DateTime.Utc) {
 			const counted = yield* counts(since)
 			return {...counted, items: Array.getSomes(yield* pictures())}
