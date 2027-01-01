@@ -68,7 +68,7 @@ export class Folk {
 		// several pictures, still stepping at 120 Hz, rather than all in one.
 		else forRange(0, smaller(late, this.budget), () => this.many.step())
 		// At a steady rate below 30 pictures/s keep up, with one step to spare.
-		this.budget = larger(4, Number.increment(view.tick - this.previous))
+		this.budget = smaller(8, larger(4, Number.increment(view.tick - this.previous)))
 		this.previous = view.tick
 		for (const slot of this.here) if (this.isOver(slot, view)) this.many.leave(slot)
 		this.round = Number.increment(this.round) % 12

@@ -113,7 +113,7 @@ export class Country {
 		return pipe(
 			FIELDS_AHEAD,
 			Array.findFirst(cell => !this.fields.has(a + cell.i, b + cell.j)),
-			Option.map(cell => new Errand(this.approach(a + cell.i, b + cell.j, {scouting: true})))
+			Option.map(cell => new Errand(this.approach(a + cell.i, b + cell.j)))
 		)
 	}
 	private nextRealm(x: number, z: number) {
@@ -122,7 +122,7 @@ export class Country {
 			return realm.step() ? Option.some(new Errand(finish(realm))) : Option.none()
 		})
 	}
-	private *approach(i: number, j: number, options: {readonly scouting: boolean}) {
+	private *approach(i: number, j: number) {
 		const realm = this.map.realm((i + 0.5) * FIELD, (j + 0.5) * FIELD)
 		yield* finish(realm)
 		for (const site of Option.match(realm.value.town, {
@@ -133,12 +133,6 @@ export class Country {
 		}
 		// Whose margin it reads, too.
 		for (const to of AROUND) yield* this.map.lay(i + to[0], j + to[1])
-		// A scout only wants walls and holds, not all 3,249 heights in the field.
-		if (!options.scouting) yield* this.lattice(i, j)
-		this.fields.put(i, j, yield* layOut(this.map, i, j))
-	}
-
-	private *lattice(i: number, j: number) {
 		// Its corners first: each may lie in a stretch of land nobody has worked out yet.
 		for (const to of CORNERS) {
 			this.map.node((i + to[0]) * CELLS, (j + to[1]) * CELLS)
@@ -151,6 +145,7 @@ export class Country {
 			})
 			yield
 		}
+		this.fields.put(i, j, yield* layOut(this.map, i, j))
 	}
 
 	// The nearest great fight of that name, some three kilometres round.
@@ -228,7 +223,7 @@ export class Country {
 	private *survey(x: number, z: number) {
 		const i = Math.floor(x / FIELD)
 		const j = Math.floor(z / FIELD)
-		if (!this.fields.has(i, j)) yield* this.approach(i, j, {scouting: false})
+		if (!this.fields.has(i, j)) yield* this.approach(i, j)
 	}
 	// Where a newcomer begins. Pick a landmark first, then survey its approach: sampling the whole world first biases the
 	// opening towards empty, flat ground. Expand beyond the opening region if the nearest approaches are occupied.

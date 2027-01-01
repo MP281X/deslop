@@ -1,5 +1,5 @@
 // The generated land: tiles, water, grass, trees and everything that stands on them.
-import {Array} from 'effect'
+import {Array, Option} from 'effect'
 
 import {boundStamps, extent} from './bounds.ts'
 import {bufferOf} from './buffers.ts'
@@ -71,6 +71,7 @@ export class Land {
 	private readonly look: Float32Array
 	// Whether the pool in the middle of the authored shore may be in the picture.
 	pool = false
+	private destination = Option.none<{readonly book: () => void; readonly until: number}>()
 	private readonly warmed = {x: Infinity, z: Infinity}
 
 	constructor(
@@ -116,7 +117,14 @@ export class Land {
 
 	// Bake in parallel with the crossing, without replacing the survey being drawn.
 	approach(at: {readonly x: number; readonly yaw?: number; readonly z: number}) {
-		this.pieces.cross(() => new Survey(this.pieces).approach(at))
+		const survey = new Survey(this.pieces)
+		const book = () => {
+			this.pieces.cross(() => {
+				survey.approach(at)
+			})
+		}
+		this.destination = Option.some({book, until: performance.now() + 10_000})
+		book()
 	}
 
 	// Asks for what this picture needs. The last whole picture stays until all of it is here; the game never waits.
@@ -140,7 +148,15 @@ export class Land {
 		})
 		this.engine.meter.watch.mark(Step.Props)
 		this.survey.tiles(sees)
-		if (travels) this.survey.reserve(sees, {landing})
+		if (travels) {
+			this.survey.reserve(sees, {landing})
+			// Walking while the server answers renews the departure reserve.
+			// Keep the destination in it until the jump or a failed crossing.
+			Option.map(this.destination, trip => {
+				if (landing || performance.now() > trip.until) this.destination = Option.none()
+				else trip.book()
+			})
+		}
 		this.engine.meter.watch.mark(Step.Terrain)
 		this.survey.props(sees)
 		this.survey.end()
