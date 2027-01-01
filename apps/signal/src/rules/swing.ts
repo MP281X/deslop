@@ -173,8 +173,9 @@ export class Swing {
 		const lies = this.me.blade.tip.y - this.me.place.y < 0.12
 		if (act.t <= act.def.bite[1] && !(speed > 4 && act.t > act.def.lock[0] && lies)) return
 		act.quakes()
-		this.a.put(this.me.blade.tip.x, this.me.place.y + 0.02, this.me.blade.tip.z)
-		Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.me.blade.tip, this.bearing, this.me.land)
+		const tip = this.me.blade.tip
+		this.a.put(tip.x, this.me.ground.beneath(tip.x, tip.z) + 0.02, tip.z)
+		Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.a, this.bearing, this.me.land)
 		this.chronicle.say('slam', this.me, {along: UP, at: this.a, power: this.power})
 		this.me.bearing.liftSpeed -= 0.5
 	}
@@ -183,7 +184,8 @@ export class Swing {
 	private flop(act: Act, others: readonly Fighter[]) {
 		if (act.boom || act.t < act.def.soars.lands) return
 		act.quakes()
-		this.a.put(this.me.tear.fall.x, this.me.place.y + 0.05, this.me.tear.fall.z)
+		const fall = this.me.tear.fall
+		this.a.put(fall.x, this.me.ground.beneath(fall.x, fall.z) + 0.05, fall.z)
 		Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.a, this.me.yaw, this.me.land)
 		this.chronicle.say('flop', this.me, {along: UP, at: this.a, power: this.power})
 		for (const foe of others) this.fallsOn(act, foe)
