@@ -167,7 +167,7 @@ export class Props {
 		this.masked = hidden
 	}
 	private hide(hidden: MutableHashMap.MutableHashMap<string, number>, scar: Scar) {
-		if (scar.length === -2) return
+		if (scar.length <= -2) return
 		const offset = Option.getOrUndefined(MutableHashMap.get(this.positions, scar.key))
 		if (Predicate.isUndefined(offset)) return
 		MutableHashMap.set(hidden, scar.key, offset)

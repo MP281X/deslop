@@ -90,3 +90,29 @@ it('only a hard hit fells a young tree and only its landing hurts', () => {
 	forRange(Number.increment(FALL), FALL + 9, tick => game.breakage.step(tick, [{fighter}], 0))
 	assert.strictEqual(fighter.hp, health - 18)
 })
+
+it('scores the struck floor once, without hiding a prop there, and carries the blow direction to another page', () => {
+	const wall = makeBox({a: 0, hx: 0.5, hz: 0.5, name: 'crates', stand: true, x: 0, y0: 0, y1: 1, z: 0})
+
+	fit(wall, {at: [0, 0, 0], outdoors: true, part: 'crates', seed: 1, size: [1, 1, 1], turn: [1, 0]})
+
+	const land = {...createTestLand(), floor: Function.constant(0), water: Function.constant(-1)}
+	const game = new Game(land)
+	const other = new Game(land)
+	const at = {x: 0, y: 0, z: 0}
+	game.join(0, Option.some({...at, yaw: 0, z: -2}))
+	game.breakage.step(1, [], 0)
+	game.breakage.trace('gouge', {...at, y: 0.2}, 0, land)
+	game.breakage.trace('impact', at, 0, {...land, water: Function.constant(1)})
+	assert.isTrue(game.breakage.empty)
+	game.breakage.trace('skid', at, 0, land)
+	game.breakage.trace('skid', {...at, x: 0.4}, 0, land)
+	assert.strictEqual(game.breakage.active.length, 1)
+	assert.isTrue(game.breakage.stands(wall))
+	assert.isTrue(game.breakage.hit(wall, Option.getOrThrow(game.m.fighter(0)), new Chronicle(), {angle: -1.5, force: 8}))
+	other.breakage.receive(Option.getOrThrow(game.breakage.changes(0)))
+	assert.strictEqual(other.breakage.active.length, 2)
+	assert.isFalse(other.breakage.stands(wall))
+	assert.isDefined(wall.stock)
+	assert.strictEqual(other.breakage.find(wall.stock)?.angle, -1.5)
+})

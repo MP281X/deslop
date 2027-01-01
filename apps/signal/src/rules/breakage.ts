@@ -1,4 +1,4 @@
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Number, Option, Predicate, Schema} from 'effect'
 
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
@@ -13,9 +13,10 @@ import type {Stock} from './stock.ts'
 import {structureOf} from './structures.ts'
 import {Vec} from './vector.ts'
 import {HZ} from './wire.ts'
-import {LAMP_DROP, FALL, Wreckage} from './wreckage.ts'
+import {LAMP_DROP, FALL, TRACE, Wreckage} from './wreckage.ts'
 import type {Scar} from './wreckage.ts'
 
+const Stroke = Schema.Literals(['gouge', 'impact', 'skid'])
 const RESPONSE = {
 	clay: {burn: 0, damage: 4, force: 2},
 	cloth: {burn: 4, damage: 0, force: 2},
@@ -37,7 +38,7 @@ function harm(who: Fighter, amount: number) {
 
 function broken(
 	at: Spot,
-	material: Stock['material'],
+	material: Scar['material'],
 	tick: number,
 	flight: {readonly angle: number; readonly ground: number; readonly length: number}
 ) {
@@ -115,11 +116,35 @@ export class Breakage extends Wreckage {
 		if (material !== 'stone' && material !== 'wood') return
 		const ground = wall.stock?.y ?? this.land.floor(at.x - 0.23 * exactSin(angle), at.z - 0.23 * exactCos(angle), at.y)
 		if (!isFiniteNumber(ground)) return
-		const one = broken(at, material, this.tick, {angle: angle + Math.PI, ground, length: -2})
-		if (Array.some(this.nearby(at.x, at.z), s => (s.x - at.x) ** 2 + (s.z - at.z) ** 2 + (s.y - at.y) ** 2 < 0.8)) {
+		const one = broken(at, material, this.tick, {angle: angle + Math.PI, ground, length: TRACE.chip})
+		if (
+			Array.some(
+				this.nearby(at.x, at.z),
+				s => s.length >= TRACE.chip && (s.x - at.x) ** 2 + (s.z - at.z) ** 2 + (s.y - at.y) ** 2 < 0.8
+			)
+		) {
 			return
 		}
 		this.remember(one)
+	}
+	// Drag, fall and edge each leave one stroke per patch of dry ground.
+	// Use the struck surface, not the climate of the field or the attacker's feet.
+	trace(kind: typeof Stroke.Type, at: Spot, angle: number, land: Land) {
+		const length = TRACE[kind]
+		if (
+			Array.some(
+				this.nearby(at.x, at.z),
+				s => s.length === length && (s.x - at.x) ** 2 + (s.z - at.z) ** 2 + (s.y - at.y) ** 2 < 1
+			)
+		) {
+			return
+		}
+		const ground = land.floor(at.x, at.z, at.y)
+		if (!isFiniteNumber(ground) || at.y - ground > 0.055 || ground - at.y > 0.32 || ground < land.water(at.x, at.z)) {
+			return
+		}
+		const material = land.surface(at.x, at.z, ground)
+		this.remember(broken({x: at.x, y: ground, z: at.z}, material, this.tick, {angle, ground, length}))
 	}
 	private split(stock: Stock, angle: number) {
 		const floor = (

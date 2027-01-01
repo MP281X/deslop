@@ -5,7 +5,7 @@ import type {Act} from './act.ts'
 import type {Blow} from './blow.ts'
 import {SENTINEL} from './builds.ts'
 import type {Chronicle} from './events.ts'
-import {exactHypot} from './exact.ts'
+import {exactAtan2, exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {atFront, isFront} from './keeper-strikes.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
@@ -96,11 +96,19 @@ export class Swing {
 		this.announce()
 		if (this.me.fast > 0) {
 			this.through(act, others)
+			this.scoreFloor()
 			this.clears(act, others)
 		}
 		if (was > 0 && this.me.fast <= 0) this.me.spares(others)
 		this.quake(act, speed)
 		if (act.def.soars.over < Infinity) this.flop(act, others)
+	}
+
+	private scoreFloor() {
+		// A miss can still bite the paving. Never run this on a dodge probe.
+		if (this.me.fast > 0 && this.me.blade.tip.y < this.me.place.y + 0.4) {
+			Option.getOrUndefined(this.me.land.breakage)?.trace('gouge', this.me.blade.tip, this.bearing, this.me.land)
+		}
 	}
 
 	// This edge runs along the floor, not along either arm. A patch of ground
@@ -297,11 +305,16 @@ export class Swing {
 		return this.best < 0 || Option.isSome(this.wall)
 	}
 
+	private get bearing() {
+		return this.along.x ** 2 + this.along.z ** 2 > 0.04 ? exactAtan2(this.along.x, this.along.z) : this.me.yaw
+	}
 	private breakThrough(foes: readonly Fighter[], share: number) {
 		while (
 			Option.exists(
 				this.wall,
-				wall => Option.getOrUndefined(this.me.land.breakage)?.hit(wall, this.me, this.chronicle) === true
+				wall =>
+					Option.getOrUndefined(this.me.land.breakage)?.hit(wall, this.me, this.chronicle, {angle: this.bearing}) ===
+					true
 			)
 		) {
 			this.trace(foes, share)

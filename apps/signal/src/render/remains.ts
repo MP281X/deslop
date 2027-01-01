@@ -11,7 +11,7 @@ import {HZ} from '#rules/wire.ts'
 import {LAMP_DROP, FALL} from '#rules/wreckage.ts'
 import type {Scar, Wreckage} from '#rules/wreckage.ts'
 
-const STOCK = {clay: 2, cloth: 3, iron: 0, plant: 5, rope: 4, stone: 0, wood: 1}
+const STOCK = {clay: 2, cloth: 3, earth: 6, iron: 0, plant: 5, rope: 4, sand: 7, stone: 0, wood: 1}
 const CAPACITY = 192
 const WORDS = 12
 

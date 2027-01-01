@@ -1100,6 +1100,37 @@ fn hash22(p:vec2f)->vec2f{
  return sketch(i.w,n,select(.03,.24+.25*vein,leaf),select(WHITE,select(LEAF,SAND,i.kind>5.),leaf),edge*.32,select(.25,.65,leaf));
 }
 
+// The same timber can be cut at the same tick in two villages. Mix the
+// saved position and piece number as integers, never the frame clock.
+fn offcut(inst:PropInst,piece:u32)->vec4f{
+ let site=(bitcast<u32>(inst.posKind.x)*73856093u) ^ (bitcast<u32>(inst.posKind.z)*19349663u);
+ var h=site+u32(inst.rotEnv.z)*83492791u+piece*2654435761u;
+ h=(h^(h>>16u))*2246822519u;
+ h=(h^(h>>13u))*3266489917u;
+ h=h^(h>>16u);
+ return vec4f((vec4u(h)>>vec4u(0,8,16,24))&vec4u(255))/255.;
+}
+
+// A heel drags two broken lines, an edge ploughs a single furrow and a
+// landing chips the paving outwards. The pale lip is wider in loose soil.
+fn groundStroke(inst:PropInst,piece:u32,uv:vec2f,dice:vec4f)->CountryVertex{
+ let skid=inst.scaleSeed.z== -3.;
+ let impact=inst.scaleSeed.z== -4.;
+ let soft=inst.posKind.w>=6.;
+ let lip=piece%2u==1u;
+ let band=f32(piece/2u);
+ let a=inst.scaleSeed.y+select((dice.y-.5)*.16,band*2.09+dice.y,impact);
+ let dir=vec2f(sin(a),cos(a));
+ let width=select(.025,.045,soft)*select(1.,.6,lip);
+ let across=select((band-1.)*.039,select(-.12,.12,band>0.),skid);
+ let dx=select(across,0.,impact)+width*uv.y+select(0.,width*1.7,lip);
+ let dz=select((band-1.)*.14,.16,impact)+uv.x*(.12+dice.x*.18);
+ let d=(dir*dz+vec2f(-dir.y,dir.x)*dx)*inst.rotEnv.w;
+ let height=select(.012,.024,lip)+.004*band;
+ let w=inst.posKind.xyz+vec3f(d.x,height,d.y);
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.,1.,0.),vec4f(uv,dice.z,0.),6.+select(0.,2.,soft)+select(0.,1.,lip),0.);
+}
+
 // Six separate pieces, each two fans sharing a broken rim. The long tooth on
 // timber follows the grain; a sherd keeps the curve of the pot it came from.
 @vertex fn fragmentPiece(inst:PropInst,@builtin(vertex_index) id:u32)->CountryVertex{
@@ -1109,8 +1140,11 @@ fn hash22(p:vec2f)->vec2f{
  let face=select(-1.,1.,side<18u);
  let middle=side%3u==2u;
  let rim=array<vec2f,6>(vec2f(-1.,-.84),vec2f(.85,-1.),vec2f(.49,-.28),vec2f(1.,-.39),vec2f(.56,.98),vec2f(-.92,1.))[j];
- let seed=inst.rotEnv.z*.791+f32(piece)*2.39996;
- let r=fract(seed*1.751);
+ let dice=offcut(inst,piece);
+ let seed=dice.w*6.283;
+ let r=dice.x;
+ let uv=select(rim,vec2f(-.17,.06),middle);
+ if(inst.scaleSeed.z< -2.){return groundStroke(inst,piece,uv,dice);}
  let split=inst.scaleSeed.z;
  let fabric=split== -1.&&piece>=3u;
  let kind=select(inst.posKind.w,3.,fabric);
@@ -1121,18 +1155,27 @@ fn hash22(p:vec2f)->vec2f{
  let q=saturate(time/(.53+.31*r));
  let bump=saturate((time-.54-.31*r)*4.7);
  let lift=q*(1.-q)*3.3+bump*(1.-bump)*.44;
- let spin=(1.-q)*(3.+r*5.)+.12*(r-.5);
+ // The heavy pair collapse together. Narrow laths travel further downrange.
+ let timber=kind==1.&&!chip&&split<=0.;
+ let heap=piece<2u;
+ let lean=select(.08*(dice.y-.5),.32+.25*dice.y,timber&&piece==1u);
+ let spin=(1.-q)*(3.+r*5.)+lean;
  let bearing=inst.scaleSeed.y;
- let yaw=bearing+seed+spin;
+ let yaw=bearing+select((dice.z-.5)*1.93,1.22+dice.z*.84,heap&&piece==0u)+spin;
  let dir=vec2f(sin(yaw),cos(yaw));
  let axis=vec2f(-dir.y,dir.x);
- let lay=vec2f(sin(seed),cos(seed))*(.21+q*(.42+.59*r))+vec2f(sin(bearing),cos(bearing))*.48*q;
+ let blow=vec2f(sin(bearing),cos(bearing));
+ let range=select(.53+1.18*dice.y,.22+.17*r,heap);
+ let drift=(dice.w-.5)*select(1.75,.39,heap);
+ let lay=(blow*range+vec2f(-blow.y,blow.x)*drift)*(.16+.84*q);
  var base=vec3f(inst.posKind.x,inst.scaleSeed.x,inst.posKind.z);
  let high=max(.22,inst.posKind.y-base.y+select(.84,.15,chip));
  let fall=1.-q*q;
  let sway=sin(seed+q*7.)*(1.-q);
- var uv=select(rim,vec2f(-.17,.06),middle);
- var p=vec3f(uv.x*(.48+r*.24),select(0.,.052*face,middle),uv.y*(.084+r*.065));
+ let span=select(.18+r*.39,.51+r*.35,heap);
+ let breadth=select(.039+.086*dice.z,.115+.08*dice.y,heap);
+ let brokenEnd=uv.x+select(0.,.38*(dice.w-.5),uv.x>.35);
+ var p=vec3f(brokenEnd*span,select(0.,select(.044,.094,heap)*face,middle),uv.y*breadth);
  if(kind==0.||chip){
   let a=(f32(j)+r*.45)*1.0472;
   p=select(vec3f(cos(a)*(.13+r*.12),.03*uv.y,sin(a)*.117),vec3f(-.03,.095*face,0.),middle);
@@ -1145,7 +1188,8 @@ fn hash22(p:vec2f)->vec2f{
  }
  let rotated=vec2f(cos(spin)*p.x-sin(spin)*p.y,sin(spin)*p.x+cos(spin)*p.y);
  let offset=lay*select(1.,.61,chip)+dir*rotated.x+axis*p.z;
- var w=base+vec3f(offset.x,.071+r*.046+rotated.y+lift+high*fall,offset.y)*scale;
+ let rest=select(.052+.032*dice.z,.048+span*sin(lean)+select(0.,.046,piece==0u),timber);
+ var w=base+vec3f(offset.x,rest+rotated.y+lift+high*fall,offset.y)*scale;
  if(kind==4. && inst.rotEnv.x<1.){
   let a=f32(piece)*1.0472;
   let band=vec2f(cos(a),sin(a));
@@ -1172,6 +1216,10 @@ fn hash22(p:vec2f)->vec2f{
 @fragment fn fragmentPaint(i:CountryVertex)->Sheet{
  let n=flatFace(i.w);
  let fibre=paperNoise(vec2f(i.climate.x*1.4,i.climate.y*16.)+i.climate.z);
+ if(i.kind>=6.){
+  let tone=array<vec3f,4>(vec3f(.22,.205,.19),vec3f(.72,.67,.56),vec3f(.26,.17,.10),vec3f(.59,.43,.25))[u32(i.kind)-6u];
+  return dyed(sketch(i.w,n,.31,DYED,.04,.41),vec4f(tone*(.76+.31*fibre),1.));
+ }
  var colour=array<vec3f,6>(vec3f(.51,.48,.41),vec3f(.53,.32,.16),vec3f(.72,.31,.16),
   vec3f(.76,.11,.042),vec3f(.28,.18,.11),vec3f(.34,.26,.15))[u32(i.kind)];
  if(i.kind==3.&&i.climate.z>.5){colour=vec3f(.94,.57,.13);}

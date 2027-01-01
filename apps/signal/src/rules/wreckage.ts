@@ -1,6 +1,6 @@
 // One entry per broken object, not per shard. The immutable field lists can be
 // shared by speculative copies; a correction never mutates the settled fight.
-import {Array, HashMap, Number, Option, Order, Predicate, String, pipe} from 'effect'
+import {Array, HashMap, Number, Option, Order, Predicate, Schema, String, pipe} from 'effect'
 
 import {Reader, Writer} from './bytes.ts'
 import {f64, forRange} from './math.ts'
@@ -10,20 +10,23 @@ import {Material} from './structures.ts'
 import {FIELD, fieldKey} from './survey.ts'
 import {HZ} from './wire.ts'
 
+const Substance = Schema.Literals([...Material.literals, 'earth', 'sand'])
 export const SCAR_WORDS = 10
 const NEIGHBOURS = Array.cartesian([-1, 0, 1], [-1, 0, 1])
 export const WRECKAGE = 5
 export const FALL = 98
 export const LAMP_DROP = 54
+// Negative spans are traces rather than trees. Keep them out of the solid key space.
+export const TRACE = {chip: -2, gouge: -5, impact: -4, skid: -3} as const
 export type Scar = Spot & {
 	readonly angle: number
 	readonly changed: number
 	readonly fire: number
 	readonly ground: number
 	readonly key: string
-	// Trunk height, -1 for a torn canopy, -2 for chips from a wall that stays up.
+	// Trunk height, -1 for a torn canopy, or a non-blocking trace.
 	readonly length: number
-	readonly material: typeof Material.Type
+	readonly material: typeof Substance.Type
 	readonly out: number
 	readonly tick: number
 }
@@ -38,7 +41,7 @@ function values(s: Scar) {
 		s.ground,
 		s.angle,
 		s.length,
-		Array.takeWhile(Material.literals, m => m !== s.material).length,
+		Array.takeWhile(Substance.literals, m => m !== s.material).length,
 		s.tick,
 		s.fire,
 		s.out
@@ -51,7 +54,7 @@ function scar(read: () => number) {
 	const ground = read()
 	const angle = read()
 	const length = read()
-	const material = Material.literals[read()] ?? 'stone'
+	const material = Substance.literals[read()] ?? 'stone'
 	const tick = read()
 	return {
 		angle,
