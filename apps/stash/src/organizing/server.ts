@@ -7,6 +7,7 @@ import {
 	Effect,
 	FiberMap,
 	Layer,
+	Number,
 	Option,
 	Queue,
 	Schedule,
@@ -25,9 +26,10 @@ import {detached, withOutcome} from '@deslop/runtime/shared/spans'
 
 import {makeReader} from './read.ts'
 
-import {NoteId, failureOf} from '#notes/contract.ts'
+import {NoteId, NotesError, failureOf} from '#notes/contract.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
+import {RETRY_MINUTES, asNotesError} from '#notes/writes.ts'
 import {Pages} from '#rules/server.ts'
 
 // Reads notes whole and links for agents, through the same extractors.
@@ -72,10 +74,22 @@ export const layerOrganizing = Layer.effectDiscard(
 		const organize = Effect.fnUntraced(function* (id: NoteId, request: Option.Option<Tracer.Span>) {
 			const note = Option.getOrUndefined(yield* notes.findNote(id))
 			if (note?.status !== 'organizing') return
+			// Reserve a try only once a slot opens. A hard stop leaves it spent; an update
+			// interrupts the fiber and gives it back. A changed share has its own budget.
+			const current = sql`id = ${id} AND status = 'organizing' AND text = ${note.text}`
+			const read = Effect.gen(function* () {
+				if (note.retries > RETRY_MINUTES.length) {
+					return yield* NotesError.make({message: 'Stash repeatedly stopped while reading this note.'})
+				}
+				const claimed = yield* asNotesError(
+					sql`UPDATE notes SET retries = retries + 1 WHERE ${current} AND retries = ${note.retries} RETURNING id`
+				)
+				if (Array.isReadonlyArrayNonEmpty(claimed)) yield* reader.readWhole(note)
+			})
 			yield* detached(
 				'Notes.organize',
 				withOutcome(
-					reader.readWhole(note).pipe(
+					read.pipe(
 						Effect.andThen(pages.touched),
 						Effect.tapCause(cause => {
 							if (Cause.hasInterruptsOnly(cause)) return Effect.void
@@ -84,18 +98,25 @@ export const layerOrganizing = Layer.effectDiscard(
 								onSome: error => ({failure: failureOf(error), issue: error.message})
 							})
 							// Tried for an hour: a note left waiting would be read, and paid for, again.
-							return notes
-								.fail(id, end, note.text)
-								.pipe(
-									Effect.tapError(Effect.logWarning),
-									Effect.retry({
-										schedule: Schedule.spaced('10 seconds'),
-										times: 360,
-										while: error => Option.isNone(error.reason)
-									})
-								)
+							return Effect.andThen(
+								Effect.logWarning('A saved note could not be read', end.issue),
+								notes.fail(note, end)
+							).pipe(
+								Effect.tapError(Effect.logWarning),
+								Effect.retry({
+									schedule: Schedule.spaced('10 seconds'),
+									times: 360,
+									while: error => Option.isNone(error.reason)
+								})
+							)
 						}),
-						Effect.catchTag('NotesError', () => Effect.void)
+						Effect.catchTag('NotesError', () => Effect.void),
+						Effect.onInterrupt(() =>
+							Effect.ignore(
+								sql`UPDATE notes SET retries = ${note.retries} WHERE ${current} AND retries = ${Number.increment(note.retries)}`,
+								{log: 'Warn', message: 'A stopped read could not give back its try'}
+							)
+						)
 					)
 				),
 				{attributes: {'note.id': id}, trigger: Option.getOrUndefined(request)}
@@ -115,6 +136,8 @@ export const layerOrganizing = Layer.effectDiscard(
 			{every: '1 minute', failed: 'The notes to read could not be listed'},
 			Effect.zipWith(retryDue, resume, Boolean.or)
 		)
+		// Stop the readers while the database is still open to give back their tries.
+		yield* Effect.addFinalizer(() => FiberMap.clear(runs.running))
 		// Each note as it is asked for, eight at a time, a new request in place of a read under way.
 		yield* Stream.fromQueue(runs.requests).pipe(
 			Stream.runForEach(asked =>

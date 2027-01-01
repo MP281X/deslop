@@ -6,11 +6,18 @@ import {FetchHttpClient, HttpClient, HttpClientError} from 'effect/http'
 
 import {AiGateway, AiUnavailableError} from '@deslop/runtime/server/ai'
 
-import {Organizer} from './server.ts'
+import {Organizer, fitLine} from './server.ts'
 
 import {failureOf} from '#notes/contract.ts'
 
 const UNAVAILABLE = AiUnavailableError.make({message: 'AI processing is unavailable.'})
+
+it('keeps whole words within the filing limits without splitting a long word’s last character', () => {
+	assert.strictEqual(fitLine('Two words here', 9), 'Two words')
+	assert.strictEqual(fitLine('Two words here', 8), 'Two')
+	assert.strictEqual(fitLine('abcdefghij', 8), 'abcdefgh')
+	assert.strictEqual(fitLine('abcdefg𐐀x', 8), 'abcdefg')
+})
 
 it.layer(
 	Layer.provide(

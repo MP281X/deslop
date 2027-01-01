@@ -41,11 +41,23 @@ export function siteExits(proxy: Redacted.Redacted) {
 		idleTimeToLive: '30 seconds',
 		lookup: Effect.fnUntraced(function* (_site: string) {
 			const exit = yield* exitOf(proxy)
-			return yield* NodeHttpClient.makeAgent({
+			const agents = yield* NodeHttpClient.makeAgent({
 				keepAlive: true,
 				// Expo's types make NODE_ENV required in every environment object.
 				proxyEnv: {HTTP_PROXY: exit, HTTPS_PROXY: exit, NODE_ENV: 'production'}
 			})
+			// Node hands back even a refused CONNECT socket, with its error listener removed.
+			// Close it before reporting the refusal; a reset can already be on its way.
+			const connect = agents.https.createConnection.bind(agents.https)
+			agents.https.createConnection = (options, done) =>
+				connect(options, (error, socket) => {
+					if (Predicate.isNotNull(error)) {
+						socket.on('error', Function.constVoid)
+						socket.destroy()
+					}
+					done?.(error, socket)
+				})
+			return agents
 		})
 	})
 }

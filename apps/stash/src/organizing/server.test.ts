@@ -73,6 +73,7 @@ const start = Effect.fnUntraced(function* (
 		readonly opening?: string
 		// Where a short link leads.
 		readonly resolve?: Sources['Service']['resolve']
+		readonly transcriptDelay?: Duration.Duration
 		readonly transcriptFailure?: MediaError
 		readonly view?: Media['Service']['view']
 	} = {}
@@ -148,6 +149,7 @@ const start = Effect.fnUntraced(function* (
 				Layer.mock(Transcripts, {
 					read: Effect.fnUntraced(function* () {
 						yield* Ref.update(heard, Number.increment)
+						if (Predicate.isNotUndefined(options.transcriptDelay)) yield* Effect.sleep(options.transcriptDelay)
 						if (Predicate.isNotUndefined(options.transcriptFailure)) return yield* options.transcriptFailure
 						return {info: 'Video info', transcript: Option.some('[00:00] Spoken words.\n')}
 					})
@@ -335,6 +337,31 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
+		'releases both agent slots for a queued page within two minutes while the saved videos keep listening',
+		Effect.fnUntraced(function* () {
+			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
+				transcriptDelay: Duration.minutes(3)
+			})
+			const videos = yield* pipe(
+				[VIDEO, 'https://www.youtube.com/watch?v=aaaaaaaaaaa'],
+				Effect.forEach(url => Effect.flip(server.call(url, {textOnly: true})), {concurrency: 'unbounded'}),
+				Effect.forkChild({startImmediately: true})
+			)
+			yield* TestClock.adjust('1 second')
+			const pageRead = yield* Effect.forkChild(server.call(DOCS, {textOnly: true}), {startImmediately: true})
+			yield* TestClock.adjust('1 second')
+			assert.isUndefined(pageRead.pollUnsafe())
+			yield* TestClock.adjust('118 seconds')
+			assert.include((yield* Fiber.join(pageRead)).markdown, 'Docs words')
+			assert.lengthOf(yield* Fiber.join(videos), 2)
+			yield* TestClock.adjust('61 seconds')
+			const saved = yield* Effect.flatMap(server.notes.named(VIDEO), Effect.fromOption)
+			assert.strictEqual((yield* server.settled(0, saved.id)).status, 'ready')
+			assert.strictEqual(yield* Ref.get(server.heard), 2)
+		})
+	)
+
+	test.effect(
 		'saves a link an agent reads as one note from one opening of it, and no later piece brings back a deleted one',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {
@@ -442,14 +469,16 @@ it.layer(NodeServices.layer)(test => {
 	)
 
 	test.effect(
-		'waits for all three failed retries and forgets a recovered save',
+		'spans an overnight outage, stops after five retries and forgets a recovered save',
 		Effect.fnUntraced(function* () {
-			const server = yield* start(yield* Ref.make(4), yield* Ref.make('interface'))
+			const server = yield* start(yield* Ref.make(6), yield* Ref.make('interface'))
 			yield* server.notes.capture(Capture.make({id: FIRST, text: POST}))
 			for (const step of [
 				{attempt: 0, minutes: 10},
 				{attempt: 1, minutes: 20},
-				{attempt: 2, minutes: 40}
+				{attempt: 2, minutes: 40},
+				{attempt: 3, minutes: 180},
+				{attempt: 4, minutes: 540}
 			]) {
 				const failed = yield* server.settled(step.attempt)
 				assert.strictEqual(failed.status, 'failed')
@@ -465,7 +494,7 @@ it.layer(NodeServices.layer)(test => {
 				)
 				yield* due.pipe(DateTime.add({minutes: 1}), DateTime.toEpochMillis, TestClock.setTime)
 			}
-			assert.strictEqual((yield* server.settled(3)).status, 'failed')
+			assert.strictEqual((yield* server.settled(5)).status, 'failed')
 			assert.deepStrictEqual(
 				Array.map(yield* server.exhausted, notice => [notice.id, notice.path]),
 				[[`save:${FIRST}`, Option.some(`/?tile=${FIRST}`)]]

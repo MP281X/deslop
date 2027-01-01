@@ -191,7 +191,7 @@ it.layer(notesLayer)(test =>
 			const notes = yield* Notes
 			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/gone'}))
 			yield* notes.capture(Capture.make({id: SECOND, text: 'https://example.com/waiting'}))
-			yield* notes.fail(FIRST, {failure: 'Transient', issue: 'The post is gone.'}, (yield* notes.get(FIRST)).text)
+			yield* notes.fail(yield* notes.get(FIRST), {failure: 'Transient', issue: 'The post is gone.'})
 			assert.deepStrictEqual(yield* notes.capture(Capture.make({id: THIRD, text: 'https://example.com/gone'})), {
 				changed: false,
 				id: FIRST
@@ -399,7 +399,7 @@ it.layer(notesLayer)(test =>
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/post'}))
-			const text = (yield* notes.get(FIRST)).text
+			const prior = yield* notes.get(FIRST)
 			yield* notes.capture(Capture.make({id: SECOND, text: 'https://example.com/post added'}))
 			yield* notes.read(FIRST, {
 				author: Option.none(),
@@ -412,16 +412,16 @@ it.layer(notesLayer)(test =>
 					title: 'Old'
 				}),
 				pictures: [Image.make({bytes: new Uint8Array([8]), type: 'image/png'})],
-				text
+				text: prior.text
 			})
-			yield* notes.fail(FIRST, {failure: 'Transient', issue: 'Stale'}, text)
+			yield* notes.fail(prior, {failure: 'Transient', issue: 'Stale'})
 			const pending = yield* notes.get(FIRST)
 			assert.deepStrictEqual([pending.status, pending.document], ['organizing', Option.none()])
 			assert.deepStrictEqual(yield* found('added'), [FIRST])
 			assert.instanceOf(yield* Effect.flip(notes.picture(FIRST, 0)), NotesError)
 			// Once it is read, a failure that comes late hits nothing.
 			yield* readWith(notes, [], 'interface')
-			yield* notes.fail(FIRST, {failure: 'Transient', issue: 'Late'}, pending.text)
+			yield* notes.fail(pending, {failure: 'Transient', issue: 'Late'})
 			assert.strictEqual((yield* notes.get(FIRST)).status, 'ready')
 		})
 	)
@@ -616,8 +616,8 @@ it.layer(notesLayer)(test =>
 			const notes = yield* Notes
 			yield* notes.capture(Capture.make({id: FIRST, text: 'https://example.com/huge'}))
 			yield* notes.capture(Capture.make({id: SECOND, text: 'https://example.com/offline'}))
-			yield* notes.fail(FIRST, {failure: 'Permanent', issue: 'Too large'}, (yield* notes.get(FIRST)).text)
-			yield* notes.fail(SECOND, {failure: 'Transient', issue: 'Offline'}, (yield* notes.get(SECOND)).text)
+			yield* notes.fail(yield* notes.get(FIRST), {failure: 'Permanent', issue: 'Too large'})
+			yield* notes.fail(yield* notes.get(SECOND), {failure: 'Transient', issue: 'Offline'})
 			const permanent = yield* notes.get(FIRST)
 			const passing = yield* notes.get(SECOND)
 			assert.deepStrictEqual([permanent.failure, Option.isNone(permanent.retryAt)], [Option.some('Permanent'), true])
@@ -723,7 +723,7 @@ it.layer(notesLayer)(test =>
 		Effect.fnUntraced(function* () {
 			const notes = yield* Notes
 			const failed = Effect.fnUntraced(function* (id: NoteId) {
-				yield* notes.fail(id, {failure: 'Transient', issue: 'The post is gone.'}, (yield* notes.get(id)).text)
+				yield* notes.fail(yield* notes.get(id), {failure: 'Transient', issue: 'The post is gone.'})
 			})
 			// The read again that a passing failure schedules.
 			const readAgain = Effect.fnUntraced(function* (id: NoteId) {

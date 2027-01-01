@@ -77,14 +77,19 @@ const tunnel = Effect.fnUntraced(function* (exit: Option.Option<string>, host: s
 		Option.match(exit, {
 			onNone: () => {
 				const socket = net.connect(port, NetAddress.formatIp(target.address))
-				socket.once('error', () => fail({})).once('connect', () => resume(Effect.succeed(socket)))
+				socket.on('error', () => fail({})).once('connect', () => resume(Effect.succeed(socket)))
 			},
 			onSome: proxy => {
 				askExit(proxy, name, {headers: {host: name}, method: 'CONNECT'})
-					.once('error', () => fail({}))
+					.on('error', () => fail({}))
 					.once('response', fail)
 					.once('connect', (answer, socket) => {
-						if (answer.statusCode !== 200) return fail(answer)
+						// CONNECT transfers the socket even on refusal. Cover the handoff to pipeline too.
+						socket.on('error', Function.constVoid)
+						if (answer.statusCode !== 200) {
+							socket.destroy()
+							return fail(answer)
+						}
 						return resume(Effect.succeed(socket))
 					})
 					.end()

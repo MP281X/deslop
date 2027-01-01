@@ -274,13 +274,16 @@ export class Extraction extends Schema.Class<Extraction, {readonly brand: unique
 	video: Schema.OptionFromOptionalKey(Schema.String)
 }) {}
 
+export const TITLE_LIMIT = 90
+export const SUMMARY_LIMIT = 400
+
 export class Organization extends Schema.Class<Organization, {readonly brand: unique symbol}>('stash/Organization')({
 	lessons: Schema.Array(Lesson).check(Schema.isMaxLength(6)),
 	note: Schema.String,
-	summary: Schema.String.check(Schema.isMaxLength(400)),
+	summary: Schema.String.check(Schema.isMaxLength(SUMMARY_LIMIT)),
 	// None where no tag's definition covers the post.
 	tags: Schema.Array(TagName).check(Schema.isMaxLength(2)),
-	title: Schema.NonEmptyString.check(Schema.isMaxLength(90))
+	title: Schema.NonEmptyString.check(Schema.isMaxLength(TITLE_LIMIT))
 }) {}
 
 // One rule of a tag's page, in the words it was read in, and the notes it was drawn from. It has no heading until the AI has placed it.
