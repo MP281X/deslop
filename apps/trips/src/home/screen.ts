@@ -183,21 +183,14 @@ function lineRide(
 			station: onward.elsewhere ? `${onward.station} → ${onward.toStation}` : onward.station
 		}))
 	)
-	// Plain change summary for chat cards: length and next platform once known.
+	// Plain change summary for chat cards: length and station (the next row right below carries its own platform or Check connection).
 	const changeCard: Option.Option<Said> = pipe(
 		leg.onward,
-		Option.filter(onward => !over || !onward.past),
-		Option.map(onward => {
-			const nextPost = pipe(
-				onward.next.gate,
-				Option.map(gate => `${onward.next.post} ${gate.value}`),
-				Option.orElse(() => Option.map(onward.next.seen, seen => `${onward.next.post} ${seen.value}`))
-			)
-			return {
-				text: Array.join(Array.getSomes([Option.some(onward.shortText), nextPost, Option.some(onward.station)]), ' · '),
-				tone: onward.tone
-			}
-		})
+		Option.filter(onward => (!over || !onward.past) && onward.status !== 'missed'),
+		Option.map(onward => ({
+			text: `${onward.shortText} · ${onward.elsewhere ? `${onward.station} → ${onward.toStation}` : onward.station}`,
+			tone: onward.tone
+		}))
 	)
 	const before = Array.get(day.journey, Number.decrement(index))
 	const departs = DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: leg.ride.from.timeZone})

@@ -19,7 +19,7 @@ import {appIcon} from '@deslop/components/web/wall'
 
 import type {TripsScreen} from '#app.ts'
 
-import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, dayLines, noLines} from './screen.ts'
+import {TRIPS_SYMBOL, boarding, dayLines, noLines} from './screen.ts'
 import type {LineRide, TripLine, nextRides} from './screen.ts'
 
 import {TripsRoute, dayRoute, home} from '#itinerary/contract.ts'
@@ -839,12 +839,18 @@ function saidOf(said: LineRide['note']) {
 }
 
 // The answer to "when is my train" in a chat: every ride of its day, its times and where to board it, and in colour what changed or will not run.
-export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
+export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>, options: {readonly anyPast?: boolean} = {}) {
 	return Option.match(next, {
 		onNone: () =>
 			Answer(h, {
 				form: 'rows',
-				items: [{key: 'none', lead: Mark(h, appIcon('trips')), title: TRIPS_WORDS.noTrips.title}]
+				items: [
+					{
+						key: 'none',
+						lead: Mark(h, appIcon('trips')),
+						title: noLines({any: options.anyPast === true, shown: false}).title
+					}
+				]
 			}),
 		onSome: rides =>
 			Answer(h, {

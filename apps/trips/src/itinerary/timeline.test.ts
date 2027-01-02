@@ -913,4 +913,38 @@ it('keeps missed flights from landing, handles same-city replacements, and align
 		{current: false}
 	)
 	assert.deepStrictEqual(Option.map(offlineNext.board.next, Struct.get('number')), Option.some('FR 3522'))
+
+	// 4. Diverted morning train + evening return at 20:00: evening return keeps Platform 7 and alerts with no false Check connection in agents.
+	const mcpReturn = Option.getOrThrow(
+		Array.findFirst(
+			fiveSurfaces(
+				[
+					train('53', {
+						arrives: at('10:00'),
+						departs: at('09:00'),
+						from: MILANO,
+						live: live(at('09:30'), {departureActual: DateTime.toEpochMillis(at('09:00')), state: 'diverted'}),
+						number: '9611',
+						to: BOLOGNA
+					}),
+					train('54', {
+						arrives: at('21:30'),
+						departs: at('20:00'),
+						from: BOLOGNA,
+						live: live(at('19:50'), {
+							departureEstimated: DateTime.toEpochMillis(at('20:15')),
+							departureGate: '7',
+							state: 'scheduled'
+						}),
+						number: '9660',
+						to: MILANO
+					})
+				],
+				at('19:50')
+			).mcp,
+			leg => leg.number === 'FR 9660'
+		)
+	)
+	assert.deepStrictEqual(mcpReturn.platform, Option.some('Platform 7'))
+	assert.deepStrictEqual(mcpReturn.changes, Option.none())
 })

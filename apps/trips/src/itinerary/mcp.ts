@@ -83,10 +83,10 @@ export function legsOf(rides: RideList, now: DateTime.Utc): typeof Coming.Type.c
 			const departure = cancelledOf(ride) ? ride.departs : leg.departsAt
 			const incomingChange = pipe(
 				leg.incoming,
-				Option.filter(change => change.status === 'tight' || change.status === 'missed'),
+				Option.filter(change => change.status === 'tight' || (change.status === 'missed' && leg.missed)),
 				Option.map(change => Array.join(Array.getSomes([Option.some(change.text), change.was]), ', '))
 			)
-			// Avoid duplicating Check connection when incomingChange already says it with `was ...`.
+			// Avoid duplicating Check connection or Check departure when incomingChange already says it with `was ...`.
 			const changes = Array.getSomes([
 				Option.filter(
 					troubleOf(ride, now, {step: leg.step}),
@@ -97,7 +97,10 @@ export function legsOf(rides: RideList, now: DateTime.Utc): typeof Coming.Type.c
 							text === Option.getOrElse(leg.failed, Function.constant(''))
 						)
 				),
-				Option.liftPredicate(CHECK_DEPARTURE, () => leg.still),
+				Option.liftPredicate(
+					CHECK_DEPARTURE,
+					() => leg.still && !Option.exists(leg.incoming, change => change.text === CHECK_DEPARTURE)
+				),
 				Option.liftPredicate(CHECK_ARRIVAL, () => leg.arriving),
 				// Until it leaves, a fresh report's delay is told as `late`; after, `late` is how it lands.
 				Option.liftPredicate(
@@ -146,8 +149,11 @@ export const itineraryToolHandlers = itineraryTools.toLayer(
 			show_itinerary: Effect.fnUntraced(function* () {
 				const list = yield* rides.list
 				const now = yield* DateTime.now
+				const board = itinerary(list, now)
 				// The next trip alone: the time left and two lines per ride, read-only and without a code or a name.
-				yield* renderMcp(h => tripAnswer(h, nextRides(itinerary(list, now), now)))
+				yield* renderMcp(h =>
+					tripAnswer(h, nextRides(board, now), {anyPast: Array.isReadonlyArrayNonEmpty(board.behind)})
+				)
 				return {coming: legsOf(list, now)}
 			})
 		})
