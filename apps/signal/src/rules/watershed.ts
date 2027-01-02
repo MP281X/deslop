@@ -719,6 +719,10 @@ export class Watershed {
 		const place = this.townAt(x, z)
 		return Predicate.isNotUndefined(place) && outside(place, x, z) < margin
 	}
+	// Whether a circle would stand between a gate and the road that comes up to it.
+	hides(x: number, z: number, r: number) {
+		return Array.some(this.townAt(x, z)?.wards ?? [], site => site.hides(x, z, r))
+	}
 	raw(i: number, j: number) {
 		return sample(i, j, this.seed, {falls: this.gorge(i * PITCH, j * PITCH), shore: this.shore})
 	}

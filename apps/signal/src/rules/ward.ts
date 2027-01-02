@@ -1,6 +1,6 @@
 // A ward climbs a slope: a wide bending avenue rises from gate to summit keep, crossed by contour streets, overhead
 // sky-bridges, banner lines and lantern booms, with courts at the turns and open views over water and valley.
-import {Array, Function, HashSet, Number, Option, Schema, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Order, Schema, Struct, pipe} from 'effect'
 
 import {edgeOf} from './edges.ts'
 import type {RimMode} from './edges.ts'
@@ -35,6 +35,8 @@ const RIM_MODE: Readonly<Record<Crown, RimMode>> = {
 	spire: 'promenade',
 	stronghold: 'balconies'
 }
+// A climb is a stair one could hold a feast on in one town, a lane between leaning houses in the next.
+const WIDER: Readonly<Record<Crown, number>> = {abbey: 0, bastion: 1, citadel: -1.2, spire: 2.4, stronghold: -3.4}
 const TRADES: readonly [Trade, ...Trade[]] = ['home', 'store', 'forge', 'weaver', 'bakery', 'tavern', 'chapel', 'home']
 const FLIGHT = {rise: 10 * RISE, run: 3.2}
 // Depth of the raised summit plinth reserved at the top of a landmark ward.
@@ -97,7 +99,7 @@ export function streets(options: WardOptions) {
 	const m = new Mason(new Frame(options.at, options.uphill), options.key, options.style)
 	const course = m.roll() < 0.5 ? -1 : 1
 	const sCurve = options.rows >= 3 && m.roll() < 0.45
-	const baseSpan = {comb: 7.4, open: 9.2, root: 8.2, split: 8.8}[options.style] + (options.crown === 'spire' ? 1.8 : 0)
+	const baseSpan = {comb: 7.4, open: 9.2, root: 8.2, split: 8.8}[options.style] + WIDER[options.crown]
 	const span = larger(4.8, smaller(baseSpan, options.length - 12.4))
 	const bend = course * smaller(m.roll(1.5, 2.8), larger(0, (options.length - span - 12) / larger(1, options.rows)))
 	const centre = options.length / 2 + m.roll(-0.08, 0.08) * options.length
@@ -353,10 +355,14 @@ function ribSpan(
 	at: {readonly along: boolean; readonly span: number; readonly u: number; readonly v: number; readonly y: number}
 ) {
 	const half = at.span / 2
-	const pair = at.along ? ([Facing.Down, Facing.Up] as const) : ([Facing.Back, Facing.On] as const)
+	const pair = at.along ? ([Facing.Down, Facing.Up] as const) : ([Facing.On, Facing.Back] as const)
 	for (const hand of [-1, 1]) {
 		const pos = at.along ? {u: at.u - hand * (half / 2), v: at.v} : {u: at.u, v: at.v - hand * (half / 2)}
 		m.put('vault_rib', {...pos, y: at.y - 0.1}, hand === 1 ? pair[1] : pair[0], [half, 6.5, 0.8])
+	}
+	for (const hand of [-1, 1]) {
+		const leg = at.along ? {u: at.u + hand * half * 0.93, v: at.v} : {u: at.u, v: at.v + hand * half * 0.93}
+		m.solid({u0: leg.u - 0.3, u1: leg.u + 0.3, v0: leg.v - 0.3, v1: leg.v + 0.3, y0: at.y, y1: at.y + 2.8}, 'column')
 	}
 	const box = at.along
 		? {u0: at.u - half * 0.45, u1: at.u + half * 0.45, v0: at.v - 0.35, v1: at.v + 0.35}
@@ -364,28 +370,51 @@ function ribSpan(
 	m.solid({...box, y0: at.y + 5.4, y1: at.y + 6.4}, 'perch')
 }
 
-// What crosses a street overhead, if this kind of town has anything there: vault ribs in an abbey, elsewhere a bridge
-// between houses, never on the open lowest street.
-function crossing(m: Mason, crown: Crown, at: {readonly row: number; readonly u: number; readonly y: number}) {
-	const v = rowAt(at.row) + STREET / 2
-	if (crown === 'abbey') {
-		ribSpan(m, {along: false, span: STREET, u: at.u, v, y: at.y})
-		return true
+// A pitched hall with lit windows over the passage of a gate across a street.
+function hall(m: Mason, at: {readonly u: number; readonly v: number; readonly y: number}, span: number) {
+	const width = span + 0.8
+	m.solid(
+		{u0: at.u - 1.2, u1: at.u + 1.2, v0: at.v - width / 2, v1: at.v + width / 2, y0: at.y, y1: at.y + STOREY},
+		'wall'
+	)
+	const top = at.y + STOREY
+	for (const side of [
+		{facing: Facing.Back, hand: -1},
+		{facing: Facing.On, hand: 1}
+	]) {
+		m.put('window_a', {...at, u: at.u + side.hand * 1.1}, side.facing, [width, STOREY, 0.5])
+		m.put('roof', {u: at.u + side.hand * 0.75, v: at.v, y: top}, side.facing, [width + 0.4, 2.2, 1.8])
 	}
-	if (at.row === 0 || crown === 'spire') return false
-	skyBridge(m, {along: false, u: at.u, v, y: at.y + 7.4}, {half: 1.5, high: 2.6, span: STREET + 0.6})
-	return true
+	m.put('gable', {u: at.u, v: at.v - width / 2, y: top}, Facing.Down, [3, 2.2, 0.5])
+	m.put('gable', {u: at.u, v: at.v + width / 2, y: top}, Facing.Up, [3, 2.2, 0.5])
+	m.put('lamp', {...at, y: at.y - 1.4}, Facing.Down, [0.78, 1, 0.78])
 }
 
-// Dress one wing of a contour street according to the town's morphology: soaring stone vault ribs (abbey),
-// upper-terrace sky-bridges flanked by houses (never blank piers on row 0), or open sky with banners and lantern booms.
+// Halfway along a street a gate between two houses breaks the long run in two: the next goal is never far, and it frames
+// the one behind it. Spire towns keep theirs open.
+function streetGate(m: Mason, crown: Crown, at: {readonly row: number; readonly u: number; readonly y: number}) {
+	// On the lowest street its outer pier stands on the rim.
+	const low = at.row === 0 ? -1.4 : 0
+	const span = STREET - low
+	const mid = {u: at.u, v: rowAt(at.row) + (low + STREET) / 2, y: at.y}
+	if (crown === 'abbey') {
+		ribSpan(m, {along: false, span, ...mid})
+		return
+	}
+	const high = m.roll(6, 7.4)
+	arch(m, mid, Facing.On, [span, high])
+	if (crown === 'stronghold') hall(m, {...mid, y: at.y + high}, span)
+	else m.put('lamp', {...mid, y: at.y + 4.2}, Facing.Down, [0.78, 1, 0.78])
+}
+
+// Dress one wing of a contour street: banner lines, a lantern boom, and a gate between two houses where there is room.
 function contourWing(
 	m: Mason,
 	options: WardOptions,
 	wing: {
-		readonly bridge: boolean
 		readonly clearW: number
 		readonly end: number
+		readonly joints: readonly number[]
 		readonly row: number
 		readonly start: number
 		readonly vMid: number
@@ -397,7 +426,15 @@ function contourWing(
 	const mid = (wing.start + wing.end) / 2
 	const extras = segLen >= 18 ? [wing.start + segLen * 0.22, wing.start + segLen * 0.78] : []
 	for (const pos of extras) bannerLine(m, {along: false, u: pos, v: wing.vMid, y: wing.y}, wing.clearW + 0.8)
-	if (wing.bridge && segLen >= 10 && crossing(m, options.crown, {row: wing.row, u: mid, y: wing.y})) return
+	const joints = Array.filter(wing.joints, Number.between({maximum: wing.end - 5, minimum: wing.start + 5}))
+	if (options.crown !== 'spire' && Array.isArrayNonEmpty(joints)) {
+		const nearest = Array.min(
+			joints,
+			Order.mapInput(Number.Order, (u: number) => Math.abs(u - mid))
+		)
+		streetGate(m, options.crown, {row: wing.row, u: nearest, y: wing.y})
+		return
+	}
 	bannerLine(m, {along: false, u: mid, v: wing.vMid, y: wing.y}, wing.clearW + 0.8)
 	if (wing.row === options.rows) return
 	boom(m, {
@@ -951,38 +988,7 @@ type EndGate = {
 	readonly y: number
 }
 
-// Stronghold towns: open passage arch topped by a pitched-roof upper bridge-house hall with lit windows.
-function bridgeGatehouse(m: Mason, options: WardOptions, gate: EndGate) {
-	const u0 = gate.end === 0 ? -2.2 : options.length
-	const midU = u0 + 1.1
-	const facing = gate.end === 0 ? Facing.On : Facing.Back
-	m.deck({
-		u0,
-		u1: u0 + 2.2,
-		v0: gate.v - gate.span / 2,
-		v1: gate.v + gate.span / 2,
-		y0: gate.y - gate.depth,
-		y1: gate.y
-	})
-	const archH = 6.2
-	arch(m, {u: midU, v: gate.v, y: gate.y}, facing, [gate.span, archH])
-	const hallY = gate.y + archH
-	const hallW = gate.span + 0.8
-	m.solid(
-		{u0: midU - 1.2, u1: midU + 1.2, v0: gate.v - hallW / 2, v1: gate.v + hallW / 2, y0: hallY, y1: hallY + STOREY},
-		'wall'
-	)
-	m.put('window_a', {u: midU - 1.1, v: gate.v, y: hallY}, Facing.Back, [hallW, STOREY, 0.5])
-	m.put('window_a', {u: midU + 1.1, v: gate.v, y: hallY}, Facing.On, [hallW, STOREY, 0.5])
-	const roofY = hallY + STOREY
-	m.put('roof', {u: midU - 0.75, v: gate.v, y: roofY}, Facing.Back, [hallW + 0.4, 2.2, 1.8])
-	m.put('roof', {u: midU + 0.75, v: gate.v, y: roofY}, Facing.On, [hallW + 0.4, 2.2, 1.8])
-	m.put('gable', {u: midU, v: gate.v - hallW / 2, y: roofY}, Facing.Down, [3, 2.2, 0.5])
-	m.put('gable', {u: midU, v: gate.v + hallW / 2, y: roofY}, Facing.Up, [3, 2.2, 0.5])
-	m.put('lamp', {u: midU, v: gate.v, y: hallY - 1.4}, Facing.Down, [0.78, 1, 0.78])
-}
-
-// What rises over the passage: one belfry in spire towns, a pair in bastions, elsewhere one tower at one end of town.
+// What rises over the passage: one belfry in spire towns, a pair in bastions, a hall in strongholds, elsewhere one tower at one end of town.
 function gateTowers(
 	m: Mason,
 	crown: Crown,
@@ -993,16 +999,14 @@ function gateTowers(
 		turret(m, top, gate.row === 0 ? 15 : 12, 3.4)
 	} else if (crown === 'bastion') {
 		for (const side of [-1, 1]) turret(m, {...top, v: top.v + side * gate.span * 0.34}, 10.5, 3.2)
+	} else if (crown === 'stronghold') {
+		hall(m, top, gate.span)
 	} else if (gate.tower) {
 		turret(m, {...top, v: top.v - gate.span * 0.28}, m.roll(6.2, 8.8), 3.3)
 	}
 }
 
 function crossGateEnd(m: Mason, options: WardOptions, gate: EndGate) {
-	if (options.crown === 'stronghold') {
-		bridgeGatehouse(m, options, gate)
-		return
-	}
 	const u0 = gate.end === 0 ? -1.8 : options.length
 	m.deck({
 		u0,
@@ -1018,8 +1022,8 @@ function crossGateEnd(m: Mason, options: WardOptions, gate: EndGate) {
 		turret(m, {u: gate.end === 0 ? -1.8 : options.length + 1.8, v: gate.v + gate.span / 2 + 0.9, y: gate.y}, 14, 3.3)
 		return
 	}
-	// Spire towns set one slender belfry over a low passage, on the axis of the street.
-	const gateH = options.crown === 'spire' ? 6 : m.roll(6.8, 8.4)
+	// A belfry or a hall stands over a low passage.
+	const gateH = options.crown === 'spire' || options.crown === 'stronghold' ? 6.2 : m.roll(6.8, 8.4)
 	arch(m, {u: u0 + 0.9, v: gate.v, y: gate.y}, gate.end === 0 ? Facing.On : Facing.Back, [gate.span, gateH])
 	gateTowers(m, options.crown, gate, {u: u0 + 0.9, v: gate.v, y: gate.y + gateH})
 }
@@ -1138,26 +1142,21 @@ function pine(m: Mason, options: WardOptions, way: Lot, row: number) {
 	m.solid({u0: u - 0.35, u1: u + 0.35, v0: v - 0.35, v1: v + 0.35, y0: y + 0.5, y1: y + 3.4}, 'column')
 }
 
-function contourRow(m: Mason, options: WardOptions, ways: Ways, row: number) {
+function contourRow(m: Mason, options: WardOptions, lines: readonly Line[], row: number) {
 	const y = options.y + row * options.rise * STOREY
 	const inset = heldBy(options, row)
 	const vMid = rowAt(row) + STREET / 2 + inset / 2
 	const clearW = STREET - inset
-	const next = ways[row] ?? Array.lastNonEmpty(ways)
-	const prev = ways[Number.decrement(row)] ?? Array.headNonEmpty(ways)
-	const leftEnd = smaller(next.u, prev.u)
-	const rightEnd = larger(next.u + next.width, prev.u + prev.width)
-	const bridgeSide = leftEnd >= options.length - rightEnd === (row % 2 === 0)
-	contourWing(m, options, {bridge: row < 2 && bridgeSide, clearW, end: leftEnd - 1.5, row, start: 1.5, vMid, y})
-	contourWing(m, options, {
-		bridge: row < 2 && !bridgeSide,
-		clearW,
-		end: options.length - 1.5,
-		row,
-		start: rightEnd + 1.5,
-		vMid,
-		y
-	})
+	const list = lines[row]?.list ?? []
+	const beside = Array.filter([...list, ...(lines[Number.decrement(row)]?.list ?? [])], lot => lot.kind === 'alley')
+	const leftEnd = Array.reduce(beside, options.length, (least, lot) => smaller(least, lot.u))
+	const rightEnd = Array.reduce(beside, 0, (most, lot) => larger(most, lot.u + lot.width))
+	// Where two houses of this street share a wall, clear of every door.
+	const joints = Array.flatMap(list, (lot, i) =>
+		lot.kind === 'house' && list[Number.decrement(i)]?.kind === 'house' ? [lot.u] : []
+	)
+	contourWing(m, options, {clearW, end: leftEnd - 1.5, joints, row, start: 1.5, vMid, y})
+	contourWing(m, options, {clearW, end: options.length - 1.5, joints, row, start: rightEnd + 1.5, vMid, y})
 }
 
 // Pauses after every house.
@@ -1197,7 +1196,7 @@ export function* ward(options: WardOptions) {
 			pine(m, options, way, row)
 		}
 	})
-	forRange(0, Number.increment(options.rows), row => contourRow(m, options, ways, row))
+	forRange(0, Number.increment(options.rows), row => contourRow(m, options, lines, row))
 	if (options.landmark) {
 		const keep = summitKeep(m, options, head, town.houses)
 		town.houses = Array.append(town.houses, keep)
@@ -1264,6 +1263,12 @@ export class Site {
 	}
 	get deep() {
 		return rowAt(this.options.rows) + STREET + (this.options.landmark ? SUMMIT : 0)
+	}
+	// Whether a circle would hide the foot gate from whoever comes up to it.
+	hides(x: number, z: number, r: number) {
+		if (!Number.between(this.frame.up(x, z), {maximum: 0, minimum: -34})) return false
+		const way = Array.headNonEmpty(streets(this.options))
+		return Math.abs(this.frame.along(x, z) - way.u - way.width / 2) < 4 + r
 	}
 	// Metres outside its edges.
 	beyond(x: number, z: number) {
