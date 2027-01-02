@@ -17,7 +17,7 @@ import type {SchemaIssue} from 'effect'
 
 import {HttpIncomingMessage, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {route} from '@deslop/runtime/server/auth'
+import {checkShareOwner, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {answered} from '@deslop/runtime/shared/spans'
 
@@ -96,6 +96,8 @@ export const ridesHttp = layerHttp(
 			'POST',
 			'/share',
 			Effect.gen(function* () {
+				const mismatch = yield* checkShareOwner
+				if (Option.isSome(mismatch)) return mismatch.value
 				const request = yield* HttpServerRequest.HttpServerRequest
 				// The type decides before the body is read, so an unsupported share is refused without buffering it.
 				const source = pipe(

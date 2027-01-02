@@ -144,3 +144,51 @@ it.effect(
 		assert.deepStrictEqual(MutableRef.get(confirmed), [])
 	})
 )
+
+it.effect(
+	'a late account answer after a new sign-in never confirms the previous owner',
+	Effect.fnUntraced(function* () {
+		const finish = yield* FiberSet.makeRuntimePromise()
+		const nextSecret = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopq'
+		const stored = MutableRef.make(SECRET)
+		const confirmed = MutableRef.make<readonly [string, Option.Option<string>][]>([])
+		const reply = yield* Deferred.make<void>()
+		const session = iphoneSession(
+			ORIGINS,
+			{
+				confirmSessionOwner: (owner, secret) => {
+					MutableRef.set(confirmed, [...MutableRef.get(confirmed), [owner, Option.fromUndefinedOr(secret)]])
+				},
+				readSession: () => MutableRef.get(stored),
+				writeSession: secret => {
+					MutableRef.set(stored, secret ?? '')
+				}
+			},
+			(_start, callback) =>
+				finish(Effect.succeed({type: 'success' as const, url: `${callback}?session=${nextSecret}`})),
+			class extends WebSocket {
+				constructor(url: string, protocols: readonly string[]) {
+					super(url, Array.fromIterable(protocols))
+				}
+			}
+		)
+		const gateway = HttpClient.make(request =>
+			Effect.as(
+				Deferred.await(reply),
+				HttpClientResponse.fromWeb(
+					request,
+					HttpServerResponse.toWeb(HttpServerResponse.jsonUnsafe({id: 'github:1', name: 'Owner', signOut: true}))
+				)
+			)
+		)
+		const fetch = yield* FetchHttpClient.Fetch
+		const reading = yield* session
+			.readIPhoneAccount(fetch)
+			.pipe(Effect.provideService(HttpClient.HttpClient, gateway), Effect.forkChild({startImmediately: true}))
+		yield* Option.getOrThrow(yield* session.acceptSignIn)
+		yield* Deferred.succeed(reply, undefined)
+		yield* Fiber.join(reading)
+		assert.deepStrictEqual(MutableRef.get(confirmed), [])
+		assert.strictEqual(MutableRef.get(stored), nextSecret)
+	})
+)

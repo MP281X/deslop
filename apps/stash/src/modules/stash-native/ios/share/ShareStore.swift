@@ -68,14 +68,17 @@ struct ShareStore: Sendable {
     UUID(uuidString: ShareUploads.id(body)) != nil && ["json", "jpg"].contains(body.pathExtension)
   }
 
-  func request(for body: URL, secret: String?) -> URLRequest? {
+  func request(for body: URL, confirmed: KeychainSession.Confirmed) -> URLRequest? {
     let id = ShareUploads.id(body)
     guard UUID(uuidString: id) != nil else { return nil }
+    var request: URLRequest
     switch body.pathExtension {
-    case "json": return server.request("api/capture", method: "POST", type: "application/json", secret: secret)
-    case "jpg": return server.request("api/files/\(id)", method: "POST", type: "image/jpeg", secret: secret)
+    case "json": request = server.request("api/capture", method: "POST", type: "application/json", secret: confirmed.secret)
+    case "jpg": request = server.request("api/files/\(id)", method: "POST", type: "image/jpeg", secret: confirmed.secret)
     default: return nil
     }
+    request.setValue(confirmed.owner, forHTTPHeaderField: ShareUploads.ownerHeader)
+    return request
   }
 
   static func text(_ body: URL) -> String? {

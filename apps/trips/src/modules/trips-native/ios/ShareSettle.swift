@@ -37,8 +37,8 @@ struct TripsSharePolicy: SharePolicy {
   func isAnswer(_ url: URL) -> Bool { url.pathExtension == "answer" }
   func answerFile(for body: URL) -> URL { ShareAnswer.file(for: body) }
 
-  func request(for body: URL, secret: String?) -> URLRequest? {
-    try? ShareQueue(app: .main)?.request(for: body, secret: secret)
+  func request(for body: URL, confirmed: KeychainSession.Confirmed) -> URLRequest? {
+    try? ShareQueue(app: .main)?.request(for: body, confirmed: confirmed)
   }
 
   func makeAnswer(data: Data, response: URLResponse?, error: Error?) -> ShareAnswer {
@@ -120,10 +120,10 @@ final class SharedBookings {
   // The ride a row led to last, for the line to go to.
   private(set) var sought: Sought?
   private var displayedOwner: String?
+  private var hasLoaded = false
 
   // Wakes on queue changes, account changes, background session finishes, foreground return and the next real deadline.
   func watch() async {
-    ShareFailure.ask()
     await PendingShares.shared.opened()
     for await _ in await PendingShares.shared.watch() {
       guard !Task.isCancelled else { return }
@@ -132,15 +132,18 @@ final class SharedBookings {
   }
 
   private func look() async {
-    // A look that fails says nothing new.
+    // A look that fails or was superseded by an account/key rotation says nothing new.
     guard let snapshot = try? await PendingShares.shared.settle() else { return }
-    if snapshot.owner != displayedOwner {
+    if snapshot.owner != nil { ShareFailure.ask() }
+    if hasLoaded, snapshot.owner != displayedOwner {
       displayedOwner = snapshot.owner
       seen = []
       sought = nil
       show(snapshot.items, moves: false)
       return
     }
+    hasLoaded = true
+    displayedOwner = snapshot.owner
     let next = snapshot.items
     guard next != shares else { return }
     let known = Dictionary(uniqueKeysWithValues: shares.map { ($0.id, $0) })
@@ -149,7 +152,7 @@ final class SharedBookings {
     } else if next.contains(where: { $0.cause != nil && known[$0.id]?.cause == nil }) {
       failed += 1
     }
-    show(next, moves: false)
+    show(next)
   }
 
   private func show(_ next: [Share], moves: Bool = true) {

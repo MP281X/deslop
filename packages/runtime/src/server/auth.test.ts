@@ -7,7 +7,7 @@ import {Headers, HttpServerResponse} from 'effect/http'
 import type {HttpRouter} from 'effect/http'
 import type {Rpc, RpcGroup, RpcMiddleware} from 'effect/rpc'
 
-import {Auth, gate, refusedText} from './auth.ts'
+import {Auth, gate, refusedText, shareOwnerRefusal} from './auth.ts'
 import type {AccessRoute} from './auth.ts'
 import {Callers, NOBODY} from './callers.ts'
 import {unheard} from './changes.ts'
@@ -16,8 +16,8 @@ import type {layerHttp} from './http.ts'
 import {Owner} from './owner.ts'
 import type {layerRpc} from './rpc.ts'
 
-import {Account, AuthError, Caller, CurrentUser, UserId} from '#shared/auth.ts'
-import type {Kind, Member, MemberAccess, RpcUser} from '#shared/auth.ts'
+import {Account, AuthError, Caller, CurrentUser, Member, SHARE_OWNER_HEADER, UserId} from '#shared/auth.ts'
+import type {Kind, MemberAccess, RpcUser} from '#shared/auth.ts'
 
 const LENA = UserId.make('github:7')
 
@@ -185,4 +185,16 @@ it('the compiler refuses a payload that names its caller or an id without a bran
 		RefusedGroup<Sends<Schema.Struct<{readonly id: Schema.brand<Schema.String, 'NoteId'>}>>>
 	] = [true, true, false]
 	assert.deepStrictEqual(refused, [true, true, false])
+})
+
+it('a phone share header that names another account is refused with 401 so a tailnet fallback never adopts it', () => {
+	const admin = Member.make({id: UserId.make('github:1'), kind: 'admin', name: 'owner'})
+	assert.deepStrictEqual(shareOwnerRefusal(Headers.empty, admin), Option.none())
+	assert.deepStrictEqual(shareOwnerRefusal(Headers.fromInput({[SHARE_OWNER_HEADER]: 'github:1'}), admin), Option.none())
+	assert.strictEqual(
+		Option.getOrUndefined(
+			Option.map(shareOwnerRefusal(Headers.fromInput({[SHARE_OWNER_HEADER]: 'github:7'}), admin), Struct.get('status'))
+		),
+		401
+	)
 })

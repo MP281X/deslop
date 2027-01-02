@@ -13,8 +13,8 @@ final class ShareViewController: ShareAndForget {
 }
 
 private enum SharedTicket {
-  static func failure(_ text: String) -> NSError {
-    NSError(domain: "Trips", code: 0, userInfo: [NSLocalizedDescriptionKey: text])
+  static func failure(_ text: String) -> ShareMessageError {
+    ShareMessageError(text)
   }
 
   // Some senders attach a preview to the booking text. Keep the text when the preview is the only image.
@@ -75,8 +75,8 @@ private enum SharedTicket {
       throw error
     }
     for body in bodies {
-      if let request = queue.request(for: body, secret: confirmed.secret) {
-        queue.uploads.send(request, body: body, owner: confirmed.owner)
+      if let request = queue.request(for: body, confirmed: confirmed) {
+        queue.uploads.send(request, body: body, confirmed: confirmed, app: app)
       }
     }
   }

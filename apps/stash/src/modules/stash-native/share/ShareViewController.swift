@@ -19,7 +19,7 @@ final class ShareViewController: ShareAndForget {
     let id = UUID().uuidString.lowercased()
     // A shared web page keeps its link even when it also offers an image.
     if !shared.preferText, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
-      return try store.queue(jpeg, named: "\(id).jpg", confirmed: confirmed)
+      return try store.queue(jpeg, named: "\(id).jpg", confirmed: confirmed, app: app)
     }
     guard !shared.text.isEmpty else {
       if providers.timedOut { throw ProviderFailure.timedOut }
@@ -27,27 +27,27 @@ final class ShareViewController: ShareAndForget {
     }
     // The server keeps a capture of at most 20,000 UTF-16 units, as JavaScript counts a string.
     guard shared.text.utf16.count <= 20_000 else { throw TextTooLong() }
-    try store.queue(JSONEncoder().encode(["id": id, "text": shared.text]), named: "\(id).json", confirmed: confirmed)
+    try store.queue(JSONEncoder().encode(["id": id, "text": shared.text]), named: "\(id).json", confirmed: confirmed, app: app)
   }
 }
 
-private func shareError(_ text: String) -> NSError {
-  NSError(domain: "Stash", code: 0, userInfo: [NSLocalizedDescriptionKey: text])
+private func shareError(_ text: String) -> ShareMessageError {
+  ShareMessageError(text)
 }
 
-private struct TextTooLong: LocalizedError {
+private struct TextTooLong: SafeShareError {
   var errorDescription: String? { "The text is longer than the 20,000 characters Stash keeps." }
 }
 
 private extension ShareStore {
-  func queue(_ payload: Data, named name: String, confirmed: KeychainSession.Confirmed) throws {
+  func queue(_ payload: Data, named name: String, confirmed: KeychainSession.Confirmed, app: Bundle) throws {
     try Task.checkCancellation()
     let body = try uploads.stage(payload, named: name, owner: confirmed.owner)
-    guard let request = request(for: body, secret: confirmed.secret) else {
+    guard let request = request(for: body, confirmed: confirmed) else {
       try? uploads.drop(body, answer: ShareAnswer.file(for: body))
       throw URLError(.badURL)
     }
-    uploads.send(request, body: body, owner: confirmed.owner)
+    uploads.send(request, body: body, confirmed: confirmed, app: app)
   }
 }
 

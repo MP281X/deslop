@@ -22,6 +22,8 @@ public struct ShareUploads: Sendable {
   }
 
   public static let ownerAttribute = "xyz.mp281x.deslop.owner"
+  public static let cancelledAttribute = "xyz.mp281x.deslop.cancelled"
+  public static let ownerHeader = "X-Deslop-Share-Owner"
 
   public let folder: URL
   public let staging: URL
@@ -63,6 +65,14 @@ public struct ShareUploads: Sendable {
     guard setxattr(url.path, name, bytes, bytes.count, 0, 0) == 0 else {
       throw POSIXError(POSIXErrorCode(rawValue: errno) ?? .EIO)
     }
+  }
+
+  public static func markCancelled(_ url: URL) {
+    try? setAttribute(cancelledAttribute, value: Data("1".utf8), on: url)
+  }
+
+  public static func isCancelled(_ url: URL) -> Bool {
+    getxattr(url.path, cancelledAttribute, nil, 0, 0, 0) > 0
   }
 
   // Writes to the staging folder on the same volume, attaches the owner and any extra attributes, then moves atomically into the queue so no untagged body ever appears in `folder`.
@@ -150,11 +160,17 @@ public struct ShareUploads: Sendable {
   public static func id(_ body: URL) -> String { body.deletingPathExtension().lastPathComponent }
 
   // The task carries the account and body's name, so whichever process hears the answer knows both and never adopts an untagged legacy task.
-  public func send(_ request: URLRequest, body: URL, owner: String) {
-    guard !owner.isEmpty, Self.owner(of: body) == owner else { return }
+  // Re-checks the confirmed owner right before sending; if the account changed while the sheet read providers, the body stays queued and unsent.
+  public func send(_ request: URLRequest, body: URL, confirmed: KeychainSession.Confirmed, app: Bundle) {
+    guard !confirmed.owner.isEmpty,
+      Self.owner(of: body) == confirmed.owner,
+      (try? KeychainSession(app: app).confirmed()) == confirmed
+    else { return }
+    var signed = request
+    signed.setValue(confirmed.owner, forHTTPHeaderField: Self.ownerHeader)
     let session = session(Self.id(body))
-    let task = session.uploadTask(with: request, fromFile: body)
-    task.taskDescription = "\(owner)\n\(body.lastPathComponent)"
+    let task = session.uploadTask(with: signed, fromFile: body)
+    task.taskDescription = "\(confirmed.owner)\n\(body.lastPathComponent)"
     task.resume()
     session.finishTasksAndInvalidate()
   }

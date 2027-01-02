@@ -14,8 +14,9 @@ final class StashNativeModule: Module, @unchecked Sendable {
     Name("StashNative")
 
     AsyncFunction("settleShares") { [pending] in
-      ShareFailure.ask()
-      return try await pending.settle().items
+      let snapshot = try await pending.settle()
+      if snapshot.owner != nil { ShareFailure.ask() }
+      return snapshot.items
     }
 
     AsyncFunction("discardShare") { [pending] (id: String) in
@@ -118,8 +119,8 @@ private struct StashSharePolicy: SharePolicy {
   func isAnswer(_ url: URL) -> Bool { url.pathExtension == "outcome" }
   func answerFile(for body: URL) -> URL { ShareAnswer.file(for: body) }
 
-  func request(for body: URL, secret: String?) -> URLRequest? {
-    try? ShareStore(app: .main)?.request(for: body, secret: secret)
+  func request(for body: URL, confirmed: KeychainSession.Confirmed) -> URLRequest? {
+    try? ShareStore(app: .main)?.request(for: body, confirmed: confirmed)
   }
 
   func makeAnswer(data: Data, response: URLResponse?, error: Error?) -> ShareAnswer {

@@ -39,7 +39,7 @@ const OFFLINE_NEWEST = 100
 export type ShareId = typeof ShareId.Type
 export const ShareId = Schema.String.pipe(Schema.brand('ShareId'))
 
-// A save the share extension sent that Stash hasn’t taken yet: still with its background upload, or couldn’t be taken and is sent again each minute until it is or is deleted; one Stash refused for good says why and waits to be deleted.
+// A save the share extension sent that Stash hasn’t taken yet: still with its background upload, or waiting to be sent again; one Stash refused for good says why and waits to be deleted.
 export class Refused extends Schema.Class<Refused, {readonly brand: unique symbol}>('stash/Refused')({
 	id: ShareId,
 	// When it was shared.

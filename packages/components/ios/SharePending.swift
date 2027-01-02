@@ -44,7 +44,7 @@ public protocol SharePolicy: Sendable {
   func isBody(_ url: URL) -> Bool
   func isAnswer(_ url: URL) -> Bool
   func answerFile(for body: URL) -> URL
-  func request(for body: URL, secret: String?) -> URLRequest?
+  func request(for body: URL, confirmed: KeychainSession.Confirmed) -> URLRequest?
   func makeAnswer(data: Data, response: URLResponse?, error: Error?) -> Answer
   func isAccepted(_ answer: Answer) -> Bool
   func isFinal(_ answer: Answer) -> Bool
@@ -66,6 +66,7 @@ public actor SharePending<Policy: SharePolicy> {
   private let foreground: URLSession
   private var retrying: [String: ActiveRetry] = [:]
   private var resent: [String: Date] = [:]
+  private var uploadChecked: [String: Date] = [:]
   private var activeOwner: String?
   private var ownerVersion = 0
   private var retiredCancelled = Set<String>()
@@ -142,7 +143,7 @@ public actor SharePending<Policy: SharePolicy> {
     signal()
   }
 
-  // Cancels retiring uploads and withdraws notifications the instant the session or confirmed account changes.
+  // Cancels retiring uploads and withdraws all share notifications the instant the session or confirmed account changes.
   public func accountChanged() {
     let current = (try? KeychainSession(app: .main).confirmed())?.owner
     for (id, active) in retrying {
@@ -150,18 +151,23 @@ public actor SharePending<Policy: SharePolicy> {
       retrying.removeValue(forKey: id)
     }
     resent = [:]
+    uploadChecked = [:]
     ownerVersion &+= 1
     if current != activeOwner {
+      ShareFailure.clearAll()
       retiredCancelled.removeAll()
       activeOwner = current
     }
     wakeTask?.cancel()
     wakeTask = nil
+    let now = Date()
     if let uploads = try? policy.uploads(), FileManager.default.fileExists(atPath: uploads.folder.path) {
-      let entries = (try? FileManager.default.contentsOfDirectory(at: uploads.folder, includingPropertiesForKeys: nil)) ?? []
+      let entries = (try? FileManager.default.contentsOfDirectory(
+        at: uploads.folder, includingPropertiesForKeys: [.contentModificationDateKey])) ?? []
       for entry in entries where policy.isBody(entry) {
         guard current == nil || ShareUploads.owner(of: entry) != current else { continue }
-        retire(id: ShareUploads.id(entry), uploads: uploads)
+        let queued = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
+        retire(id: ShareUploads.id(entry), entry: entry, uploads: uploads, queued: queued, now: now)
       }
     }
     signal()
@@ -177,17 +183,26 @@ public actor SharePending<Policy: SharePolicy> {
         active.task.cancel()
         retrying.removeValue(forKey: id)
       }
+      ShareFailure.clearAll()
       retiredCancelled.removeAll()
+      uploadChecked = [:]
       activeOwner = confirmed?.owner
     }
     let version = ownerVersion
     let manager = FileManager.default
-    guard let uploads = try policy.uploads(), manager.fileExists(atPath: uploads.folder.path) else {
+    guard let uploads = try policy.uploads() else {
       scheduleWake(nil)
       return SharePendingSnapshot(owner: confirmed?.owner, items: [])
     }
 
     let now = Date()
+    pruneStaging(uploads.staging, now: now)
+
+    guard manager.fileExists(atPath: uploads.folder.path) else {
+      scheduleWake(nil)
+      return SharePendingSnapshot(owner: confirmed?.owner, items: [])
+    }
+
     var earliestWake: Date?
     func noteWake(_ date: Date) {
       if earliestWake == nil || date < earliestWake! { earliestWake = date }
@@ -215,6 +230,7 @@ public actor SharePending<Policy: SharePolicy> {
     let names = Set(files.map(\.file.lastPathComponent))
     let ordered = policy.newestFirst ? Array(files.reversed()) : files
     var items: [Policy.Item] = []
+    var seenUploading = Set<String>()
 
     for (entry, queued) in ordered {
       if !policy.isBody(entry) {
@@ -230,12 +246,13 @@ public actor SharePending<Policy: SharePolicy> {
 
       let id = ShareUploads.id(entry)
       guard let confirmed, ShareUploads.owner(of: entry) == confirmed.owner else {
-        retire(id: id, uploads: uploads)
+        retire(id: id, entry: entry, uploads: uploads, queued: queued, now: now)
         continue
       }
 
       let answerFile = policy.answerFile(for: entry)
       let answer = ShareUploads.readAnswer(Policy.Answer.self, at: answerFile, for: entry, owner: confirmed.owner)
+      let wasCancelled = ShareUploads.isCancelled(entry)
       let state: SharePendingState<Policy.Answer>
 
       if let answer, policy.isAccepted(answer) {
@@ -248,20 +265,22 @@ public actor SharePending<Policy: SharePolicy> {
         state = .refused(answer)
       } else if retrying[id] != nil {
         state = .retrying(answer)
-      } else if answer == nil, now.timeIntervalSince(queued) < policy.handoffGrace {
+      } else if answer == nil, !wasCancelled, now.timeIntervalSince(queued) < policy.handoffGrace {
         state = .handoff
         noteWake(queued.addingTimeInterval(policy.handoffGrace))
-      } else if answer == nil, policy.checkBackgroundUpload {
+      } else if answer == nil, !wasCancelled, policy.checkBackgroundUpload {
         let uploading = await ShareSessions.shared.hasUpload(id, uploads: uploads)
-        // Re-check owner after suspension: a sign-out or account switch may have run while inspecting the background session.
+        // Re-check owner after suspension: if the account or key rotated meanwhile, abort this stale scan so the fresh wake answers cleanly without flickering.
         guard ownerVersion == version, (try? KeychainSession(app: .main).confirmed()) == confirmed else {
-          return SharePendingSnapshot(owner: activeOwner, items: [])
+          throw CancellationError()
         }
         if uploading {
           state = .uploading
-          // Background session writes the answer or posts finishedNotification; one fallback wake covers a silent daemon drop without polling.
-          let fallback = queued.addingTimeInterval(policy.patience)
-          if fallback > now { noteWake(fallback) }
+          seenUploading.insert(id)
+          let checkedAt = uploadChecked[id] ?? now
+          uploadChecked[id] = checkedAt
+          // Background session writes the answer or posts finishedNotification; one fallback wake from check time covers an unseen completion even on shares older than 4 minutes.
+          noteWake(checkedAt.addingTimeInterval(policy.patience))
         } else if let latest = ShareUploads.readAnswer(Policy.Answer.self, at: answerFile, for: entry, owner: confirmed.owner) {
           if policy.isAccepted(latest) {
             if policy.dropOnAccept {
@@ -306,9 +325,8 @@ public actor SharePending<Policy: SharePolicy> {
       items.append(item)
     }
 
-    guard ownerVersion == version else {
-      return SharePendingSnapshot(owner: activeOwner, items: [])
-    }
+    guard ownerVersion == version else { throw CancellationError() }
+    uploadChecked = uploadChecked.filter { seenUploading.contains($0.key) }
     scheduleWake(earliestWake)
     return SharePendingSnapshot(owner: confirmed?.owner, items: items)
   }
@@ -360,7 +378,7 @@ public actor SharePending<Policy: SharePolicy> {
     }
     guard !Task.isCancelled,
       ShareUploads.owner(of: body) == confirmed.owner,
-      let request = policy.request(for: body, secret: confirmed.secret)
+      let request = policy.request(for: body, confirmed: confirmed)
     else { return }
     async let seen: ()? = policy.minimumAttempt > .zero ? (try? Task.sleep(for: policy.minimumAttempt)) : ()
     let answer: Policy.Answer
@@ -391,10 +409,29 @@ public actor SharePending<Policy: SharePolicy> {
     return files.first { policy.isBody($0) && ShareUploads.id($0) == id && ShareUploads.owner(of: $0) == owner }
   }
 
-  private func retire(id: String, uploads: ShareUploads) {
-    guard retiredCancelled.insert(id).inserted else { return }
+  private func retire(id: String, entry: URL, uploads: ShareUploads, queued: Date, now: Date) {
+    let age = now.timeIntervalSince(queued)
+    // Skip re-cancelling old foreign files once cancelled in this session, but allow re-cancelling freshly-raced files (< 60s) whose sheet may call send right after moveItem.
+    if retiredCancelled.contains(id), age > 60 { return }
+    retiredCancelled.insert(id)
     ShareFailure.settled(id)
+    let owned = ShareUploads.owner(of: entry) != nil
+    if owned { ShareUploads.markCancelled(entry) }
+    // Never spin up background sessions for ancient untagged legacy files past iOS's 7-day upload window.
+    if !owned, age > 7 * 86_400 { return }
     Task { await ShareSessions.shared.cancel(id, uploads: uploads) }
+  }
+
+  // Removes orphaned staging files left by a killed share extension (extensions time out after 30s).
+  private func pruneStaging(_ staging: URL, now: Date) {
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: staging.path),
+      let entries = try? manager.contentsOfDirectory(at: staging, includingPropertiesForKeys: [.contentModificationDateKey])
+    else { return }
+    for entry in entries {
+      let modified = (try? entry.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
+      if now.timeIntervalSince(modified) > 60 { try? manager.removeItem(at: entry) }
+    }
   }
 
   private func scheduleWake(_ deadline: Date?) {

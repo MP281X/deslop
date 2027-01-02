@@ -11,7 +11,7 @@ import {RPC_PATH} from '#shared/schema.ts'
 
 export const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
 
-// Where an iPhone keeps the session, in this app's Keychain or its native module's; writing none removes it.
+// Where an iPhone keeps the session and its confirmed owner, in this app's Keychain; writing none removes both.
 export declare type IPhoneSessionStore = {
 	readonly confirmSessionOwner: (owner: string, secret?: string) => PromiseLike<void> | void
 	readonly readSession: () => PromiseLike<string | null> | string | null

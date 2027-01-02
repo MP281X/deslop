@@ -2,7 +2,7 @@ import {Array, Effect, Match, Option, Schema, String, Struct, pipe} from 'effect
 
 import {HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
-import {route} from '@deslop/runtime/server/auth'
+import {checkShareOwner, route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 
 import type {NotesError} from './contract.ts'
@@ -58,6 +58,8 @@ export const notesHttp = layerHttp(
 		const media = yield* Media
 		const capture = Effect.catchTags(
 			Effect.gen(function* () {
+				const mismatch = yield* checkShareOwner
+				if (Option.isSome(mismatch)) return mismatch.value
 				yield* notes.capture(yield* HttpServerRequest.schemaBodyJson(Capture))
 				return HttpServerResponse.empty({status: 204})
 			}),
@@ -69,6 +71,8 @@ export const notesHttp = layerHttp(
 		)
 		const file = Effect.catchTag(
 			Effect.gen(function* () {
+				const mismatch = yield* checkShareOwner
+				if (Option.isSome(mismatch)) return mismatch.value
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const type = pipe(request.headers['content-type'] ?? '', String.split(';'), Array.headNonEmpty, String.trim)
 				if (!Schema.is(FileType)(type)) {

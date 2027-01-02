@@ -147,6 +147,9 @@ export const IDENTIFY_PATH = '/api/identify'
 // What a Home Screen widget sends with each request. Nobody asked for it, so it counts as a glance.
 export const WIDGET_HEADER = 'x-deslop-widget'
 
+// The Gateway-confirmed account an iPhone share belongs to; a server refuses the upload if Gateway now names someone else (such as tailnet admin fallback after an expired session).
+export const SHARE_OWNER_HEADER = 'x-deslop-share-owner'
+
 // A use is a person's own act, and a check keeps what they have open. A glance leaves a session as it was, so one nobody uses still ends.
 export type IdentifyPurpose = typeof IdentifyPurpose.Type
 export const IdentifyPurpose = Schema.Literals(['glance', 'use', 'verify'])

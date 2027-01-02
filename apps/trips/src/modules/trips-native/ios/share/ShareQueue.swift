@@ -97,7 +97,7 @@ struct ShareQueue: Sendable {
     try uploads.commit(batch)
   }
 
-  func request(for body: URL, secret: String?) -> URLRequest? {
+  func request(for body: URL, confirmed: KeychainSession.Confirmed) -> URLRequest? {
     guard let type = Self.types[body.pathExtension] else { return nil }
     var request = URLRequest(url: server.appendingPathComponent("share"))
     request.httpMethod = "POST"
@@ -105,7 +105,8 @@ struct ShareQueue: Sendable {
     request.httpShouldHandleCookies = false
     request.setValue(type, forHTTPHeaderField: "Content-Type")
     request.setValue(ShareUploads.id(body), forHTTPHeaderField: "Idempotency-Key")
-    if let secret { KeychainSession.sign(&request, with: secret) }
+    request.setValue(confirmed.owner, forHTTPHeaderField: ShareUploads.ownerHeader)
+    if let secret = confirmed.secret { KeychainSession.sign(&request, with: secret) }
     return request
   }
 }
