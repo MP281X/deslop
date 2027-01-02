@@ -193,15 +193,20 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 			if (file.exists && MutableRef.get(cleared) === before) return file.uri
 
 			const key = `${folder}/${name}`
-			const existing = pipe(
-				inFlight,
-				MutableHashMap.get(key),
-				Option.filter(entry => entry.clearedAt === before)
+			const existing = Option.getOrUndefined(
+				pipe(
+					inFlight,
+					MutableHashMap.get(key),
+					Option.filter(entry => entry.clearedAt === before)
+				)
 			)
-			if (Option.isSome(existing)) {
-				MutableRef.increment(existing.value.waiters)
-				if (!options.background) Option.map(MutableRef.get(existing.value.promote), fn => fn())
-				return yield* Effect.ensuring(Deferred.await(existing.value.deferred), releaseWaiter(key, existing.value))
+			if (Predicate.isNotUndefined(existing)) {
+				MutableRef.increment(existing.waiters)
+				if (!options.background) Option.map(MutableRef.get(existing.promote), fn => fn())
+				return yield* Effect.ensuring(
+					Deferred.await(existing.deferred),
+					Effect.suspend(() => releaseWaiter(key, existing))
+				)
 			}
 
 			const entry: InFlight = {
@@ -236,7 +241,10 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 				scope
 			)
 			MutableRef.set(entry.fiber, Option.some(fiber))
-			return yield* Effect.ensuring(Deferred.await(entry.deferred), releaseWaiter(key, entry))
+			return yield* Effect.ensuring(
+				Deferred.await(entry.deferred),
+				Effect.suspend(() => releaseWaiter(key, entry))
+			)
 		})
 	})
 })

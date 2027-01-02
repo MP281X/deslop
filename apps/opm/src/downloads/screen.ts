@@ -12,7 +12,6 @@ import {
 	Order,
 	Predicate,
 	Record,
-	Schedule,
 	Schema,
 	Stream,
 	Struct,
@@ -95,8 +94,48 @@ export function downloadPage(page: {chapter: ChapterKey; index: number; renderer
 	)
 }
 
+type RefusedPage = {readonly chapter: ChapterKey; readonly gone: boolean; readonly src: string}
+
+function fillRounds(
+	device: typeof PageDevice.Service,
+	pending: readonly PageRequest[],
+	delay: number
+): Stream.Stream<RefusedPage> {
+	if (Array.isReadonlyArrayEmpty(pending)) return Stream.empty
+	return Stream.unwrap(
+		Effect.gen(function* () {
+			const results = yield* Effect.forEach(
+				pending,
+				page =>
+					Effect.match(device.open(page, {background: true}), {
+						onFailure: error =>
+							Predicate.isTagged(error, 'PageDeviceError') && error.refused
+								? ({kind: 'refused', page} as const)
+								: ({kind: 'retry', page} as const),
+						onSuccess: Function.constant({kind: 'ok', page} as const)
+					}),
+				{concurrency: 2}
+			)
+			const refused = Array.flatMap(results, result =>
+				result.kind === 'refused' ? [{chapter: result.page.chapter, gone: true, src: result.page.src}] : []
+			)
+			const remaining = Array.flatMap(results, result => (result.kind === 'retry' ? [result.page] : []))
+			const next = Array.isReadonlyArrayEmpty(remaining)
+				? Stream.empty
+				: Duration.seconds(delay).pipe(
+						Effect.sleep,
+						Stream.fromEffect,
+						Stream.drain,
+						Stream.concat(Stream.suspend(() => fillRounds(device, remaining, Number.min(30, delay * 2))))
+					)
+			return Stream.concat(Stream.fromIterable(refused), next)
+		})
+	)
+}
+
 // Downloads the open chapter's pages in the background at low concurrency so once opened with signal it reads to its last page offline.
 // Emits any page refused (404/410) by its host so the server is notified for repair before going offline.
+// Transient failures are retried in later rounds with capped backoff so other pages go ahead and no page is silently dropped.
 export function fillChapter(pages: readonly PageRequest[]) {
 	return Stream.unwrap(
 		Effect.map(
@@ -104,30 +143,7 @@ export function fillChapter(pages: readonly PageRequest[]) {
 			Option.match({
 				onNone: Function.constant(Stream.empty),
 				onSome: device =>
-					Stream.fromEffect(Effect.sleep('50 millis')).pipe(
-						Stream.flatMap(() => Stream.fromIterable(pages)),
-						Stream.mapEffect(
-							page =>
-								device
-									.open(page, {background: true})
-									.pipe(
-										Effect.retry({
-											schedule: Schedule.exponential('2 seconds'),
-											times: 3,
-											while: error => !(Predicate.isTagged(error, 'PageDeviceError') && error.refused)
-										}),
-										Effect.match({
-											onFailure: error =>
-												Predicate.isTagged(error, 'PageDeviceError') && error.refused
-													? Option.some({chapter: page.chapter, gone: true, src: page.src})
-													: Option.none<{chapter: ChapterKey; gone: boolean; src: string}>(),
-											onSuccess: Function.constant(Option.none<{chapter: ChapterKey; gone: boolean; src: string}>())
-										})
-									),
-							{concurrency: 2}
-						),
-						Stream.flatMap(found => Option.match(found, {onNone: Function.constant(Stream.empty), onSome: Stream.make}))
-					)
+					Stream.concat(Stream.drain(Stream.fromEffect(Effect.sleep('50 millis'))), fillRounds(device, pages, 2))
 			})
 		)
 	)
