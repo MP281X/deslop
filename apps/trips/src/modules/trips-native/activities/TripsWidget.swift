@@ -26,6 +26,8 @@ private struct RideScene: WidgetScene {
   struct Stop: Codable { let late: Bool; let place: String; let time: String }
   struct Fact: Codable { let label: String; let value: String; var tone: String? = nil }
   struct Change: Codable {
+    // The station it leaves from, when that is another one.
+    var place: String?
     var post: Fact?
     var postUntil: Double?
     let text: String
@@ -35,6 +37,8 @@ private struct RideScene: WidgetScene {
     var aboard: Bool?
     // Where it gets in, once known.
     var alights: Fact?
+    // In milliseconds. From then on nobody can say it still holds.
+    var alightsUntil: Double?
     // In milliseconds. Offline, the widget advances past a non-held ride once it arrives.
     var arrivesAt: Double
     var change: Change?
@@ -56,21 +60,24 @@ private struct RideScene: WidgetScene {
 
   var glance: WidgetGlance {
     guard let ride = rides.first else { return WidgetGlance(briefs: ["0"], title: "No trips") }
+    let spoken = { (fact: Fact) in "\(fact.label) \(fact.value)" }
+    // On board, when it gets in and what follows. Never the next train's platform beside a train that has not been boarded yet.
+    if ride.aboard == true, ride.failed == nil {
+      let change = ride.change.map { [$0.text, $0.place, $0.post.map(spoken)].compactMap(\.self).joined(separator: " · ") }
+      return WidgetGlance(briefs: [ride.to.time], title: "\(ride.to.time) \(ride.to.place)", detail: change ?? ride.alights.map(spoken))
+    }
     let when = [ride.day, ride.from.time].compactMap(\.self).joined(separator: " ")
-    // Never put the next train's platform beside a train that has not been boarded yet.
-    let changeDetail = ride.aboard == true ? ride.change.map { change in
-      [change.text, change.post.map { "\($0.label) \($0.value)" }].compactMap(\.self).joined(separator: " · ")
-    } : nil
     return WidgetGlance(
       briefs: [ride.failed ?? ride.day ?? ride.from.time],
       title: ride.failed.map { "\(ride.from.place) \($0.lowercased())" } ?? "\(when) \(ride.from.place)",
-      detail: ride.failed == nil ? changeDetail ?? ride.post.map { "\($0.label) \($0.value)" } ?? "to \(ride.to.place)" : when)
+      detail: ride.failed == nil ? ride.post.map(spoken) ?? "to \(ride.to.place)" : when)
   }
 
   var turns: [Date] {
     rides.flatMap { ride in
       [
         ride.postUntil,
+        ride.alightsUntil,
         ride.change?.postUntil,
         ride.held == true || ride.failed != nil ? nil : ride.departsAt,
         ride.held == true ? nil : ride.arrivesAt
@@ -89,6 +96,9 @@ private struct RideScene: WidgetScene {
         }
         if let post = ride.post, let until = ride.postUntil, now >= until {
           ride.post = Fact(label: "Last \(post.label.lowercased())", value: post.value)
+        }
+        if let post = ride.alights, let until = ride.alightsUntil, now >= until {
+          ride.alights = Fact(label: "Last \(post.label.lowercased())", value: post.value)
         }
         if var change = ride.change, let post = change.post, let until = change.postUntil, now >= until {
           change.post = Fact(label: "Last \(post.label.lowercased())", value: post.value)
@@ -198,15 +208,16 @@ private struct Journey: View {
       Group {
         if let change = ride.change, isAboard || change.tone == "error" && ride.failed == nil {
           Image(systemName: "arrow.left.arrow.right").font(.system(size: small, weight: .bold)).accessibilityLabel("Change")
-          Text(change.text)
-        } else {
+          Text([change.text, isAboard ? change.place : nil].compactMap(\.self).joined(separator: " · "))
+        } else if !isAboard {
           Text(ride.to.place).strikethrough(ride.failed != nil && mode != .fullColor)
-          Text(isAboard ? "" : ride.to.time).monospacedDigit().foregroundStyle(ride.to.late ? Color.broken : .secondary).layoutPriority(1)
+          Text(ride.to.time).monospacedDigit().foregroundStyle(ride.to.late ? Color.broken : .secondary).layoutPriority(1)
         }
       }
       .foregroundStyle(ink(ride.change?.tone))
       Spacer(minLength: 0)
-      if family != .systemSmall {
+      // On the last ride nothing follows, so its seat has the room.
+      if family != .systemSmall || isAboard && ride.change == nil {
         ForEach(ride.seat, id: \.label) { fact in
           Text("\(Text(fact.label).foregroundStyle(.secondary)) \(fact.value)")
         }

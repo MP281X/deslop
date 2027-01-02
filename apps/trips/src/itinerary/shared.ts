@@ -27,6 +27,7 @@ import {
 	daysBetween,
 	destinationOf,
 	departureOf,
+	landed,
 	mapsLink,
 	postOf,
 	reported,
@@ -163,9 +164,9 @@ function postFacts(step: Step, now: DateTime.Utc, options: {readonly current: bo
 	}
 }
 
-// The platform a ride gets in at: its operator's word while that is fresh, and for good once it arrived.
+// The platform a ride gets in at: its operator's word while that is fresh, and for good once it said the ride arrived.
 function alightsAt(step: Step, now: DateTime.Utc, options: {readonly current: boolean}) {
-	const holds = step.phase === 'landed' || (options.current && Option.isSome(reported(step.ride, now)))
+	const holds = landed(step.ride) || (options.current && Option.isSome(reported(step.ride, now)))
 	return pipe(
 		step.ride.live,
 		Option.filter(() => Option.isNone(failedFor(step))),

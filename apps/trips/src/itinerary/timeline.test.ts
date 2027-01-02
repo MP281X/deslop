@@ -251,7 +251,10 @@ it('replays a delay that later recovers: missed flips back to tight then ok acro
 	)
 	assert.deepStrictEqual([firstChange(ok).text, firstChange(ok).tone], ['15\u00A0min', Option.none()])
 	assert.deepStrictEqual([firstOnward(ok).status, firstOnward(ok).wait], ['ok', '15\u00A0min'])
-	assert.deepStrictEqual(firstIslandLeg(ok).onward, Option.some({text: '15\u00A0min', tone: Option.none()}))
+	assert.deepStrictEqual(
+		firstIslandLeg(ok).onward,
+		Option.some({post: Option.none(), text: '15\u00A0min', tone: Option.none()})
+	)
 })
 
 it('replays a cancellation of the onward leg across all five surfaces', () => {
@@ -282,7 +285,7 @@ it('replays a cancellation of the onward leg across all five surfaces', () => {
 	assert.strictEqual(firstOnward(cancelled).status, 'cancelled')
 	assert.deepStrictEqual(
 		firstIslandLeg(cancelled).onward,
-		Option.some({text: 'Connection cancelled', tone: Option.some('error')})
+		Option.some({post: Option.none(), text: 'Connection cancelled', tone: Option.some('error')})
 	)
 })
 
@@ -321,7 +324,10 @@ it('replays a diversion with a replacement across all five surfaces', () => {
 	assert.deepStrictEqual(Option.map(replaced.board.next, Struct.get('number')), Option.some('FR 9609'))
 	assert.strictEqual(Option.getOrThrow(Array.head(replaced.widget)).link, `/day/${earlierReplacement.id}`)
 	assert.strictEqual(firstIslandLeg(replaced).title, 'FR 9609')
-	assert.deepStrictEqual(firstIslandLeg(replaced).onward, Option.some({text: '40\u00A0min', tone: Option.none()}))
+	assert.deepStrictEqual(
+		firstIslandLeg(replaced).onward,
+		Option.some({post: Option.none(), text: '40\u00A0min', tone: Option.none()})
+	)
 	assert.deepStrictEqual(firstOnward(replaced), {
 		next: 'FR 3522',
 		platform: Option.some('Platform 6'),
@@ -358,7 +364,10 @@ it('replays a change across midnight and offline across all five surfaces', () =
 		[firstOnward(midnight).wait, firstOnward(midnight).platform],
 		['35\u00A0min', Option.some('Platform 11')]
 	)
-	assert.deepStrictEqual(firstIslandLeg(midnight).onward, Option.some({text: '35\u00A0min', tone: Option.none()}))
+	assert.deepStrictEqual(
+		firstIslandLeg(midnight).onward,
+		Option.some({post: Option.none(), text: '35\u00A0min', tone: Option.none()})
+	)
 
 	// Offline (current: false): cached platform is last seen (quiet/seenAt), never fresh, while wait stays accurate.
 	const offline = fiveSurfaces([nightA, nightB], at('23:15', 23), {current: false})
@@ -423,7 +432,7 @@ it('replays a flight after a train with the 30-minute tight threshold and Gate l
 	})
 	assert.deepStrictEqual(
 		firstIslandLeg(flightAfterTrain).onward,
-		Option.some({text: '25\u00A0min', tone: Option.some('warning')})
+		Option.some({post: Option.none(), text: '25\u00A0min', tone: Option.some('warning')})
 	)
 })
 

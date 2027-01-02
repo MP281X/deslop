@@ -240,12 +240,11 @@ export function seenOf(props: ActivityProps, now: DateTime.Utc) {
 		change: pipe(
 			Array.get(legs, 1),
 			Option.filter(() => Option.contains(boards, false)),
-			Option.map(Struct.pick(['post', 'title']))
+			Option.map(Struct.pick(['from', 'post', 'title']))
 		),
 		done: props.done,
 		legs: Array.map(Option.isSome(boards) ? Array.take(legs, 1) : legs, (leg, index) => ({
 			...Struct.pick(leg, [
-				'alights',
 				'arrives',
 				'arrivesAt',
 				'arrivesWas',
@@ -257,8 +256,18 @@ export function seenOf(props: ActivityProps, now: DateTime.Utc) {
 				'glyph'
 			]),
 			...Struct.pick(leg, ['problem', 'seat', 'title', 'to']),
-			// Only told on the way to a leg that is drawn.
-			onward: Option.filter(leg.onward, () => Number.increment(index) < legs.length && !Option.contains(boards, true)),
+			// Where it gets in, which shows where no ride follows.
+			alights: Option.filter(leg.alights, () => Option.isNone(leg.onward) && Number.increment(index) === legs.length),
+			// Told on the way to a leg that is drawn. Of one that is not, only where it is boarded.
+			onward: pipe(
+				leg.onward,
+				Option.filter(() => !Option.contains(boards, true)),
+				Option.map(onward =>
+					Number.increment(index) < legs.length
+						? onward
+						: {...onward, text: '', tone: Option.filter(onward.tone, tone => tone === 'error')}
+				)
+			),
 			// The leg after this one shows its platform until this one arrives, even once it left.
 			waiting: pipe(
 				leg,
@@ -270,7 +279,11 @@ export function seenOf(props: ActivityProps, now: DateTime.Utc) {
 						Option.getOrElse(boards, () => DateTime.isGreaterThan(leg.departsAt, now))
 				)
 			)
-		}))
+		})),
+		// Its operator can say it arrived before its time.
+		over:
+			props.phase === 'landed' ||
+			(Option.isNone(boards) && Array.every(props.legs, leg => DateTime.isLessThanOrEqualTo(leg.arrivesAt, now)))
 	}
 }
 
@@ -293,6 +306,7 @@ export function urgencyOf(seen: ReturnType<typeof seenOf>) {
 		posts: Array.map(
 			[
 				...Array.map(seen.legs, leg => Option.flatMap(leg.waiting, Struct.get('post'))),
+				...Array.map(seen.legs, leg => Option.flatMap(leg.onward, Struct.get('post'))),
 				Option.flatMap(seen.change, Struct.get('post'))
 			],
 			Option.flatMap(Struct.get('value'))

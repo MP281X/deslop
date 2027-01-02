@@ -21,6 +21,15 @@ export const Glyph = Schema.Literals([
 	'tram.fill'
 ])
 
+// Where to stand, with no value until it is posted.
+export class Post extends Schema.Class<Post, {readonly brand: unique symbol}>('trips/Post')({
+	label: Schema.String,
+	// Only last seen there, since its report went quiet.
+	last: Schema.OptionFromOptionalKey(Schema.Literal(true)),
+	value: Schema.OptionFromOptionalKey(Schema.String),
+	was: Schema.OptionFromOptionalKey(Schema.String)
+}) {}
+
 // What the day's one Live Activity shows: the leg underway or next and as many after it as fit. The phone shows the one whose moment it is on its own clock, so the countdown, its colour and the handover keep running offline; an update only changes times, platforms and what went wrong. ActivityKit allows 4 KB per update.
 export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: unique symbol}>('trips/ActivityProps')({
 	// Once every leg passed: how the day ended.
@@ -31,7 +40,7 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 	legs: Schema.Array(
 		Schema.Struct({
 			// The platform it gets in at, once its operator named it, which shows where no ride follows.
-			alights: Schema.OptionFromOptionalKey(Schema.String),
+			alights: Schema.OptionFromOptionalKey(Post),
 			arrives: Schema.String,
 			arrivesAt: DateTimeUtcFromFiniteMillis,
 			// The booked clock, struck beside a later one.
@@ -48,22 +57,17 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 			goAt: DateTimeUtcFromFiniteMillis,
 			// The minutes it leaves late, shown until it is time to go and then told by VoiceOver.
 			late: Schema.OptionFromOptionalKey(Schema.Int),
-			// The change to the next leg, in the ink of whether it still works.
+			// The change to the next leg, in the ink of whether it still works, and where that one is boarded when it is not among these.
 			onward: Schema.OptionFromOptionalKey(
-				Schema.Struct({text: Schema.String, tone: Schema.OptionFromOptionalKey(Tone)})
+				Schema.Struct({
+					post: Schema.OptionFromOptionalKey(Post),
+					text: Schema.String,
+					tone: Schema.OptionFromOptionalKey(Tone)
+				})
 			),
 			// The colour of the time left before it is time to go, and from then on. On board it is always green.
 			paces: Schema.Struct({going: Tone, waiting: Tone}),
-			// Where to stand, with no value until it is posted.
-			post: Schema.OptionFromOptionalKey(
-				Schema.Struct({
-					label: Schema.String,
-					// Only last seen there, since its report went quiet.
-					last: Schema.OptionFromOptionalKey(Schema.Literal(true)),
-					value: Schema.OptionFromOptionalKey(Schema.String),
-					was: Schema.OptionFromOptionalKey(Schema.String)
-				})
-			),
+			post: Schema.OptionFromOptionalKey(Post),
 			// It will not run, said in place of the time left.
 			problem: Schema.OptionFromOptionalKey(Schema.String),
 			seat: Schema.OptionFromOptionalKey(Schema.String),

@@ -34,6 +34,8 @@ struct JourneyProps: Decodable {
 
     // The change to the next leg, in the ink of whether it still works.
     struct Onward: Decodable {
+        // Where it is boarded, when that leg is not among these.
+        let post: Post?
         let text: String
         let tone: String?
     }
@@ -54,7 +56,7 @@ struct JourneyProps: Decodable {
 
     struct Leg: Decodable {
         // The platform it gets in at, once known.
-        let alights: String?
+        let alights: Post?
         let arrives: String
         let arrivesAt: Date
         // The booked clock, only where the one that holds is later.

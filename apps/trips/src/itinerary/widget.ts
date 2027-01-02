@@ -8,7 +8,7 @@ import {itinerary} from './screen.ts'
 import type {GateInfo, Leg, SeenGate} from './shared.ts'
 
 import type {Place, RideList} from '#rides/contract.ts'
-import {afterArrival, nextGateExpiry} from '#rides/shared.ts'
+import {afterArrival, alightsExpiry, nextGateExpiry} from '#rides/shared.ts'
 
 class Stop extends Schema.Class<Stop, {readonly brand: unique symbol}>('trips/Stop')({
 	late: Schema.Boolean,
@@ -23,6 +23,8 @@ class Fact extends Schema.Class<Fact, {readonly brand: unique symbol}>('trips/Fa
 
 // The coming change right after a leg: its length (or Check connection / Connection cancelled) and the next platform once known.
 class WidgetChange extends Schema.Class<WidgetChange, {readonly brand: unique symbol}>('trips/WidgetChange')({
+	// The station it leaves from, when that is another one.
+	place: Schema.OptionFromOptionalKey(Schema.String),
 	post: Schema.OptionFromOptionalKey(Fact),
 	postUntil: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis),
 	text: Schema.String,
@@ -38,6 +40,8 @@ export const TripsWidget = widgetOf(
 				aboard: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 				// Where it gets in, once its operator named it.
 				alights: Schema.OptionFromOptionalKey(Fact),
+				// From then on nobody can say it still holds.
+				alightsUntil: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis),
 				// When this ride ends, so an offline widget moves on to the next one at its arrival.
 				arrivesAt: Schema.DateTimeUtcFromMillis,
 				// The coming change onto the next ride, from the journey timeline.
@@ -68,8 +72,21 @@ export const TripsWidget = widgetOf(
 // How many rides the largest size draws.
 const RIDES = 7
 
-function stopOf(place: Place, time: string, was: Option.Option<string>) {
-	return Stop.make({late: Option.isSome(was), place: Option.getOrElse(place.city, () => place.name), time})
+// Its city, or its own name where the change is between two stations.
+function stopOf(
+	place: Place,
+	time: string,
+	options: {readonly elsewhere: boolean; readonly was: Option.Option<string>}
+) {
+	return Stop.make({
+		late: Option.isSome(options.was),
+		place: pipe(
+			place.city,
+			Option.filter(() => !options.elsewhere),
+			Option.getOrElse(() => place.name)
+		),
+		time
+	})
 }
 
 function postFact(post: string, gate: Option.Option<GateInfo>, seen: Option.Option<SeenGate>) {
@@ -100,10 +117,17 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 					true as const,
 					() => Option.isNone(leg.failed) && (leg.phase === 'airborne' || leg.phase === 'taxiing')
 				),
-				alights: Option.map(leg.alights, found => Fact.make({label: leg.post, value: found.value})),
+				alights: Option.map(leg.alights, found =>
+					Fact.make({
+						label: Option.isSome(found.seenAt) ? `Last ${String.toLowerCase(leg.post)}` : leg.post,
+						value: found.value
+					})
+				),
+				alightsUntil: alightsExpiry(leg.ride, now),
 				arrivesAt: leg.arrivesAt,
 				change: Option.map(leg.onward, onward =>
 					WidgetChange.make({
+						place: Option.liftPredicate(onward.toStation, () => onward.elsewhere),
 						post: postFact(onward.next.post, onward.next.gate, onward.next.seen),
 						postUntil: gateExpiry(Record.get(byId, onward.next.id), onward.next.gate, now),
 						text: onward.shortText,
@@ -113,7 +137,10 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 				day: Option.liftPredicate(dayOf(departs, now), () => !isSameDay(departs, now)),
 				departsAt: leg.departsAt,
 				failed: leg.failed,
-				from: stopOf(leg.ride.from, leg.departs, leg.departsWas),
+				from: stopOf(leg.ride.from, leg.departs, {
+					elsewhere: Option.exists(leg.incoming, Struct.get('elsewhere')),
+					was: leg.departsWas
+				}),
 				held: Option.liftPredicate(true as const, () => leg.still || leg.arriving),
 				link: `/day/${leg.id}`,
 				post: postFact(leg.post, leg.gate, leg.seen),
@@ -123,7 +150,10 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 					Option.map(leg.seat, value => Fact.make({label: 'Seat', value}))
 				]),
 				symbol: leg.symbol,
-				to: stopOf(leg.ride.to, leg.arrives, leg.arrivesWas)
+				to: stopOf(leg.ride.to, leg.arrives, {
+					elsewhere: Option.exists(leg.onward, Struct.get('elsewhere')),
+					was: leg.arrivesWas
+				})
 			}
 		})
 	)

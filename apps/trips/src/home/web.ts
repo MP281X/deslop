@@ -499,7 +499,7 @@ function sideOf<M>(h: WebHost<M>, side: Side, options: {readonly leaves: boolean
 	return h.span
 		.class('app-side')
 		.attr('data-leaves', options.leaves ? '' : undefined)
-		.children(...(options.leaves ? [time, post] : [post, time]))
+		.children(post, time)
 }
 
 // What stands at a platform: a train in the colour its operator signs with, where it has one, and a plane or a bus as its symbol.

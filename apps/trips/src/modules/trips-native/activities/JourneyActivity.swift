@@ -62,6 +62,8 @@ private struct Day {
     // Chained, so a missed connection's overlapping estimates never draw two at once: each opens where the one before
     // closes. A leg held past its time keeps waiting to leave, or stays on board, and nothing after it shows.
     private var windows: [Window] {
+        // Its operator can say it arrived before its time.
+        if props.phase == "landed" { return [Window(leg: props.legs.count - 1, moment: .over, opens: nil, closes: nil)] }
         var windows: [Window] = []
         var opens: Date?
         for (index, leg) in props.legs.enumerated() {
@@ -147,14 +149,19 @@ private struct Day {
     }
 
     private func post(_ leg: Leg, _ window: Window) -> Post {
-        func board(_ leg: Leg) -> Post {
+        func told(_ post: JourneyProps.Post?, of leg: Leg, isBroken: Bool = false) -> Post {
             Post(
-                label: leg.post?.label ?? Self.label(leg), value: leg.post?.value, was: leg.post?.was,
-                isLast: stale || leg.post?.last == true, isBroken: leg.problem != nil)
+                label: post?.label ?? Self.label(leg), value: post?.value, was: post?.was,
+                isLast: stale || post?.last == true, isBroken: isBroken)
         }
-        if window.moment == .waiting { return board(leg) }
-        if window.moment == .aboard, props.legs.indices.contains(window.leg + 1) { return board(props.legs[window.leg + 1]) }
-        return Post(label: Self.label(leg), value: leg.alights)
+        if window.moment == .waiting { return told(leg.post, of: leg, isBroken: leg.problem != nil) }
+        if window.moment == .aboard, props.legs.indices.contains(window.leg + 1) {
+            let next = props.legs[window.leg + 1]
+            return told(next.post, of: next, isBroken: next.problem != nil)
+        }
+        // A ride that follows unseen still says where, never the platform this one gets in at.
+        if let onward = leg.onward { return told(onward.post, of: leg, isBroken: onward.tone == "error") }
+        return told(leg.alights, of: leg)
     }
 
     private static func label(_ leg: Leg) -> String {
@@ -169,11 +176,19 @@ private struct Day {
         post.isBroken ? .broken : post.value == nil || post.isLast ? .secondary : post.was != nil ? .odd : .primary
     }
 
-    // A platform longer than a gate keeps its number and the first letter of each word: "2 Tronco" is "2T".
+    // Closed up, with the first letter of each word: "A 42" is "A42" and "2 Tronco" is "2T". Every figure stays, as without one it is another gate.
     private static func short(_ value: String) -> String {
         let words = value.split(separator: " ")
-        guard value.count > (words.count > 1 ? 3 : 4), let first = words.first else { return value }
-        return String((first + words.dropFirst().map { $0.prefix(1) }.joined()).prefix(4))
+        return words.count < 2 ? value : words.map { $0.count > 2 && $0.allSatisfy(\.isLetter) ? $0.prefix(1) : $0 }.joined()
+    }
+
+    // Three figures, or four in the narrowest face, which is as tall. Only a gate longer than any we have met gets smaller.
+    private static func figures(_ value: String) -> some View {
+        Text(value)
+            .fontWidth(value.count > 3 ? .compressed : .condensed)
+            .minimumScaleFactor(value.count > 4 ? 0.4 : 1)
+            .fixedSize(horizontal: value.count <= 4, vertical: true)
+            .frame(maxWidth: 30)
     }
 
     // What is asked of whoever looks when no time is left to count.
@@ -340,7 +355,7 @@ private struct Day {
                     ZStack {
                         counted(leg, window) { late in
                             slot {
-                                Text(late < 100 ? "+\(late)" : "+\(late / 60)h").accessibilityLabel("\(late) minutes late")
+                                Self.figures("+\(late)").accessibilityLabel("\(late) minutes late")
                             } sign: {
                                 Image(systemName: "clock.fill").accessibilityLabel(leg.title)
                             }
@@ -365,8 +380,7 @@ private struct Day {
                 if post.isBroken, window.moment == .aboard {
                     Image(systemName: "exclamationmark").accessibilityLabel("Check connection")
                 } else {
-                    let short = post.value.map(Self.short) ?? "–"
-                    Text(short).fontWidth(short.count > 3 ? .compressed : .condensed).accessibilityLabel(post.value ?? "not known yet")
+                    Self.figures(post.value.map(Self.short) ?? "–").accessibilityLabel(post.value ?? "not known yet")
                 }
             } sign: {
                 sign(post)
@@ -379,20 +393,17 @@ private struct Day {
     private static let number: CGFloat = 17
 
     // One number over its small sign. Both ends of the Island are one of these in every state, so neither ever moves,
-    // shrinks or changes size. The Duo's leaves 30 points between its edges: three condensed digits, or a gate of four
-    // letters in the narrowest face, which is as tall.
+    // shrinks or changes size. The Duo's leaves 30 points between its edges.
     private func slot<Value: View, Sign: View>(@ViewBuilder _ value: () -> Value, @ViewBuilder sign: () -> Sign) -> some View {
         VStack(spacing: 0) {
             value()
                 .font(.system(size: Self.number, weight: .bold).width(.condensed).monospacedDigit())
                 .lineLimit(1)
-                .fixedSize()
-                .frame(height: 20)
+                .frame(width: 30, height: 20)
             sign()
                 .font(.system(size: 9, weight: .bold))
                 .frame(height: 11)
         }
-        .frame(width: 30)
     }
 
     private static let change = "arrow.left.arrow.right"

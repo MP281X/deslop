@@ -392,6 +392,36 @@ it('tells a phone still on the way what becomes of the ride after it, and nothin
 	assert.isFalse(Equal.equals(urgencyOf(before), urgencyOf(shows('11:40', {}, {departureGate: 'D6'}))))
 })
 
+function alighting(now: string, fields: Partial<typeof RideTracking.Encoded>, rides: number) {
+	const all = Array.take(day(fresh(at(now), {state: 'airborne', ...fields}), fresh(at(now), {})), rides)
+	const journey = Array.isReadonlyArrayNonEmpty(all) ? all : day(fresh(at(now), {}))
+	return seenOf(projection(journey, stepOf(journey, at(now)), at(now)), at(now))
+}
+
+it('sends where a ride gets in only where no ride follows, and that it is over before its time', () => {
+	const six = {arrivalGate: '6'}
+	const eight = {arrivalGate: '8'}
+	assert.deepStrictEqual(alighting('11:00', six, 2), alighting('11:00', eight, 2))
+	assert.notDeepEqual(alighting('11:00', six, 1), alighting('11:00', eight, 1))
+	assert.notDeepEqual(alighting('11:00', six, 1), alighting('11:00', {...six, state: 'landed'}, 1))
+})
+
+it('counts down the wait for a ride still on its way past its time', () => {
+	assert.deepStrictEqual(
+		Array.map(['13:10', '13:25', '13:35'], now => {
+			const rides = day(
+				fresh(at(now), {arrivalEstimated: DateTime.toEpochMillis(at('13:20')), state: 'airborne'}),
+				fresh(at(now), {})
+			)
+			return Option.map(
+				projection(rides, stepOf(rides, at(now)), at(now)).legs[0]?.onward ?? Option.none(),
+				Struct.get('text')
+			)
+		}),
+		[Option.some('20\u00A0min'), Option.some('15\u00A0min'), Option.some('5\u00A0min')]
+	)
+})
+
 function checked(now: string) {
 	const rides = day(fresh(at(now), {departureGate: 'D5'}))
 	return projection(rides, stepOf(rides, at(now)), at(now))
@@ -458,7 +488,7 @@ it('says a cancelled train and a connection that is cancelled as problems, never
 	const before = projection(rides, stepOf(rides, now), now)
 	assert.deepStrictEqual(
 		before.legs[0]?.onward,
-		Option.some({text: 'Connection cancelled', tone: Option.some('error' as const)})
+		Option.some({post: Option.none(), text: 'Connection cancelled', tone: Option.some('error' as const)})
 	)
 	assert.deepStrictEqual(before.legs[1]?.problem, Option.some('Cancelled'))
 	const dropped = day(fresh(now, {state: 'cancelled'}))

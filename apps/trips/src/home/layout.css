@@ -148,18 +148,21 @@
 }
 .app-sides {
 	display: flex;
-	align-items: baseline;
+	align-items: last baseline;
 	justify-content: space-between;
 	gap: var(--space-16);
 	margin-top: var(--space-16);
 }
 .app-side {
 	display: flex;
+	/* Where the two do not fit beside each other, each time goes under its platform. */
+	flex-wrap: wrap;
 	align-items: baseline;
-	gap: var(--space-12);
+	gap: 0 var(--space-12);
 	min-width: 0;
 
 	&[data-leaves] {
+		flex-direction: row-reverse;
 		margin-inline-start: auto;
 		text-align: end;
 	}
