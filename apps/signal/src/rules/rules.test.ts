@@ -29,7 +29,8 @@ import {Pilot} from './pilot.ts'
 import {Puppet, lifeOf} from './puppet.ts'
 import {SETTLEMENTS} from './settlements.ts'
 import {Sight} from './sight.ts'
-import {Way} from './solid.ts'
+import {Way, makeBox} from './solid.ts'
+import type {Solid} from './solid.ts'
 import {Tape} from './tape.ts'
 import {ACTORS, ActorInput, ENEMIES, FRIENDS, HZ, RINGS, RUN, Word, makeInputs} from './wire.ts'
 
@@ -1170,6 +1171,27 @@ describe('a journal without changes', () => {
 		})
 		// A fifth of a second's way.
 		assert.closeTo(puppet.at.z, 0.8, 0.05)
+	})
+
+	it('takes a friend without news through a narrow door, and never through a thin wall in one long picture', () => {
+		const game = twoFriends()
+		const remote = Option.getOrThrow(game.m.fighter(1))
+		function shownAfter(near: readonly Solid[]) {
+			const puppet = new Puppet(1, {...game.land, floor: Function.constant(0), near: Function.constant(near)})
+			remote.place.put(-0.7, 0, 0)
+			remote.velocity.put(21, 0, 0)
+			puppet.record(0, remote, {down: false, immune: 0, life: 1})
+			puppet.sample(0, 0.1)
+			forRange(1, 10, frame => {
+				puppet.sample(frame * 12, 0.1)
+			})
+			return puppet.at.x
+		}
+		const open = shownAfter([])
+		const posts = Array.map([-1, 1], side => makeBox({hx: 0.15, hz: 1, x: 0, y0: 0, y1: 3, z: side * 1.37}))
+		assert.isAbove(open, 2)
+		assert.closeTo(shownAfter(posts), open, 1e-6)
+		assert.isAtMost(shownAfter([makeBox({hx: 0.02, hz: 4, x: 0, y0: 0, y1: 3, z: 0})]), -BODY_RADIUS)
 	})
 
 	it('shows confirmed health when a stationary friend runs dry and catches up', () => {

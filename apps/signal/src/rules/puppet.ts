@@ -1,5 +1,5 @@
 // A remote friend as he is shown: what is over of him, from pose to pose, and a little beyond when news is late.
-import {Array, Function, Number, Option, pipe} from 'effect'
+import {Array, Function, Number, Option} from 'effect'
 
 import {Act} from './act.ts'
 import type {ActorView} from './actor.ts'
@@ -9,12 +9,13 @@ import {Fighter} from './fighter.ts'
 import type {Mark} from './frame.ts'
 import type {Handling} from './handling.ts'
 import {HERO_KIND} from './kinds.ts'
-import {BODY_RADIUS} from './land.ts'
+import {BODY_RADIUS, STEP_HEIGHT} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, f64, isFiniteNumber, larger, lerp, smaller, wrap} from './math.ts'
 import {catchUp} from './playback.ts'
 import {Ring} from './ring.ts'
 import {Way} from './solid.ts'
+import type {Solid} from './solid.ts'
 import {Quat, Vec} from './vector.ts'
 import {HZ} from './wire.ts'
 
@@ -30,6 +31,10 @@ const BLEEDS = 0.014
 const GRAVITY = 17
 // The most a dash moves him, which his speed does not tell.
 const DASH_SPEED = 21
+// Metres ahead at which he sees a wall. At once he goes half as far, so that he never comes out behind one.
+const SEES = 0.3
+const PROBE = new Way()
+const MET = new Way()
 const TURN_A = new Quat()
 const TURN_B = new Quat()
 
@@ -235,7 +240,8 @@ export class Puppet {
 	private coastAlt = 0
 	private coastVy = 0
 	private readonly shift = new Vec()
-	private readonly way = new Vec()
+	private readonly from = new Vec()
+	private readonly ahead = new Vec()
 
 	constructor(slot: number, land: Land) {
 		this.land = land
@@ -319,15 +325,17 @@ export class Puppet {
 
 	// News again: from the pose nearest to where he is shown. Whether he is back among the poses.
 	private exitCoast(tick: number, latest: Pose, dt: number) {
-		const matched = this.matchCoast(tick, latest.tick)
-		const next = matched + dt * HZ
+		const nearest = this.matchCoast(tick, latest.tick)
+		const isAhead = nearest + dt * HZ > latest.tick && exactHypot(latest.velocity.x, latest.velocity.z) > 0.15
 		// Wait for forward progress before correcting a moving friend. A still
-		// one always matches the newest pose, so waiting would freeze it. So does one who
-		// now walks slowly and was shown far ahead: for him it ends after a while.
-		if (next > latest.tick && this.coastSec < 6 * COASTS && exactHypot(latest.velocity.x, latest.velocity.z) > 0.15) {
-			this.coast(latest, next, dt)
+		// one always matches the newest pose, so waiting would freeze it.
+		if (isAhead && this.coastSec < 6 * COASTS) {
+			this.coast(latest, nearest + dt * HZ, dt)
 			return false
 		}
+		// One who now walks slowly may be shown too far ahead to wait for: he walks on from there, and is drawn back as he does.
+		const matched = isAhead ? smaller(tick, latest.tick) - dt * HZ : nearest
+		const next = matched + dt * HZ
 		this.show(matched)
 		this.off.put(
 			this.coastAt.x - this.body.place.x,
@@ -361,6 +369,7 @@ export class Puppet {
 	private coast(latest: Pose, tick: number, dt: number) {
 		const first = this.coastSec === 0
 		if (first) this.beginCoast(latest)
+		else if (latest.tick > this.tick) this.body.velocity.set(latest.velocity)
 		this.tick = latest.tick
 		const step = first ? smaller(dt, (tick - latest.tick) / HZ) : dt
 		this.coastSec += step
@@ -380,17 +389,21 @@ export class Puppet {
 		const slows = exactExp(smaller(0, 1 - this.coastSec / COASTS))
 		const at: Vec = this.coastAt
 		const to = this.slide(dt, slows)
-		const floor = this.land.floor(to.x, to.z, at.y)
-		const up = isFiniteNumber(floor) && Math.abs(floor - at.y) < 0.8 ? clamp(floor - at.y, -4 * dt, 4 * dt) : 0
-		const was = this.coastAlt
+		const was = at.y + this.coastAlt
 		this.fall(dt)
-		this.body.ground.rise = up / dt
-		to.y = at.y + up
+		const y = at.y + this.coastAlt
+		const floor = this.land.floor(to.x, to.z, y)
+		const falls = this.coastAlt > 0 || at.y - floor > 0.8
+		to.y = at.y
+		if (isFiniteNumber(floor)) to.y = falls ? smaller(floor, y) : at.y + clamp(floor - at.y, -4 * dt, 4 * dt)
+		if (falls) this.coastAlt = y - to.y
+		const up = to.y - at.y
+		this.body.ground.rise = falls ? 0 : up / dt
 		const dx = to.x - at.x
 		const dz = to.z - at.z
 		at.set(to)
 		// A jump lifts the body, not the floor under it.
-		this.move(this.shift.put(dx, up + this.coastAlt - was, dz), up)
+		this.move(this.shift.put(dx, to.y + this.coastAlt - was, dz), up)
 		this.body.alt = this.coastAlt
 		this.body.vy = this.coastVy
 		this.body.time += dt * slows
@@ -403,29 +416,45 @@ export class Puppet {
 		if (this.coastAlt === 0) this.coastVy = 0
 	}
 
-	// On by the speed he is shown at. Walls stop only the part of the way that goes into them, over and over for a corner,
-	// and all of it where that leaves no way. He comes up to one ever slower: he may have turned before it.
+	// On by the speed he is shown at, in pieces. Walls stop only the part of the way that goes into them.
 	private slide(dt: number, slows: number) {
-		const at = this.coastAt
-		const way = this.way.put(0, 0, 0).add(this.body.velocity, dt * slows)
-		const y = at.y + this.coastAlt
-		const reach = exactHypot(way.x, way.z) / 2 + BODY_RADIUS + 0.15
-		// Seen from where he is, so that no step is long enough to come out behind one.
-		const walls = pipe(
-			this.land.near(at.x + way.x / 2, at.z + way.z / 2, reach),
-			Array.filter(solid => solid.y1 > y && solid.y0 <= y + 2),
-			Array.map(solid => {
-				const out = solid.away(at.x, at.z, new Way())
-				return {most: smaller(1, 12 * dt) * larger(0, out.d - BODY_RADIUS), out}
-			})
+		const far = exactHypot(this.body.velocity.x, this.body.velocity.z) * dt * slows
+		const to = this.shift.set(this.coastAt)
+		if (far === 0) return to
+		const y = this.coastAt.y + this.coastAlt
+		const step = this.coastAlt > 0 ? 0 : STEP_HEIGHT
+		const walls = Array.filter(
+			this.land.near(to.x, to.z, far + BODY_RADIUS + SEES),
+			solid => solid.y1 > y + step && solid.y0 < y + 1.75
 		)
-		for (const wall of [...walls, ...walls, ...walls]) {
-			const by = larger(0, -(way.x * wall.out.x + way.z * wall.out.z) - wall.most)
-			way.x += by * wall.out.x
-			way.z += by * wall.out.z
+		const pieces = Math.ceil((2 * far) / SEES)
+		for (const _ of Array.range(1, pieces)) {
+			this.from.set(to)
+			this.ahead.set(to).add(this.body.velocity, (SEES * dt * slows) / far)
+			to.add(this.body.velocity, (dt * slows) / pieces)
+			if (!this.keepOff(walls, to, dt / pieces)) return to.set(this.from)
 		}
-		const isShut = Array.some(walls, wall => -(way.x * wall.out.x + way.z * wall.out.z) > wall.most + 1e-4)
-		return this.shift.sum(at, way, isShut ? 0 : 1)
+		return to
+	}
+
+	// Off the walls, over and over for a corner. Whether that leaves a way: never further into one than he was.
+	private keepOff(walls: readonly Solid[], to: Vec, dt: number) {
+		const at: Vec = to
+		const from: Vec = this.from
+		for (const wall of [...walls, ...walls, ...walls]) {
+			const way = wall.away(at.x, at.z, PROBE)
+			const into = (from.x - at.x) * way.x + (from.z - at.z) * way.z
+			const clearance = larger(0, way.d + into - BODY_RADIUS)
+			// He comes up to one in his way ever slower: he may have turned before it.
+			const isMet = wall.away(this.ahead.x, this.ahead.z, MET).d < BODY_RADIUS
+			const by = larger(0, into - (isMet ? smaller(1, 12 * dt) : 1) * clearance)
+			at.x += by * way.x
+			at.z += by * way.z
+		}
+		return Array.every(walls, wall => {
+			const was = wall.away(from.x, from.z, MET).d
+			return wall.away(at.x, at.z, PROBE).d >= larger(0, smaller(BODY_RADIUS - 1e-3, was))
+		})
 	}
 
 	private show(tick: number) {
@@ -465,7 +494,7 @@ export class Puppet {
 			this.off.put(0, 0, 0)
 			return
 		}
-		const most = smaller(BLEEDS, larger(0.005, this.speed * dt * 0.45))
+		const most = smaller(BLEEDS, this.speed > 0.15 ? this.speed * dt * 0.45 : 0.005)
 		this.off.scale((far - smaller(far, most)) / far)
 		this.move(this.off)
 	}
