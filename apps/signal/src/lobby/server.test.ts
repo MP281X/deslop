@@ -1034,6 +1034,20 @@ describe('one lobby', () => {
 		assert.strictEqual(lobby.game.v[reopened]?.z, 55)
 	})
 
+	it('brings back who left in the air to where he last stood', () => {
+		const lobby = newLobby(0)
+		const slot = Option.getOrThrow(lobby.connect('flying', silent))
+		lobby.game.m.relocate(slot, {x: 1, y: lobby.game.land.floor(1, 55, 10), yaw: 0, z: 55})
+		const me = Option.getOrThrow(lobby.game.m.fighter(slot))
+		me.ground.safe.set(me.place)
+		me.place.z = 70
+		me.alt = 6
+		lobby.game.read()
+		lobby.disconnect(slot, silent, {lost: false})
+		const back = Option.getOrThrow(lobby.connect('flying', silent))
+		assert.strictEqual(lobby.game.v[back]?.z, 55)
+	})
+
 	it('reserves seats for players, not for unused connections', () => {
 		const lobby = newLobby(0)
 		lobby.connect('unused-seat', silent)

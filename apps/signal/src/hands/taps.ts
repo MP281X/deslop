@@ -101,8 +101,9 @@ export class Taps {
 		this.grip = Option.map(this.grip, one => {
 			const held = one.on === GrabHit.Target ? feel.hook.held.target : feel.hook.held.button
 			const last = Option.getOrElse(Array.last(this.points), () => one)
-			// On its way to a flick it throws nothing yet.
-			if (one.throws || at - one.at < held || Option.isSome(flicked(this.points, {...last, at}))) return one
+			// On its way to a flick it throws nothing yet. One that goes on longer only slides.
+			const flicks = at - one.at < held + feel.hook.flick.within && Option.isSome(flicked(this.points, {...last, at}))
+			if (one.throws || at - one.at < held || flicks) return one
 			this.enemy = Option.filter(this.enemy, enemy => enemy.id !== one.id)
 			this.throw(at)
 			return {...one, throws: true}

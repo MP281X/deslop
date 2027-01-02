@@ -217,7 +217,7 @@ export class Hands {
 			if (Math.abs(way) < feel.fight.up) this.asks.say(Word.Jump)
 			else this.asks.say(Word.Dodge, {way: this.viewYaw - way})
 		})
-		if (this.grab.lifts()) this.asks.say(Word.Loose)
+		if (this.grab.lifts({asks: change.hold === 'released' && Option.isNone(change.flick)})) this.asks.say(Word.Loose)
 	}
 
 	// Once a picture, before the steps of it. Resolve dodge headings at gesture recognition before camera turn.

@@ -75,9 +75,13 @@ export class Grab {
 	private seen() {
 		return performance.now() - this.seenAt < 200 ? this.last : this.aimed
 	}
+	// Where no button is drawn there is none.
+	private draws(mark: Option.Option<Aimed>) {
+		return Option.isSome(mark) || Option.exists(this.aim, aim => aim.me.hook.taut)
+	}
 	touch(at: Dot) {
 		const mark = this.seen()
-		if (distance(at, this.place) <= feel.hook.touch) {
+		if (this.draws(mark) && distance(at, this.place) <= feel.hook.touch) {
 			this.down = mark
 			this.held = true
 			return GrabHit.Button
@@ -107,9 +111,11 @@ export class Grab {
 			return takes ? Option.some({mark: one.mark, tapped: this.tapped}) : Option.none()
 		})
 	}
-	// Lifted: true if the rope is out, or the throw that still waits is now a tap.
-	lifts() {
+	// Lifted: true if the rope is out, or the throw that still waits is now a tap. A thumb taken away, or one that flicks,
+	// no longer asks for it.
+	lifts(options: {readonly asks: boolean}) {
 		this.leave()
+		if (!options.asks) this.request = Option.none()
 		this.tapped = Option.isSome(this.request)
 		return !this.tapped
 	}
