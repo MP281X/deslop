@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Equal, Function, Option, Predicate, Struct} from 'effect'
+import {Equal, Function, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -139,32 +139,28 @@ export function crumbs<M>(
 	]
 }
 
-// What a bar says of a page that may not be current. A warning's words open under it, with Retry; a version mismatch stands there whole, with Update once it can help.
-export function noticeParts<M>(h: Html.H<M>, notice: Notice, press: Press) {
-	const symbol = Icon(h, 'exclamationmark.triangle', 14)
-	if (!Equal.equals(notice.act, Option.some(RETRY))) {
-		return [
+function retries(notice: Notice) {
+	return Equal.equals(notice.act, Option.some(RETRY))
+}
+
+// The app and its server are different versions, said whole, with Update once it can help; nothing for any other notice. What covers the page's bar shows it too.
+export function VersionNotice<M>(h: Html.H<M>, notice: Option.Option<Notice>, press: Press) {
+	return pipe(
+		notice,
+		Option.filter(told => !retries(told)),
+		Option.map(told =>
 			h.span
 				.key('version')
 				.class('ui-version')
 				.attr('role', 'status')
 				.children(
-					symbol,
-					h.span.children(notice.text),
-					...Option.toArray(Option.map(notice.act, act => ActButton(h, act, press)))
+					Icon(h, 'exclamationmark.triangle', 14),
+					h.span.children(told.text),
+					...Option.toArray(Option.map(told.act, act => ActButton(h, act, press)))
 				)
-		]
-	}
-	return [
-		h.button
-			.key('warning')
-			.attrs({'aria-label': notice.text, popovertarget: NOTICE, title: notice.text, type: 'button'})
-			.children(symbol, h.span.attr('aria-hidden', 'true').children(notice.text)),
-		h.span
-			.key('words')
-			.attrs({id: NOTICE, popover: 'auto', role: 'status'})
-			.children(notice.text, ActButton(h, RETRY, press))
-	]
+		),
+		Option.getOrUndefined
+	)
 }
 
 // The app's one bar, the same in every app: its icon and name, the page opened in it, a failed refresh's notice and what narrows the page; at its end search and the account's picture.
@@ -193,10 +189,28 @@ function appBar<M>(
 					.key('notice')
 					.class('ui-bar-notice')
 					.children(
-						...Option.match(options.notice, {
-							onNone: Function.constant([]),
-							onSome: told => noticeParts(h, told, options.retry)
-						})
+						VersionNotice(h, options.notice, options.retry),
+						...pipe(
+							options.notice,
+							Option.filter(retries),
+							Option.match({
+								onNone: Function.constant([]),
+								onSome: told => [
+									// Its words open under it, with Retry.
+									h.button
+										.key('warning')
+										.attrs({'aria-label': told.text, popovertarget: NOTICE, title: told.text, type: 'button'})
+										.children(
+											Icon(h, 'exclamationmark.triangle', 14),
+											h.span.attr('aria-hidden', 'true').children(told.text)
+										),
+									h.span
+										.key('words')
+										.attrs({id: NOTICE, popover: 'auto', role: 'status'})
+										.children(told.text, ActButton(h, RETRY, options.retry))
+								]
+							})
+						)
 					),
 				Predicate.isNotUndefined(options.filters) &&
 					h.div.key('filters').class('ui-bar-filters').children(options.filters)

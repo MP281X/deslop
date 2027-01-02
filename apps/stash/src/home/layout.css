@@ -289,12 +289,27 @@
 	display: flex;
 	justify-content: center;
 	box-sizing: border-box;
+	position: relative;
 	height: var(--layout-foot);
 	padding: var(--space-12) var(--space-16) 0;
 
 	> .ui-icon-button {
 		width: 48px;
 		height: 48px;
+	}
+
+	/* Over the text it covers for a while, so the actions stay where they are. */
+	> .ui-version {
+		position: absolute;
+		inset: auto 0 100%;
+		min-height: 44px;
+		padding: 8px var(--space-16);
+		border-block-start: 1px solid var(--line);
+		background: var(--panel);
+
+		> span:not(.ui-icon) {
+			flex: 1;
+		}
 	}
 
 	/* As much at its other end, so that the filled one moves none of the rest. */
