@@ -3,7 +3,7 @@ import {Array, Option} from 'effect'
 import {FightFinger} from './fight-finger.ts'
 import {Finger, Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
-import {Glass, zonesOf} from './glass.ts'
+import {Glass, isWithin, zonesOf} from './glass.ts'
 import type {Edges} from './glass.ts'
 import {LookFinger, View} from './look-finger.ts'
 import type {Ending} from './presses.ts'
@@ -35,8 +35,8 @@ export class Touch {
 
 	private zoneOf(x: number, y: number) {
 		const zones = zonesOf(this.glass.edges, {leftHand: hand.left})
-		if (y >= zones.fight.y0 && x >= zones.fight.x0 && x <= zones.fight.x1) return ZONE.Fight
-		if (y >= zones.walk.y0 && x >= zones.walk.x0 && x <= zones.walk.x1) return ZONE.Walk
+		if (isWithin(zones.fight, {x, y})) return ZONE.Fight
+		if (isWithin(zones.walk, {x, y})) return ZONE.Walk
 		return ZONE.View
 	}
 

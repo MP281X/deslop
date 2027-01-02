@@ -3,7 +3,7 @@ import {Number, Option} from 'effect'
 import type {Aim, Aimed, Sighting} from './aim.ts'
 import type {Grip} from './chalk.ts'
 import {feel} from './feel.ts'
-import {lowOf} from './glass.ts'
+import {isWithin, lowOf, zonesOf} from './glass.ts'
 import type {Edges} from './glass.ts'
 import type {Lens} from './lens.ts'
 import type {Dot, Strokes} from './strokes.ts'
@@ -86,7 +86,12 @@ export class Grab {
 			this.held = true
 			return GrabHit.Button
 		}
-		if (Option.isSome(mark) && Option.exists(this.target, one => distance(one, at) <= feel.hook.touch)) {
+		// However near its sign is, the corner that fights only fights.
+		if (
+			Option.isSome(mark) &&
+			!isWithin(zonesOf(this.edges(), {leftHand: hand.left}).fight, at) &&
+			Option.exists(this.target, one => distance(one, at) <= feel.hook.touch)
+		) {
 			this.down = mark
 			return GrabHit.Target
 		}

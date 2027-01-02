@@ -30,7 +30,11 @@ export function lowOf(high: number) {
 	return smaller(feel.glass.walk.high, high * feel.glass.walk.tall)
 }
 
-type ZoneRect = {readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number}
+export type ZoneRect = {readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number}
+
+export function isWithin(zone: ZoneRect, at: {readonly x: number; readonly y: number}) {
+	return at.y >= zone.y0 && at.x >= zone.x0 && at.x <= zone.x1
+}
 
 // Where the walk and fight thumbs sit on the glass, respecting safe insets and handedness.
 export function zonesOf(edges: Edges, options: {readonly leftHand: boolean}) {

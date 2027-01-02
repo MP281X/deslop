@@ -38,9 +38,10 @@ export const feel = {
 		// A climb is looked up ahead of: seconds of it.
 		height: {above: 1.28, climbs: 0.22, most: 0.55, rate: 14},
 		// Under a roof: how tight it is from there on, metres a second the arm comes in and goes out, how near to him it does not
-		// come for what lies ahead, and how long it is. It looks so many seconds ahead, and as if he stood so many metres to
-		// either side or the arm so many radians higher or lower, at so many of them a second.
+		// come for what lies ahead, how long it is, and how much longer in a fight. It looks so many seconds ahead, and as if
+		// he stood so many metres to either side or the arm so many radians higher or lower, at so many of them a second.
 		inside: {
+			fights: 0.8,
 			from: 0.2,
 			in: 9,
 			least: 0.8,

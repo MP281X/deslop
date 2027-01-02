@@ -56,6 +56,8 @@ export class Camera {
 	private whole = feel.camera.arm.length
 	private readonly delta = new Vec()
 	private arm = feel.camera.arm.length
+	// Metres a second it comes in, to be there before the wall is.
+	private brakes = 0
 	// How near a wall may push it.
 	private shortest = feel.camera.arm.shortest
 	// Seconds since anything last pushed the eye in.
@@ -195,7 +197,8 @@ export class Camera {
 		})
 		this.both += (looks - this.both) * (state.reset ? 1 : share(state.dt, feel.lock.both.rate))
 		if (this.shoulder > 0.01 && Math.hypot(hero.rig.chest.at.x - eye.x, hero.rig.chest.at.z - eye.z) > 0.4) {
-			const edge = (half / feel.lock.both.share) * 0.88
+			// Where the two of them only just fit, he stands right at the edge.
+			const edge = (half / feel.lock.both.share) * (Option.isSome(target) ? 0.97 : 0.88)
 			this.both = clamp(this.both, him - edge, him + edge)
 		}
 	}
@@ -316,7 +319,8 @@ export class Camera {
 		const wading = this.wading(hero, level, dt, state)
 		this.length = feel.camera.arm.length - close * feel.camera.opening.closer * (1 - wading)
 		const open = this.length + this.swing.back + this.tall
-		this.whole = lerp(open, smaller(open, feel.camera.inside.length + this.tall), smooth(this.roofed, 0, 1))
+		const under = feel.camera.inside.length + feel.camera.inside.fights * this.shoulder + this.tall
+		this.whole = lerp(open, smaller(open, under), smooth(this.roofed, 0, 1))
 		this.view.arm = this.whole
 		this.squeeze(hero, dt, state)
 		const leads = smooth(this.arm, feel.camera.arm.tight, feel.camera.arm.shortest) * (1 - this.tight)
@@ -504,7 +508,7 @@ export class Camera {
 		if (!state.reset && this.tight > feel.camera.inside.from) {
 			const near: typeof feel.camera.inside = feel.camera.inside
 			this.clear = 0
-			if (coming <= this.arm) this.arm = smaller(hard, larger(coming, this.arm - near.in * dt))
+			if (coming <= this.arm) this.arm = smaller(hard, larger(coming, this.arm - this.brakes * dt))
 			else this.arm += smaller(dt * near.out, (coming - this.arm) * share(dt, near.opens))
 			return
 		}
@@ -529,9 +533,12 @@ export class Camera {
 	// to bring before it, or that one step aside would.
 	private coming(hero: Framed, hard: number) {
 		const inside: typeof feel.camera.inside = feel.camera.inside
+		this.brakes = inside.in
 		const soon = Array.reduce(inside.looks, hard, (least, t) => {
 			this.nearest.sum(this.room.at, hero.velocity, t)
-			return smaller(least, this.fitting(this.pose.turning * t, this.pose.tilting * t) + inside.in * t)
+			const fits = this.fitting(this.pose.turning * t, this.pose.tilting * t)
+			this.brakes = larger(this.brakes, (this.arm - larger(inside.least, fits)) / t)
+			return smaller(least, fits + inside.in * t)
 		})
 		if (this.roofed < inside.from) return larger(inside.least, soon)
 		const near = Array.reduce(inside.sides, this.whole, (least, by) => {
