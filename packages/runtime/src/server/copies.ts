@@ -17,17 +17,16 @@ import {
 	Scope,
 	Stream,
 	String,
-	Struct,
 	pipe
 } from 'effect'
 
 import {Headers, HttpServerResponse} from 'effect/http'
 
 import {Callers, accessChanges} from '#server/callers.ts'
+import {personOf} from '#server/owner.ts'
 import type {Owner} from '#server/owner.ts'
 import {everySoOften} from '#server/rounds.ts'
 import {UserId, WIDGET_HEADER} from '#shared/auth.ts'
-import type {Caller, AuthError} from '#shared/auth.ts'
 
 // How long a copy that could not be opened is left alone, so a page that keeps trying does not open it each time.
 const REST = Duration.seconds(30)
@@ -41,23 +40,13 @@ export function folderOf(id: UserId) {
 	)
 }
 
-// The person an answer names, if they have a copy to themselves.
-function personOf(answer: Result.Result<Caller, AuthError>) {
-	return pipe(
-		Result.getSuccess(answer),
-		Option.filter(caller => caller.kind === 'user'),
-		Option.flatMap(Struct.get('account')),
-		Option.map(Struct.get('id'))
-	)
-}
-
 const closed = HttpServerResponse.text('Your access changed. Open the app again.', {status: 403})
 const nameless = HttpServerResponse.text('Gateway did not say who is asking. Try again.', {status: 503})
 
 export type Answer<E, R> = Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>
 
-// Gives each request to the copy of the app that is its caller's: the admin's, `first`, for everyone but an approved person, who gets their own. `first` refuses whoever has no business there, so a caller who cannot be named, or whose copy cannot be opened, reaches nothing of anyone.
-// A person's copy is made the first time Gateway says they are approved, opens with the app from then on, and closes the moment they no longer are. Its folder stays, so approving them again brings all of it back.
+// Gives each request to the copy of the app that is its caller's: the owner's, `first`, for everyone but a person who may use the app, who gets their own. `first` refuses whoever has no business there, so a caller who cannot be named, or whose copy cannot be opened, reaches nothing of anyone.
+// A person's copy is made the first time Gateway says they may use the app, opens with the app from then on, and closes the moment they no longer may. Its folder stays, so letting them in again brings all of it back.
 export const openCopies = Effect.fnUntraced(function* <E, R, E2, R2>(options: {
 	readonly directory: string
 	readonly first: Answer<E, R>
@@ -117,7 +106,7 @@ export const openCopies = Effect.fnUntraced(function* <E, R, E2, R2>(options: {
 		return copy
 	}, Effect.uninterruptible)
 
-	// Those approved and here before are open, also while nobody looks, as their work goes on; nobody else's is.
+	// Those who may use it and were here before are open, also while nobody looks, as their work goes on; nobody else's is.
 	yield* everySoOften(
 		'Copies.follow',
 		{
@@ -156,19 +145,19 @@ export const openCopies = Effect.fnUntraced(function* <E, R, E2, R2>(options: {
 		if (Headers.has(headers, 'upgrade') && Result.isFailure(caller) && caller.failure.reason === 'Unavailable') {
 			return nameless
 		}
-		const id = Option.getOrUndefined(personOf(caller))
+		const id = pipe(Result.getSuccess(caller), Option.flatMap(personOf), Option.getOrUndefined)
 		const folder = Option.getOrUndefined(Option.flatMap(Option.fromUndefinedOr(id), folderOf))
 		if (Predicate.isUndefined(id) || Predicate.isUndefined(folder)) return yield* options.first
 		const isNew = !MutableHashMap.has(copies, id)
 		if (isNew) {
 			// Nobody's copy is made on an answer from before.
-			const now = personOf(yield* Effect.result(callers.refresh(headers, purpose)))
+			const now = Option.flatMap(yield* Effect.option(callers.refresh(headers, purpose)), personOf)
 			if (!Option.contains(now, id)) return yield* options.first
 		}
 		const copy = yield* open(id, folder)
 		// Gateway may have taken it back meanwhile, which is asked now that the copy is there to be closed.
 		if (isNew) yield* Queue.offer(wake, undefined)
-		// The admin's says that a copy could not be opened, until it is tried again.
+		// The owner's says that a copy could not be opened, until it is tried again.
 		const answer = Option.getOrElse(yield* Deferred.await(copy.answer), Function.constant(options.first))
 		return yield* Effect.raceFirst(pipe(copy.over, Deferred.await, Effect.as(closed)), answer)
 	})

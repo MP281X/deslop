@@ -26,7 +26,7 @@ import type {Html} from 'effect/ui/html'
 import {Answer} from './answer.ts'
 import {TagLink, TagRail} from './article.ts'
 import {accountNotice, failureToast, webComponents} from './components.ts'
-import {Button, IconButton, LinkButton, Skeleton} from './controls.ts'
+import {Button, IconButton, LabelButton, LinkButton, Skeleton} from './controls.ts'
 import {BlockLabel, Facts} from './detail.ts'
 import {Question} from './feedback.ts'
 import {compare, endIn} from './hour.ts'
@@ -56,7 +56,18 @@ import {
 	daySquares,
 	squareOpacity
 } from '#src/shared/squares.ts'
-import {Hour, PASTE, Tile, TileMark, TilePress, TileRemoval, Wall, partColor, tileColor} from '#src/shared/wall.ts'
+import {
+	Hour,
+	PASTE,
+	Tile,
+	TileLabel,
+	TileMark,
+	TilePress,
+	TileRemoval,
+	Wall,
+	partColor,
+	tileColor
+} from '#src/shared/wall.ts'
 import type {Health, TileAct, Timeline, WallScreenOptions} from '#src/shared/wall.ts'
 
 // How high an hour's usual stands over one with nothing in it.
@@ -197,7 +208,13 @@ function tileRow<M>(h: Html.H<M>, tile: Tile) {
 	})
 	return [
 		TileIcon(h, Tile.face(tile)),
-		h.span.class('ui-row-name').children(tile.name),
+		h.span.class('ui-row-name').children(
+			h.span.children(tile.name),
+			// Its labels are about it in any case; what it is beside them leads.
+			Array.isReadonlyArrayNonEmpty(tile.labels) &&
+				tile.health !== 'fine' &&
+				h.span.attr('data-tone', TONES[tile.health]).children(` ${standing(tile)}`)
+		),
 		Array.isReadonlyArrayNonEmpty(steps) && Graph(h, steps),
 		// What decides about it says as much.
 		Array.isReadonlyArrayEmpty(tile.acts) &&
@@ -235,7 +252,12 @@ function rowLabel(tile: Tile) {
 }
 
 // A button of a tile's, which acts at once.
-function pressAct<M>(button: ReturnType<typeof Button<M>>, act: TileAct, tile: Tile, screen: WallScreenOptions) {
+function pressAct<M>(
+	button: ReturnType<typeof Button<M>>,
+	act: Pick<TileAct, 'id'>,
+	tile: Tile,
+	screen: WallScreenOptions
+) {
 	return screen
 		.act(button, 'click', () => Option.some(TilePress.make({action: act.id})), Option.some(tile.id))
 		.key(act.id)
@@ -247,6 +269,72 @@ type WallView = {
 	readonly chosen: boolean
 	readonly screen: WallScreenOptions
 	readonly wall: Wall
+}
+
+// What the line over a tile's labels says: its name, and how it is while that is unlike its usual.
+function labelledName(tile: Tile) {
+	return tile.health === 'fine' ? tile.name : `${tile.name} ${standing(tile)}`
+}
+
+// What lies on a tile's row, as a link holds no button: what decides about it at its end, and its labels under its name.
+function besides<M>(
+	h: Html.H<M>,
+	tile: Tile,
+	options: {readonly line: {readonly gridRow: string}; readonly screen: WallScreenOptions}
+) {
+	return [
+		...Array.match(tile.acts, {
+			onEmpty: Function.constant([]),
+			onNonEmpty: acts => [
+				h.div
+					.key(`${tile.id} acts`)
+					.class('ui-row-acts')
+					.style(options.line)
+					.children(
+						...Array.map(acts, act =>
+							pressAct(
+								IconButton(h, {
+									disabled: options.screen.running,
+									label: `${act.label} ${tile.name}`,
+									lit: act.leads,
+									symbol: act.symbol
+								}),
+								act,
+								tile,
+								options.screen
+							)
+						)
+					)
+			]
+		}),
+		Array.isReadonlyArrayNonEmpty(tile.labels) &&
+			h.div
+				.key(`${tile.id} labels`)
+				.class('ui-row-labels')
+				.attr('data-name', labelledName(tile))
+				.style(options.line)
+				.children(
+					...Array.map(tile.labels, label => {
+						const attrs = {'aria-label': TileLabel.spoken(label, tile), 'data-look': label.look}
+						return Option.match(label.id, {
+							onNone: () => h.span.class('ui-label').attrs({...attrs, role: 'img'}),
+							onSome: id =>
+								pressAct(LabelButton(h, {disabled: options.screen.running}), {id}, tile, options.screen).attrs(attrs)
+						})
+							.key(label.name)
+							.children(label.name)
+					})
+				)
+	]
+}
+
+// What its tile alone says about how a row is drawn.
+function rowLook(tile: Tile) {
+	return {
+		'data-dimmed': tile.dimmed ? '' : undefined,
+		'data-labelled': Array.isReadonlyArrayNonEmpty(tile.labels) ? '' : undefined,
+		'data-past': Option.isSome(tile.past) ? '' : undefined
+	}
 }
 
 // The rows of a list, each a link to its tile opened.
@@ -268,7 +356,6 @@ function links<M>(h: Html.H<M>, tiles: readonly Tile[], options: WallView, shown
 				label: Wall.spoken(options.wall, tile)
 			})
 		})
-		// Its buttons lie on the row, as a link holds none.
 		return [
 			options.screen.selection
 				.select(RowLink(h, Option.some(addressOf(Option.some(tile.id), options.screen.range))), ROW_OPEN, tile.id)
@@ -284,42 +371,18 @@ function links<M>(h: Html.H<M>, tiles: readonly Tile[], options: WallView, shown
 						Option.getOrUndefined
 					),
 					'data-beside': row.beside,
-					'data-dimmed': tile.dimmed ? '' : undefined,
-					'data-past': Option.isSome(tile.past) ? '' : undefined,
 					'data-row-link': '',
 					'data-shown': !options.chosen && Option.contains(shown, tile) ? '' : undefined,
-					'data-wide': firstWide ? '' : undefined
+					'data-wide': firstWide ? '' : undefined,
+					...rowLook(tile)
 				})
 				.style({
 					...ink(tileColor(tile, options.app)),
 					...size,
-					...(Array.isReadonlyArrayNonEmpty(tile.acts) && {gridRow: `${Number.increment(at)}`})
+					...(tile.acts.length + tile.labels.length > 0 && {gridRow: `${Number.increment(at)}`})
 				})
 				.children(...row.children),
-			...Array.match(tile.acts, {
-				onEmpty: Function.constant([]),
-				onNonEmpty: acts => [
-					h.div
-						.key(`${tile.id} acts`)
-						.class('ui-row-acts')
-						.style({gridRow: `${Number.increment(at)}`})
-						.children(
-							...Array.map(acts, act =>
-								pressAct(
-									IconButton(h, {
-										disabled: options.screen.running,
-										label: `${act.label} ${tile.name}`,
-										lit: act.leads,
-										symbol: act.symbol
-									}),
-									act,
-									tile,
-									options.screen
-								)
-							)
-						)
-				]
-			})
+			...besides(h, tile, {line: {gridRow: `${Number.increment(at)}`}, screen: options.screen})
 		]
 	})
 }

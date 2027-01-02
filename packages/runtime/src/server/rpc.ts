@@ -1,4 +1,4 @@
-import {Array, Effect, HashSet, Layer, Option, Predicate, Ref, Struct, pipe} from 'effect'
+import {Array, Effect, HashSet, Layer, Option, Predicate, Struct, pipe} from 'effect'
 
 import {SecureRandom} from 'effect/crypto'
 import {Hex} from 'effect/encoding'
@@ -105,13 +105,10 @@ export function layerRpc<Rpcs extends Rpc.Any, E, R>(options: {
 			: {readonly 'read the caller from CurrentUser and brand each id instead of a payload field in': Unsafe<Rpcs>})
 	handlers: Layer.Layer<Rpc.ToHandler<Rpcs>, E, R>
 }) {
-	const calls = Array.map(Array.fromIterable<readonly [string, Rpc.Any]>(options.group.requests), entry => entry[1])
-	const guests = Array.some(calls, rpc => carries(rpc, [RpcGuest]))
-	const opens = Layer.effectDiscard(
-		Effect.flatMap(AppRouter, router => (guests ? Ref.set(router.guests, true) : Effect.void))
-	)
 	// A group with a call that got past the types without an access word is the admin's alone.
-	return Array.every(calls, rpc => carries(rpc, ACCESS_WORDS))
-		? serve(options.group, options).pipe(Layer.provide(options.handlers), Layer.merge(opens))
-		: serve(options.group.middleware(RpcAdmin), options).pipe(Layer.provide(options.handlers), Layer.merge(opens))
+	return Array.every(Array.fromIterable<readonly [string, Rpc.Any]>(options.group.requests), entry =>
+		carries(entry[1], ACCESS_WORDS)
+	)
+		? Layer.provide(serve(options.group, options), options.handlers)
+		: Layer.provide(serve(options.group.middleware(RpcAdmin), options), options.handlers)
 }

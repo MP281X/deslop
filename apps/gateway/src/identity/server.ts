@@ -1,21 +1,41 @@
-import {Context, Effect, Function, Layer, Option, Predicate, Record, Redacted, String, Struct, pipe} from 'effect'
+import {
+	Array,
+	Context,
+	Effect,
+	Function,
+	Layer,
+	Option,
+	Predicate,
+	Record,
+	Redacted,
+	String,
+	Struct,
+	pipe
+} from 'effect'
 
 import type {Headers} from 'effect/http'
 
 import {LOCAL, identifyRequestOf} from '@deslop/runtime/server/callers'
 import {isMachine} from '@deslop/runtime/server/machine'
 import {Origins} from '@deslop/runtime/server/origins'
-import {Account, Caller, asAuthError, isDenied} from '@deslop/runtime/shared/auth'
-import type {IdentifyPurpose, IdentifyRequest, Kind} from '@deslop/runtime/shared/auth'
+import {Account, Caller, asAuthError} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose, IdentifyRequest, Kind, UserId} from '@deslop/runtime/shared/auth'
 import {withOutcome} from '@deslop/runtime/shared/spans'
 
 import {ownerId} from '#github/server.ts'
 import {Guests} from '#guests/server.ts'
+import {Impersonations} from '#impersonations/server.ts'
 import {Machine} from '#machine/server.ts'
 import type {AppCall} from '#machine/server.ts'
+import {OWNERS} from '#people/contract.ts'
+import type {Role} from '#people/contract.ts'
+import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
-import {Profile, isOwn, isTrusted} from '#tailnet/contract.ts'
-import {Tailnet, isTailnetAddress} from '#tailnet/server.ts'
+import {Profile, isTrusted} from '#tailnet/contract.ts'
+import {Tailnet, ownDevice} from '#tailnet/server.ts'
+
+// What each role makes somebody in the app it is of.
+const KINDS = {admin: 'admin', use: 'user'} as const satisfies Record<Role, Kind>
 
 // Somebody who is more than a guest, or asks to be.
 type Holder = {readonly account: Account; readonly kind: Exclude<Kind, 'guest'>}
@@ -32,7 +52,9 @@ function methodOf(request: IdentifyRequest) {
 export class Identity extends Context.Service<Identity>()('@deslop/gateway/identity/server/Identity', {
 	make: Effect.gen(function* () {
 		const guests = yield* Guests
+		const impersonations = yield* Impersonations
 		const machine = yield* Machine
+		const people = yield* People
 		const sessions = yield* Sessions
 		const tailnet = yield* Tailnet
 		const local = Option.isNone((yield* Origins).domain)
@@ -53,17 +75,10 @@ export class Identity extends Context.Service<Identity>()('@deslop/gateway/ident
 			})
 		)
 		// The name of whoever asks from this machine, as the admin at work on it, or from another device of its owner, which without Tailscale cannot be told apart.
-		const device = Effect.fnUntraced(
-			function* (address: string, request: IdentifyRequest) {
-				if (isMachine(address)) return yield* (yield* machine.isAdmin(request)) ? itself : Effect.succeedNone
-				if (!isTailnetAddress(address)) return Option.none()
-				const status = yield* tailnet.status
-				const found = yield* tailnet.whois(address)
-				return isOwn(status.Self, found) ? Option.some(Profile.nameOf(found.UserProfile)) : Option.none()
-				// Tailscale knows no such device.
-			},
-			Effect.catchIf(isDenied, () => Effect.succeedNone)
-		)
+		const device = Effect.fnUntraced(function* (address: string, request: IdentifyRequest) {
+			if (isMachine(address)) return yield* (yield* machine.isAdmin(request)) ? itself : Effect.succeedNone
+			return Option.map(yield* ownDevice(tailnet, address), found => Profile.nameOf(found.UserProfile))
+		})
 		function asAdmin(name: string) {
 			return {account: Account.make({id: owner, name, signOut: false}), kind: 'admin'} satisfies Holder
 		}
@@ -91,33 +106,71 @@ export class Identity extends Context.Service<Identity>()('@deslop/gateway/ident
 				Option.map(asAdmin)
 			)
 		})
-		const identify = Effect.fnUntraced(function* (request: IdentifyRequest, options: {readonly isApp: boolean}) {
+		// What someone approved is in an app, as the owner said of it. The owner's own apps are never given, and there an approval is no more than that.
+		const kindIn = Effect.fnUntraced(function* (app: string, person: UserId) {
+			if (Array.contains(OWNERS, app)) return 'user' as const
+			const role = yield* people.roleIn(app, person)
+			return Option.isNone(role) ? ('guest' as const) : KINDS[role.value]
+		})
+		// Who a caller is in an app: the owner as whoever they made their device, anyone else as the owner said.
+		const inApp = Effect.fnUntraced(function* (holder: Holder, request: IdentifyRequest) {
+			const seen = yield* holder.kind === 'admin' ? impersonations.seenAs(request) : Effect.succeedNone
+			if (Option.isNone(seen)) {
+				return Option.some({
+					account: holder.account,
+					kind: yield* holder.kind === 'user' ? kindIn(request.app, holder.account.id) : Effect.succeed(holder.kind),
+					owner: holder.kind === 'admin'
+				})
+			}
+			if (Option.isNone(seen.value.person)) return Option.none()
+			return Option.some({
+				// Only what the browser or the phone itself can end is said to be a sign-in.
+				account: Account.make({id: seen.value.person.value, name: seen.value.name, signOut: holder.account.signOut}),
+				kind: yield* kindIn(request.app, seen.value.person.value),
+				owner: false
+			})
+		})
+		const identify = Effect.fnUntraced(function* (
+			request: IdentifyRequest,
+			options: {
+				// An app calls in its own name rather than for somebody.
+				readonly byApp: boolean
+				// Another app asks who it has, and not Gateway itself.
+				readonly forApp: boolean
+			}
+		) {
 			if (local) {
 				yield* Effect.annotateCurrentSpan({kind: 'admin', method: 'developer'})
 				return LOCAL
 			}
-			yield* Effect.annotateCurrentSpan({method: options.isApp ? 'app' : methodOf(request)})
-			const holder = yield* options.isApp ? Effect.map(itself, Option.map(asAdmin)) : accountOf(request)
-			const kind = Option.match(holder, {onNone: Function.constant('guest' as const), onSome: Struct.get('kind')})
+			yield* Effect.annotateCurrentSpan({method: options.byApp ? 'app' : methodOf(request)})
+			const holder = yield* options.byApp ? Effect.map(itself, Option.map(asAdmin)) : accountOf(request)
+			const named = options.forApp
+				? Option.flatten(yield* Effect.transposeOption(Option.map(holder, found => inApp(found, request))))
+				: Option.map(holder, found => ({...found, owner: found.kind === 'admin'}))
+			const kind = Option.match(named, {onNone: Function.constant('guest' as const), onSome: Struct.get('kind')})
 			yield* Effect.annotateCurrentSpan({kind})
 			return Caller.make({
-				account: Option.map(holder, Struct.get('account')),
+				account: Option.map(named, Struct.get('account')),
 				guest: Option.flatten(
 					yield* Effect.transposeOption(
 						Option.map(request.guest, cookie => guests.idOf(request.app, Redacted.value(cookie)))
 					)
 				),
-				kind
+				kind,
+				owner: Option.exists(named, Struct.get('owner'))
 			})
 		}, asAuthError('Cannot identify the caller'))
 		return {
-			// Gateway's own caller, from the headers the runtime derived. An app that calls in its own name is the admin's.
+			// Gateway's own caller, from the headers the runtime derived: always who they really are. An app that calls in its own name is the admin's.
 			caller: Effect.fn('Identity.caller')((headers: Headers.Headers, purpose: IdentifyPurpose) =>
-				withOutcome(identify(identifyRequestOf('gateway', headers, purpose), {isApp: machine.isApp(headers)}))
+				withOutcome(
+					identify(identifyRequestOf('gateway', headers, purpose), {byApp: machine.isApp(headers), forApp: false})
+				)
 			),
 			// The caller an app on this machine names: its address is believed only with that proof.
 			resolve: Effect.fn('Identity.resolve')((_app: AppCall, request: IdentifyRequest) =>
-				withOutcome(identify(request, {isApp: false}))
+				withOutcome(identify(request, {byApp: false, forApp: true}))
 			)
 		}
 	})

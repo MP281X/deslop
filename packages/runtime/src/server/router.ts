@@ -21,13 +21,12 @@ export function isUnrecorded(request: HttpServerRequest.HttpServerRequest) {
 	)
 }
 
-// The router, out of an app's reach, what the app does when someone opens it, and whether guests call it, so its page gives each browser a guest's cookie.
+// The router, out of an app's reach, and what the app does when someone opens it.
 export class AppRouter extends Context.Service<AppRouter>()('@deslop/runtime/server/router/AppRouter', {
 	make: Effect.gen(function* () {
 		const router = yield* HttpRouter.HttpRouter
-		const guests = yield* Ref.make(false)
 		const opened = yield* Ref.make(Effect.void)
-		return {guests, opened, router}
+		return {opened, router}
 	})
 }) {}
 

@@ -18,7 +18,8 @@ import {Ingestion} from './server.ts'
 const OWNER = Caller.make({
 	account: Option.some(Account.make({id: UserId.make('github:1'), name: 'Owner', signOut: true})),
 	guest: Option.none(),
-	kind: 'admin'
+	kind: 'admin',
+	owner: true
 })
 
 // Whom each export that got in was saved as.
@@ -37,7 +38,7 @@ const layer = ingestionHttp.pipe(
 				return Effect.succeed(
 					headers['cookie'] === 'owner'
 						? OWNER
-						: Caller.make({account: Option.none(), guest: Option.none(), kind: 'guest'})
+						: Caller.make({account: Option.none(), guest: Option.none(), kind: 'guest', owner: false})
 				)
 			}
 		})

@@ -24,10 +24,14 @@ export const Tags = Schema.OptionFromOptionalNullOr(Schema.Array(Schema.String))
 
 export class Node extends Schema.Class<Node, {readonly brand: unique symbol}>('gateway/Node')({
 	ComputedName: Schema.OptionFromOptionalNullOr(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
-	Hostinfo: Schema.OptionFromOptionalNullOr(Schema.Struct({ShareeNode: Schema.OptionFromOptional(Schema.Boolean)})),
+	Hostinfo: Schema.OptionFromOptionalNullOr(
+		Schema.Struct({OS: Schema.OptionFromOptional(Schema.String), ShareeNode: Schema.OptionFromOptional(Schema.Boolean)})
+	),
 	Name: Schema.OptionFromOptionalNullOr(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Who shared the device into this tailnet, for one that belongs to another.
 	Sharer: Schema.OptionFromOptionalNullOr(TailnetUserId),
+	// The same for as long as the device is in the tailnet, whatever it is called.
+	StableID: Schema.OptionFromOptionalNullOr(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	Tags,
 	User: TailnetUserId
 }) {}

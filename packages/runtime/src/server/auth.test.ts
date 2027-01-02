@@ -1,7 +1,7 @@
 import {assert, it} from '@effect/vitest'
 
 import type {Schema} from 'effect'
-import {Context, Effect, Layer, Option, Record, Struct, Tracer} from 'effect'
+import {Context, Deferred, Effect, Fiber, Layer, MutableRef, Option, Record, Struct, Tracer} from 'effect'
 
 import {Headers, HttpServerResponse} from 'effect/http'
 import type {HttpRouter} from 'effect/http'
@@ -11,6 +11,7 @@ import {Auth, gate, refusedText, shareOwnerRefusal} from './auth.ts'
 import type {AccessRoute} from './auth.ts'
 import {Callers, NOBODY} from './callers.ts'
 import {unheard} from './changes.ts'
+import type {HearEnded} from './changes.ts'
 import type {Routes} from './cli.ts'
 import type {layerHttp} from './http.ts'
 import {Owner} from './owner.ts'
@@ -25,7 +26,8 @@ function account(id: UserId, kind: Kind) {
 	return Caller.make({
 		account: Option.some(Account.make({id, name: 'someone', signOut: true})),
 		guest: Option.none(),
-		kind
+		kind,
+		owner: kind === 'admin'
 	})
 }
 
@@ -45,10 +47,21 @@ const identify = Effect.fnUntraced(function* (headers: Headers.Headers) {
 })
 
 // The checks of one copy of an app: the admin's, one somebody approved has to themselves, or one everybody shares.
-function authOf(owner: {readonly everyone?: true; readonly person?: UserId} = {}) {
+function authOf(
+	owner: {
+		readonly everyone?: true
+		readonly hearEnded?: HearEnded
+		readonly identify?: Callers['Service']['identify']
+		readonly person?: UserId
+	} = {}
+) {
 	return Auth.layer.pipe(
 		Layer.provide([
-			Layer.mock(Callers, {hearEnded: unheard, identify, refresh: identify}),
+			Layer.mock(Callers, {
+				hearEnded: owner.hearEnded ?? unheard,
+				identify: owner.identify ?? identify,
+				refresh: identify
+			}),
 			Layer.succeed(Owner, {
 				directory: '/data',
 				everyone: owner.everyone === true,
@@ -128,6 +141,24 @@ it.effect(
 			waiting: 403
 		})
 		assert.strictEqual(yield* status(hers, 'admin', 'lena'), 403)
+	}, Effect.scoped)
+)
+
+it.effect(
+	'what the owner has open ends at once as their device becomes somebody else, and does not wait as for an outage',
+	Effect.fnUntraced(function* () {
+		const caller = MutableRef.make('admin')
+		const heard = yield* Deferred.make<void>()
+		const open = yield* authOf({
+			hearEnded: Effect.succeed(Deferred.await(heard)),
+			identify: () => identify(Headers.fromInput({'x-caller': MutableRef.get(caller)}))
+		}).pipe(
+			Effect.flatMap(auth => auth.ended(Headers.empty, 'user')),
+			Effect.forkChild({startImmediately: true})
+		)
+		MutableRef.set(caller, 'lena')
+		yield* Deferred.succeed(heard, undefined)
+		yield* Fiber.join(open)
 	}, Effect.scoped)
 )
 

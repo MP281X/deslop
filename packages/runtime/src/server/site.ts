@@ -1,4 +1,4 @@
-import {Array, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Schema, String, pipe} from 'effect'
+import {Array, Duration, Effect, FileSystem, Layer, Option, Path, Schema, String, pipe} from 'effect'
 
 import {
 	Headers,
@@ -16,7 +16,6 @@ import {route} from '#server/auth.ts'
 import {Callers} from '#server/callers.ts'
 import {layerHttp} from '#server/http.ts'
 import {Origins, cookieDomain} from '#server/origins.ts'
-import {AppRouter} from '#server/router.ts'
 import {OpenTo} from '#server/strangers.ts'
 import {GUEST_COOKIE, GuestCookie} from '#shared/auth.ts'
 
@@ -63,17 +62,28 @@ export function isStray(url: string, pages: readonly `/${string}`[] = []) {
 // How long a browser stays the same guest.
 const GUEST_LEASE = Duration.days(365)
 
-// A page guests call gives a browser that has no cookie yet a guest's, before its first call. Without Gateway it opens all the same, and the guest is new on each visit.
+// Gives a browser the guest's cookie that every app on the domain reads.
+export function setGuestCookie(response: HttpServerResponse.HttpServerResponse, cookie: string, domain: string) {
+	return HttpServerResponse.setCookieUnsafe(response, GUEST_COOKIE, cookie, {
+		domain,
+		httpOnly: true,
+		maxAge: GUEST_LEASE,
+		path: '/',
+		sameSite: 'lax',
+		secure: true
+	})
+}
+
+// A page gives a browser that has no cookie yet a guest's, before its first call, whichever app it opens first. Without Gateway it opens all the same, and the guest is new on each visit.
 const guestCookies = HttpRouter.middleware(
 	Effect.gen(function* () {
 		const callers = yield* Callers
-		const guests = (yield* AppRouter).guests
 		const domain = cookieDomain(yield* Origins)
 		return app =>
 			Effect.gen(function* () {
 				const request = yield* HttpServerRequest.HttpServerRequest
 				const response = yield* app
-				if (Option.isNone(domain) || !(yield* Ref.get(guests))) return response
+				if (Option.isNone(domain)) return response
 				// A page the browser still has is a page too.
 				if (response.status !== 304 && !String.startsWith(response.headers['content-type'] ?? '', 'text/html')) {
 					return response
@@ -81,18 +91,11 @@ const guestCookies = HttpRouter.middleware(
 				if (Schema.is(GuestCookie)(request.cookies[GUEST_COOKIE])) return response
 				const cookie = yield* Effect.option(callers.invite)
 				if (Option.isNone(cookie)) return response
-				return pipe(
-					response,
-					// Kept by nothing on the way, or two browsers would be one guest.
-					HttpServerResponse.setHeader('cache-control', 'no-store'),
-					HttpServerResponse.setCookieUnsafe(GUEST_COOKIE, cookie.value, {
-						domain: domain.value,
-						httpOnly: true,
-						maxAge: GUEST_LEASE,
-						path: '/',
-						sameSite: 'lax',
-						secure: true
-					})
+				// Kept by nothing on the way, or two browsers would be one guest.
+				return setGuestCookie(
+					HttpServerResponse.setHeader(response, 'cache-control', 'no-store'),
+					cookie.value,
+					domain.value
 				)
 			})
 	})

@@ -9,13 +9,16 @@ import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {Member, UserId} from '@deslop/runtime/shared/auth'
 
-import {People, adminOf} from './server.ts'
+import {adminOf} from './admin.ts'
+import {People} from './server.ts'
 
+import {Impersonations} from '#impersonations/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
 const dropped = MutableRef.make(Array.empty<string>())
 
 const layer = People.layer.pipe(
+	Layer.provide(Layer.mock(Impersonations, {endAs: () => Effect.void})),
 	Layer.provide(
 		Layer.mock(Sessions, {
 			drop: id => Effect.sync(() => MutableRef.update(dropped, Array.append<string>(id))),
@@ -98,6 +101,44 @@ it.layer(layer)(test =>
 			assert.strictEqual((yield* Effect.flip(people.ask(person(50)))).reason, 'Refused')
 			yield* people.decide(yield* admin, person(201).id, 'approve')
 			yield* people.ask(person(50))
+		})
+	)
+)
+
+it.layer(layer)(test =>
+	test.effect(
+		'someone approved is nothing in any app until given one, in that app alone, and never in the owner’s',
+		Effect.fnUntraced(function* () {
+			const people = yield* People
+			const decider = yield* admin
+			const [ada, bruno] = [person(7), person(8)]
+			yield* people.ask(ada)
+			// Nothing is given to who only waits.
+			yield* Effect.flip(people.give(decider, ada.id, 'stash', Option.some('admin')))
+			yield* people.decide(decider, ada.id, 'approve')
+			assert.deepStrictEqual(yield* people.roles(decider), [])
+			assert.deepStrictEqual(yield* people.allowed('stash', [ada.id]), [])
+			yield* people.give(decider, ada.id, 'stash', Option.some('use'))
+			yield* people.give(decider, ada.id, 'purcit-in-ostarie', Option.some('admin'))
+			assert.deepStrictEqual(
+				yield* Effect.forEach(['stash', 'purcit-in-ostarie', 'trips'], app => people.roleIn(app, ada.id), {
+					concurrency: 1
+				}),
+				[Option.some('use'), Option.some('admin'), Option.none()]
+			)
+			assert.deepStrictEqual(yield* people.allowed('stash', [ada.id, bruno.id]), [ada.id])
+			for (const app of ['deploy', 'gateway', 'scope', 'an app there is not']) {
+				const refused = yield* Effect.flip(people.give(decider, ada.id, app, Option.some('use')))
+				assert.strictEqual(refused.reason, 'Refused', app)
+			}
+			yield* people.give(decider, ada.id, 'stash', Option.none())
+			assert.deepStrictEqual(yield* people.allowed('stash', [ada.id]), [])
+			// Removed, they come back with nothing.
+			yield* people.decide(decider, ada.id, 'remove')
+			assert.deepStrictEqual(yield* people.roles(decider), [])
+			yield* people.ask(ada)
+			yield* people.decide(decider, ada.id, 'approve')
+			assert.isTrue(Option.isNone(yield* people.roleIn('purcit-in-ostarie', ada.id)))
 		})
 	)
 )

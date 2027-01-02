@@ -1,10 +1,10 @@
-import {Context, Layer, Option, PubSub} from 'effect'
+import {Context, Equal, Layer, Option, PubSub, Struct} from 'effect'
 import type {Redacted} from 'effect'
 
 import type {ApnsToken} from '#shared/apns.ts'
 import type {Caller, UserId} from '#shared/auth.ts'
 
-// Whose copy of the app this is. Each approved person has the whole app to themselves: its database, files, live reads, background work and pushes. The admin's is the app's first, in the data directory itself, and does the work nobody asked for. An app whose callers share one copy keeps them apart by itself.
+// Whose copy of the app this is. Each person who may use it has the whole app to themselves: its database, files, live reads, background work and pushes. The owner's is the app's first, in the data directory itself, and does the work nobody asked for. An app whose callers share one copy keeps them apart by itself.
 export class Owner extends Context.Service<
 	Owner,
 	{
@@ -12,7 +12,7 @@ export class Owner extends Context.Service<
 		readonly directory: string
 		// Whether everyone shares this copy.
 		readonly everyone: boolean
-		// The approved person it is of, none for the admin's.
+		// The person it is of, none for the owner's.
 		readonly person: Option.Option<UserId>
 	}
 >()('@deslop/runtime/server/owner') {}
@@ -25,11 +25,15 @@ export class Phones extends Context.Service<
 	static readonly layer = Layer.effect(this, PubSub.unbounded())
 }
 
+// The person a caller is, if they have a copy of the app to themselves: whoever may use it but the owner, its admins included.
+export function personOf(caller: Caller) {
+	if (caller.owner || (caller.kind !== 'user' && caller.kind !== 'admin')) return Option.none()
+	return Option.map(caller.account, Struct.get('id'))
+}
+
 // Whether a caller who may use the app belongs in this copy.
 export function isAtHome(owner: Owner['Service'], caller: Caller) {
 	if (owner.everyone) return true
-	return Option.match(owner.person, {
-		onNone: () => caller.kind !== 'user',
-		onSome: id => caller.kind === 'user' && Option.exists(caller.account, account => account.id === id)
-	})
+	const person = personOf(caller)
+	return Option.isNone(owner.person) ? Option.isNone(person) : Equal.equals(owner.person, person)
 }

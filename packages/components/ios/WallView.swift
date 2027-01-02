@@ -38,6 +38,15 @@ struct WallTile: Decodable, Equatable, Identifiable {
     let leads: Bool
   }
 
+  // A small label on its row, pressed for what it says next where it has an id.
+  struct Label: Decodable, Equatable {
+    enum Look: String, Decodable { case lead, off, on }
+
+    let id: String?
+    let look: Look
+    let name, spoken: String
+  }
+
   // What ends for good once its question is answered.
   struct Removal: Decodable, Equatable {
     let id, label, question, symbol: String
@@ -102,6 +111,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let hours: [Hour]
   let icon: Icon
   let id: String
+  let labels: [Label]
   let measures: [[Hour]]
   let name: String
   // A page without an app of its own, lower than the others.
@@ -110,7 +120,7 @@ struct WallTile: Decodable, Equatable, Identifiable {
   let past: Bool
   let parts: [Part]
   let removal: Removal?
-  // It waits for a decision: a row over the others, with what decides about it.
+  // It waits for a decision, or is somebody with labels: a row over the others, with what is pressed on it.
   let row: Bool
   // On the wall it shows its first further number and who shares it.
   let shared: Bool
@@ -211,12 +221,19 @@ struct WallView: ExpoSwiftUI.View {
     return wide ? [first] + stands.filter { $0.id != beside } : [first]
   }
 
-  // Whoever waits for a decision, over the tiles: one under the other, or two beside each other where there is room.
-  private var rows: some View {
-    LazyVGrid(columns: Array(repeating: GridItem(spacing: SmallPlan.gap), count: wide ? 2 : 1), spacing: SmallPlan.gap) {
-      ForEach(tiles.filter(\.row)) { tile in
-        AskingRow(tile: tile, props: props) { openTile(tile.id) }
+  // People, over the tiles: one under the other, or two beside each other where there is room, and never more than their part of the screen, in which they scroll.
+  private func rows(_ share: CGFloat) -> some View {
+    Capped(most: (pose?.height ?? 0) * share) {
+      ScrollView {
+        LazyVGrid(columns: Array(repeating: GridItem(spacing: SmallPlan.gap, alignment: .top), count: wide ? 2 : 1), spacing: SmallPlan.gap) {
+          ForEach(tiles.filter(\.row)) { tile in
+            AskingRow(tile: tile, props: props) { openTile(tile.id) }
+          }
+        }
       }
+      .scrollBounceBehavior(.basedOnSize)
+      .scrollIndicators(.hidden)
+      .clipShape(.tile)
     }
   }
 
@@ -315,7 +332,7 @@ struct WallView: ExpoSwiftUI.View {
     let exclude = (inPlace ? root?.id : nil) ?? stands.first?.id
     let shown = stands.filter { $0.id != exclude }
     VStack(spacing: 0) {
-      if tiles.contains(where: \.row) { rows.padding(.horizontal, 10).padding(.top, 8) }
+      if tiles.contains(where: \.row) { rows(0.25).padding(.horizontal, 10).padding(.top, 8) }
       if !shown.isEmpty {
         TabletopWallGrid(tiles: shown) { tileView($0, leads: false) }
       }
@@ -330,7 +347,7 @@ struct WallView: ExpoSwiftUI.View {
     let closed = entries.map(\.tile).filter { $0.id != beside }
     let margin: CGFloat = 10
     return VStack(spacing: SmallPlan.gap) {
-      if tiles.contains(where: \.row) { rows }
+      if tiles.contains(where: \.row) { rows(0.42) }
       WallLayout(
         plan: plan, pages: closed.count(where: \.page), small: closed.count(where: \.small), opens: !beside.isEmpty,
         fold: pose?.fold.map { $0 - margin }
@@ -739,7 +756,63 @@ private struct PersonPicture: View {
   }
 }
 
-// Somebody who waits: their picture and name, which open them, and what decides about them in one tap.
+// As high as what it holds, which scrolls past the most it may take.
+private struct Capped: Layout {
+  let most: CGFloat
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let size = subviews.first?.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) ?? .zero
+    return CGSize(width: proposal.width ?? size.width, height: min(size.height, most))
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size))
+  }
+}
+
+// One after the other, on as many lines as they need.
+private struct LabelLines: Layout {
+  private let gap: CGFloat = 6
+
+  private func places(_ views: Subviews, _ width: CGFloat) -> [CGRect] {
+    var at = CGPoint.zero
+    return views.map { view in
+      let size = view.sizeThatFits(.unspecified)
+      if at.x > 0, at.x + size.width > width { at = CGPoint(x: 0, y: at.y + size.height + gap) }
+      defer { at.x += size.width + gap }
+      return CGRect(origin: at, size: size)
+    }
+  }
+
+  func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+    let places = places(subviews, proposal.width ?? .infinity)
+    return CGSize(width: places.map(\.maxX).max() ?? 0, height: places.map(\.maxY).max() ?? 0)
+  }
+
+  func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+    for (view, place) in zip(subviews, places(subviews, bounds.width)) {
+      view.place(at: CGPoint(x: bounds.minX + place.minX, y: bounds.minY + place.minY), proposal: ProposedViewSize(place.size))
+    }
+  }
+}
+
+// A label on a row: dim, plain, or on orange.
+private struct LabelChip: View {
+  let label: WallTile.Label
+
+  var body: some View {
+    Text(label.name).font(.footnote.weight(label.look == .lead ? .semibold : .medium)).lineLimit(1)
+      .foregroundStyle(label.look == .lead ? AnyShapeStyle(.black) : label.look == .on ? AnyShapeStyle(.primary) : AnyShapeStyle(.tertiary))
+      .padding(.horizontal, 9).frame(minHeight: 28)
+      .background(
+        label.look == .lead ? Color.odd : Color(uiColor: label.look == .on ? .systemFill : .quaternarySystemFill),
+        in: .small)
+      .contentShape(.rect)
+      .accessibilityLabel(label.spoken)
+  }
+}
+
+// Somebody: their picture and name, which open them, what they are where under it, and what is pressed about them in one tap.
 private struct AskingRow: View {
   let tile: WallTile
   @ObservedObject var props: WallProps
@@ -750,14 +823,19 @@ private struct AskingRow: View {
       Button(action: open) {
         HStack(spacing: 12) {
           TileIcon(icon: tile.icon, side: 40)
-          Text(tile.name).font(.headline).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
-          Spacer(minLength: 0)
+          if tile.labels.isEmpty {
+            Text(tile.name).font(.headline).lineLimit(2).minimumScaleFactor(0.75).multilineTextAlignment(.leading)
+            Spacer(minLength: 0)
+          }
         }
         .frame(maxHeight: .infinity)
         .contentShape(.rect)
       }
       .buttonStyle(TilePress())
       .accessibilityLabel(tile.spoken)
+      if !tile.labels.isEmpty { named }
+      // The copy kept from before has nothing to press, and its labels stand as they will.
+      if tile.acts.isEmpty { Color.clear.frame(width: 50, height: 50) }
       ForEach(tile.acts) { act in
         ActButton(act: act, tile: tile, props: props) {
           Image(systemName: act.symbol).font(.headline).frame(width: 22, height: 22)
@@ -767,9 +845,39 @@ private struct AskingRow: View {
       }
     }
     .padding(.horizontal, 12)
-    .frame(height: 64)
+    .padding(.vertical, tile.labels.isEmpty ? 0 : 10)
+    .frame(minHeight: 64)
     .background(Color(uiColor: .secondarySystemGroupedBackground))
     .clipShape(.tile)
+  }
+
+  // The name over the labels, and beside it how it stands while that is not as usual.
+  private var named: some View {
+    VStack(alignment: .leading, spacing: 6) {
+      Button(action: open) {
+        HStack(alignment: .firstTextBaseline, spacing: 8) {
+          Text(tile.name).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+          if tile.health != .fine {
+            Text("\(tile.figure) \(tile.words)").font(.subheadline.weight(.medium)).foregroundStyle(tile.tone).lineLimit(1).minimumScaleFactor(0.75)
+          }
+          Spacer(minLength: 0)
+        }
+        .contentShape(.rect)
+      }
+      .buttonStyle(TilePress())
+      .accessibilityHidden(true)
+      LabelLines {
+        ForEach(tile.labels, id: \.name) { label in
+          if let id = label.id {
+            Button { props.onAct(["action": id, "tile": tile.id]) } label: { LabelChip(label: label) }
+              .buttonStyle(TilePress()).disabled(props.running)
+          } else {
+            LabelChip(label: label)
+          }
+        }
+      }
+    }
+    .padding(.leading, 4)
   }
 }
 

@@ -1,11 +1,14 @@
-import {Array, Effect, Option, Redacted} from 'effect'
+import {Array, Effect, Option, Redacted, Schema} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '@deslop/runtime/server/auth'
 import {layerHttp} from '@deslop/runtime/server/http'
 import {Origins} from '@deslop/runtime/server/origins'
+import {setGuestCookie} from '@deslop/runtime/server/site'
 import {
+	GUEST_COOKIE,
+	GuestCookie,
 	SESSION_COOKIE,
 	SIGNED_IN_COOKIE,
 	SIGNED_OUT_COOKIE,
@@ -17,6 +20,7 @@ import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 import {SignIns, loginCookie} from './server.ts'
 
 import {SignInApp} from '#github/contract.ts'
+import {Guests} from '#guests/server.ts'
 import {authResponse} from '#identity/handlers.ts'
 
 const COOKIE = {httpOnly: true, path: '/', sameSite: 'lax', secure: true} as const
@@ -32,6 +36,7 @@ const association = {
 
 export const signInsHttp = layerHttp(
 	Effect.gen(function* () {
+		const guests = yield* Guests
 		const signIns = yield* SignIns
 		const origins = yield* Origins
 		const signed = signedCookie(origins.app.origin)
@@ -52,13 +57,17 @@ export const signInsHttp = layerHttp(
 				'/sign-in',
 				authResponse(
 					Effect.gen(function* () {
+						const request = yield* HttpServerRequest.HttpServerRequest
 						const started = yield* signIns.start((yield* asked).query)
-						return HttpServerResponse.setCookieUnsafe(
+						const response = HttpServerResponse.setCookieUnsafe(
 							HttpServerResponse.redirect(started.url),
 							loginCookie(started.state),
 							started.sealed,
 							{...COOKIE, maxAge: '10 minutes'}
 						)
+						// An iPhone app may be what first opens this browser, whose cookie tells its device apart.
+						if (Schema.is(GuestCookie)(request.cookies[GUEST_COOKIE])) return response
+						return setGuestCookie(response, yield* guests.invite, parentDomain(origins.app.origin))
 					})
 				)
 			),

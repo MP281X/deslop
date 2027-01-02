@@ -56,6 +56,11 @@ export function IconButton<M>(
 		.children(Icon(h, options.symbol))
 }
 
+// A small label that changes as it is pressed.
+export function LabelButton<M>(h: Html.H<M>, options: {readonly disabled: boolean}) {
+	return KitButton(h, {props: {disabled: options.disabled}}).class('ui-label')
+}
+
 // The search over a list: the field the screen wires, under its glass, with the ✕ that clears it once it holds a query, which a finger reaches too.
 export function Search<M>(h: Html.H<M>, input: View.Input<M>) {
 	return h.label

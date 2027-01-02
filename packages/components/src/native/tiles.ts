@@ -7,7 +7,7 @@ import {brandMarks} from '#src/shared/marks.ts'
 import {MASONRY_GAP, masonry} from '#src/shared/masonry.ts'
 import type {Press, SFSymbol, ToolbarOptions} from '#src/shared/model.ts'
 import {panelPage} from '#src/shared/panels.ts'
-import {Hour, Tile, TileMark, TileRemoval} from '#src/shared/wall.ts'
+import {Hour, Tile, TileLabel, TileMark, TileRemoval} from '#src/shared/wall.ts'
 
 const icons: Record.ReadonlyRecord<string, string> = appIcons
 
@@ -84,6 +84,11 @@ export function tileData(tile: Tile) {
 		card: openedCard(tile),
 		hours: dayOf(tile.hours, {days: false}),
 		icon: iconOf(Tile.face(tile)),
+		labels: Array.map(tile.labels, label => ({
+			...Struct.pick(label, ['look', 'name']),
+			id: Option.getOrUndefined(label.id),
+			spoken: TileLabel.spoken(label, tile)
+		})),
 		measures: Array.map(tile.measures, measure => dayOf(measure.hours, {days: Option.isSome(measure.from)})),
 		page: false,
 		past: Option.isSome(tile.past),

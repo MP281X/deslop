@@ -23,5 +23,8 @@ export const sessionsMigrations = layerMigrations('cookie_sessions_migrations', 
 		`
 		yield* sql`CREATE INDEX cookie_sessions_user ON cookie_sessions (userId, expiresAt)`
 		yield* sql`CREATE INDEX cookie_sessions_live ON cookie_sessions (expiresAt, userId, lastActivityAt)`
+	}),
+	'0008_mark': Effect.gen(function* () {
+		yield* (yield* SqlClient.SqlClient)`ALTER TABLE cookie_sessions ADD COLUMN mark TEXT`
 	})
 })

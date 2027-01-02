@@ -80,6 +80,7 @@ export const SymbolName = Schema.Literals([
 	'ellipsis',
 	'envelope',
 	'exclamationmark.triangle',
+	'eye',
 	'film',
 	'fork.knife',
 	'gamecontroller',

@@ -12,7 +12,8 @@ function user(id: number) {
 	return Caller.make({
 		account: Option.some(Account.make({id: UserId.make(`github:${id}`), name: 'someone', signOut: true})),
 		guest: Option.none(),
-		kind: 'user'
+		kind: 'user',
+		owner: false
 	})
 }
 const lena = user(7)

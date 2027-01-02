@@ -50,6 +50,7 @@ function session(id: string, fields: Partial<CookieSession>) {
 			expiresAt: DateTime.add(hoursAgo(2), {days: 30}),
 			id: SessionId.make(id),
 			lastActivityAt: Option.some(hoursAgo(2)),
+			mark: Option.none(),
 			name: 'person',
 			userId: UserId.make('github:1'),
 			...fields

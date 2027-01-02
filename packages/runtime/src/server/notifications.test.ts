@@ -411,17 +411,22 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const apns = Layer.mock(Apns, {enabled: true})
 		const phones = Layer.succeedContext(yield* Layer.build(Phones.layer))
-		const copyOf = Effect.fnUntraced(function* (person: Option.Option<UserId>) {
+		const copyOf = Effect.fnUntraced(function* (person: Option.Option<UserId>, live: readonly SessionId[] = []) {
 			const store = yield* Layer.build(Layer.fresh(database))
-			return yield* Effect.provideContext(devicesWith(apns, [], {person, phones}), store)
+			return yield* Effect.provideContext(devicesWith(apns, live, {person, phones}), store)
 		})
 		const admins = yield* copyOf(Option.none())
-		const hers = yield* copyOf(Option.some(UserId.make('github:7')))
+		const person = Option.some(UserId.make('github:7'))
+		const hers = yield* copyOf(person, [SessionId.make('original')])
 		const kept = starter('b')
 		yield* Effect.forEach([phone(), kept], admins.register, {concurrency: 1, discard: true})
 		yield* hers.register(phone())
 		yield* TestClock.adjust('1 milli')
 		assert.deepStrictEqual([yield* admins.list, yield* hers.list], [[kept], [phone()]])
+		// The owner's own phone, while it is her in the apps, goes on hearing what is the owner's.
+		assert.isFalse(yield* (yield* copyOf(person)).register(kept))
+		yield* TestClock.adjust('1 milli')
+		assert.deepStrictEqual(yield* admins.list, [kept])
 		yield* admins.register(phone())
 		yield* TestClock.adjust('1 milli')
 		assert.deepStrictEqual([(yield* admins.list).length, yield* hers.list], [2, []])

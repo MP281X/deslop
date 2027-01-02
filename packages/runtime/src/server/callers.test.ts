@@ -75,7 +75,9 @@ const gateway = Effect.gen(function* () {
 		)
 		const account = Account.make({id: UserId.make(`github:${found}`), name: 'someone', signOut: true})
 		const said = Schema.encodeSync(Caller)(
-			found === 0 ? NOBODY : Caller.make({account: Option.some(account), guest: Option.none(), kind: 'user'})
+			found === 0
+				? NOBODY
+				: Caller.make({account: Option.some(account), guest: Option.none(), kind: 'user', owner: false})
 		)
 		return Effect.gen(function* () {
 			yield* Ref.update(asked, Array.append(ask))

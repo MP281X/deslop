@@ -40,7 +40,7 @@ import {appName} from '#server/package.ts'
 import {everySoOften} from '#server/rounds.ts'
 import {ApnsAnswer} from '#shared/apns.ts'
 import type {MemberAccess} from '#shared/auth.ts'
-import {ACTIVE_SESSIONS_PATH, SessionId, SessionIds, failureOptions} from '#shared/auth.ts'
+import {ACTIVE_SESSIONS_PATH, SessionId, SessionIds, SessionsAsked, failureOptions} from '#shared/auth.ts'
 import {bundleIds} from '#shared/bundle-id.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {NOTIFICATIONS_PATH, NoticeLevel, NotificationToken} from '#shared/notifications.ts'
@@ -272,10 +272,14 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				Request: Schema.Struct(Struct.pick(Registered.fields, ['token'])),
 				execute: phone => sql`DELETE FROM notification_devices WHERE token = ${phone.token}`
 			})
+			const person = (yield* Owner).person
 			const active = Effect.fnUntraced(function* (sessions: readonly SessionId[]) {
 				if (Array.isReadonlyArrayEmpty(sessions)) return sessions
 				const url = new URL(ACTIVE_SESSIONS_PATH, (yield* Effect.fromOption(domain)).gateway)
-				const request = yield* HttpClientRequest.bodyJson(HttpClientRequest.post(url), sessions)
+				const request = yield* HttpClientRequest.schemaBodyJson(SessionsAsked)(
+					HttpClientRequest.post(url),
+					SessionsAsked.make({person, sessions})
+				)
 				return yield* Effect.provideService(
 					fetchDecoded(request, okJson(SessionIds), '10 seconds'),
 					HttpClient.HttpClient,
@@ -284,7 +288,6 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 			})
 			// A phone reaches whoever used the app on it last: once it registers in another person's copy, this one lets it go.
 			const phones = yield* Phones
-			const person = (yield* Owner).person
 			yield* phones.pipe(
 				Stream.fromPubSub,
 				Stream.filter(phone => !Equal.equals(phone.person, person)),
@@ -342,9 +345,14 @@ export class NotificationDevices extends Context.Service<NotificationDevices>()(
 				),
 				forget,
 				list: list(),
+				// Whether it did: in a person's own copy only a phone signed in as them does, so one that is not theirs keeps hearing what its own account hears.
 				register: Effect.fn('NotificationDevices.register')(function* (device: Registered) {
+					if (Option.isSome(person) && Array.isReadonlyArrayEmpty(yield* active(Option.toArray(device.session)))) {
+						return false
+					}
 					yield* register(device)
 					yield* PubSub.publish(phones, {person, token: device.token})
+					return true
 				}),
 				save,
 				// Tells the phones whose session ended from those still signed in; one on the tailnet has none to end. Without Gateway's answer it fails, so nothing is sent and nobody is forgotten.
@@ -411,8 +419,9 @@ export const registrationRoutes = Effect.fnUntraced(function* <E = never>(option
 						starts: input.success.starts,
 						token: input.success.token
 					})
-					yield* devices.register(device)
-					if (Predicate.isNotUndefined(options.registered)) yield* options.registered(device)
+					if ((yield* devices.register(device)) && Predicate.isNotUndefined(options.registered)) {
+						yield* options.registered(device)
+					}
 					return HttpServerResponse.empty()
 				}),
 				() => Effect.as(Effect.logWarning('Notification registration failed'), HttpServerResponse.empty({status: 503}))

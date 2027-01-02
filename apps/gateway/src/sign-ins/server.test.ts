@@ -11,6 +11,7 @@ import {SignIns, loginCookie} from './server.ts'
 
 import {GitHubId, GitHubOAuthState, GitHubUser, PendingSignIn, SignInApp} from '#github/contract.ts'
 import {GitHub} from '#github/server.ts'
+import {Guests} from '#guests/server.ts'
 import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
@@ -72,6 +73,7 @@ const layer = SignIns.layer.pipe(
 			})
 		})
 	),
+	Layer.provide(Layer.mock(Guests, {nameOf: cookie => Effect.succeedSome(cookie)})),
 	Layer.provide(ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_ADMINS: '1'}))),
 	Layer.provide(Layer.succeed(Origins, originsOn('example.test', 'gateway')))
 )

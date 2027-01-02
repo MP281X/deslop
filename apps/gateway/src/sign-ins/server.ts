@@ -4,6 +4,7 @@ import {Cookies} from 'effect/http'
 import type {Headers} from 'effect/http'
 
 import {networksOf} from '@deslop/runtime/server/auth'
+import {identifyRequestOf} from '@deslop/runtime/server/callers'
 import {Origins} from '@deslop/runtime/server/origins'
 import {asAuthError, AuthError, CLIENT_HEADER, SESSION_COOKIE, UserId} from '@deslop/runtime/shared/auth'
 
@@ -11,6 +12,8 @@ import {signInTarget} from './shared.ts'
 
 import {GitHubOAuthState, SignInApp, SignInParams} from '#github/contract.ts'
 import {GitHub, ownerId} from '#github/server.ts'
+import {Guests} from '#guests/server.ts'
+import {browserMark} from '#impersonations/contract.ts'
 import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 
@@ -30,8 +33,14 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 		const github = yield* GitHub
 		const people = yield* People
 		const sessions = yield* Sessions
+		const guests = yield* Guests
 		const owner = yield* ownerId
 		const canonical = (yield* Origins).app.origin
+		const browserOf = Effect.fnUntraced(function* (headers: Headers.Headers) {
+			const cookie = identifyRequestOf('gateway', headers, 'use').guest
+			if (Option.isNone(cookie)) return Option.none()
+			return Option.map(yield* guests.nameOf(Redacted.value(cookie.value)), browserMark)
+		})
 		function nextOf(query: URLSearchParams) {
 			return Effect.fromOption(signInTarget(query.get('next') ?? canonical, canonical), () =>
 				AuthError.make({message: 'Invalid return URL', reason: 'Refused'})
@@ -62,6 +71,8 @@ export class SignIns extends Context.Service<SignIns>()('@deslop/gateway/sign-in
 							// Where from is only ever kept of the admin's own browsers.
 							address: userId === owner ? Option.fromNullishOr(headers[CLIENT_HEADER]) : Option.none(),
 							browser: headers['user-agent'] ?? 'Browser',
+							// An iPhone app signs in through its phone's browser, whose cookie says that they are on one device.
+							mark: yield* userId === owner ? browserOf(headers) : Effect.succeedNone,
 							name: profile.login,
 							unclaimed: Option.isSome(pending.app),
 							userId

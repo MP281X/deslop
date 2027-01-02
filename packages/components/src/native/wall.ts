@@ -21,9 +21,6 @@ import type {SmallTiles, WallScreenOptions} from '#src/shared/wall.ts'
 // What stands on the accent, as on the web.
 const ACTION_INK = {dark: '#000000', light: '#ffffff'} as const
 
-// How many tiles that wait for a decision stand over the others at once.
-const ROWS = 4
-
 type WallViewEncoded = {
 	readonly accent: string
 	readonly cancel: string
@@ -105,7 +102,9 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 	})
 	const opened = Option.filter(standing(options.screen), id => !HashSet.has(holders, id))
 	const [others, asking] = Array.partition(Wall.drawn(wall, opened), tile =>
-		Array.isReadonlyArrayNonEmpty(tile.acts) ? Result.fail(tile) : Result.succeed(tile)
+		Array.isReadonlyArrayNonEmpty(tile.acts) || Array.isReadonlyArrayNonEmpty(tile.labels)
+			? Result.fail(tile)
+			: Result.succeed(tile)
 	)
 	const [pages, tiles] = Array.partition(others, tile => (Tile.isPage(tile) ? Result.succeed(tile) : Result.fail(tile)))
 	const plans = plansOf(tiles, opened)
@@ -118,12 +117,8 @@ function wallTiles(options: WallPageOptions, found: Wall, theme: Theme) {
 		}),
 		page: Tile.isPage(tile)
 	}))
-	// Rows over the tiles, a few at once, as the wall never scrolls: the next comes as one is decided.
-	const rows = pipe(
-		asking,
-		Array.take(ROWS),
-		Array.map(tile => ({...tileOf(tile, options, theme), row: true}))
-	)
+	// Rows over the tiles, which scroll among themselves where they are many, as the wall never does.
+	const rows = Array.map(asking, tile => ({...tileOf(tile, options, theme), row: true}))
 	const under = Array.map(small, tile => ({...tileOf(tile, options, theme), small: true}))
 	const view = wallView<never>()
 		.key('wall')

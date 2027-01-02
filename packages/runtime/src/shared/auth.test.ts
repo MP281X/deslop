@@ -38,7 +38,8 @@ it('keeps identity headers and the session cookie from the upgrade request and d
 const caller = Caller.make({
 	account: Option.some(Account.make({id: DEVELOPER.id, name: DEVELOPER.name, signOut: false})),
 	guest: Option.none(),
-	kind: 'admin'
+	kind: 'admin',
+	owner: true
 })
 const named: Effect.Effect<Caller, AuthError> = Effect.succeed(caller)
 const unavailable = Effect.fail(AuthError.make({message: 'Gateway is down', reason: 'Unavailable'}))
@@ -111,7 +112,10 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const answer = yield* Ref.make(named)
 		const stream = yield* openStream(answer)
-		yield* Ref.set(answer, Effect.succeed(Caller.make({account: caller.account, guest: Option.none(), kind: 'user'})))
+		yield* Ref.set(
+			answer,
+			Effect.succeed(Caller.make({account: caller.account, guest: Option.none(), kind: 'user', owner: false}))
+		)
 		yield* TestClock.adjust('5 minutes')
 		assert.isTrue(Option.isSome((yield* Effect.flip(Fiber.join(stream))).readmit))
 	})
