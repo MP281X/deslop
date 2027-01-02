@@ -19,7 +19,7 @@ import {Origins} from '#server/origins.ts'
 import {packageMetadata} from '#server/package.ts'
 import {layerStartup} from '#server/rounds.ts'
 import {AppRouter, OTLP_PATHS, isUnrecorded, pathOf} from '#server/router.ts'
-import {OpenTo, layerWithoutCallers} from '#server/strangers.ts'
+import {layerWithoutCallers} from '#server/strangers.ts'
 import {layerOtlp} from '#shared/otlp.ts'
 import {RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 import {layerAnswers} from '#shared/spans.ts'
@@ -116,7 +116,7 @@ export function layerTelemetry(options: {readonly receiver: boolean}) {
 			return pipe(
 				layerAnswers,
 				Layer.provideMerge(layerStartup),
-				Layer.provideMerge((yield* OpenTo) === 'admin' ? exported : Layer.provideMerge(layerWithoutCallers, exported))
+				Layer.provideMerge(Layer.provideMerge(layerWithoutCallers, exported))
 			)
 		})
 	)

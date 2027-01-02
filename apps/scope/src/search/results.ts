@@ -20,8 +20,6 @@ export function attributesFlat(attributes: Attributes, name: string) {
 		Record.filter(
 			(value, key) =>
 				!isPrivateAttribute(key) &&
-				// The timeline says where a request went, without what its address carries.
-				key !== 'url.full' &&
 				value !== name &&
 				!(key === 'http.request.method' && String.startsWith(name, `${value}`))
 		),

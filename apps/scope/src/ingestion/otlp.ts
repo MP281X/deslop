@@ -1,3 +1,5 @@
+import {isIP} from 'node:net'
+
 import {
 	Array,
 	DateTime,
@@ -18,35 +20,60 @@ import type {AttributeWire, LogsWire, ResourceWire, TracesWire} from './contract
 
 import {ArrivingLog, ReleaseVersion, Runtime, ServiceName, Span, SpanLink, SpanLocator} from '#telemetry/contract.ts'
 import type {Attributes} from '#telemetry/contract.ts'
-import {publicText, wordsIn} from '#telemetry/shared.ts'
+import {isPrivateAttribute, publicText, wordsIn} from '#telemetry/shared.ts'
 
 // How a connection breaks once open: not one that never opened, nor 4408, the clients' own code for a call never answered.
 const DROPPED = /^Socket(?:CloseError(?!: 4408)|ReadError)/u
 
+// The receiver also takes older and anonymous exports. Clean before sampling, statement interning or indexing.
+function storedText(text: string) {
+	// oxlint-disable-next-line effecttsgo/prefer-effect-string -- Only a replacer callback can distinguish an IP from a timestamp.
+	return publicText(text).replaceAll(
+		/(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)|(?<![\w:])(?:[\da-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[\da-f]{0,4})(?![\w:])/giu,
+		address => (isIP(address) === 0 ? address : '[private]')
+	)
+}
+
+function clean(value: Schema.Json): Schema.Json {
+	if (Predicate.isString(value)) return storedText(value)
+	if (Array.isArray<Schema.Json>(value)) return Array.map(value, clean)
+	if (Predicate.isNull(value) || Predicate.isNumber(value) || Predicate.isBoolean(value)) return value
+	if (Predicate.isString(value['key']) && isPrivateAttribute(value['key'])) return {}
+	return pipe(
+		value,
+		Record.filter((_, key) => !isPrivateAttribute(key)),
+		Record.map(clean)
+	)
+}
+
 // OTLP's attribute list as one object, each primitive unwrapped; an array or map keeps the shape OTLP sent.
 export function attributesOf(attributes: readonly AttributeWire[]) {
-	return Record.fromIterableWith<AttributeWire, string, Schema.Json>(attributes, attribute => {
-		// An OTLP attribute's one primitive value, unwrapped; an integer past what a number holds exactly stays the string OTLP sent.
-		const integer = attribute.value['intValue']
-		if (Predicate.isNumber(integer)) return Tuple.make(attribute.key, integer)
-		if (Predicate.isString(integer)) {
-			return Tuple.make(
-				attribute.key,
-				pipe(
-					Number.parse(integer),
-					Option.filter(parsed => Math.abs(parsed) <= Number.decrement(2 ** 53)),
-					Option.getOrElse(() => integer)
+	return pipe(
+		attributes,
+		Array.filter(attribute => !isPrivateAttribute(attribute.key)),
+		Record.fromIterableWith<AttributeWire, string, Schema.Json>(attribute => {
+			// An OTLP attribute's one primitive value, unwrapped; an integer past what a number holds exactly stays the string OTLP sent.
+			const integer = attribute.value['intValue']
+			if (Predicate.isNumber(integer)) return Tuple.make(attribute.key, integer)
+			if (Predicate.isString(integer)) {
+				return Tuple.make(
+					attribute.key,
+					pipe(
+						Number.parse(integer),
+						Option.filter(parsed => Math.abs(parsed) <= Number.decrement(2 ** 53)),
+						Option.getOrElse(() => storedText(integer))
+					)
 				)
-			)
-		}
-		const double = attribute.value['doubleValue']
-		if (Predicate.isNumber(double)) return Tuple.make(attribute.key, double)
-		const bool = attribute.value['boolValue']
-		if (Predicate.isBoolean(bool)) return Tuple.make(attribute.key, bool)
-		const string = attribute.value['stringValue']
-		if (Predicate.isString(string)) return Tuple.make(attribute.key, string)
-		return Tuple.make(attribute.key, attribute.value)
-	})
+			}
+			const double = attribute.value['doubleValue']
+			if (Predicate.isNumber(double)) return Tuple.make(attribute.key, double)
+			const bool = attribute.value['boolValue']
+			if (Predicate.isBoolean(bool)) return Tuple.make(attribute.key, bool)
+			const string = attribute.value['stringValue']
+			if (Predicate.isString(string)) return Tuple.make(attribute.key, storedText(string))
+			return Tuple.make(attribute.key, clean(attribute.value))
+		})
+	)
 }
 
 function textOf(attributes: Attributes, key: string) {
@@ -119,8 +146,7 @@ export function spansOf(payload: TracesWire, receivedAt: DateTime.Utc) {
 				receivedAt
 			)
 			return Array.map(spans, span => {
-				// Which session asked is no one's to read later.
-				const attributes = Record.remove(attributesOf(span.attributes), 'mcp.session.id')
+				const attributes = attributesOf(span.attributes)
 				const exceptions = pipe(
 					span.events,
 					Array.filter(event => event.name === 'exception'),
@@ -170,7 +196,8 @@ export function spansOf(payload: TracesWire, receivedAt: DateTime.Utc) {
 							span.status,
 							Option.flatMap(Struct.get('message')),
 							Option.filter(Predicate.isString),
-							Option.filter(message => (failed || dropped) && String.isNonEmpty(message))
+							Option.filter(message => (failed || dropped) && String.isNonEmpty(message)),
+							Option.map(storedText)
 						),
 						exception: pipe(
 							Array.head(exceptions),
@@ -178,7 +205,7 @@ export function spansOf(payload: TracesWire, receivedAt: DateTime.Utc) {
 							Option.filter(String.isNonEmpty)
 						),
 						// Nor does a name keep what an address or a private key in it carries.
-						name: publicText(requestName(span.name, span.kind, attributes)),
+						name: storedText(requestName(span.name, span.kind, attributes)),
 						...Struct.pick(span, ['parentSpanId', 'spanId', 'traceId']),
 						start: instantOf(span.startTimeUnixNano),
 						status: failed ? failure : ('ok' as const)
@@ -209,8 +236,8 @@ export function logsOf(payload: LogsWire, receivedAt: DateTime.Utc) {
 			// Every field comes from the decoded record, so the constructor skips checking it again.
 			ArrivingLog.make({
 				...sender,
-				attributes: attributesOf(log.attributes),
-				message: Option.match(log.body, {onNone: Function.constant(''), onSome: wordsIn}),
+				attributes: Record.remove(attributesOf(log.attributes), 'url.path'),
+				message: Option.match(log.body, {onNone: Function.constant(''), onSome: body => storedText(wordsIn(body))}),
 				severity: log.severityNumber,
 				...Struct.pick(log, ['spanId', 'traceId']),
 				time: instantOf(log.timeUnixNano)

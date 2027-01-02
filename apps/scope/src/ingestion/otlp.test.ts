@@ -94,6 +94,63 @@ function ended(...messages: readonly string[]) {
 	}
 }
 
+it('keeps only the diagnosis in span and log attributes, exceptions and text', () => {
+	const message =
+		'retry https://example.test/next?key=hidden 203.0.113.8 [2001:db8::1] ::ffff:203.0.113.8 next?key=hidden'
+	const fields = [
+		{key: 'client.address', value: {stringValue: 'hidden'}},
+		{key: 'user_agent.original', value: {stringValue: 'hidden'}},
+		{key: 'url.query', value: {stringValue: 'hidden'}}
+	]
+	const body = {kvlistValue: {values: [...fields, {key: 'message', value: {stringValue: message}}]}}
+	const attributes = [
+		...fields,
+		{key: 'nested', value: body},
+		{key: 'gen_ai.usage.input_tokens', value: {intValue: '12'}}
+	]
+	const [row] = spansOf(exported('deploy-server', [span({...ended(message), attributes})]), RECEIVED)
+	const [log] = logsOf(
+		Schema.decodeSync(LogsWire)({
+			resourceLogs: [{scopeLogs: [{logRecords: [{attributes, body, severityNumber: 9, timeUnixNano: '0'}]}]}]
+		}),
+		RECEIVED
+	)
+	const safe = 'retry https://example.test/next [private] [[private]] [private] next'
+	assert.deepStrictEqual(row?.error, Option.some(safe))
+	assert.deepStrictEqual(row?.exception, Option.some(safe))
+	assert.strictEqual(log?.message, `message ${safe}`)
+	assert.deepStrictEqual(row?.attributes, {
+		'gen_ai.usage.input_tokens': 12,
+		nested: {kvlistValue: {values: [{}, {}, {}, {key: 'message', value: {stringValue: safe}}]}}
+	})
+	assert.deepStrictEqual(log?.attributes, row?.attributes)
+})
+
+it('keeps searchable diagnostic words, HTTP status and route around a private field', () => {
+	const [row] = spansOf(
+		exported('gateway-server', [
+			span({
+				...ended('StatusCode error (404 POST https://upstream.example/mcp?token=hidden)'),
+				attributes: [
+					{key: 'browser_name', value: {stringValue: 'hidden'}},
+					{key: 'http.referer', value: {stringValue: 'hidden'}},
+					{
+						key: 'note',
+						value: {stringValue: 'std::bad_alloc client_203.0.113.4 browser=Safari/17 status=502 route=/notes'}
+					},
+					{key: 'detail', value: {stringValue: '{"url":"https://example.test/a?x=hidden","status":500}'}}
+				]
+			})
+		]),
+		RECEIVED
+	)
+	assert.deepStrictEqual(row?.error, Option.some('StatusCode error (404 POST https://upstream.example/mcp)'))
+	assert.deepStrictEqual(row?.attributes, {
+		detail: '{"url":"https://example.test/a","status":500}',
+		note: 'std::bad_alloc client_[private] [private] status=502 route=/notes'
+	})
+})
+
 it('passes a subscription whose connection dropped, with the words it ended on, and fails any other', () => {
 	const stream = {key: 'rpc.stream', value: {boolValue: true}}
 	const rows = spansOf(

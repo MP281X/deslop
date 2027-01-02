@@ -14,6 +14,7 @@ import {
 	Order,
 	Path,
 	Record,
+	Result,
 	Schedule,
 	Schema,
 	Stream,
@@ -40,7 +41,7 @@ const serviceDirectory = Effect.fnUntraced(function* (name: string) {
 })
 
 // Install, update and uninstall of one app take turns; SQLite's write lock is held by the kernel, so a killed holder never leaves it behind.
-export function withLifecycleLock(name: string) {
+export function withLifecycleLock<Skipped = never>(name: string, busy: Option.Option<Skipped> = Option.none()) {
 	return <A, E, R>(effect: Effect.Effect<A, E, R>) =>
 		Effect.gen(function* () {
 			const directory = yield* serviceDirectory(name)
@@ -50,17 +51,22 @@ export function withLifecycleLock(name: string) {
 				disableWAL: true,
 				filename: (yield* Path.Path).join(directory, 'lifecycle.sqlite')
 			})
-			yield* Effect.acquireRelease(
-				Effect.mapError(sql`BEGIN IMMEDIATE`, cause =>
-					AppError.make({
-						cause: Option.some(cause),
-						message: Schema.is(SqlError.LockTimeoutError)(cause.reason)
-							? `Another install, update or uninstall of ${name} is running; try again when it ends`
-							: `The ${name} lifecycle lock could not be taken`
-					})
-				),
-				() => Effect.ignore(sql`ROLLBACK`, {log: 'Warn', message: 'The lifecycle lock was released by closing it'})
+			const lock = yield* Effect.acquireRelease(Effect.result(sql`BEGIN IMMEDIATE`), result =>
+				Result.isFailure(result)
+					? Effect.void
+					: Effect.ignore(sql`ROLLBACK`, {log: 'Warn', message: 'The lifecycle lock was released by closing it'})
 			)
+			if (Result.isFailure(lock)) {
+				const held = Schema.is(SqlError.LockTimeoutError)(lock.failure.reason)
+				// Only the timer can skip a turn. In particular the installer waits for this server to start.
+				if (held && Option.isSome(busy)) return busy.value
+				return yield* AppError.make({
+					cause: Option.some(lock.failure),
+					message: held
+						? `Another install, update or uninstall of ${name} is running; try again when it ends`
+						: `The ${name} lifecycle lock could not be taken`
+				})
+			}
 			return yield* effect
 		}).pipe(Effect.scoped, Effect.provideServiceEffect(Reactivity.Reactivity, Reactivity.make))
 }
@@ -281,7 +287,7 @@ export function updates(name: string, version: AppVersion) {
 	return Stream.tick('10 minutes').pipe(
 		Stream.mapEffect(() =>
 			updateRelease(name, version).pipe(
-				withLifecycleLock(name),
+				withLifecycleLock(name, Option.some(false)),
 				Effect.tapError(error => Effect.logWarning('Update failed; keeping the running release', error)),
 				Effect.orElseSucceed(Function.constFalse)
 			)

@@ -324,6 +324,11 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 		return true
 	})
 
+	const changes = SqlSchema.findOne({
+		Request: Schema.Void,
+		Result: Schema.Struct({count: Schema.Int}),
+		execute: () => sql`SELECT total_changes() AS count`
+	})
 	return {
 		// Deletes the oldest traces, from before a cutoff or only strangers' if asked, with their logs and links, then the first of their spans. Whatever spans are left belong to no trace: no page shows them, no late span joins them, and `dropSpans` goes on with them; whether there were any.
 		deleteTraces: Effect.fnUntraced(function* (which: Parameters<typeof findVictims>[0]) {
@@ -348,6 +353,11 @@ export function ingestionStore(sql: SqlClient.SqlClient) {
 				WHERE EXISTS (SELECT 1 FROM spans JOIN resources ON resources.id = spans.resource
 					WHERE spans.trace = traces.id AND (resources.runtime = 'server' OR resources.service GLOB '*-server'))`
 		}),
+		mergeLogs: Effect.fnUntraced(function* (pages: number) {
+			const before = yield* changes()
+			yield* sql`INSERT INTO log_search (log_search, rank) VALUES ('merge', ${pages})`
+			return (yield* changes()).count - before.count > 1
+		}, sql.withTransaction),
 		retainedSize: SqlSchema.findOne({
 			Request: Schema.Void,
 			Result: Schema.Struct({bytes: Schema.Finite, traces: Schema.BooleanFromBit}),

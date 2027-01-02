@@ -52,8 +52,8 @@ const seen = Effect.fnUntraced(function* (
 	const response = yield* serverMiddleware(
 		Effect.gen(function* () {
 			const inner = yield* HttpServerRequest.HttpServerRequest
-			// An app others than the admin open has their address in that header alone, which no record prints.
-			assert.strictEqual(Option.isNone(inner.remoteAddress), (yield* OpenTo) !== 'admin')
+			// Every app has the address in that header alone, which no record prints.
+			assert.isTrue(Option.isNone(inner.remoteAddress))
 			const port = inner.headers[PORT_HEADER]
 			const caller = `${inner.headers[CLIENT_HEADER] ?? 'nobody'}${Predicate.isUndefined(port) ? '' : ` from ${port}`}`
 			return HttpServerResponse.empty({headers: {seen: caller}, status: 200})

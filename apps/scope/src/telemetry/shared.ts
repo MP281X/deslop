@@ -94,7 +94,7 @@ export function isPrivateAttribute(key: string) {
 		Option.isSome(
 			String.match(
 				key,
-				/authorization|cookie|token|secret|passw(?:or)?d|credential|api[._-]?key|forwarded|e-?mail|(?:^|[._-])user(?:[._-]?(?:agent|id|login|name)|[._-]profile[\w.-]*)$|(?:^|[._-])ip$|(?:client|remote)[._-]?(?:addr(?:ess)?|ip)$|^(?:client|enduser|user|user_agent)\.|^http\.(?:client_ip|request\.header\.)|^net(?:work)?\.(?:sock\.)?peer|^url\.(?:query|fragment|user)$/iu
+				/^(?:mcp\.session\.id|url\.full|http\.url|http\.target|browser(?:[._-].*)?|(?:http\.)?referr?er|x-real-ip|cf-connecting-ip|true-client-ip|x-deslop-(?:client|port|connection)|sec-ch-ua.*)$|authorization|cookie|token|secret|passw(?:or)?d|credential|api[._-]?key|forwarded|e-?mail|(?:^|[._-])user(?:[._-]?(?:agent|id|login|name)|[._-]profile[\w.-]*)$|(?:^|[._-])ip$|(?:client|remote)[._-]?(?:addr(?:ess)?|ip)$|^(?:client|enduser|user|user[._-]?agent)\.|^http\.(?:client_ip|request\.header\.)|^net(?:work)?\.(?:sock\.)?peer|^url\.(?:query|fragment|user)$/iu
 			)
 		)
 	)
@@ -117,7 +117,7 @@ export function wordsIn(value: Schema.Json) {
 export function plainAddress(text: string) {
 	return pipe(
 		text,
-		String.replaceAll(/(?<=\/[^\s?#]*)[?#]\S*/gu, ''),
+		String.replaceAll(/(?:(?<=\/[^\s?#]*)[?#]|\?(?=[^\s?#=]+=))[^\s"']*?(?=[)}\]]{0,3}(?:[\s"']|$))/gu, ''),
 		String.replaceAll(/(?<=:\/\/)[^\s/@]*@/gu, ''),
 		String.replaceAll(/(?<=\/users\/)[^\s/]+/gu, ':user')
 	)
@@ -127,9 +127,15 @@ export function plainAddress(text: string) {
 export function publicText(text: string) {
 	return pipe(
 		text,
+		plainAddress,
+		String.replaceAll(
+			/["']?\b(?:user[._-]?agent(?:\.original)?|url\.query|forwarded|x-forwarded-for|sec-ch-ua|browser(?:[._-]name)?)["']?\s*[:=]\s*(?:"[^"\r\n]*"|'[^'\r\n]*'|[^\r\n]*?(?=\s\w[\w.-]{0,64}[:=]|[\r\n]|$))/giu,
+			'[private]'
+		),
+		String.replaceAll(/\bMozilla\/\d[^\r\n]*?(?=\s\w[\w.-]{0,64}[:=]|["'\r\n]|$)/giu, '[private]'),
 		String.replaceAll(/\b(?:Bearer|Basic)\s+[^\s,;]+/giu, '[private]'),
 		String.replaceAll(
-			/["']?(?<![\w-])[\w-]{0,64}(?:authorization|cookie|passw(?:or)?d|token|secret|api[_-]?key|credential)[\w-]{0,64}["']?\s*[:=]\s*[^\r\n]+/giu,
+			/["']?(?<![\w-])[\w-]{0,64}(?:authorization|cookie|passw(?:or)?d|token|secret|api[_-]?key|credential)[\w-]{0,64}["']?\s*[:=]\s*(?!\s*\?(?:\s|$))[^\r\n]+/giu,
 			'[private]'
 		),
 		// Who a visitor is ends with its value, so the words after it stay.
@@ -137,8 +143,7 @@ export function publicText(text: string) {
 			/["']?(?<![\w.-])[\w.-]{0,64}(?:user[._-]?(?:agent|id|login|name)|e-?mail|(?:client|connecting|real|remote)[._-]?(?:addr(?:ess)?|ip))["']?\s*[:=]\s*(?:"[^"]*"|'[^']*'|[^\s,;)}\]]+)/giu,
 			'[private]'
 		),
-		String.replaceAll(/(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/giu, '[private]'),
-		plainAddress
+		String.replaceAll(/(?<![\w.+-])[\w.+-]{1,64}@[\w-]+(?:\.[\w-]+)*\.[a-z]{2,}\b/giu, '[private]')
 	)
 }
 

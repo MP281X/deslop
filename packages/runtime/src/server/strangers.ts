@@ -10,7 +10,7 @@ import {layerSpans} from '#shared/spans.ts'
 // What Effect's server and MCP spans say of the caller, and what they typed or followed, which may carry a click id.
 const CALLER = ['client.address', 'mcp.session.id', 'url.full', 'url.path', 'url.query', 'user_agent.original']
 
-// Whom this app opens to. What one records that others than the admin open says what happened, never who asked: routes, durations, results and errors, without an address, a browser, a referrer, a cookie or a session.
+// Whom this app opens to. What any app records says what happened, never who asked: routes, durations, results and errors, without an address, a browser, a referrer, a cookie or a session.
 export const OpenTo = Context.Reference<Access>('@deslop/runtime/server/strangers/OpenTo', {
 	defaultValue: Function.constant('admin')
 })

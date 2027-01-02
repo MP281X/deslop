@@ -6,9 +6,31 @@ import {Array, ConfigProvider, Effect, FileSystem, Option, Path, Predicate, Ref,
 import {HttpClient, HttpClientResponse, HttpServerResponse} from 'effect/http'
 import {ChildProcessSpawner} from 'effect/process'
 
-import {updateRelease} from './update.ts'
+import {updateRelease, withLifecycleLock} from './update.ts'
 
 it.layer(NodeServices.layer)(test => {
+	test.effect(
+		'skips a busy timer turn without admitting a second writer or swallowing the next failure',
+		Effect.fnUntraced(function* () {
+			const home = yield* (yield* FileSystem.FileSystem).makeTempDirectoryScoped()
+			const timer = withLifecycleLock('app', Option.some(false))
+			const manual = withLifecycleLock('app')
+			yield* Effect.provideService(
+				Effect.gen(function* () {
+					const [skipped, refused] = yield* manual(
+						Effect.all([timer(Effect.succeed(true)), Effect.isFailure(manual(Effect.void))], {concurrency: 1})
+					)
+					assert.isFalse(skipped)
+					assert.isTrue(refused)
+					assert.isTrue(yield* timer(Effect.succeed(true)))
+					assert.strictEqual(yield* Effect.flip(timer(Effect.fail('failed'))), 'failed')
+				}),
+				ConfigProvider.ConfigProvider,
+				ConfigProvider.fromUnknown({HOME: home})
+			)
+		})
+	)
+
 	test.effect(
 		'keeps current through a partial download and a failed launch, then takes the newest stable release',
 		Effect.fnUntraced(function* () {

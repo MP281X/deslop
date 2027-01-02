@@ -10,7 +10,6 @@ import {RpcSchema} from 'effect/rpc'
 import {Callers} from '#server/callers.ts'
 import {whileAdmitted} from '#server/changes.ts'
 import {Owner, isAtHome} from '#server/owner.ts'
-import {OpenTo} from '#server/strangers.ts'
 import {
 	AuthError,
 	CLIENT_HEADER,
@@ -64,8 +63,8 @@ export const clientAddress = HttpMiddleware.make(app =>
 				return yield* Effect.provideService(
 					app,
 					HttpServerRequest.HttpServerRequest,
-					// From here on only the headers name the caller, which no record prints for an app others than its admin open.
-					request.modify({headers, ...((yield* OpenTo) !== 'admin' && {remoteAddress: Option.none()})})
+					// From here on only the headers name the caller, which no record prints.
+					request.modify({headers, remoteAddress: Option.none()})
 				)
 			})
 		)
