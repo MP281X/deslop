@@ -141,6 +141,10 @@ private struct Journey: View {
 
   private static let rail: CGFloat = 23
 
+  // Half as wide, so its words stand closer instead of smaller.
+  private var isSmall: Bool { family == .systemSmall }
+  private var face: Font.Width { isSmall ? .condensed : .standard }
+
   // What is next on this ride: to leave, or on board the change it makes, or its arrival.
   private var isAboard: Bool { ride.aboard == true && ride.failed == nil }
   private var post: RideScene.Fact? { isAboard ? ride.change.map(\.post) ?? ride.alights : ride.failed == nil ? ride.post : nil }
@@ -177,7 +181,7 @@ private struct Journey: View {
 
   // When at one end and the platform at the other, each over its sign.
   private var numbers: some View {
-    HStack(alignment: .top, spacing: 8) {
+    HStack(alignment: .top, spacing: 4) {
       VStack(alignment: .leading, spacing: 1) {
         Text(ride.failed ?? here.time).font(.system(size: number, weight: .bold)).monospacedDigit()
           .foregroundStyle(here.late || ride.failed != nil ? Color.broken : .primary)
@@ -187,14 +191,16 @@ private struct Journey: View {
         }
         .font(.system(size: small, weight: .semibold)).foregroundStyle(.secondary)
       }
+      .layoutPriority(1)
       Spacer(minLength: 0)
       if let post {
         VStack(alignment: .trailing, spacing: 1) {
-          Text(post.value).font(.system(size: number, weight: .bold)).monospacedDigit()
+          Text(isSmall ? post.value.closedUp : post.value)
+            .font(.system(size: number, weight: .bold).width(isSmall && post.value.count > 2 ? .condensed : .standard)).monospacedDigit()
             .foregroundStyle(post.label.hasPrefix("Last") ? Color.secondary : .primary)
-          Text(post.label).font(.system(size: small, weight: .semibold)).foregroundStyle(.secondary)
+          Text(post.label).font(.system(size: small, weight: .semibold)).foregroundStyle(.secondary).lineLimit(2)
         }
-        .layoutPriority(1)
+        .multilineTextAlignment(.trailing)
       }
     }
     .lineLimit(1)
@@ -203,27 +209,29 @@ private struct Journey: View {
 
   // Where it leads: its last stop, or on board the time there is to change.
   private var onward: some View {
-    HStack(alignment: .firstTextBaseline, spacing: 8) {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
       dot.alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
       Group {
         if let change = ride.change, isAboard || change.tone == "error" && ride.failed == nil {
           Image(systemName: "arrow.left.arrow.right").font(.system(size: small, weight: .bold)).accessibilityLabel("Change")
-          Text([change.text, isAboard ? change.place : nil].compactMap(\.self).joined(separator: " · "))
+          Text([change.text, isAboard ? change.place : nil].compactMap(\.self).joined(separator: " · ")).lineLimit(isSmall ? 2 : 1)
         } else if !isAboard {
           Text(ride.to.place).strikethrough(ride.failed != nil && mode != .fullColor)
           Text(ride.to.time).monospacedDigit().foregroundStyle(ride.to.late ? Color.broken : .secondary).layoutPriority(1)
         }
       }
       .foregroundStyle(ink(ride.change?.tone))
-      Spacer(minLength: 0)
       // On the last ride nothing follows, so its seat has the room.
-      if family != .systemSmall || isAboard && ride.change == nil {
+      let last = isAboard && ride.change == nil
+      if !last { Spacer(minLength: 0) }
+      if !isSmall || last {
         ForEach(ride.seat, id: \.label) { fact in
           Text("\(Text(fact.label).foregroundStyle(.secondary)) \(fact.value)")
         }
       }
+      if last { Spacer(minLength: 0) }
     }
-    .font(.system(size: large, weight: .semibold))
+    .font(.system(size: large, weight: .semibold).width(face))
     .lineLimit(1)
     .minimumScaleFactor(0.6)
   }

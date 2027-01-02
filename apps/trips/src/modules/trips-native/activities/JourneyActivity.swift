@@ -133,9 +133,9 @@ private struct Day {
     // The minutes left, which VoiceOver hears with how late the ride leaves.
     private func minutes(_ leg: Leg, _ window: Window, size: CGFloat, width: UIFont.Width = .standard, alignment: TextAlignment) -> some View {
         let goal = window.moment == .aboard ? leg.arrivesAt : leg.departsAt
-        // As many figures as it starts with, so its unit stands beside it.
+        // As many figures as it starts with, so its unit never moves.
         let figures = String(max(0, Int(goal.timeIntervalSince(max(.now, window.opens ?? .now)) / 60 + 0.5))).count
-        return Minutes(goal: goal, size: size, width: width, figures: max(2, figures), alignment: alignment).accessibilityLabel { minutes in
+        return Minutes(goal: goal, size: size, width: width, figures: figures, alignment: alignment).accessibilityLabel { minutes in
             minutes
             if window.moment == .waiting, let late = leg.late { Text("\(late) \(late == 1 ? "minute" : "minutes") late") }
         }
@@ -180,12 +180,6 @@ private struct Day {
 
     private static func ink(_ post: Post) -> Color {
         post.isBroken ? .broken : post.value == nil || post.isLast ? .secondary : post.was != nil ? .odd : .primary
-    }
-
-    // Closed up, with the first letter of each word: "A 42" is "A42" and "2 Tronco" is "2T". Every figure stays, as without one it is another gate.
-    private static func short(_ value: String) -> String {
-        let words = value.split(separator: " ")
-        return words.count < 2 ? value : words.map { $0.count > 2 && $0.allSatisfy(\.isLetter) ? $0.prefix(1) : $0 }.joined()
     }
 
     // Three figures, or four in the narrowest face, which is as tall. Only a gate longer than any we have met gets smaller.
@@ -256,7 +250,7 @@ private struct Day {
             Text(asks.words)
         } else {
             HStack(alignment: .firstTextBaseline, spacing: 6) {
-                minutes(leg, window, size: 32, alignment: .leading)
+                minutes(leg, window, size: 32, alignment: .trailing)
                 Text("min").accessibilityHidden(true)
                 if window.moment == .waiting, let late = leg.late {
                     Text("+\(late)").font(.system(size: 20, weight: .bold)).accessibilityHidden(true)
@@ -265,14 +259,20 @@ private struct Day {
         }
     }
 
+    // Beside words as long as "Check connection" only the platform itself has room.
     private func stand(_ post: Post) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
-            Group {
-                Text(post.isLast && post.value != nil ? "Last \(post.label.lowercased())" : post.label)
-                if let was = post.was { Text(was).strikethrough().accessibilityLabel("was \(was)") }
+        let value = Text(post.value ?? "–").foregroundStyle(Self.ink(post))
+        let label = post.isLast && post.value != nil ? "Last \(post.label.lowercased())" : post.label
+        return ViewThatFits(in: .horizontal) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Group {
+                    Text(label)
+                    if let was = post.was { Text(was).strikethrough().accessibilityLabel("was \(was)") }
+                }
+                .font(.subheadline).foregroundStyle(.secondary)
+                value
             }
-            .font(.subheadline).foregroundStyle(.secondary)
-            Text(post.value ?? "–").foregroundStyle(Self.ink(post))
+            value.accessibilityLabel("\(label) \(post.value ?? "not known yet")")
         }
         .accessibilityElement(children: .combine)
     }
@@ -356,7 +356,7 @@ private struct Day {
         now { leg, window in
             tinted(leg, window) {
                 if let asks = asks(leg, window) {
-                    slot { Image(systemName: asks.symbol).accessibilityLabel(asks.words) } sign: { Image(systemName: leg.glyph).accessibilityLabel(leg.title) }
+                    slot { Self.ask(asks.symbol).accessibilityLabel(asks.words) } sign: { Image(systemName: leg.glyph).accessibilityLabel(leg.title) }
                 } else {
                     ZStack {
                         counted(leg, window) { late in
@@ -384,9 +384,9 @@ private struct Day {
             let post = post(leg, window)
             slot {
                 if post.isBroken, window.moment == .aboard {
-                    Image(systemName: "exclamationmark").accessibilityLabel("Check connection")
+                    Self.ask("exclamationmark").accessibilityLabel("Check connection")
                 } else {
-                    Self.figures(post.value.map(Self.short) ?? "–").accessibilityLabel(post.value ?? "not known yet")
+                    Self.figures(post.value?.closedUp ?? "–").accessibilityLabel(post.value ?? "not known yet")
                 }
             } sign: {
                 sign(post)
@@ -397,6 +397,9 @@ private struct Day {
     }
 
     private static let number: CGFloat = 16
+
+    // As tall as the figures it stands in for.
+    private static func ask(_ symbol: String) -> some View { Image(systemName: symbol).font(.system(size: 12, weight: .heavy)) }
 
     // One number over its small sign. Both ends of the Island are one of these in every state, so neither ever moves,
     // shrinks or changes size. Alone beside another app's, all outside a circle 30 points wide is cut: three figures fit
@@ -438,6 +441,14 @@ private struct Day {
         case "Bay": Image(systemName: "signpost.right.fill").accessibilityLabel(post.label)
         default: Rails().stroke(lineWidth: 1.5).frame(width: 10, height: 8).accessibilityLabel(post.label).accessibilityElement()
         }
+    }
+}
+
+extension String {
+    // With the first letter of each word: "A 42" is "A42" and "2 Tronco" is "2T". Every figure stays, as without one it is another gate.
+    var closedUp: String {
+        let words = split(separator: " ")
+        return words.count < 2 ? self : words.map { $0.count > 2 && $0.allSatisfy(\.isLetter) ? $0.prefix(1) : $0 }.joined()
     }
 }
 

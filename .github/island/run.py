@@ -68,7 +68,7 @@ K = list(S); n = 3
 for i in range(0, len(K), n): cards(f'{pose}-cards-{i // n}', K[i:i + n])
 cards(f'{pose}-cards-big', K[3:6], BIG='1')
 if pose == 'open':
-    for i in range(0, len(W), 2): sheet(f'{pose}-widgets-{i // 2}', WIDGETS=','.join(W[i:i + 2]), LARGE='1')
+    for i in range(0, len(W)): sheet(f'{pose}-widgets-{i:02}', WIDGETS=W[i], LARGE='1')
 else:
     sheet(f'{pose}-widgets-big', WIDGETS=','.join(W[:3]), BIG='1')
 if True:
