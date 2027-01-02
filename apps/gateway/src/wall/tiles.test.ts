@@ -130,6 +130,32 @@ it('thirty days reach from the oldest one still read to the last 24 hours, the d
 		Option.flatMap(Option.fromUndefinedOr(month.hours[29]), Struct.get('at')),
 		Option.some(Hour.clockAt(NOW, 0))
 	)
+	// Across midnight, the peak names the hour with the largest total over all models and replaced keys.
+	const multiModel = monthOf(
+		[
+			used(0, 2, {model: Option.some(AiModelId.make('claude-haiku-5-5'))}),
+			used(0, 2, {model: Option.some(AiModelId.make('gemini-3.5-flash-lite')), provider: Option.some('opencode')}),
+			used(2, 3, {model: Option.some(AiModelId.make('claude-haiku-5-5'))})
+		],
+		NOW
+	)
+	assert.deepStrictEqual(multiModel.hours[29]?.value, Option.some('$7.00'))
+	assert.deepStrictEqual(
+		Option.flatMap(Option.fromUndefinedOr(multiModel.hours[29]), Struct.get('at')),
+		Option.some(Hour.clockAt(NOW, 0))
+	)
+	const replacedKey = monthOf(
+		[
+			used(0, 2, {keyId: Option.some(AiKeyId.make('previous'))}),
+			used(0, 2, {keyId: Option.some(AiKeyId.make('kept'))}),
+			used(2, 3, {keyId: Option.some(AiKeyId.make('previous'))})
+		],
+		NOW
+	)
+	assert.deepStrictEqual(
+		Option.flatMap(Option.fromUndefinedOr(replacedKey.hours[29]), Struct.get('at')),
+		Option.some(Hour.clockAt(NOW, 0))
+	)
 	// Half an hour before midnight, wherever this runs, the oldest hour still read is a day later, and its first bar names the same day.
 	const late = DateTime.toUtc(
 		DateTime.makeZonedUnsafe('2026-12-24T23:30:00', {adjustForTimeZone: true, timeZone: DateTime.zoneMakeLocal()})
