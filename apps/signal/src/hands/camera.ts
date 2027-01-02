@@ -75,7 +75,7 @@ export class Camera {
 
 	constructor(land: Land) {
 		this.room = new Room(land)
-		this.sight = new Sight(land, this.room, this.view)
+		this.sight = new Sight(this.room, this.view)
 		this.start = land.start.hero
 		this.track = new Tracking(this.sight, this.view, this.start.yaw)
 		this.face(this.start.yaw)
@@ -108,8 +108,11 @@ export class Camera {
 	}
 
 	private lookUp(one: Player, options: {readonly reset: boolean}) {
+		this.room.land = one.me.land
 		const close = Option.exists(one.me.land.fort, fort => fort.active && fort.deck.at.distance(one.me.place) < 105)
-		this.track.limit = (close ? -55 : feel.camera.pitch.up) * RAD
+		const rise = one.me.rider.part === 0 || one.me.rider.part === 3 ? -8 : -42
+		this.track.limit = (close ? rise : feel.camera.pitch.up) * RAD
+		this.track.pitch = larger(this.track.pitch, this.track.limit)
 		if (options.reset && close && one.me.rider.part < 0) {
 			this.track.pitch = -0.35
 		}

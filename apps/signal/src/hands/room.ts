@@ -1,5 +1,5 @@
 // Test only along the line chosen by the player.
-import {Array, Number} from 'effect'
+import {Array, Number, Option} from 'effect'
 
 import {feel} from './feel.ts'
 
@@ -60,16 +60,14 @@ export class Panels {
 
 // Gather once round a moving body; the padded area holds until it has moved 1.75 m.
 export class Around {
-	private readonly land: Land
 	private readonly was = new Vec(1e9)
 	private age = 0
 	private radius = 0
 	private all: readonly Solid[] = []
 	private readonly near = new Panels()
-	constructor(land: Land) {
-		this.land = land
-	}
-	take(at: Vec, r: number, dt: number) {
+	take(land: Land, at: Vec, r: number, dt: number) {
+		// A planted camera can have a moving wall behind it.
+		if (Option.getOrUndefined(land.fort)?.carriage.nearby(at.x, at.z, r) === true) this.age = 1
 		this.age += dt
 		if (
 			Math.abs(at.x - this.was.x) >= 1.75 ||
@@ -81,7 +79,7 @@ export class Around {
 			this.was.set(at)
 			this.radius = r
 			this.age = 0
-			this.all = this.land.near(at.x, at.z, r + 2.5)
+			this.all = land.near(at.x, at.z, r + 2.5)
 		}
 		return this.near.within(this.all, wall => {
 			const x = larger(0, larger(wall.x0 - at.x, at.x - wall.x1))
@@ -117,14 +115,14 @@ export class Room {
 	private readonly end = new Vec()
 	private readonly ray = new Ray()
 	private readonly around: Around
-	readonly land: Land
+	land: Land
 
 	close: readonly Solid[] = []
 	readonly at = new Vec()
 	private readonly from = new Vec()
 	constructor(land: Land) {
 		this.land = land
-		this.around = new Around(land)
+		this.around = new Around()
 	}
 
 	private readonly sample = new Vec()
@@ -258,7 +256,7 @@ export class Room {
 			CLEARANCE -
 			eye.y +
 			Array.reduce(this.close, this.land.ground(eye.x, eye.z), (top, wall) =>
-				this.tops(wall, eye) ? larger(top, wall.y1) : top
+				this.tops(wall, eye) ? larger(top, wall.top(eye.x, eye.z)) : top
 			)
 		)
 	}
@@ -268,7 +266,7 @@ export class Room {
 		return (
 			!this.passes(wall) &&
 			wall.y0 < this.at.y &&
-			wall.y1 < smaller(this.high, eye.y + feel.camera.lens.high) &&
+			wall.top(eye.x, eye.z) < smaller(this.high, eye.y + feel.camera.lens.high) &&
 			large(wall) &&
 			wall.beside(eye.x, eye.z, 0) &&
 			wall.covers(eye.x, eye.z)
@@ -279,7 +277,7 @@ export class Room {
 	// from one picture to the next.
 	reach(delta: Vec, next: Vec, dt: number) {
 		this.passed = dt
-		this.close = this.around.take(this.at, 10, dt)
+		this.close = this.around.take(this.land, this.at, 10, dt)
 		this.fits(this.before(next), delta)
 		const soon = this.stop
 		const later = this.groundLimit

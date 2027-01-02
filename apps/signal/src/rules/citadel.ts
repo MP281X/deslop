@@ -319,7 +319,7 @@ export class Citadel {
 	private cut(who: Fighter) {
 		for (const leg of this.legs) {
 			this.foot.sum(leg.post, this.deck.up, -2.25)
-			if (this.cuts[leg.index] === 0 && this.edge.between(who.blade.held, who.blade.tip, leg.post, this.foot) < 0.8) {
+			if (this.cuts[leg.index] === 0 && this.edge.between(who.blade.held, who.blade.tip, leg.post, this.foot) < 0.94) {
 				this.sever(leg, who)
 				return
 			}

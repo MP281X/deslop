@@ -6,7 +6,6 @@ import type {Room} from './room.ts'
 import {Around, Panels, large} from './room.ts'
 import type {Framed} from './subject.ts'
 
-import type {Land} from '#rules/land.ts'
 import {larger, smaller} from '#rules/math.ts'
 import {Cut} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
@@ -24,8 +23,8 @@ export class Sight {
 	private readonly high = new Vec()
 	wall = false
 
-	constructor(land: Land, room: Room, view: Framing) {
-		this.around = new Around(land)
+	constructor(room: Room, view: Framing) {
+		this.around = new Around()
 		this.room = room
 		this.view = view
 	}
@@ -86,6 +85,6 @@ export class Sight {
 		this.wall = false
 		const other = Option.getOrUndefined(lock)
 		if (Predicate.isUndefined(other)) return
-		this.wall = this.walled(other, [...this.room.close, ...this.around.take(other.place, 4, dt)])
+		this.wall = this.walled(other, [...this.room.close, ...this.around.take(this.room.land, other.place, 4, dt)])
 	}
 }
