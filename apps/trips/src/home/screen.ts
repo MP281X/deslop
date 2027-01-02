@@ -8,7 +8,7 @@ import type {TripsScreen} from '#app.ts'
 import {atTick} from '#itinerary/screen.ts'
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/shared.ts'
-import {CHECK_DEPARTURE, paceOf} from '#journey/shared.ts'
+import {CHECK_ARRIVAL, CHECK_DEPARTURE, paceOf} from '#journey/shared.ts'
 import {PLACE_WORDS, afterArrival, daysBetween, labelled, samePlace} from '#rides/shared.ts'
 
 const ERROR: Tone = 'error'
@@ -108,6 +108,7 @@ const COUNTED = Duration.hours(12)
 function timeLeft(leg: Leg, now: DateTime.Utc, options: {readonly connects: boolean}) {
 	const tone = Option.some<Tone>(paceOf(leg.ride, now))
 	if (leg.still) return {spoken: CHECK_DEPARTURE, text: CHECK_DEPARTURE, tone}
+	if (leg.arriving) return {spoken: CHECK_ARRIVAL, text: CHECK_ARRIVAL, tone}
 	if (DateTime.isGreaterThanOrEqualTo(now, leg.departsAt)) {
 		const span = spanOf(DateTime.distance(now, leg.arrivesAt))
 		return {spoken: `${span} to arrive`, text: span, tone}
@@ -197,7 +198,8 @@ function lineRide(
 			[
 				card.label,
 				...Option.toArray(Option.map(change, Struct.get('text'))),
-				...Option.toArray(Option.liftPredicate(CHECK_DEPARTURE, () => leg.still))
+				...Option.toArray(Option.liftPredicate(CHECK_DEPARTURE, () => leg.still)),
+				...Option.toArray(Option.liftPredicate(CHECK_ARRIVAL, () => leg.arriving))
 			],
 			', '
 		),
@@ -212,6 +214,7 @@ function lineRide(
 			leg.failed,
 			Option.map(text => ({text, tone: Option.some(ERROR)}) satisfies Said),
 			Option.orElse(() => Option.liftPredicate({text: CHECK_DEPARTURE, tone: Option.some(WARNING)}, () => leg.still)),
+			Option.orElse(() => Option.liftPredicate({text: CHECK_ARRIVAL, tone: Option.some(WARNING)}, () => leg.arriving)),
 			Option.orElse(() =>
 				pipe(
 					Array.getSomes([

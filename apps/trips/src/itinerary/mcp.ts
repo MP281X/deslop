@@ -10,7 +10,7 @@ import {nextRides} from '#home/screen.ts'
 import {tripAnswer} from '#home/web.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {changeWords, troubleOf} from '#itinerary/shared.ts'
-import {boardsAt, delayOf, landingDelayOf} from '#journey/shared.ts'
+import {CHECK_ARRIVAL, CHECK_DEPARTURE, boardsAt, delayOf, landingDelayOf} from '#journey/shared.ts'
 import {RidesError, Mode} from '#rides/contract.ts'
 import type {RideList} from '#rides/contract.ts'
 import {Rides} from '#rides/server.ts'
@@ -62,6 +62,8 @@ export function legsOf(rides: RideList, now: DateTime.Utc): typeof Coming.Type.c
 			const departure = cancelledOf(ride) ? ride.departs : leg.departsAt
 			const changes = Array.getSomes([
 				troubleOf(ride, now),
+				Option.liftPredicate(CHECK_DEPARTURE, () => leg.still),
+				Option.liftPredicate(CHECK_ARRIVAL, () => leg.arriving),
 				// Until it leaves, a fresh report's delay is told as `late`; after, `late` is how it lands.
 				Option.liftPredicate(
 					`Leaves ${spanOf(Duration.minutes(delay))} late`,

@@ -5,10 +5,19 @@ import {PATIENCE} from './policy.ts'
 
 import {dayDoneOf} from '#day/shared.ts'
 import {legOf} from '#itinerary/shared.ts'
-import {CHECK_DEPARTURE, delayOf, divertedOf, goAt, paceOf, stillBoarding} from '#journey/shared.ts'
+import {
+	CHECK_ARRIVAL,
+	CHECK_DEPARTURE,
+	delayOf,
+	divertedOf,
+	goAt,
+	paceOf,
+	stillArriving,
+	stillBoarding
+} from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
 import type {Ride} from '#rides/contract.ts'
-import {arrivalOf, cancelledOf, nextGateExpiry, originOf} from '#rides/shared.ts'
+import {cancelledOf, nextGateExpiry, originOf} from '#rides/shared.ts'
 
 const encoder = new TextEncoder()
 function size(value: string) {
@@ -45,7 +54,7 @@ function ending(journey: Journey, last: Ride, current: Step, options: {held: boo
 	if (options.held) {
 		return {
 			glyph: 'exclamationmark.triangle.fill' as const,
-			verb: current.phase === 'boarding' ? CHECK_DEPARTURE : 'Check arrival'
+			verb: current.phase === 'boarding' ? CHECK_DEPARTURE : CHECK_ARRIVAL
 		}
 	}
 	if (last.id === Array.lastNonEmpty(journey).id || cancelledOf(last) || divertedOf(last)) return dayDoneOf([last])
@@ -55,9 +64,7 @@ function ending(journey: Journey, last: Ride, current: Step, options: {held: boo
 // Reserve 1,296 bytes for the APNs envelope (including both channel fields on a start), attributes and alert.
 export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 	// A live report can contradict the clock in either direction. A landing ends this leg even before its estimate.
-	const held =
-		stillBoarding(current) ||
-		(current.phase !== 'landed' && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(current.ride)))
+	const held = stillBoarding(current) || stillArriving(current, now)
 	const left = current.phase === 'taxiing' || current.phase === 'airborne'
 	const remaining = Array.drop(journey, current.index)
 	function project(count: number, limit: number) {

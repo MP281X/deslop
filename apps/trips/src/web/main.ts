@@ -7,6 +7,7 @@ import {layerWebShell} from '@deslop/runtime/web/shell'
 
 import {TripsApp} from '#app.ts'
 import {Handset, layerTrips} from '#reads.ts'
+import type {TicketReadError} from '#reads.ts'
 
 import {ticketCodes} from '#code/web.ts'
 import {TripsRoute} from '#itinerary/contract.ts'
@@ -25,10 +26,10 @@ function leasedUrl(blob: Blob) {
 	)
 }
 
-const previewDocument = Effect.fnUntraced(function* <E>(
+const previewDocument = Effect.fnUntraced(function* (
 	_id: DocumentId,
-	read: Effect.Effect<BookingDocument, E>,
-	rendered: Effect.Effect<readonly TicketPage[], E>
+	read: Effect.Effect<BookingDocument, TicketReadError>,
+	rendered: Effect.Effect<readonly TicketPage[], TicketReadError>
 ) {
 	const pages = yield* rendered
 	const photo = Array.findFirst(pages, Struct.get('photo'))
@@ -62,7 +63,7 @@ function turned(to: DocumentVisibilityState) {
 	)
 }
 
-const openWallet = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
+const openWallet = Effect.fnUntraced(function* (id: DocumentId, read: Effect.Effect<BookingDocument, TicketReadError>) {
 	const url = URL.createObjectURL(blobOf(yield* read))
 	const link = document.createElement('a')
 	link.href = url
@@ -82,7 +83,8 @@ const layerActions = Layer.succeed(Handset, {
 	previewDocument,
 	restoreActivities: Option.none(),
 	savedDocuments: Stream.succeed([]),
-	ticketCodes: scanTicket
+	ticketCodes: scanTicket,
+	ticketWake: Function.constant(Effect.succeed(Effect.never))
 })
 
 mountPage(TripsRoute, root =>

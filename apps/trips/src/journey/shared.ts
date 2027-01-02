@@ -90,6 +90,13 @@ export function stillBoarding(at: Step) {
 	)
 }
 
+// What every surface says of a ride still under way after its arrival time.
+export const CHECK_ARRIVAL = 'Check arrival'
+// A ride still under way past its arrival has not arrived yet, so no clock may say it did or count down to zero.
+export function stillArriving(at: Step, now: DateTime.Utc) {
+	return (at.phase === 'airborne' || at.phase === 'taxiing') && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(at.ride))
+}
+
 // The first leg still to land, or the last once all have. A diverted one is over at its arrival time, wherever it went.
 export function legIndexOf(journey: Journey, now: DateTime.Utc) {
 	return pipe(
@@ -109,11 +116,15 @@ function phaseOf(ride: Ride, now: DateTime.Utc) {
 	if (divertedOf(ride)) return 'diverted'
 	if (arrived(ride, now)) return 'landed'
 	const report = reported(ride, now)
-	// Off the ground: FlightAware saw it take off, or without its reports the clock passed the departure. Leaving the gate is not taking off.
-	if (knownAirborne(ride) || (Option.isNone(report) && DateTime.isGreaterThanOrEqualTo(now, departureOf(ride)))) {
+	if (Option.exists(report, live => live.state === 'departed')) return 'taxiing'
+	// Off the ground: FlightAware saw it take off, or without a report made since departure the clock passed it. Leaving the gate is not taking off.
+	if (
+		knownAirborne(ride) ||
+		(DateTime.isGreaterThanOrEqualTo(now, departureOf(ride)) &&
+			!Option.exists(report, live => DateTime.isGreaterThanOrEqualTo(live.checkedAt, departureOf(ride))))
+	) {
 		return 'airborne'
 	}
-	if (Option.exists(report, live => live.state === 'departed')) return 'taxiing'
 	return DateTime.isGreaterThanOrEqualTo(now, boardsAt(ride)) ? 'boarding' : 'gate'
 }
 
@@ -132,10 +143,11 @@ export function goAt(ride: Ride) {
 	return ride.mode === 'flight' ? boardsAt(ride) : DateTime.subtractDuration(departureOf(ride), GOING)
 }
 
-// The one colour of the time left, on every screen and in the Dynamic Island: green while there is time and once on board, amber from when it is time to go, red for a ride that leaves late or will not run.
+// The colour of the time left: green while there is time and once on board, amber from when it is time to go or when an arrival is overdue on screen, red for a ride that leaves late or will not run.
 export function paceOf(ride: Ride, now: DateTime.Utc) {
 	const at = stepOf([ride], now)
 	if (at.phase === 'cancelled' || at.phase === 'diverted') return 'error' satisfies Tone
+	if (stillArriving(at, now)) return 'warning' satisfies Tone
 	if (at.phase !== 'gate' && at.phase !== 'boarding') return 'healthy' satisfies Tone
 	// The clock says it left, unless a report since then still has it where it boards.
 	if (DateTime.isGreaterThanOrEqualTo(now, departureOf(ride)) && !stillBoarding(at)) return 'healthy' satisfies Tone

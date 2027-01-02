@@ -410,6 +410,31 @@ it('counts nobody on board while a report made since the departure has the train
 	assert.match(lines([waiting], now)[0]?.rides[0]?.label ?? '', /Check departure$/u)
 })
 
+it('says Check arrival in amber while a train is still moving past its arrival, never a green zero', () => {
+	function moving(checked: string, state: RideTracking['state'] = 'airborne') {
+		return train('10', {
+			arrives: at('10:00'),
+			departs: at('08:00'),
+			live: Schema.decodeSync(RideTracking)({
+				checkedAt: DateTime.toEpochMillis(at(checked)),
+				departureActual: DateTime.toEpochMillis(at('08:00')),
+				state
+			}),
+			number: '9715'
+		})
+	}
+	assert.deepStrictEqual(timesLeft([moving('09:59')], at('09:59')), ['1\u00A0min, healthy'])
+	assert.deepStrictEqual(timesLeft([moving('10:00')], at('10:00')), ['Check arrival, warning'])
+	assert.deepStrictEqual(timesLeft([moving('10:20')], at('10:20')), ['Check arrival, warning'])
+	assert.deepStrictEqual(timesLeft([moving('10:20', 'departed')], at('10:20')), ['Check arrival, warning'])
+	const overdue = lines([moving('10:20')], at('10:20'))[0]?.rides[0]
+	assert.strictEqual(words(overdue?.note ?? Option.none()), 'Check arrival, warning')
+	assert.match(overdue?.label ?? '', /Check arrival$/u)
+	// Once silent past arrival on a non-airborne state or actually arrived, the countdown clears.
+	assert.deepStrictEqual(timesLeft([moving('09:50', 'departed')], at('10:20')), [''])
+	assert.deepStrictEqual(timesLeft([moving('10:20', 'arrived')], at('10:20')), [''])
+})
+
 it('keeps the place of a platform not posted yet, and drops it once on board', () => {
 	assert.deepStrictEqual(factsOf([LATER], at('16:00', 25)), ['Platform –', 'Coach 3', 'Seat 12A'])
 	assert.deepStrictEqual(factsOf([LATER], at('16:00', 24)), ['Coach 3', 'Seat 12A'])

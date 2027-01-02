@@ -10,11 +10,13 @@ import type {Ride, RideList} from '#rides/contract.ts'
 import {
 	afterArrival,
 	arrivalClockOf,
+	arrivalOf,
 	cancelledOf,
 	departureOf,
 	gateAt,
 	isBooked,
 	labelled,
+	landed,
 	line,
 	postOf,
 	reported,
@@ -31,6 +33,11 @@ const DELAY = {from: Duration.hours(3), late: 15, step: 5} as const
 
 function stepOf(delay: number, step: number) {
 	return Math.floor(delay / step) * step
+}
+
+function delayDue(ride: Ride, now: DateTime.Utc, options: {readonly left: boolean}) {
+	if (!options.left) return DateTime.isGreaterThanOrEqualTo(now, DateTime.subtractDuration(ride.departs, DELAY.from))
+	return ride.mode === 'train' && !divertedOf(ride) && !landed(ride) && DateTime.isLessThan(now, arrivalOf(ride))
 }
 
 // The news worth a notification, each under a key sent once: disruptions, boarding, the gate or platform, the departure delay of any leg and a moving train's arrival delay, as the provider reports them; a cancellation is the only news a cancelled leg gets.
@@ -52,9 +59,7 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 	const delay = left ? landingDelayOf(ride) : delayOf(ride)
 	const step = left ? DELAY.late : DELAY.step
 	const delayBand = stepOf(delay, step)
-	const told = left
-		? ride.mode === 'train' && !divertedOf(ride)
-		: DateTime.isGreaterThanOrEqualTo(now, DateTime.subtractDuration(ride.departs, DELAY.from))
+	const told = delayDue(ride, now, {left})
 
 	return [
 		...Array.getSomes([
@@ -143,7 +148,7 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 					feeder =>
 						(Option.isSome(feeder.live) || Option.isSome(ride.live)) &&
 						DateTime.isLessThan(now, departureOf(ride)) &&
-						!Option.exists(feeder.live, live => live.state === 'arrived')
+						!landed(feeder)
 				),
 				Option.flatMap(feeder =>
 					Option.flatMap(changeOf(feeder, ride), time => {

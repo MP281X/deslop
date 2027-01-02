@@ -98,3 +98,45 @@ it('tells a late landing once, and only the booked departure of a cancelled ride
 		]
 	)
 })
+
+it('never calls a ride still moving past its arrival on time, and keeps any reported lateness', () => {
+	const onTimeOverdue = Schema.decodeSync(RideTracking)({
+		checkedAt: DateTime.toEpochMillis(at('11:20')),
+		departureActual: DateTime.toEpochMillis(at('09:00')),
+		state: 'airborne'
+	})
+	const delayedOverdue = Schema.decodeSync(RideTracking)({
+		arrivalEstimated: DateTime.toEpochMillis(at('11:15')),
+		checkedAt: DateTime.toEpochMillis(at('11:20')),
+		departureActual: DateTime.toEpochMillis(at('09:00')),
+		state: 'airborne'
+	})
+	const silentAirborne = Schema.decodeSync(RideTracking)({
+		checkedAt: DateTime.toEpochMillis(at('10:40')),
+		departureActual: DateTime.toEpochMillis(at('09:00')),
+		state: 'airborne'
+	})
+	const landed = Schema.decodeSync(RideTracking)({
+		arrivalActual: DateTime.toEpochMillis(at('11:20')),
+		checkedAt: DateTime.toEpochMillis(at('11:20')),
+		departureActual: DateTime.toEpochMillis(at('09:00')),
+		state: 'landed'
+	})
+	assert.deepStrictEqual(
+		Array.map(
+			[
+				legsOf([Ride.make({...BOOKED, live: Option.some(onTimeOverdue), mode: 'train'})], at('11:20')),
+				legsOf([Ride.make({...BOOKED, live: Option.some(delayedOverdue), mode: 'train'})], at('11:20')),
+				legsOf([Ride.make({...BOOKED, live: Option.some(silentAirborne)})], at('11:20')),
+				legsOf([Ride.make({...BOOKED, live: Option.some(landed)})], at('11:20'))
+			],
+			legs => Array.map(legs, leg => [leg.late, Option.getOrUndefined(leg.changes)])
+		),
+		[
+			[[Option.none(), ['Check arrival']]],
+			[[Option.some('15\u00A0min late'), ['Check arrival']]],
+			[[Option.none(), ['No update since 11:40', 'Check arrival']]],
+			[]
+		]
+	)
+})
