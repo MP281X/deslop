@@ -1,42 +1,34 @@
 name: Simulator clients
 
-# A merge that changes an app's native key builds its client; a branch asks for its own.
+# Scratch: Release Simulator builds with updates on, to prove version mismatches. Never merged.
 on:
-  push:
-    branches: [main]
   workflow_dispatch:
     inputs:
-      apps:
-        description: App folders, comma-separated (e.g. stash,trips)
-        type: string
-        required: true
+      apps: {type: string, required: true}
 
 permissions:
-  actions: read
   contents: read
-
-# Of the merges made while main's clients build, only the last builds next.
-concurrency:
-  group: simulator-${{ github.event_name == 'push' && 'main' || github.run_id }}
 
 defaults:
   run:
     shell: bash
 
-env:
-  DESLOP_SIMULATOR: '1'
-
 jobs:
-  plan:
-    name: Plan
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    outputs:
-      builds: ${{ steps.plan.outputs.builds }}
+  simulator:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {app: stash, number: 9001, port: 25608, change: ''}
+          - {app: stash, number: 9009, port: 25608, change: 'yes'}
+          - {app: trips, number: 9001, port: 25610, change: ''}
+    runs-on: xcode-27
+    timeout-minutes: 45
+    env:
+      EXPO_PUBLIC_APP_URL: http://127.0.0.1:${{ matrix.port }}
     steps:
       # A fetch now and then waits for ever, and git's own limits miss it. Ended from outside, the checkout fetches again.
-      - &limit
-        name: Limit git fetch
+      - name: Limit git fetch
         run: |
           mkdir "$RUNNER_TEMP/limit"
           cat > "$RUNNER_TEMP/limit/git" <<EOF
@@ -57,55 +49,26 @@ jobs:
       - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '26'
-      - name: Find apps without a client
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APPS: ${{ inputs.apps }}
+      - if: matrix.change == 'yes'
         run: |
-          source .github/simulator.sh
-          plan_simulator_builds
-
-  simulator:
-    name: Simulator ${{ matrix.app }}
-    needs: plan
-    if: needs.plan.outputs.builds != '[]'
-    strategy:
-      fail-fast: false
-      # Leave two Macs for TestFlight.
-      max-parallel: 3
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.builds) }}
-    # One upload at a time for a given native key.
-    concurrency:
-      group: simulator-${{ matrix.native }}
-      queue: max
-    runs-on: xcode-27
-    timeout-minutes: 45
-    env:
-      GH_TOKEN: ${{ github.token }}
-      APP: ${{ matrix.app }}
-      # The app that comes out must carry the key Linux planned it under.
-      DESLOP_RUNTIME_VERSION: ${{ matrix.native }}
-    steps:
-      - *limit
-      - uses: actions/checkout@v7
-      - uses: voidzero-dev/setup-vp@v1.23.2
-        with:
-          node-version: '26'
-      - name: Build development client
-        env:
-          APPLE_TEAM_ID: 99K7MQUK7F
-        run: |
+          printf '\n// Made for a scratch build: another native part.\n' >> packages/components/ios/VersionBar.swift
+          perl -pi -e 's/^\tphoto: Schema.Boolean/\tisPhoto: Schema.Boolean/' apps/stash/src/notes/contract.ts
+          perl -pi -e 's/note\.photo/note.isPhoto/' apps/stash/src/home/screen.ts
+          perl -pi -e 's/photo:/isPhoto:/ if $. == 57' apps/stash/src/tiles/shared.ts
+      - run: |
           source .github/iphone.sh
-          cd "apps/$APP"
+          cd "apps/${{ matrix.app }}"
+          vp exec deslop-iphone native | tail -1
           prepare_iphone
-          build_simulator_app "$RUNNER_TEMP/derived"
-          (cd "$products" && tar -czf "$RUNNER_TEMP/client.tar.gz" *.app)
+          plutil -replace CFBundleShortVersionString -string '$(MARKETING_VERSION)' ios/*/Info.plist
+          plutil -replace CFBundleVersion -string '$(CURRENT_PROJECT_VERSION)' ios/*/Info.plist
+          xcodebuild build -workspace "$workspace" -scheme "$scheme" -configuration Release -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/derived" ARCHS=arm64 CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=99K7MQUK7F \
+            MARKETING_VERSION=0.1.${{ matrix.number }} CURRENT_PROJECT_VERSION=${{ matrix.number }}
+          cd "$RUNNER_TEMP/derived/Build/Products/Release-iphonesimulator" && tar -cJf "$RUNNER_TEMP/app.tar.xz" *.app
       - uses: actions/upload-artifact@v7
         with:
-          name: simulator-client-${{ matrix.native }}
-          path: ${{ runner.temp }}/client.tar.gz
+          name: release-${{ matrix.app }}-${{ matrix.number }}
+          path: ${{ runner.temp }}/app.tar.xz
           compression-level: 0
-          overwrite: true
-          if-no-files-found: error
+          retention-days: 2
