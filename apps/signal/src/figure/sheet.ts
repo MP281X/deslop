@@ -6,11 +6,14 @@ import {Knots, writeRotation} from './knots.ts'
 import {clamp, f32, forRange, larger, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Rig} from '#rules/skeleton.ts'
-import type {Vec} from '#rules/vector.ts'
+import {Vec} from '#rules/vector.ts'
 
 // Metres a point may go in one picture.
 const FASTEST = 0.12
 const PASSES = [0, 1, 2, 3] as const
+// Metres by which a ribbon stays off a cloth, and from where on it feels it.
+const GAP = 0.045
+const REACH = 0.22
 
 export type Cut = {
 	// The bone's number in the order the look binds them.
@@ -104,6 +107,8 @@ export class Sheet extends Knots {
 	protected readonly to: Int32Array
 	protected readonly rest: Float32Array
 	private readonly rot = new Float32Array(12)
+	private readonly across = new Vec()
+	private readonly along = new Vec()
 	// Precomputed per-point tables to keep division and modulo out of inner loops.
 	private readonly rowShare: Float32Array
 	private readonly tiltShare: Float32Array
@@ -229,6 +234,59 @@ export class Sheet extends Knots {
 			const capsule = capsules[hit]
 			if (Predicate.isNotUndefined(capsule)) this.press(capsule)
 		}
+	}
+
+	// How far a place beside that point has to go to be on its side of the cloth: 1 is outside, -1 under it.
+	part(out: Vec, at: Vec, near: number, side: number) {
+		out.put(0, 0, 0)
+		if (this.awaySq(at, near) > REACH * REACH) return
+		this.edge(this.across, this.beside(near, -1), this.beside(near, 1))
+		this.edge(this.along, near + this.cut.cols < this.count ? near + this.cut.cols : near, near - this.cut.cols)
+		out.cross(this.across, this.along)
+		const far = larger(out.length(), 1e-6)
+		const j = near * 3
+		const off =
+			((at.x - f32(this.points, j)) * out.x +
+				(at.y - f32(this.points, Number.increment(j))) * out.y +
+				(at.z - f32(this.points, j + 2)) * out.z) /
+			far
+		out.scale((side * larger(0, GAP - side * off)) / far)
+	}
+
+	// The loose point a place is next to, found by walking there over the cloth from the nearer of two.
+	nearest(at: Vec, one: number, other: number): number {
+		const here = this.nearer(at, larger(this.cut.cols, one), larger(this.cut.cols, other))
+		const row = this.nearer(at, this.nearer(at, here, this.beside(here, -1)), this.beside(here, 1))
+		const up = this.nearer(at, row, larger(this.cut.cols, here - this.cut.cols))
+		const next = this.nearer(at, up, smaller(Number.decrement(this.count), here + this.cut.cols))
+		return next === here ? here : this.nearest(at, next, next)
+	}
+
+	private nearer(at: Vec, a: number, b: number) {
+		return this.awaySq(at, b) < this.awaySq(at, a) ? b : a
+	}
+
+	// The one that many columns on, round a closed cloth.
+	private beside(i: number, step: number) {
+		const col = i % this.cut.cols
+		return i - col + ((col + step + this.cut.cols) % this.cut.cols)
+	}
+
+	private awaySq(at: Vec, i: number) {
+		const x = f32(this.points, i * 3) - at.x
+		const y = f32(this.points, Number.increment(i * 3)) - at.y
+		const z = f32(this.points, i * 3 + 2) - at.z
+		return x * x + y * y + z * z
+	}
+
+	private edge(out: Vec, from: number, to: number) {
+		const i = from * 3
+		const j = to * 3
+		out.put(
+			f32(this.points, j) - f32(this.points, i),
+			f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(i)),
+			f32(this.points, j + 2) - f32(this.points, i + 2)
+		)
 	}
 
 	private hang(rig: Rig) {

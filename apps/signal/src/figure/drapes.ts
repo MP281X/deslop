@@ -6,6 +6,7 @@ import type {Look} from './looks.ts'
 import {Paper} from './paper.ts'
 import {Pose} from './pose.ts'
 import {Ribbon} from './ribbon.ts'
+import type {Shy} from './ribbon.ts'
 import {Capsule, Sheet} from './sheet.ts'
 import {Strand} from './strand.ts'
 import {Wake} from './wake.ts'
@@ -102,6 +103,7 @@ export class Drapes {
 	private readonly parts: readonly Knots[]
 	private readonly ribbons: readonly Ribbon[]
 	private readonly sheetList: readonly Sheet[]
+	private readonly shy: readonly Shy[]
 	private sleep = 0
 	private time = 0
 	private readonly was = new Vec()
@@ -117,6 +119,11 @@ export class Drapes {
 		const sheets = Record.map(this.look.cuts, cut => (body.kind.glides ? new Paper(cut, body) : new Sheet(cut)))
 		this.sheetList = Record.values(sheets)
 		this.mantle = Option.fromUndefinedOr(sheets['mantle'])
+		// What hangs loose comes out between the two: under the cape and over the skirt.
+		this.shy = Array.getSomes([
+			Option.map(this.mantle, cloth => ({cloth, side: -1})),
+			Option.map(Option.fromUndefinedOr(sheets['skirt']), cloth => ({cloth, side: 1}))
+		])
 		this.pose = new Pose(this.look, {stroked: !body.kind.foe})
 		this.wake = body.kind.foe ? Option.none() : Option.some(new Wake())
 		this.ribbons = Array.zipWith(this.look.bands, this.pose.bands, (band, out) => new Ribbon(band, out))
@@ -215,7 +222,7 @@ export class Drapes {
 		this.air.time = this.time
 		Option.getOrUndefined(this.wake)?.step(this.body.rig.head, this.air, options)
 		for (const sheet of this.sheetList) sheet.step(this.body.rig, this.capsules, this.air)
-		for (const ribbon of this.ribbons) ribbon.step(this.body, this.air)
+		for (const ribbon of this.ribbons) ribbon.step(this.body, this.air, this.shy)
 	}
 
 	// In a long frame a loose tail cannot catch up if its tie travels farther than a knot can follow: it is carried

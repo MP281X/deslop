@@ -19,6 +19,9 @@ const STROKES: readonly Stroke[] = [
 // Thin where it leaves the hood, full in the bend, and lifted at its end.
 const WIDTHS = [0.6, 1.15, 0.8, 0] as const
 
+// How much of a bow of the head they make good.
+const LEVEL = 0.75
+
 type Stroke = {
 	readonly length: number
 	// Metres its end flies over the cape.
@@ -35,6 +38,7 @@ export class Wake {
 	private readonly flow = new Vec()
 	private readonly tip = new Vec()
 	private readonly gust = new Vec()
+	private readonly level = new Vec()
 	private readonly spot = new Vec()
 	private readonly inverse = new Quat()
 	private first = true
@@ -51,6 +55,9 @@ export class Wake {
 			.add(air.wind)
 			.turn(this.inverse.inverse(head.turn))
 		this.last.set(this.at)
+		// However he holds his head, they stream level: bent over a blow they would stand up like horns.
+		head.point(this.level, 0, 0.12, -1.32)
+		this.level.put(0, LEVEL * (this.at.y - this.level.y), 0).turn(this.inverse)
 		const calm = options.calm === true
 		const live = calm ? 0 : 1 - air.slack
 		const follow = 1 - Math.exp(-air.dt * (calm ? 4 : 9))
@@ -75,14 +82,14 @@ export class Wake {
 			const curl = 0.085 + 0.035 * this.strength
 			// Bend across the back only beyond the lip; seen from behind the tips fan out instead of stacking.
 			const drift = -0.27 + lerp(this.flow.x, this.tip.x, u) * 0.075
-			const x = side * (0.031 + u * 0.142) + u * (Math.cos(wave) * curl + u * drift)
+			const x = side * (0.031 + u * 0.142) + u * (Math.cos(wave) * curl + u * u * drift)
 			const y =
 				1.575 -
 				side * 0.008 +
 				u * (stroke.lift + lerp(this.flow.y, this.tip.y, u) * 0.018) +
 				Math.sin(wave) * curl * u * 1.3
 			const z = -0.1 - u * (stroke.length + 0.05 + lerp(this.flow.z, this.tip.z, u) * 0.02)
-			this.spot.put(x, y, z)
+			this.spot.put(x, y, z).add(this.level, u * u * stroke.length)
 			const at = (stroke.row + k) * 4
 			out[at] = axis(pose, 48, this.spot)
 			out[Number.increment(at)] = axis(pose, 52, this.spot)
