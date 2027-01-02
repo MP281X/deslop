@@ -25,6 +25,8 @@ const PACE = 9
 const LIFT = 1.3
 // Metres by which cloth stands off the body.
 const OFF = 0.022
+// Metres by which cloth stands off the middle of a blade.
+const BLADE = 0.13
 // How far each piece drifts on its own; nothing holds them to each other.
 const LOOSE = [0.8, 0, 0.7, 0, 1, 0.6, 0.6, 0.45, 0.45, 0, 0, 0, 0, 0.35, 0.35, 0, 0, 0, 0, 0] as const
 // Cloth and ribbons are purely visual: step at 60 Hz (30 Hz beyond 20 m) with at most 1 substep per frame
@@ -84,9 +86,11 @@ export class Drapes {
 	readonly pose: Pose
 	private readonly air: {doze: number; dt: number; slack: number; time: number; readonly wind: Vec}
 	private body: Body
-	private readonly capsules: readonly Capsule[] = Array.makeBy(11, () => new Capsule())
+	private readonly capsules: readonly Capsule[] = Array.makeBy(12, () => new Capsule())
 	private readonly copies: readonly Strand[]
 	private readonly hasCage: boolean
+	private readonly edge = new Vec()
+	private readonly hilt = new Vec()
 	private readonly laid = new Vec()
 	private least = 0
 	// Seconds lived that the cloth has not: one step at once, or it would hang nowhere in its first picture.
@@ -230,17 +234,26 @@ export class Drapes {
 	}
 
 	private lay() {
-		Array.forEach(this.body.rig.solids, (part, nth) => this.capsules[nth]?.lay(part.a, part.b, part.radius + OFF))
+		// The legs, from the fifth solid on, are wound twice as thick as the rest.
+		Array.forEach(this.body.rig.solids, (part, nth) =>
+			this.capsules[nth]?.lay(part.a, part.b, part.radius + OFF + this.look.wound * (nth < 4 ? 1 : 2))
+		)
 		this.limb(8, 5, 7, 0.07)
 		this.limb(9, 6, 8, 0.07)
 		this.limb(10, 5, 6, this.look.shoulders)
+		// What he swings takes the cloth along.
+		this.capsules[11]?.lay(
+			this.body.rig.weapon.point(this.hilt, 0, this.body.rig.build.weapon.from, 0),
+			this.body.rig.weapon.point(this.edge, 0, this.body.rig.build.weapon.to, 0),
+			BLADE
+		)
 	}
 
 	private limb(capsule: number, fromIndex: number, toIndex: number, radius: number) {
 		const from = this.body.rig.bones[fromIndex]
 		const to = this.body.rig.bones[toIndex]
 		if (Predicate.isUndefined(from) || Predicate.isUndefined(to)) return
-		this.capsules[capsule]?.lay(from.at, to.at, radius * this.body.k)
+		this.capsules[capsule]?.lay(from.at, to.at, radius * this.body.k + this.look.wound)
 	}
 
 	// A thumb has landed: the mantle answers in the same picture.

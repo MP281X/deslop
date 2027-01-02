@@ -71,6 +71,9 @@ fn put(i:u32,p:vec3f,n:vec3f,h:vec3f,w:f32,gone:bool){
  if(kind==3u){let s=line.x*vec3f(1.7,2.9,4.3);
   q+=(.011+.005*sin(s.x))*vec3f(sin(q.y*11.+s.y)+.6*sin(q.z*27.+s.z),.6*sin(q.z*17.+q.x*13.+s.x),sin(q.y*13.+q.x*9.+s.z)+.6*sin(q.y*31.+s.y));gone=line.y>.5;}
  if(kind==4u){q=vec3f(mix(line.zw,q.xz,min(1.,line.y)),q.y).xzy;gone=line.y<=0.;}
+ // A ribbon that winds over a joint goes partly with the bone beyond it.
+ if(kind==5u){let o=(v.info>>16u)&255u;let s=f32(v.info>>24u)/255.;
+  put(i,mix(bone(b,vec4f(q,1.)),bone(o,vec4f(q,1.)),s),mix(bone(b,vec4f(n,0.)),bone(o,vec4f(n,0.)),s),mix(bone(b,vec4f(h,0.)),bone(o,vec4f(h,0.)),s),hh.w,false);return;}
  var p=bone(b,vec4f(q,1.));if(gone){p=vec3f(0.,-50.,0.);} // all in one point under the ground
  put(i,p,bone(b,vec4f(n,0.)),bone(b,vec4f(h,0.)),hh.w,gone);
 }

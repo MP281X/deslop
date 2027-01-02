@@ -1,4 +1,6 @@
 // The packed bodies, and how each was packed.
+import {Schema} from 'effect'
+
 import cagedUrl from './caged.bin?url'
 import counts from './carvings.json' with {type: 'json'}
 import doormanUrl from './doorman.bin?url'
@@ -11,10 +13,12 @@ import stalkerUrl from './stalker.bin?url'
 import tornUrl from './torn.bin?url'
 
 // The two stone bodies have a single wash instead of separate garment channels.
-const CARVING = {art: {h: 64, levels: 5, w: 128}, body: 0, cuts: [], pane: 0, steps: []} as const
+const CARVING = {art: {h: 64, levels: 5, w: 128}, body: 0, cuts: [], made: 'carved', pane: 0, steps: []} as const
 
 // The size of most pictures.
 const SHEET = {h: 648, levels: 6, w: 1296} as const
+
+const Made = Schema.Literals(['carved', 'packed', 'sewn'])
 
 export type FigurePack = {
 	readonly art: Art
@@ -22,6 +26,8 @@ export type FigurePack = {
 	readonly body: number
 	readonly corners: number
 	readonly cuts: readonly number[]
+	// Packed once and for all, carved by dev/blender/keepers.py, or sewn by dev/blender/hero.py.
+	readonly made: typeof Made.Type
 	// The first so many corners are a window onto a burning street, which has a program of its own.
 	readonly pane: number
 	readonly points: number
@@ -37,6 +43,7 @@ export const CAGED_PACK: FigurePack = {
 	body: 67_373,
 	corners: 20_526,
 	cuts: [7976, 8272, 26_072, 20_149],
+	made: 'packed',
 	pane: 0,
 	points: 7003,
 	steps: [28, 60, 52, 80],
@@ -49,6 +56,7 @@ export const DOORMAN_PACK: FigurePack = {
 	body: 85_154,
 	corners: 23_952,
 	cuts: [11_107, 19_901, 26_791, 23_324],
+	made: 'packed',
 	pane: 0,
 	points: 8890,
 	steps: [20, 28, 28, 60],
@@ -61,6 +69,7 @@ export const FOE_PACK: FigurePack = {
 	body: 84_724,
 	corners: 28_251,
 	cuts: [7021, 6578, 21_722, 20_835],
+	made: 'packed',
 	pane: 0,
 	points: 8959,
 	steps: [28, 60, 52, 80],
@@ -73,6 +82,7 @@ export const HALF_PACK: FigurePack = {
 	body: 71_048,
 	corners: 23_106,
 	cuts: [10_437, 10_091, 25_063, 15_271],
+	made: 'packed',
 	pane: 0,
 	points: 7997,
 	steps: [28, 60, 52, 80],
@@ -81,14 +91,13 @@ export const HALF_PACK: FigurePack = {
 }
 
 export const HERO_PACK: FigurePack = {
-	art: SHEET,
-	body: 84_981,
-	corners: 27_702,
-	cuts: [14_433, 9972, 52_294, 21_700],
+	art: {h: 1024, levels: 6, w: 1024},
+	body: 0,
+	...counts.hero,
+	cuts: [],
+	made: 'sewn',
 	pane: 0,
-	points: 8882,
-	steps: [24, 60, 30, 80],
-	strokes: 1902,
+	steps: [],
 	url: heroUrl
 }
 
@@ -97,6 +106,7 @@ export const PAVING_PACK: FigurePack = {
 	body: 23_633,
 	corners: 6594,
 	cuts: [5562, 8029, 1223, 19_429],
+	made: 'packed',
 	pane: 0,
 	points: 2617,
 	steps: [20, 28, 28, 60],
@@ -112,6 +122,7 @@ export const TORN_PACK: FigurePack = {
 	body: 36_335,
 	corners: 12_654,
 	cuts: [99_049, 63_395, 52_325, 60_164],
+	made: 'packed',
 	pane: 459,
 	points: 3965,
 	steps: [16, 20, 20, 60],

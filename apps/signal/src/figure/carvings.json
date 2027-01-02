@@ -1,4 +1,5 @@
 {
 	"sentinel": {"corners": 43032, "points": 7863, "strokes": 2074},
-	"stalker": {"corners": 42786, "points": 8423, "strokes": 2395}
+	"stalker": {"corners": 42786, "points": 8423, "strokes": 2395},
+	"hero": {"corners": 40092, "points": 9560, "strokes": 1914}
 }

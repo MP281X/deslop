@@ -38,6 +38,8 @@ export type Look = {
 		readonly forward: number
 		readonly long: number
 	}[]
+	// Metres by which he is drawn thicker than he is struck.
+	readonly wound: number
 }
 
 // The bones of a body in boots. The middle of a sole is a little behind the ball of the foot.
@@ -47,7 +49,8 @@ function booted(joints: Look['joints']) {
 		soles: Array.map([15, 16], bone => {
 			const [across = 0, , long = 0] = joints[bone + 2] ?? []
 			return {across, bone, forward: long * 0.43, long}
-		})
+		}),
+		wound: 0
 	}
 }
 
@@ -158,73 +161,8 @@ export const HALF_LOOK: Look = {
 
 export const HERO_LOOK: Look = {
 	...booted(rest.hero.joints),
-	bands: [
-		{
-			from: {bone: 3, x: 0, y: -0.02, z: -0.02},
-			length: 0.2,
-			name: 'neck',
-			phase: 0,
-			to: Option.some({bone: 4, x: 0, y: 0.08, z: -0.02}),
-			width: 0.042
-		},
-		{
-			from: {bone: 2, x: 0.2, y: 0.16, z: -0.02},
-			length: 0.4,
-			name: 'armL',
-			phase: 1,
-			to: Option.some({bone: 7, x: 0, y: -0.11, z: 0}),
-			width: 0.042
-		},
-		{
-			from: {bone: 2, x: -0.2, y: 0.16, z: -0.02},
-			length: 0.4,
-			name: 'armR',
-			phase: 2.2,
-			to: Option.some({bone: 8, x: 0, y: -0.11, z: 0}),
-			width: 0.042
-		},
-		{
-			from: {bone: 2, x: 0.05, y: 0.03, z: -0.05},
-			length: 0.24,
-			name: 'waist',
-			phase: 3,
-			to: Option.some({bone: 0, x: -0.05, y: 0.08, z: 0.03}),
-			// Wide enough to read as his middle from where one plays.
-			width: 0.17
-		},
-		{
-			from: {bone: 0, x: 0.1, y: -0.08, z: 0},
-			length: 0.54,
-			name: 'legL',
-			phase: 4,
-			to: Option.some({bone: 13, x: 0, y: -0.2, z: -0.02}),
-			width: 0.09
-		},
-		{
-			from: {bone: 0, x: -0.1, y: -0.08, z: 0},
-			length: 0.54,
-			name: 'legR',
-			phase: 5.3,
-			to: Option.some({bone: 14, x: 0, y: -0.2, z: -0.02}),
-			width: 0.09
-		},
-		{
-			from: {bone: 2, x: 0.1, y: 0.14, z: -0.12},
-			length: 1.2825,
-			name: 'tailA',
-			phase: 6,
-			to: Option.none(),
-			width: 0.048
-		},
-		{
-			from: {bone: 0, x: -0.08, y: 0.06, z: -0.12},
-			length: 1.08,
-			name: 'tailB',
-			phase: 7.7,
-			to: Option.none(),
-			width: 0.042
-		}
-	],
+	// He is wound of ribbons, and those belong to his body.
+	bands: [],
 	cage: Option.none(),
 	cuts: {
 		mantle: {
@@ -232,19 +170,19 @@ export const HERO_LOOK: Look = {
 			closed: true,
 			cols: 14,
 			drag: 2.4,
-			flat: 0.16,
-			hits: [2, 8, 9, 10],
+			flat: 0.44,
+			hits: [2, 8, 9, 10, 11],
 			joint: [0, 1.28, -0.012],
 			rest: rest.hero.mantle,
 			rows: 5,
-			stray: 0.17
+			stray: 0.13
 		},
 		skirt: {
 			bone: 0,
 			closed: true,
 			cols: 16,
 			drag: 2,
-			flat: 0.42,
+			flat: 0.62,
 			hits: [0, 4, 5, 6, 7],
 			joint: [0, 1.03, 0],
 			rest: rest.hero.skirt,
@@ -253,7 +191,8 @@ export const HERO_LOOK: Look = {
 		}
 	},
 	pack: HERO_PACK,
-	shoulders: 0.085
+	shoulders: 0.085,
+	wound: 0.025
 }
 
 // One sheet of paper with a burning street in it. Nothing else hangs on it.
@@ -299,5 +238,6 @@ export const STALKER_LOOK: Look = {
 	soles: Array.map([17, 18], bone => {
 		const [across = 0, , forward = 0] = STALKER_JOINTS[bone] ?? []
 		return {across, bone, forward: forward + 0.06, long: 0.27}
-	})
+	}),
+	wound: 0
 }

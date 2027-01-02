@@ -137,6 +137,8 @@ export class Bearing {
 	readonly bladeFast = new Vec()
 	private readonly body: Body
 	carrySpeed = 0
+	// How far his left hand has left the grip.
+	loose = 0
 	private readonly chest = new Quat()
 	readonly fade = new Fade()
 	private readonly gait = {bob: 0, chest: 0, goes: 0, hips: 0, late: 0, nod: 0, sway: 0}
@@ -238,6 +240,7 @@ export class Bearing {
 		this.wish.hips.x += this.body.noise.drift(3, this.body.time * 0.6 - 0.3) * 3 * RAD * calm
 		this.wish.chest.x += this.body.noise.drift(3, this.body.time * 0.6) * 5 * RAD * calm
 		this.wish.chest.z += this.body.noise.drift(0, this.body.time * 0.55 - 0.25) * -1.6 * RAD * calm
+		this.settle(this.body.peace * this.carry * calm)
 		const spent = ease(this.body.tired)
 		if (spent > 0) {
 			// Who runs by nature sags only where he stands.
@@ -257,6 +260,35 @@ export class Bearing {
 		this.wish.chest.x += 22 * RAD * lead
 		this.wish.grip.x += 0.07 * lead
 		this.wish.blade.x -= 3 * RAD * lead
+	}
+
+	// With no enemy near a hero stands low on bent knees, one shoulder ahead, and the point of his sword rests beside him.
+	// An enemy finds him on guard, so that no blow starts from here.
+	private settle(calm: number) {
+		this.wish.place.y -= 0.17 * calm
+		this.wish.hips.y += 5 * RAD * calm
+		this.wish.chest.y += 8 * RAD * calm
+		this.wish.chest.x -= 10 * RAD * calm
+		this.wish.look.y -= 10 * RAD * calm
+		this.wish.grip.x -= 0.18 * calm
+		this.wish.grip.y -= 0.3 * calm
+		this.wish.blade.x += 102 * RAD * calm
+		this.wish.blade.y -= 4 * RAD * calm
+		this.wish.blade.z += 36 * RAD * calm
+	}
+
+	// His left hand hangs loose beside him while the sword rests, and is back on the grip before a blow starts.
+	loosen(dt: number) {
+		const wanted =
+			this.body.act.on || this.body.alt > 0
+				? 0
+				: this.body.peace * this.carry * (1 - smooth(this.body.feet.pace, 0.3, 2))
+		this.loose += (wanted - this.loose) * (1 - exactExp(-dt * (wanted < this.loose ? 30 : 7)))
+		if (this.loose < 0.001) return
+		const [left] = this.body.rig.arms
+		this.body.rig.chest.point(this.place, 0.34 * this.body.k, -0.2 * this.body.k, 0.14 * this.body.k)
+		left.grip.between(left.grip, this.place, this.loose)
+		left.reachOut()
 	}
 
 	// Spun faster than he can turn: from the hips up he goes along.
@@ -681,7 +713,7 @@ export class Bearing {
 	}
 
 	keep(tape: Tape) {
-		tape.keep(this, 'bladeSpeed', 'bladeTurn', 'bladeFrom', 'bladeFast', 'carry', 'carrySpeed', 'coil', 'fade')
+		tape.keep(this, 'bladeSpeed', 'bladeTurn', 'bladeFrom', 'bladeFast', 'carry', 'carrySpeed', 'coil', 'loose', 'fade')
 		tape.keep(this, 'heading', 'high', 'highSpeed', 'hipsFollow')
 		for (const part of [this.jolts.place, this.jolts.hips, this.jolts.chest, this.jolts.head]) part.keep(tape)
 		tape.keep(this, 'lean', 'leanSpeed', 'lift', 'liftSpeed', 'look')

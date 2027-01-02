@@ -5,20 +5,30 @@ import {Number} from 'effect'
 import {axis} from './knots.ts'
 import type {Air} from './sheet.ts'
 
-import {clamp, forRange, lerp} from '#rules/math.ts'
+import {clamp, forRange, lerp, smooth} from '#rules/math.ts'
 import type {Bone} from '#rules/skeleton.ts'
 import {Quat, Vec} from '#rules/vector.ts'
 
 // The twelve spare vec4s are the old hood spine (60–63) and the space after the skirt (233–240).
 const STROKES: readonly Stroke[] = [
-	{length: 0.63, offset: 0.7, row: 60, side: -1, width: 0.046},
-	{length: 0.78, offset: 2.4, row: 233, side: 0, width: 0.04},
-	{length: 0.55, offset: 4.1, row: 237, side: 1, width: 0.036}
+	{aside: 0.8, length: 0.8, offset: 0.7, rise: [0, 0.09, 0.2, 0.13], row: 60, side: -1, width: 0.068},
+	{aside: 0.72, length: 1, offset: 1.5, rise: [0, 0.04, -0.01, 0.05], row: 233, side: 0, width: 0.074},
+	{aside: 0.5, length: 0.7, offset: 3.1, rise: [0, 0.01, -0.12, -0.2], row: 237, side: 1, width: 0.062}
 ]
 
+// Thick from the hood on, and thinner towards its end.
+const WIDTHS = [1, 1.1, 0.8, 0] as const
+
+// How much of a bow of the head they make good.
+const LEVEL = 0.75
+
 type Stroke = {
+	// Metres its end flies to his left: they all sweep to one side, and none hides his back.
+	readonly aside: number
 	readonly length: number
 	readonly offset: number
+	// Metres it bows up or down on its way: one rides high, one level and one low.
+	readonly rise: readonly number[]
 	readonly row: number
 	readonly side: number
 	readonly width: number
@@ -30,6 +40,7 @@ export class Wake {
 	private readonly flow = new Vec()
 	private readonly tip = new Vec()
 	private readonly gust = new Vec()
+	private readonly level = new Vec()
 	private readonly spot = new Vec()
 	private readonly inverse = new Quat()
 	private first = true
@@ -46,6 +57,9 @@ export class Wake {
 			.add(air.wind)
 			.turn(this.inverse.inverse(head.turn))
 		this.last.set(this.at)
+		// However he holds his head, they stream level: bent over a blow they would stand up like horns.
+		head.point(this.level, 0, 0.12, -1.32)
+		this.level.put(0, LEVEL * (this.at.y - this.level.y), 0).turn(this.inverse)
 		const calm = options.calm === true
 		const live = calm ? 0 : 1 - air.slack
 		const follow = 1 - Math.exp(-air.dt * (calm ? 4 : 9))
@@ -66,23 +80,26 @@ export class Wake {
 		const out = pose
 		forRange(0, 4, k => {
 			const u = k / 3
-			const wave = stroke.offset + this.phase - u * 7
-			const curl = 0.04 + 0.033 * this.strength
+			const wave = stroke.offset + this.phase - u * 4.2
+			// They swing widest from a third of their way on.
+			const full = smooth(u, 0, 0.5)
+			const curl = 0.085 + 0.035 * this.strength
 			// Bend across the back only beyond the lip; seen from behind the tips fan out instead of stacking.
-			const drift = -0.27 + lerp(this.flow.x, this.tip.x, u) * 0.044
-			const x = side * (0.031 + u * 0.142) + u * (Math.cos(wave) * curl + u * drift)
+			const drift = stroke.aside + lerp(this.flow.x, this.tip.x, u) * 0.075
+			const x = side * (0.031 + u * 0.1) + full * Math.cos(wave) * curl * 0.6 + u * drift
 			const y =
-				1.744 -
-				side * (0.037 + 0.095 * u) +
-				u * (0.088 + lerp(this.flow.y, this.tip.y, u) * 0.018) +
-				Math.sin(wave) * curl * u * 1.3
-			const z = -0.065 - u * (stroke.length + 0.05 + lerp(this.flow.z, this.tip.z, u) * 0.02)
-			this.spot.put(x, y, z)
+				1.6 -
+				side * 0.008 +
+				(stroke.rise[k] ?? 0) +
+				u * lerp(this.flow.y, this.tip.y, u) * 0.018 +
+				Math.sin(wave) * curl * full * 0.7
+			const z = -0.13 - u * (stroke.length + 0.05 + lerp(this.flow.z, this.tip.z, u) * 0.02)
+			this.spot.put(x, y, z).add(this.level, u * u * stroke.length)
 			const at = (stroke.row + k) * 4
 			out[at] = axis(pose, 48, this.spot)
 			out[Number.increment(at)] = axis(pose, 52, this.spot)
 			out[at + 2] = axis(pose, 56, this.spot)
-			out[at + 3] = stroke.width * (k === 1 ? 0.61 : 1 - u ** 6)
+			out[at + 3] = stroke.width * (WIDTHS[k] ?? 0)
 		})
 	}
 }

@@ -108,6 +108,8 @@ export class Sheet extends Knots {
 	private readonly rowShare: Float32Array
 	private readonly tiltShare: Float32Array
 	private readonly topOf: Int32Array
+	// Metres a point of a closed cloth hangs from its seam at least.
+	private readonly least: Float32Array
 	// Every point below the row that is held, every link, those across, and where each point's numbers start.
 	private readonly loose: readonly number[]
 	private readonly nths: readonly number[]
@@ -126,6 +128,7 @@ export class Sheet extends Knots {
 		this.tiltShare = new Float32Array(this.count)
 		this.topOf = new Int32Array(this.count)
 		this.maxFar = new Float32Array(this.count)
+		this.least = new Float32Array(this.count)
 		const lastRow = Number.decrement(cut.rows)
 		forRange(cut.cols, this.count, i => {
 			const row = Math.floor(i / cut.cols)
@@ -133,6 +136,7 @@ export class Sheet extends Knots {
 			this.tiltShare[i] = smaller(1, row / 2)
 			this.topOf[i] = (i % cut.cols) * 3
 			this.maxFar[i] = this.between(i, i - cut.cols) * 1.04
+			if (cut.closed) this.least[i] = this.between(i, i % cut.cols) * 0.85
 		})
 		const pattern = patterns.get(cut) ?? this.pattern(cut)
 		this.from = pattern.from
@@ -213,14 +217,21 @@ export class Sheet extends Knots {
 		// A limp body's hem hangs no more, and never into the ground.
 		if (this.cut.flat > 0 && air.slack < 1) {
 			this.hem(this.cut.flat * (1 - air.slack) - air.slack)
+			// Raised, cloth that goes all round him may lie in him again.
+			if (this.cut.closed) {
+				this.lie(capsules)
+				this.tighten(rig)
+			}
 			this.land(rig, 0)
 		}
-		for (const _ of PASSES) {
-			this.land(rig, 0)
-			this.gather()
-			this.shorten()
-		}
+		for (const _ of PASSES) this.tighten(rig)
 		if (air.doze > 0) this.doze(air.doze, this.cut.cols * 3, this.points.length)
+	}
+
+	private tighten(rig: Rig) {
+		this.land(rig, 0)
+		this.gather()
+		this.shorten()
 	}
 
 	private lie(capsules: readonly Capsule[]) {
@@ -369,11 +380,12 @@ export class Sheet extends Knots {
 			const y = f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(top))
 			const z = f32(this.points, j + 2) - f32(this.points, top + 2)
 			const farSq = x * x + y * y + z * z
-			const far = Math.sqrt(farSq)
+			// Cloth that goes all round him falls open in the air, and is never heaped under its seam.
+			const far = larger(Math.sqrt(farSq), f32(this.least, i))
 			const low = -flat * f32(this.tiltShare, i) * far
 			if (y > low && far > 0.02) {
 				const wide = Math.hypot(x, z)
-				const share = Math.sqrt(larger(0, farSq - low * low)) / (wide > 0 ? wide : 1)
+				const share = Math.sqrt(larger(0, far * far - low * low)) / (wide > 0 ? wide : 1)
 				this.points[j] = f32(this.points, top) + x * share
 				this.points[Number.increment(j)] = f32(this.points, Number.increment(top)) + low
 				this.points[j + 2] = f32(this.points, top + 2) + z * share

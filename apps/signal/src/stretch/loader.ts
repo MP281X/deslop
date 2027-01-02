@@ -178,7 +178,7 @@ export const createWorkerBackend = Effect.fnUntraced(function* (compressed: Effe
 	const unpack = Effect.fnUntraced(function* (pack: FigurePack) {
 		const [bytes, astc] = yield* Effect.all(
 			[
-				Effect.provide(Array.isReadonlyArrayEmpty(pack.cuts) ? loadParcel(pack.url) : fetchBytes(pack.url), services),
+				Effect.provide(pack.made === 'packed' ? fetchBytes(pack.url) : loadParcel(pack.url), services),
 				compressed,
 				press
 			],

@@ -9,15 +9,19 @@ import {COLOURS} from '#rules/wire.ts'
 // verdigris sage, rose madder, pine moss and deep petrol. Readable, never neon.
 const DYES = [0x89_25_10, 0x42_86_cf, 0xdc_ac_32, 0x6f_40_9c, 0x4c_b8_8c, 0xd2_5e_88, 0x5c_86_24, 0x14_48_5c] as const
 
+// What they wear. The first one's red shines; his marks are darker, or one would take them for an enemy's.
+const CLOTHS = [0xd6_46_20, ...Array.drop(DYES, 1)]
+
+function pairOf(dyes: readonly number[], one: number) {
+	return {main: dyes[one % COLOURS] ?? DYES[0], trim: dyes[(one + Math.floor(one / COLOURS)) % COLOURS] ?? DYES[0]}
+}
+
 // None for who has no colour: an enemy.
 export function dyesOf(colour: number) {
 	return pipe(
 		colour,
 		Option.liftPredicate(one => one >= 0),
-		Option.map(one => ({
-			main: DYES[one % COLOURS] ?? DYES[0],
-			trim: DYES[(one + Math.floor(one / COLOURS)) % COLOURS] ?? DYES[0]
-		}))
+		Option.map(one => ({cloth: pairOf(CLOTHS, one), ...pairOf(DYES, one)}))
 	)
 }
 

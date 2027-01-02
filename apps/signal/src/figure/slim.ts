@@ -1,12 +1,12 @@
 import {Effect} from 'effect'
 
 import {HERO_LOOK, FOE_LOOK} from './looks.ts'
+import {Seams} from './sewn.ts'
 import slimUrl from './slim.bin?url'
 
 import type {Cast} from '#render/cast.ts'
 // Downloaded alongside the first stretch. Both bodies keep their own paint and cloth.
 // Each record is six counts, the four word-aligned mesh buffers and two mirror cuts and the group cut.
-import {u32} from '#rules/math.ts'
 import type {WorkerBackend} from '#stretch/loader.ts'
 
 export const loadSlim = Effect.fn('Slim.loadSlim')(function* (backend: WorkerBackend, cast: Cast) {
@@ -14,25 +14,15 @@ export const loadSlim = Effect.fn('Slim.loadSlim')(function* (backend: WorkerBac
 	const unpacked = yield* Effect.promise(() =>
 		new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'))).arrayBuffer()
 	)
-	const cursor = {offset: 0}
-	function take(size: number) {
-		const start: number = cursor.offset
-		cursor.offset += Math.ceil(size / 4) * 4
-		return new Uint8Array(unpacked, start, size)
-	}
+	const seams = new Seams(unpacked)
 	for (const look of [HERO_LOOK, FOE_LOOK]) {
-		const head = new Uint32Array(unpacked, cursor.offset, 6)
-		cursor.offset += head.byteLength
-		const points = u32(head, 0)
-		const corners = u32(head, 1)
-		const strokes = u32(head, 2)
-		const verts = take(points * 24)
-		const flat = take(points * 8)
-		const index = take(corners * 2)
-		const lines = take(strokes * 60)
-		const full = take(u32(head, 3) * 2)
-		const dim = take(u32(head, 4) * 2)
-		const far = take(u32(head, 5) * 2)
-		cast.slim(look, {dim, far, full, mesh: {flat, index, strokes: lines, verts}})
+		const [points = 0, corners = 0, strokes = 0, whole = 0, mirrored = 0, grouped = 0] = new Uint32Array(
+			seams.take(24).buffer
+		)
+		const mesh = seams.mesh({corners, points, strokes})
+		const full = seams.told(whole, 2)
+		const dim = seams.told(mirrored, 2)
+		const far = seams.told(grouped, 2)
+		cast.slim(look, {dim, far, full, mesh})
 	}
 })

@@ -121,8 +121,9 @@ export class Blade {
 		this.root.sum(this.held, this.line, this.size.from)
 	}
 
-	// On the hook's rope the left hand leaves the grip.
+	// On the hook's rope the left hand leaves the grip, and where he stands at rest.
 	private grasp(dt: number) {
+		this.body.bearing.loosen(dt)
 		this.body.hook.hand()
 		this.body.rig.hold(this.held, this.turn, dt)
 	}
