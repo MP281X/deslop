@@ -14,12 +14,16 @@ step server and Metro
 (cd apps/$a && vp exec deslop-server > "$out/build.log" 2>&1); ls apps/$a/dist
 REAL=$(node -p process.execPath); "$REAL" apps/$a/dist/server.js > "$out/server.log" 2>&1 &
 (cd apps/$a; EXPO_PUBLIC_APP_URL=http://127.0.0.1:$port EXPO_OFFLINE=1 EXPO_NO_TYPESCRIPT_SETUP=1 env -u CI vp exec expo start --localhost --port $metro > "$out/metro.log" 2>&1) &
-udid=$(xcrun simctl create Duo com.apple.CoreSimulator.SimDeviceType.iPhone-Duo) || { xcrun simctl list devicetypes | grep -i duo; xcrun simctl list runtimes; exit 1; }
+xcrun simctl list runtimes; xcrun simctl list devices available
+udid=$(xcrun simctl list devices available -j | jq -r '[.devices | to_entries[] | select(.key | test("iOS-27-[1-9]")) | .value[] | select(.name | test("^iPhone [0-9]+( Pro)?$"))][0].udid // empty')
+[ -n "$udid" ] || udid=$(xcrun simctl create Duo com.apple.CoreSimulator.SimDeviceType.iPhone-Duo); xcrun simctl list devices | grep "$udid"
 xcrun simctl bootstatus "$udid" -b > /dev/null; xcrun simctl install "$udid" "$app"; xcrun simctl get_app_container "$udid" $id groups
 npm i --prefix "$RUNNER_TEMP/ad" agent-device@0.22.0 > /dev/null 2>&1
 d() { echo "\$ $*"; "$RUNNER_TEMP/ad/node_modules/.bin/agent-device" "$@" --platform ios --udid "$udid" --session proof 2>&1 | cut -c1-240 | head -${LINES_MAX:-60}; }
 # The runner's Simulator answers late now and then.
-r() { local i; for i in 1 2 3 4; do d "$@" > "$RUNNER_TEMP/last"; grep -q "^Error" "$RUNNER_TEMP/last" || break; sleep 6; done; cat "$RUNNER_TEMP/last"; }
+r() { local i; for i in 1 2 3; do d "$@" > "$RUNNER_TEMP/last"; grep -q "^Error" "$RUNNER_TEMP/last" || break; sleep 6; done; cat "$RUNNER_TEMP/last"; }
+# The question iOS puts at the first launch covers everything after it.
+allow() { local i; for i in 1 2 3 4 5 6; do d press 'label="Allow"'; sleep 3; d snapshot -i > "$RUNNER_TEMP/last"; grep -q '"Allow"' "$RUNNER_TEMP/last" || return 0; done; echo 'the question stayed'; }
 shot() { d screenshot "$out/$1.png" > /dev/null; }
 d settings appearance dark; time d prepare ios-runner
 curl -s -o /dev/null -w 'bundle %{http_code} %{size_download}\n' "http://127.0.0.1:$metro/src/iphone/main.bundle?platform=ios&dev=true" ; curl -s "http://127.0.0.1:$metro/status"; curl -s -o /dev/null -w ' server %{http_code}\n' "http://127.0.0.1:$port/"

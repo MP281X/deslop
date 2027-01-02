@@ -1,4 +1,4 @@
-step launch; r open $id --relaunch; sleep 75; r snapshot; r alert accept; sleep 3; shot 1-home
+step launch; r open $id --relaunch; sleep 75; r snapshot; allow; sleep 3; shot 1-home
 step share from Safari; r open com.apple.mobilesafari https://example.com; sleep 15; shot 2-safari
 r press 'label="Page Menu"'; sleep 4; r snapshot -i; shot 3-menu
 r press 'label="Share"'; sleep 6; r snapshot -i; shot 3a-sheet
