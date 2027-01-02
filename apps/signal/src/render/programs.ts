@@ -79,7 +79,7 @@ const ONTO = {
 	above: {compare: 'always', targets: () => [{format: 'rgba16float' as const}], writes: false},
 	// Only where something hides it: a mark on what is in front.
 	behind: {
-		compare: 'greater',
+		compare: 'less',
 		targets: () =>
 			Array.map(SHEET, (format, i) =>
 				i === 2 ? {blend: LEAST, format, writeMask: GPUColorWrite.ALPHA} : {format, writeMask: 0}
@@ -87,20 +87,20 @@ const ONTO = {
 		writes: false
 	},
 	// The finished picture or the pool's, in one colour.
-	glass: {compare: 'less-equal', targets: printed(), writes: true},
-	glassSeed: {compare: 'less-equal', targets: printed({writeMask: 0}), writes: true},
+	glass: {compare: 'greater-equal', targets: printed(), writes: true},
+	glassSeed: {compare: 'greater-equal', targets: printed({writeMask: 0}), writes: true},
 	// The finished picture: marks on its ground, strokes in its air, ropes, and what is written on the glass itself.
-	inked: {compare: 'less-equal', targets: printed({blend: INKED}), writes: false},
+	inked: {bias: 2, compare: 'greater-equal', slope: 1.5, targets: printed({blend: INKED}), writes: false},
 	label: {compare: 'always', targets: printed({blend: MIXED}), writes: false},
 	// Strokes and spray over the finished paint.
-	over: {compare: 'less-equal', targets: () => sheet({blend: OVER}, {writeMask: 0}), writes: false},
+	over: {compare: 'greater-equal', targets: () => sheet({blend: OVER}, {writeMask: 0}), writes: false},
 	// The whole glass at once.
 	page: {compare: 'always', targets: printed(), writes: false},
-	paint: {compare: 'less-equal', targets: () => sheet({}), writes: true},
-	pressed: {compare: 'less-equal', targets: printed({blend: PRESSED}), writes: false},
-	rope: {compare: 'less-equal', targets: printed({blend: MIXED}), writes: false},
+	paint: {compare: 'greater-equal', targets: () => sheet({}), writes: true},
+	pressed: {bias: 2, compare: 'greater-equal', slope: 1.5, targets: printed({blend: PRESSED}), writes: false},
+	rope: {compare: 'greater-equal', targets: printed({blend: MIXED}), writes: false},
 	// Only its depth, so that what lies behind is never painted.
-	seed: {compare: 'less-equal', targets: () => sheet({writeMask: 0}), writes: true},
+	seed: {compare: 'greater-equal', targets: () => sheet({writeMask: 0}), writes: true},
 	// Where its seed has already settled what is in front.
 	seeded: {compare: 'equal', targets: () => sheet({}), writes: false},
 	shade: {compare: 'less-equal', targets: () => [], writes: true}
@@ -136,7 +136,12 @@ export const makeProgram = Effect.fn('Programs.makeProgram')(function* (
 		bench.device.createRenderPipelineAsync({
 			...fragment,
 			...(program.onto !== 'above' && {
-				depthStencil: {depthCompare: onto.compare, depthWriteEnabled: onto.writes, format: depth}
+				depthStencil: {
+					...(Predicate.hasProperty(onto, 'bias') ? {depthBias: onto.bias, depthBiasSlopeScale: onto.slope} : {}),
+					depthCompare: onto.compare,
+					depthWriteEnabled: onto.writes,
+					format: depth
+				}
 			}),
 			label: program.vertex,
 			layout: bench.device.createPipelineLayout({bindGroupLayouts}),

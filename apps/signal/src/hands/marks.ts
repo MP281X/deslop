@@ -4,6 +4,7 @@ import {Bow} from './bow.ts'
 import {loadOf} from './fight-finger.ts'
 import {Phase} from './finger.ts'
 import type {Finger} from './finger.ts'
+import {zonesOf} from './glass.ts'
 import type {Said} from './glass.ts'
 import {FAR, nudge, placeLabels, writeName} from './labels.ts'
 import type {LabelBox} from './labels.ts'
@@ -136,9 +137,16 @@ function turned(at: Dot, way: number, by: Dot) {
 
 // Where the thumbs rest until they have been on the glass.
 function restsOf(lens: Lens) {
+	const zones = zonesOf(lens, {leftHand: hand.left})
 	return {
-		fight: {x: lens.wide - lens.right - smaller(100, lens.wide * 0.24), y: lens.high - smaller(300, lens.high * 0.55)},
-		walk: {x: lens.left + smaller(104, lens.wide * 0.24), y: lens.high - smaller(262, lens.high * 0.5)}
+		fight: {
+			x: clamp((zones.fight.x0 + zones.fight.x1) / 2, lens.left + 24, lens.wide - lens.right - 24),
+			y: clamp((zones.fight.y0 + zones.fight.y1) / 2 - 62, lens.top + 60, lens.high - lens.low - 24)
+		},
+		walk: {
+			x: clamp((zones.walk.x0 + zones.walk.x1) / 2, lens.left + 24, lens.wide - lens.right - 24),
+			y: clamp((zones.walk.y0 + zones.walk.y1) / 2 - 62, lens.top + 60, lens.high - lens.low - 24)
+		}
 	}
 }
 
@@ -224,6 +232,8 @@ export class Marks {
 	private readonly lives = MutableHashMap.empty<number, Life>()
 	// The mark of the thumb that flicks, and where the thumbs rested last.
 	private fight: Dot = {x: 0, y: 0}
+	private high = 0
+	private leftHand = false
 	private rest = {fight: {x: 0, y: 0}, walk: {x: 0, y: 0}}
 	private wide = 0
 
@@ -410,8 +420,10 @@ export class Marks {
 				Array.map(Struct.get('place'))
 			)
 		)
-		if (this.wide !== scene.lens.wide) {
+		if (this.wide !== scene.lens.wide || this.high !== scene.lens.high || this.leftHand !== hand.left) {
 			this.wide = scene.lens.wide
+			this.high = scene.lens.high
+			this.leftHand = hand.left
 			this.rest = restsOf(scene.lens)
 		}
 		this.arc(scene)
@@ -462,8 +474,7 @@ export class Marks {
 			if (share <= 0 || share >= 1) return
 			const rest = restsOf(scene.lens).fight
 			const long = smaller(150, scene.lens.wide * 0.34)
-			const from = smaller(rest.x, scene.lens.wide - scene.lens.right - 16 - long / 2)
-			const x = hand.left ? scene.lens.wide - from : from
+			const x = clamp(rest.x, scene.lens.left + 16 + long / 2, scene.lens.wide - scene.lens.right - 16 - long / 2)
 			const y = rest.y - 24
 			this.strokes.add({
 				alpha: 0.6,

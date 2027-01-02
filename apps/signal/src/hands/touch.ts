@@ -1,10 +1,9 @@
 import {Array, Option} from 'effect'
 
-import {feel} from './feel.ts'
 import {FightFinger} from './fight-finger.ts'
 import {Finger, Phase} from './finger.ts'
 import type {Landing} from './finger.ts'
-import {Glass, lowOf} from './glass.ts'
+import {Glass, zonesOf} from './glass.ts'
 import type {Edges} from './glass.ts'
 import {LookFinger, View} from './look-finger.ts'
 import type {Ending} from './presses.ts'
@@ -12,7 +11,7 @@ import {Stick, WalkFinger} from './walk-finger.ts'
 
 // Thumbs and time in, words out. It runs without a page.
 import {hand} from '#menu/settings.ts'
-import {clamp, smaller} from '#rules/math.ts'
+import {clamp} from '#rules/math.ts'
 
 // Thumbs at once.
 const MOST = 8
@@ -34,17 +33,11 @@ export class Touch {
 		this.glass.edges = edges
 	}
 
-	private zoneOf(screenX: number, y: number) {
-		const x = hand.left ? this.glass.edges.wide - screenX : screenX
-		const left = smaller(feel.glass.left.far, this.glass.edges.wide * feel.glass.left.share)
-		const right = smaller(feel.glass.right.far, this.glass.edges.wide * feel.glass.right.share)
-		if (y < this.glass.edges.high - lowOf(this.glass.edges.high)) {
-			return ZONE.View
-		}
-		if (x < left) return ZONE.Walk
-		if (x > this.glass.edges.wide - right) return ZONE.Fight
-		if (this.glass.edges.wide - left - right >= 60) return ZONE.View
-		return x < this.glass.edges.wide * 0.47 ? ZONE.Walk : ZONE.Fight
+	private zoneOf(x: number, y: number) {
+		const zones = zonesOf(this.glass.edges, {leftHand: hand.left})
+		if (y >= zones.fight.y0 && x >= zones.fight.x0 && x <= zones.fight.x1) return ZONE.Fight
+		if (y >= zones.walk.y0 && x >= zones.walk.x0 && x <= zones.walk.x1) return ZONE.Walk
+		return ZONE.View
 	}
 
 	isView(at: {readonly x: number; readonly y: number}) {

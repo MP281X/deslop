@@ -82,8 +82,8 @@ export const feel = {
 		// A thumb that goes this far without a flick only wanders.
 		wander: 30
 	},
-	// Which part of the glass does what: points from its bottom and sides, and at most this share of it.
-	glass: {left: {far: 200, share: 0.45}, low: {far: 340, share: 0.46}, right: {far: 200, share: 0.5}},
+	// Which part of the glass does what: compact corner patch for attacks, lower corner for walk, the rest turns the view.
+	glass: {fight: {high: 148, share: 0.32, tall: 0.3, wide: 140}, walk: {high: 230, share: 0.39, tall: 0.36, wide: 185}},
 	hook: {
 		// A thumb that leaves the rope with a flick, as anywhere: points, in so many milliseconds.
 		flick: {far: 24, within: 90},

@@ -10,6 +10,9 @@ fn projection()->mat4x4f{
  if(reflected){vp[1]=-vp[1];}
  return vp;
 }
+fn clipCast(p:vec3f)->vec4f{
+ return clipAt(select(p,vec3f(p.x,-p.y,p.z),reflected));
+}
 @vertex fn body(@builtin(vertex_index) vertex:u32,@builtin(instance_index) instance:u32,@location(3) uv:vec2f,@location(4) k:u32)->Seen{
  let at=pointIndex(vertex,instance);
  let p=positionAt(at);
@@ -21,7 +24,7 @@ fn projection()->mat4x4f{
   let a=bones[row-TONES+6u];let b=bones[row-TONES+7u];let c=bones[row-TONES+8u];
   let at=vec4f(0.,1.5,.03,1.);let d=p-vec3f(dot(a,at),dot(b,at),dot(c,at));
   let g=a.xyz*d.x+b.xyz*d.y+c.xyz*d.z;
-  return Seen(projection()*vec4f(p,1.),p,n.xyz,vec2f(g.x*1.3/max(.1,length(g.xz)),g.y),vec4u(k,bitcast<u32>(bones[row+4u].w),0u,0u),bones[row+1u].w);
+  return Seen(clipCast(p),p,n.xyz,vec2f(g.x*1.3/max(.1,length(g.xz)),g.y),vec4u(k,bitcast<u32>(bones[row+4u].w),0u,0u),bones[row+1u].w);
  }
  let ally=bones[row].w>0. && (cloth==2u||cloth==3u||cloth==9u);
  if(ally){
@@ -31,7 +34,7 @@ fn projection()->mat4x4f{
   let side=select(1.,.58,cloth==3u);
   lit=dye*side;mid=(dye*vec3f(.81,.8,.82))*side;dark=(dye*.34+vec3f(.016,.017,.05))*side;
  }
- return Seen(projection()*vec4f(p,1.),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally)|select(0u,0x40000000u,bones[row+6u].w>0.),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
+ return Seen(clipCast(p),p,n.xyz,uv,vec4u(k|select(0u,0x80000000u,ally)|select(0u,0x40000000u,bones[row+6u].w>0.),tight(lit),tight(mid),tight(dark)),bones[row+1u].w);
 }
 struct Tone{lit:vec3f,mid:vec3f,dark:vec3f}
 // The light itself: three flat blues with ragged borders that climb, bright where one looks into the middle.
@@ -156,7 +159,7 @@ fn through(uv:vec2f,v:vec3f,n:vec3f,X:vec3f,time:f32)->vec3f{
 struct Pane{@builtin(position) clip:vec4f,@location(0) w:vec3f,@location(1) uv:vec2f,@location(2) e:vec3f,@location(3) @interpolate(flat) front:vec3f,@location(4) @interpolate(flat) side:vec3f,@location(5) @interpolate(flat) time:f32}
 @vertex fn pane(@builtin(vertex_index) vertex:u32,@builtin(instance_index) instance:u32,@location(3) uv:vec2f)->Pane{
  let p=positionAt(pointIndex(vertex,instance));let base=instance*ROW;
- return Pane(projection()*vec4f(p,1.),p,uv*vec2f(2.,4.),p-frame.eye,normalize(vec3f(bones[base+0u].z+bones[base+6u].z,bones[base+1u].z+bones[base+7u].z,bones[base+2u].z+bones[base+8u].z)),normalize(vec3f(bones[base+0u].x+bones[base+6u].x,bones[base+1u].x+bones[base+7u].x,bones[base+2u].x+bones[base+8u].x)),bones[base+66u].z);
+ return Pane(clipCast(p),p,uv*vec2f(2.,4.),p-frame.eye,normalize(vec3f(bones[base+0u].z+bones[base+6u].z,bones[base+1u].z+bones[base+7u].z,bones[base+2u].z+bones[base+8u].z)),normalize(vec3f(bones[base+0u].x+bones[base+6u].x,bones[base+1u].x+bones[base+7u].x,bones[base+2u].x+bones[base+8u].x)),bones[base+66u].z);
 }
 fn fire(i:Pane)->vec3f{
  return lantern(through(i.uv,i.e,i.front,i.side,i.time),i.w,i.uv);
@@ -166,7 +169,7 @@ fn fire(i:Pane)->vec3f{
 // A single dye over the obstruction, without screen-door coverage.
 @vertex fn hiddenBody(@builtin(vertex_index) vertex:u32,@builtin(instance_index) instance:u32)->@builtin(position) vec4f{
  let p=positionAt(pointIndex(vertex,instance));
- return frame.viewProj*vec4f(p,1.);
+ return clipAt(p);
 }
 @fragment fn hiddenInk()->@location(2) vec4f{
  return vec4f(0.,0.,0.,HIDDEN);
@@ -199,7 +202,7 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[creaseRow+b*3u],p),dot(bone
  return sweep(A,B,fract(q.x),q.y*select(.66,.93,f1!=f2),ix%4u,.41);
 }
 // ---- the ribbons that hold it all together
-@vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{return band(v,r,projection());}
+@vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{var b=band(v,r,projection());b.clip=clipCast(b.w);return b;}
 fn cloth(i:Band)->vec3f{
  let u=i.st.x;let s=i.st.y;let seed=f32(i.id&255u)*13.7;
  let dry=noise4(vec2f(u*5.+seed,s*13.+seed)).r;let nick=noise4(vec2f(u*38.+seed,sign(s)*9.+seed)).g;

@@ -123,17 +123,17 @@ export function projectEye(
 	const axes = axesOf(aim.yaw, aim.pitch, -1)
 	const sx = 1 / (Math.tan(aim.fov * 0.5) * aim.aspect)
 	const sy = sx * aim.aspect
-	const deep = 14_000 / (14_000 - NEAR)
+	// Infinite reversed-Z: near maps to 1, infinity to 0.
 	forRange(0, 3, j => {
 		const r = axes.right[j] ?? 0
 		const u = axes.up[j] ?? 0
 		const v = axes.ahead[j] ?? 0
-		aim.out.set([r * sx, u * sy, v * deep, v], 4 * j)
+		aim.out.set([r * sx, u * sy, 0, v], 4 * j)
 		aim.reach.set([r / sx], j)
 		aim.reach.set([u / sy], 4 + j)
 	})
 	const depth = dot(axes.ahead, aim.eye)
-	aim.out.set([-dot(axes.right, aim.eye) * sx, -dot(axes.up, aim.eye) * sy, -NEAR * deep - deep * depth, -depth], 12)
+	aim.out.set([-dot(axes.right, aim.eye) * sx, -dot(axes.up, aim.eye) * sy, NEAR, -depth], 12)
 	if (aim.sink === 0) return
 	forRange(0, 4, j => {
 		const y = Number.increment(4 * j)

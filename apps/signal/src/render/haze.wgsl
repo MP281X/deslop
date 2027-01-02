@@ -31,7 +31,7 @@ fn pollen(j:u32,index:u32)->Haze{
  let offset=axis*uv.x*.012+vec2f(-axis.y,axis.x)*uv.y*.034;
  let w=centre+right*offset.x+vec3f(0.,offset.y,0.);
  let fade=run.moves*smoothstep(.08,.27,age)*(1.-smoothstep(.65,.94,age))*(1.-smoothstep(8.,13.,distance(root,frame.hero.xz)));
- return Haze(frame.viewProj*vec4f(w,1.),uv,fade,w,MOTE);
+ return Haze(clipAt(w),uv,fade,w,MOTE);
 }
 fn plume(j:u32,index:u32)->Haze{
  let k=f32(index);
@@ -68,7 +68,7 @@ fn plume(j:u32,index:u32)->Haze{
  // Let the camera pass through the plume without veiling the fight.
  let thin=mix(.37,1.,smoothstep(1.9,6.8,reach));
  let strength=select(select(.61,.91,fan)*thin,run.moves,drop);
- return Haze(frame.viewProj*vec4f(w,1.),uv,fade*strength,w,select(select(select(WISP,FAN,fan),FLICK,drop),LAMP,lamp));
+ return Haze(clipAt(w),uv,fade*strength,w,select(select(select(WISP,FAN,fan),FLICK,drop),LAMP,lamp));
 }
 // One short ballistic fan per wet contact, shared by rivers and the pool.
 fn thrown(j:u32,index:u32)->Haze{
@@ -94,7 +94,7 @@ fn thrown(j:u32,index:u32)->Haze{
  let size=(.018+.013*power)*(.54+.83*seed.y);
  let axis=vec3f(fan.x,up-15.*age,fan.y);
  let w=centre+(right*uv.x+axis*uv.y*1.12)*size;
- return Haze(frame.viewProj*vec4f(w,1.),uv,smoothstep(.0,.052,y),w,DROP);
+ return Haze(clipAt(w),uv,smoothstep(.0,.052,y),w,DROP);
 }
 // Thin mist at the foot of a waterfall, never over the curtain.
 fn cloud(emitter:vec4f,j:u32,idx:u32)->Haze{
@@ -109,7 +109,7 @@ fn cloud(emitter:vec4f,j:u32,idx:u32)->Haze{
  let right=billboardRight(centre);
  let w=centre+right*(uv.x*size.x)+vec3f(0.,uv.y*size.y,0.);
  let fade=smoothstep(0.,.22,age)*(1.-smoothstep(.52,1.,age))*smoothstep(2.5,7.,distance(frame.eye,centre));
- return Haze(frame.viewProj*vec4f(w,1.),uv,fade,w,CLOUD);
+ return Haze(clipAt(w),uv,fade,w,CLOUD);
 }
 // Composite the pencil over the wash before fading the whole wisp. Using
 // its coverage for both colour and alpha would square away the fine ends.

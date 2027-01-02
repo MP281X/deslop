@@ -25,9 +25,31 @@ export type Edges = {
 	readonly wide: number
 }
 
-// Points from the bottom below which the thumbs walk and fight; above it all of the glass turns the view.
+// Points from the bottom below which the fight corner lies; above it a resting thumb turns the view.
 export function lowOf(high: number) {
-	return smaller(feel.glass.low.far, high * feel.glass.low.share)
+	return smaller(feel.glass.fight.high, high * feel.glass.fight.tall)
+}
+
+type ZoneRect = {readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number}
+
+// Where the walk and fight thumbs sit on the glass, respecting safe insets and handedness.
+export function zonesOf(edges: Edges, options: {readonly leftHand: boolean}) {
+	const usableWide = larger(1, edges.wide - edges.left - edges.right)
+	const usableHigh = larger(1, edges.high - edges.low)
+	const bottom = edges.high - edges.low
+	const walkW = smaller(feel.glass.walk.wide, usableWide * feel.glass.walk.share)
+	const walkH = smaller(feel.glass.walk.high, usableHigh * feel.glass.walk.tall)
+	const fightW = smaller(feel.glass.fight.wide, usableWide * feel.glass.fight.share)
+	const fightH = smaller(feel.glass.fight.high, usableHigh * feel.glass.fight.tall)
+	const walk: ZoneRect = options.leftHand
+		? {x0: edges.wide - edges.right - walkW, x1: edges.wide, y0: bottom - walkH, y1: bottom}
+		: {x0: 0, x1: edges.left + walkW, y0: bottom - walkH, y1: bottom}
+	return {
+		fight: options.leftHand
+			? ({x0: 0, x1: edges.left + fightW, y0: bottom - fightH, y1: bottom} satisfies ZoneRect)
+			: ({x0: edges.wide - edges.right - fightW, x1: edges.wide, y0: bottom - fightH, y1: bottom} satisfies ZoneRect),
+		walk
+	}
 }
 
 export class Glass {

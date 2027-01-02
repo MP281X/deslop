@@ -67,8 +67,12 @@ export class Camera {
 	private after = 0
 	// Metres the eye is further off for who is tall.
 	private tall = 0
+	// Smoothed metres the pivot rises when a wall pushes the arm close behind him.
+	private over = 0
 	// The arm before it is turned: metres beside him, up, and behind.
 	private readonly beam = new Vec()
+	private readonly anchor = new Vec()
+	private readonly want = new Vec()
 	private readonly way = new Vec()
 	private readonly nearest = new Vec()
 	private readonly next = new Vec()
@@ -141,11 +145,12 @@ export class Camera {
 		this.room.climbs(this.delta, this.next, reset ? 9 : dt)
 		this.reach(hero, dt, {reset})
 		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, this.whole)
-		const turns = this.room.beside(this.view.eye, this.delta, reset ? 9 : dt)
+		const closeTurn = this.room.raiseClose(this.view.eye, hero.rig.head.at, this.delta, reset ? 9 : dt)
+		const turns = this.room.beside(this.view.eye, this.delta, reset ? 9 : dt) + closeTurn
 		// Both of them stand round the middle of the picture. What he asks still goes by the line between them.
-		const down = pitch + this.close * feel.camera.arm.tilt * RAD
-		this.under(hero, {down, most: this.lowest(target)}, state)
+		const down = pitch + larger(this.over / feel.camera.arm.over, this.close * 0.25) * feel.camera.arm.tilt * RAD
 		const yaw = this.track.yaw + turns + this.shoulder * side(this.track.aside) * feel.lock.shoulder.turns * RAD
+		this.under(hero, {down, locked: Option.isSome(target), most: this.lowest(target), yaw}, state)
 		this.pair(hero, target, {dt, reset, yaw})
 		this.view.look(bearing(yaw + this.both), -down - this.after)
 		this.protect(hero, dt, {reset})
@@ -280,6 +285,8 @@ export class Camera {
 	private aim(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const level = hero.place.y + larger(0, hero.alt) + hero.ground.ride
 		this.lift(level, dt, state)
+		this.anchor.put(hero.place.x, level + 1.25, hero.place.z)
+		this.room.gather(this.anchor, dt)
 		// Pull back from the establishing shot as he walks into the fight.
 		const close = smooth(
 			Math.hypot(hero.place.x - this.start.x, hero.place.z - this.start.z),
@@ -287,20 +294,21 @@ export class Camera {
 			feel.camera.opening.from
 		)
 		const wading = this.wading(hero, level, dt, state)
-		this.room.at.put(
-			hero.place.x + this.swing.ahead.x,
-			this.height +
-				feel.camera.height.above +
-				this.swing.dip -
-				wading * 0.29 +
-				this.swing.lift +
-				this.close * smaller(feel.camera.arm.over, this.headroom),
-			hero.place.z + this.swing.ahead.z
-		)
 		this.length = feel.camera.arm.length - close * feel.camera.opening.closer * (1 - wading)
 		this.whole = this.length + this.swing.back + this.tall
 		this.view.arm = this.whole
 		this.squeeze(hero, dt, state)
+		const open = smooth(this.arm, feel.camera.arm.tight, feel.camera.arm.shortest) * (1 - this.tight)
+		const roomAbove = larger(0, this.headroom - 0.22)
+		const wantOver = this.close * smaller(feel.camera.arm.over, roomAbove)
+		const overRate = wantOver > this.over ? 18 : 8
+		this.over += (wantOver - this.over) * (state.reset ? 1 : share(dt, overRate))
+		this.want.put(
+			hero.place.x + this.swing.ahead.x * open,
+			this.height + feel.camera.height.above + this.swing.dip - wading * 0.29 + this.swing.lift + this.over,
+			hero.place.z + this.swing.ahead.z * open
+		)
+		this.room.place(this.anchor, this.want)
 		this.shortest = lerp(feel.camera.arm.shortest, feel.camera.arm.tight, smooth(this.tight, 0, 1)) + wading * 1.32
 		const pitch = clamp(
 			this.track.pitch + this.swing.pitch + wading * 0.46,
@@ -328,14 +336,14 @@ export class Camera {
 
 	// How far down it may look so that who he fights stays in the upper half of the picture.
 	private lowest(target: Option.Option<Framed>) {
-		const most = feel.camera.pitch.most * RAD
+		const most = (Option.isNone(target) && this.arm < 0.45 ? 72 : feel.camera.pitch.most) * RAD
 		return Option.match(target, {
 			onNone: Function.constant(most),
 			onSome: foe => smaller(most, this.below(foe.rig.chest.at) + feel.lock.tilt.keeps * this.view.fov)
 		})
 	}
 
-	// Radians under the eye.
+	// Radians under the eye along the view heading.
 	private below(at: Vec) {
 		const eye: Vec = this.view.eye
 		return Math.atan2(eye.y - at.y, Math.hypot(at.x - eye.x, at.z - eye.z))
@@ -345,12 +353,25 @@ export class Camera {
 	// only as far as it still sees both, or he would be all there is to see.
 	private under(
 		hero: Framed,
-		look: {readonly down: number; readonly most: number},
+		look: {readonly down: number; readonly locked: boolean; readonly most: number; readonly yaw: number},
 		state: {readonly dt: number; readonly reset: boolean}
 	) {
-		const him = this.below(hero.rig.chest.at) - feel.camera.pitch.keeps * this.view.fov
-		const by = smaller(larger(look.down, him), look.most) - look.down
+		const eye: Vec = this.view.eye
+		const ahead =
+			(hero.rig.chest.at.x - eye.x) * Math.sin(look.yaw) + (hero.rig.chest.at.z - eye.z) * Math.cos(look.yaw)
+		const chest = Math.atan2(eye.y - hero.rig.chest.at.y, larger(0.001, ahead))
+		const low = chest - feel.camera.pitch.keeps * this.view.fov
+		const high = chest + feel.camera.pitch.keeps * this.view.fov
+		const framed = look.locked ? look.down : larger(feel.camera.pitch.up * RAD, smaller(look.down, high))
+		const by = smaller(larger(framed, low), look.most) - look.down
 		this.after += (by - this.after) * (state.reset ? 1 : share(state.dt, feel.camera.pitch.after))
+		if (!look.locked) {
+			const edge = this.view.fov * 0.44
+			const minAfter = smaller(chest - edge, look.most) - look.down
+			const maxAfter = larger(chest + edge, feel.camera.pitch.up * RAD) - look.down
+			if (this.after < minAfter) this.after = minAfter
+			else if (this.after > maxAfter) this.after = maxAfter
+		}
 	}
 
 	// Exact solution of a critically damped spring, vertical only.
@@ -362,7 +383,8 @@ export class Camera {
 		const gap = this.height - level
 		const decay = Math.exp(-feel.camera.height.rate * dt)
 		const slope = this.rise + feel.camera.height.rate * gap
-		this.height = level + clamp((gap + slope * dt) * decay, -feel.camera.height.most, feel.camera.height.most)
+		const most = lerp(feel.camera.height.most, 0.12, larger(this.tight, this.close))
+		this.height = level + clamp((gap + slope * dt) * decay, -most, most)
 		this.rise = (this.rise - feel.camera.height.rate * slope * dt) * decay
 	}
 
@@ -383,7 +405,11 @@ export class Camera {
 	// Where he is held in a moment, on his way or in his fall.
 	private foresee(hero: Framed) {
 		const t: number = feel.camera.foresees
-		const falls = hero.alt > 0 ? hero.vy * t - 0.5 * feel.camera.falls * t * t : 0
+		const climb =
+			hero.velocity.y === 0
+				? hero.velocity.x * hero.ground.rail.x + hero.velocity.z * hero.ground.rail.z
+				: hero.velocity.y
+		const falls = hero.alt > 0 ? hero.vy * t - 0.5 * feel.camera.falls * t * t : climb * t
 		const x = this.room.at.x + hero.velocity.x * t
 		const z = this.room.at.z + hero.velocity.z * t
 		const floor = this.room.land.ground(x, z) + feel.camera.height.above
@@ -394,24 +420,31 @@ export class Camera {
 	// it at the same speed, before the lens reaches the ground.
 	private reach(hero: Framed, dt: number, state: {readonly reset: boolean}) {
 		const room = this.whole * this.room.reach(this.delta, this.next, dt)
-		// With a wall right behind him nothing keeps it from going in, or it would stay in the wall.
-		const wall = clamp(this.room.stop * this.whole, feel.camera.arm.least, this.shortest)
-		const shortest = smaller(this.room.shortest, lerp(this.shortest, wall, smooth(this.tight, 0.6, 1)))
-		const reach = larger(shortest, room)
+		// Hard wall, floor or ceiling contact is never overridden by shortest or the soft brake limit.
+		// Indoors or approaching a doorway wall, let the soft cushion pull in smoothly before hard contact so turns never snap.
+		const hard = this.room.stop * this.whole
+		const soonHard = this.room.soon * this.whole
+		const softMin = smaller(
+			lerp(this.shortest, feel.camera.arm.least, smooth(this.tight, 0.2, 0.85)),
+			larger(feel.camera.arm.least, soonHard)
+		)
+		const shortest = smaller(this.room.shortest, smaller(softMin, larger(feel.camera.arm.least, hard)))
+		const reach = smaller(hard, larger(shortest, room))
 		// What already hides him is passed at once, what only comes near him is not worth a jolt.
 		const eye = this.nearest.sum(this.room.at, this.delta, this.arm / this.whole)
-		const limit = dt * (this.sight.covered(hero, eye) ? feel.camera.clear.hidden : feel.camera.clear.most)
+		const approach = this.tight > 0.2 || soonHard < this.arm ? feel.camera.clear.most * 2.4 : feel.camera.clear.most
+		const limit = dt * (this.sight.covered(hero, eye) ? feel.camera.clear.hidden : approach)
 		if (state.reset) {
 			this.clear = 0
 			this.arm = reach
 		} else if (reach <= this.arm) {
 			this.clear = 0
-			const brake = (this.arm - reach) * share(dt, feel.camera.clear.in)
-			const contact = this.arm - larger(shortest, this.room.stop * this.whole)
-			this.arm -= smaller(limit, larger(brake, contact))
+			const brake = smaller(limit, (this.arm - reach) * share(dt, feel.camera.clear.in))
+			const contact = larger(0, this.arm - hard)
+			this.arm -= larger(brake, contact)
 		} else {
 			this.clear += dt
-			this.arm += smaller(limit, (reach - this.arm) * share(dt, this.opens))
+			this.arm += smaller(dt * feel.camera.clear.most, (reach - this.arm) * share(dt, this.opens))
 		}
 	}
 

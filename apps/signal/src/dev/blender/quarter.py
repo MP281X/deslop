@@ -810,11 +810,11 @@ for s in (-1, 1):
 box(3, 0, 1.28, 0.47, 0.14, 1.6, 0.14)
 box(3, 0, 1.77, 0.47, 0.65, 0.1, 0.14)
 
-# Paving under the sky: one level face. Its stones are painted, so that their joints can thin out with distance. It laps
-# over its neighbour, where a hairline would show between the two.
+# Paving under the sky: one level face. Its stones are painted, so that their joints can thin out with distance.
+# Keep the top face flush to the tile edge so adjacent flagstones never coplanar-overlap; the recessed stone skirt seals seams underneath.
 begin('flags', 2.8, 0.34, 2.8)
-box(27, 0, 0.17, 0, 2.816, 0.34, 2.816, skip=('-x', '+x', '-y', '-z', '+z'))
-box(3, 0, 0.165, 0, 2.78, 0.33, 2.78, skip=('+y',))
+box(27, 0, 0.17, 0, 2.8, 0.34, 2.8, skip=('-x', '+x', '-y', '-z', '+z'))
+box(3, 0, 0.167, 0, 2.8, 0.334, 2.8, skip=('-y',))
 
 for part in parts:
     w, h, d = part.norm_scale
