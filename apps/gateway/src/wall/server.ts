@@ -1,5 +1,6 @@
 import {
 	Array,
+	Cause,
 	Context,
 	DateTime,
 	Duration,
@@ -35,7 +36,7 @@ import {MONTH_HOURS, inLastDay, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
 import {AiMetering} from '#ai-metering/server.ts'
-import {AiKeyId, AiKeySecret, AiProvider, PROVIDERS, keyProvider, keyTile} from '#ai-proxy/contract.ts'
+import {AiKeyId, AiKeySecret, AiProvider, PROVIDERS, keyProvider, keyTile, providerKeys} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
 import {Decision} from '#people/contract.ts'
 import {People, adminOf} from '#people/server.ts'
@@ -168,10 +169,21 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 					return yield* answered(WallError.make({message: 'That is the key already saved here.'}))
 				}
 			}),
-			// Each provider's key as its tile shows it.
+			// Each provider's key and, when usage can be read, its tile, from one key read.
 			keys: Effect.fn('GatewayWall.keys')(function* (id: UserId) {
-				const found = yield* use(id)
-				return keyTiles(found.keys, found.calls, found.now)
+				const keys = yield* ai.keys(id)
+				const calls = yield* metering.hours(id, {hours: MONTH_HOURS}).pipe(
+					Effect.asSome,
+					Effect.catchCauseIf(
+						cause => !Cause.hasInterruptsOnly(cause),
+						Effect.fnUntraced(function* (cause) {
+							yield* Effect.logError('The picture of list_ai_keys failed', cause)
+							return Option.none()
+						})
+					)
+				)
+				const now = yield* DateTime.now
+				return {keys: providerKeys(keys), tiles: Option.map(calls, hours => keyTiles(keys, hours, now))}
 			}),
 			// `secret` is the asking browser's own session, whose tile says so.
 			watch: (member: Member, secret: Option.Option<string>) =>

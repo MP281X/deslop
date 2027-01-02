@@ -8,16 +8,14 @@ import {
 	Option,
 	Order,
 	Record,
-	Ref,
 	Schema,
 	String,
 	Struct,
 	pipe
 } from 'effect'
 
-import {Tool} from 'effect/ai'
+import {Tool, Toolkit} from 'effect/ai'
 
-import {Picture} from '@deslop/runtime/server/mcp'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppResourceUsage, HistoryRange, MachineNow, MetricSummary, ResourceSort, ResourceSummary} from './contract.ts'
@@ -213,7 +211,7 @@ const readResourceHistory = Tool.make('read_resource_history', {
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
-export const metricsTools = viewed(readResourceHistory, {title: 'Deploy resources'})
+export const metricsTools = Toolkit.make(viewed(readResourceHistory, {title: 'Deploy resources'}))
 
 export const metricsToolHandlers = metricsTools.toLayer(
 	Effect.gen(function* () {
@@ -230,13 +228,9 @@ export const metricsToolHandlers = metricsTools.toLayer(
 					tile: tileOf(stands, item.id),
 					words: wordsOf(item)
 				}))
-				yield* Ref.set(
-					yield* Picture,
-					renderMcp(h => resourcesAnswer(h, result, {apps, machine: tileOf(stands, MACHINE)}))
-				)
+				yield* renderMcp(h => resourcesAnswer(h, result, {apps, machine: tileOf(stands, MACHINE)}))
 				return result
-			}),
-			read_resource_history_view: () => Effect.flatten(Effect.flatMap(Picture, Ref.get))
+			})
 		})
 	})
 )

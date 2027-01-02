@@ -252,7 +252,7 @@ export const mcpViewPrimitives = rule([
 	{
 		files: APP,
 		message:
-			'Give the tool its picture with viewed(tool, {title}) from @deslop/runtime/server/mcp-app, drawn by its `<tool>_view` with renderMcp and @deslop/components/web primitives: an MCP view has no page, script or stylesheet of its own.',
+			'Give the tool its picture with viewed(tool, {title}) from @deslop/runtime/server/mcp-app, drawn with renderMcp and @deslop/components/web primitives: an MCP view has no page, script or stylesheet of its own.',
 		selector:
 			'CallExpression[callee.object.name="McpServer"][callee.property.name=/^(?:registerResource|resource)$/], ImportDeclaration[source.value="@deslop/runtime/server/mcp-app"] > ImportSpecifier:not([imported.name=/^(?:renderMcp|viewed)$/])'
 	}
