@@ -81,9 +81,9 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				yield* telemetry.forget(DateTime.subtractDuration(now, KEPT))
 				// A negative budget starts a merge across levels. Continue in small transactions until FTS
 				// only writes the command itself, giving exporters a turn between chunks.
-				const budget = {pages: -8}
-				while (yield* store.mergeLogs(budget.pages)) {
-					budget.pages = 8
+				// Even continuous arrivals cannot keep this round open forever.
+				for (const step of Array.range(1, 128)) {
+					if (!(yield* store.mergeLogs(step === 1 ? -8 : 8))) break
 					yield* Effect.sleep(PAUSE)
 				}
 				const page = {last: yield* store.sweep(0)}

@@ -29,7 +29,7 @@ const DROPPED = /^Socket(?:CloseError(?!: 4408)|ReadError)/u
 function storedText(text: string) {
 	// oxlint-disable-next-line effecttsgo/prefer-effect-string -- Only a replacer callback can distinguish an IP from a timestamp.
 	return publicText(text).replaceAll(
-		/\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![\da-f:])(?:[\da-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[\da-f]{0,4})(?![\da-f:])/giu,
+		/(?<!\d)(?:\d{1,3}\.){3}\d{1,3}(?!\d)|(?<![\w:])(?:[\da-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[\da-f]{0,4})(?![\w:])/giu,
 		address => (isIP(address) === 0 ? address : '[private]')
 	)
 }
@@ -236,7 +236,7 @@ export function logsOf(payload: LogsWire, receivedAt: DateTime.Utc) {
 			// Every field comes from the decoded record, so the constructor skips checking it again.
 			ArrivingLog.make({
 				...sender,
-				attributes: attributesOf(log.attributes),
+				attributes: Record.remove(attributesOf(log.attributes), 'url.path'),
 				message: Option.match(log.body, {onNone: Function.constant(''), onSome: body => storedText(wordsIn(body))}),
 				severity: log.severityNumber,
 				...Struct.pick(log, ['spanId', 'traceId']),

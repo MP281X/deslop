@@ -126,6 +126,31 @@ it('keeps only the diagnosis in span and log attributes, exceptions and text', (
 	assert.deepStrictEqual(log?.attributes, row?.attributes)
 })
 
+it('keeps searchable diagnostic words, HTTP status and route around a private field', () => {
+	const [row] = spansOf(
+		exported('gateway-server', [
+			span({
+				...ended('StatusCode error (404 POST https://upstream.example/mcp?token=hidden)'),
+				attributes: [
+					{key: 'browser_name', value: {stringValue: 'hidden'}},
+					{key: 'http.referer', value: {stringValue: 'hidden'}},
+					{
+						key: 'note',
+						value: {stringValue: 'std::bad_alloc client_203.0.113.4 browser=Safari/17 status=502 route=/notes'}
+					},
+					{key: 'detail', value: {stringValue: '{"url":"https://example.test/a?x=hidden","status":500}'}}
+				]
+			})
+		]),
+		RECEIVED
+	)
+	assert.deepStrictEqual(row?.error, Option.some('StatusCode error (404 POST https://upstream.example/mcp)'))
+	assert.deepStrictEqual(row?.attributes, {
+		detail: '{"url":"https://example.test/a","status":500}',
+		note: 'std::bad_alloc client_[private] [private] status=502 route=/notes'
+	})
+})
+
 it('passes a subscription whose connection dropped, with the words it ended on, and fails any other', () => {
 	const stream = {key: 'rpc.stream', value: {boolValue: true}}
 	const rows = spansOf(

@@ -22,7 +22,7 @@ export type AppCall = {readonly [Asked]: true}
 // Whether every line `ss` wrote of a connection says that it stands and was opened from a scope of this account's login: what an agent, a terminal or a browser runs in. A service runs by itself and may fetch what others tell it to, as an app does, so none counts, nor anything in the apps' own slice. The kernel notes the scope as the socket is made, so handing the socket on changes nothing.
 export function socketProof(lines: string, account: number) {
 	const found = pipe(lines, String.split('\n'), Array.filter(String.isNonEmpty))
-	if (!Array.isReadonlyArrayNonEmpty(found)) return 'absent'
+	if (!Array.isReadonlyArrayNonEmpty(found) || String.isEmpty(String.trim(lines))) return 'absent'
 	if (
 		Array.every(found, line =>
 			pipe(
@@ -39,7 +39,7 @@ export function socketProof(lines: string, account: number) {
 		return 'login'
 	}
 	if (found.length > 1) return 'ambiguous'
-	return String.startsWith(Array.headNonEmpty(found), 'ESTAB ') ? 'disallowed' : 'not-established'
+	return Option.isSome(String.match(Array.headNonEmpty(found), /^ESTAB\s/u)) ? 'disallowed' : 'not-established'
 }
 
 // Tells who on this machine calls through the public door, where its address alone says nothing: an app can be made to fetch an address of ours for whoever uses it.
