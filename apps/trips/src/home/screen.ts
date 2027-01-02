@@ -201,9 +201,8 @@ function stepOf(
 					)
 				),
 				Option.orElse(() =>
-					Option.liftPredicate(
-						postedAt(change.next.post, Option.none()),
-						() => near && change.next.mode !== 'bus' && change.status !== 'cancelled'
+					Option.liftPredicate(postedAt(change.next.post, Option.none()), () =>
+						Boolean.every([near, change.next.mode !== 'bus', change.status !== 'cancelled', change.status !== 'missed'])
 					)
 				)
 			)

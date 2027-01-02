@@ -148,6 +148,7 @@
 }
 .app-sides {
 	display: flex;
+	align-items: baseline;
 	justify-content: space-between;
 	gap: var(--space-16);
 	margin-top: var(--space-16);
