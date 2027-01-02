@@ -3,7 +3,7 @@ import {Array, Number, Option, Predicate, Schema} from 'effect'
 
 import type {Block, Mark, Mason, PartName} from './mason.ts'
 import {Facing} from './mason.ts'
-import {forRange, larger, smaller} from './math.ts'
+import {clamp, forRange, larger, smaller} from './math.ts'
 import {furnish, partition} from './rooms.ts'
 import type {Rect, Room, Trade, Use} from './rooms.ts'
 
@@ -166,7 +166,7 @@ function exitBay(home: House, bays: number) {
 
 type Bay = {readonly k: number; readonly side: Side; readonly storey: number}
 function glazing(m: Mason, home: House, look: Look, bay: Bay) {
-	const lit = (bay.k + bay.storey) % 2 === 0 || m.roll() < 0.35
+	const lit = (bay.k + bay.storey) % 2 === 0 || m.roll() < (bay.side.facing === Facing.Up ? 0.72 : 0.48)
 	if (home.top === 'ruin' && bay.storey === Number.decrement(home.storeys)) return m.roll() < 0.5 ? 'ruin_a' : 'ruin_b'
 	if (bay.storey >= look.loft) return lit ? 'loft_a' : 'loft_b'
 	return lit ? m.pick(LIGHT) : m.pick(PLAIN)
@@ -447,21 +447,49 @@ function ceiling(m: Mason, home: House, y: number, well: Option.Option<Well>) {
 	Option.map(well, hole => floor(m, home, y, [hole]))
 }
 
-// What stands out over the street: a bay window borne on corbels, or windows let into the roof.
+function orielOf(m: Mason, home: House, front: Side, width: number) {
+	if (home.storeys <= 1 || home.top === 'crown' || m.roll() >= 0.62) return
+	const storey = home.storeys > 2 && m.roll() < 0.55 ? 2 : 1
+	if (home.top === 'ruin' && Number.increment(storey) >= home.storeys) return
+	const at = (Math.floor(m.roll(0, front.bays)) + 0.5) * width
+	const y = home.y + storey * STOREY
+	m.put('oriel', {...front.place(at, -0.6), y}, Facing.Down, [smaller(width, BAY), STOREY, 1.3])
+	const a = front.place(at - 1.3, -1.2)
+	const b = front.place(at + 1.3, 0)
+	m.solid({u0: a.u, u1: b.u, v0: a.v, v1: b.v, y0: y + 0.3, y1: y + STOREY}, 'wall')
+}
+
+// Leaning pent roof on timber posts over the street front, plus a warm wall bracket lantern.
+function eavesOf(m: Mason, home: House, front: Side, width: number) {
+	if (home.top !== 'ruin' && home.top !== 'crown' && m.style !== 'comb' && m.roll() < 0.52) {
+		const eaves = home.y + 2.95
+		forRange(0, front.bays, k => {
+			m.put('roof', {u: home.u + (k + 0.5) * width, v: home.v - 0.68, y: eaves}, Facing.Down, [width, 1, 1.48])
+		})
+		forRange(0, Number.increment(front.bays), k => {
+			const u = clamp(home.u + k * width, home.u + 0.22, home.u + home.width - 0.22)
+			m.put('post', {u, v: home.v - 1.18, y: home.y}, Facing.Down, [0.24, 3.02, 0.24])
+			m.solid({u0: u - 0.12, u1: u + 0.12, v0: home.v - 1.3, v1: home.v - 1.06, y0: home.y, y1: eaves}, 'perch')
+		})
+		m.solid(
+			{u0: home.u, u1: home.u + home.width, v0: home.v - 1.36, v1: home.v, y0: eaves + 0.05, y1: eaves + 0.52},
+			'roof'
+		)
+	}
+	if (home.top === 'ruin' || m.roll() >= 0.72) return
+	const sideBay = home.door === 0 ? Number.decrement(front.bays) : 0
+	const u = home.u + (sideBay + 0.5) * width
+	const y = home.y + 3.25
+	m.put('boards', {u, v: home.v - 0.48, y}, Facing.Down, [0.2, 0.22, 0.96])
+	m.put('lamp', {u, v: home.v - 0.88, y: y - 0.32}, Facing.Down, [0.72, 0.96, 0.72])
+}
+
+// What stands out over the street: a bay window borne on corbels, pent roof, wall lantern, or roof dormers.
 function dress(m: Mason, home: House, top: number) {
 	const front = sides(home)[0]
 	const width = front.length / front.bays
-	if (home.storeys > 1 && home.top !== 'crown' && m.roll() < 0.45) {
-		const storey = home.storeys > 2 && m.roll() < 0.5 ? 2 : 1
-		const at = (Math.floor(m.roll(0, front.bays)) + 0.5) * width
-		const y = home.y + storey * STOREY
-		if (home.top !== 'ruin' || Number.increment(storey) < home.storeys) {
-			m.put('oriel', {...front.place(at, -0.6), y}, Facing.Down, [smaller(width, BAY), STOREY, 1.3])
-			const a = front.place(at - 1.3, -1.2)
-			const b = front.place(at + 1.3, 0)
-			m.solid({u0: a.u, u1: b.u, v0: a.v, v1: b.v, y0: y + 0.3, y1: y + STOREY}, 'wall')
-		}
-	}
+	orielOf(m, home, front, width)
+	eavesOf(m, home, front, width)
 	if (home.top !== 'long' || m.style === 'comb') return
 	const run = home.depth / 2
 	forRange(0, front.bays, k => {

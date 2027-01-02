@@ -472,8 +472,12 @@ function chosen(map: Watershed, way: Exit) {
 	return Array.every(
 		legs,
 		leg =>
-			(Math.abs(survey(leg.x, leg.z, map.seed).axis) > 9 ||
-				map.raw(Math.floor(leg.x / PITCH), Math.floor(leg.z / PITCH)).water < leg.y + 0.6) &&
+			Array.every([0, 0.25, 0.5, 0.75, 1], t => {
+				const x = leg.x + leg.dx * t
+				const z = leg.z + leg.dz * t
+				const y = leg.y + leg.dy * t
+				return map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH)).water < y + 0.25
+			}) &&
 			(leg === legs[0] || clearOfTown(map, leg)) &&
 			!map.isCrossed(leg)
 	)
@@ -620,9 +624,13 @@ export class Watershed {
 					const run = exactHypot(dx, dz)
 					const ahead = (dx * gate.out.x + dz * gate.out.z) / run
 					const climb = Math.abs(target.site.y - gate.at.y)
+					const prefer = gate.front ? 0.84 : 1
 					return {
 						choice: [gate.k, target.district] as const,
-						cost: ahead > -0.2 && climb < run * 0.22 && run < 230 ? run * (1.3 - 0.3 * ahead) + climb * 1.5 : Infinity,
+						cost:
+							ahead > -0.2 && climb < run * 0.25 && run < 280
+								? (run * (1.3 - 0.3 * ahead) + climb * 1.5) * prefer
+								: Infinity,
 						gate,
 						site: target.site
 					}
@@ -637,7 +645,7 @@ export class Watershed {
 				this,
 				Array.filter(
 					ways,
-					way => wards.length > 2 && Option.exists(first, one => way.gate !== one.gate && way.site !== one.site)
+					way => wards.length >= 2 && Option.exists(first, one => way.gate !== one.gate && way.site !== one.site)
 				)
 			)
 		])
@@ -682,6 +690,10 @@ export class Watershed {
 		yield
 		const town = yield* settle(i, j, this.seed, {
 			bowl,
+			gorge: (x, z) => {
+				const fall = this.gorgeAt(x, z)
+				return Predicate.isNotUndefined(fall) && exactHypot(x - fall.x, z - fall.z) < 44
+			},
 			plan: Option.fromUndefinedOr(this.plans.towns[fieldKey(i, j)]),
 			read: (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
 		})

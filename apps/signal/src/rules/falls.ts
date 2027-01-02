@@ -4,6 +4,7 @@ import {Array, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
 import {climateAt} from './climate.ts'
 import {exactHypot} from './exact.ts'
+import {crownFor} from './growth.ts'
 import {STOREY} from './house.ts'
 import {Facing, Frame, Mason} from './mason.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
@@ -16,7 +17,7 @@ const ROWS = 3
 // How far above the water the first street lies.
 const FIRST = 0.55
 // In the frame of the fall: v upstream from its foot, u towards the ward.
-const WARD = {length: 46, u: 25, v: -41}
+const WARD = {length: 46, u: 25, v: -43}
 const BRIDGE = {half: 8.4, v: 8}
 const FLOOR_AT = {r: 17.5, u: 7, v: -25}
 
@@ -214,6 +215,7 @@ export function settleFalls(i: number, j: number, seed: number) {
 	const corner = fall.bank === 1 ? WARD.u : WARD.u + WARD.length
 	const homes = new Site({
 		at: {x: east(turned, corner, WARD.v), z: south(turned, corner, WARD.v)},
+		crown: crownFor(i, j, 0, seed),
 		key: [i, j, seed + 5000],
 		landmark: true,
 		length: WARD.length,

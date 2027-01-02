@@ -58,7 +58,7 @@ function walk(country: Country, site: Site) {
 	return Array.fromIterable(seen)
 }
 
-it.each(['comb', 'root', 'split'] as const)('walks every street and storey of a %s ward', style => {
+it.each(['comb', 'open', 'root', 'split'] as const)('walks every street and storey of a %s ward', style => {
 	const country = new Country(Function.constant(1))
 	const site = firstOf(country, place =>
 		Array.findFirst(place, one => one.options.style === style && one.options.rise === 1 && one.options.length <= 38)

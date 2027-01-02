@@ -25,6 +25,7 @@ const INSTEAD: Readonly<Record<Style, Partial<Record<PartName, PartName>>>> = {
 		window_a: 'comb_window',
 		window_b: 'comb_window'
 	},
+	open: {},
 	root: {},
 	split: {}
 }
@@ -136,7 +137,7 @@ export type Facing = typeof Heading.Type
 
 // The country a ward stands in decides what its builders have at hand.
 export type Style = typeof Style.Type
-export const Style = Schema.Literals(['comb', 'root', 'split'])
+export const Style = Schema.Literals(['comb', 'open', 'root', 'split'])
 const Paving = Schema.Literals(['boards', 'flags', 'slab'])
 
 export type Stamp = {

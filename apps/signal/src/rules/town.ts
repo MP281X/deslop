@@ -1,6 +1,6 @@
 // Who settled in a realm: a city beside its fall where the river steps down, up to three smaller places wherever the land
 // is dry and lies well. Everything about them is read from the land alone, so it is the same from every side.
-import {Array, Option, Predicate, Struct, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {biomeAt} from './biomes.ts'
 import {hollows} from './blackcomb.ts'
@@ -10,31 +10,110 @@ import {carve, clearing, outsideFalls, path, settleFalls} from './falls.ts'
 import type {Ground} from './falls.ts'
 import {found, grow, HINGE} from './growth.ts'
 import type {Country} from './growth.ts'
+import {STOREY} from './house.ts'
+import {Facing, Frame, Mason} from './mason.ts'
 import type {Stamp} from './mason.ts'
-import {larger, smaller} from './math.ts'
+import {forRange, larger, smaller} from './math.ts'
 import type {Solid} from './solid.ts'
 import {FIELD, REALM, scatter, survey} from './survey.ts'
 import type {WardOptions} from './ward.ts'
-import {grade, Site, STREET} from './ward.ts'
+import {grade, rowAt, Site, STREET, streets} from './ward.ts'
+
+// Far enough apart to be two places.
+const APART = 90
+const DECK = 0.34
 
 export type Town = {
 	readonly falls: ReturnType<typeof settleFalls>
+	readonly links: readonly {readonly solids: readonly Solid[]; readonly stamps: readonly Stamp[]}[]
 	readonly places: readonly (readonly Site[])[]
 	readonly wards: readonly Site[]
 }
 export type Bare = {
 	// The bowl of this realm: nobody settles there.
 	readonly bowl: Option.Option<Cirque>
+	// Whether a spot lies near an open-country waterfall pool that must stay undisturbed.
+	readonly gorge: (x: number, z: number) => boolean
 	readonly plan: Option.Option<readonly (readonly WardOptions[])[]>
 	readonly read: (x: number, z: number) => {readonly bed: number; readonly fall: number; readonly water: number}
 }
-// Far enough apart to be two places.
-const APART = 90
+
+function endsOf(site: Site) {
+	return [
+		{x: site.frame.east(0, STREET / 2), y: site.options.y, z: site.frame.south(0, STREET / 2)},
+		{
+			x: site.frame.east(site.options.length, STREET / 2),
+			y: site.options.y,
+			z: site.frame.south(site.options.length, STREET / 2)
+		},
+		{
+			x: site.frame.east(site.options.length / 2, 0),
+			y: site.options.y,
+			z: site.frame.south(site.options.length / 2, 0)
+		},
+		{
+			x: site.frame.east(site.options.length / 2, rowAt(site.options.rows) + STREET),
+			y: site.options.y + site.options.rows * site.options.rise * STOREY,
+			z: site.frame.south(site.options.length / 2, rowAt(site.options.rows) + STREET)
+		}
+	]
+}
+
+// Build one paved vaulted link bridge across the short hinge gap between two adjacent wards of one town.
+function linkPair(m: Mason, pair: {readonly a: Site; readonly aIdx: number; readonly b: Site; readonly bIdx: number}) {
+	const best = pipe(
+		endsOf(pair.a),
+		Array.cartesian(endsOf(pair.b)),
+		Array.reduce({d: 14, from: {x: 0, y: 0, z: 0}, to: {x: 0, y: 0, z: 0}}, (cur, ends) => {
+			const d = exactHypot(ends[0].x - ends[1].x, ends[0].z - ends[1].z)
+			return d > 2.2 && d < cur.d && Math.abs(ends[0].y - ends[1].y) < 1.2 ? {d, from: ends[0], to: ends[1]} : cur
+		})
+	)
+	if (best.d >= 14) return
+	const dx = best.to.x - best.from.x
+	const dz = best.to.z - best.from.z
+	const link = new Mason(
+		new Frame({x: best.from.x, z: best.from.z}, {x: -dz / best.d, z: dx / best.d}),
+		[pair.a.options.key[0], pair.a.options.key[1], pair.a.options.key[2] + pair.aIdx * 31 + pair.bIdx * 17],
+		pair.a.options.style
+	)
+	const y = (best.from.y + best.to.y) / 2
+	const half = 2.4
+	link.deck({u0: 0, u1: best.d, v0: -half, v1: half, y0: y - DECK, y1: y})
+	link.put('span', {u: best.d / 2, v: 0, y: y - DECK - 3.2}, Facing.Down, [best.d, 3.2, half * 2])
+	for (const u of [0.8, best.d - 0.8]) {
+		link.put('pier', {u, v: 0, y: y - 5.2}, Facing.Down, [1.6, 5.2 - DECK, half * 2])
+		link.solid({u0: u - 0.8, u1: u + 0.8, v0: -half, v1: half, y0: y - 5.2, y1: y - DECK}, 'pier')
+	}
+	for (const side of [-1, 1]) {
+		const v = side * (half - 0.21)
+		link.solid({u0: 0.4, u1: best.d - 0.4, v0: v - 0.21, v1: v + 0.21, y0: y, y1: Number.increment(y)}, 'parapet')
+		link.put('parapet', {u: best.d / 2, v, y}, side < 0 ? Facing.Down : Facing.Up, [best.d - 0.8, 1, 0.42])
+	}
+	link.put('streamers', {u: best.d / 2, v: 0, y: y + 3.2}, Facing.On, [half * 2.2, 4.4, 0.6])
+	m.take(link)
+}
 
 function laidOut(falls: Town['falls'], places: Town['places']) {
-	return Array.isReadonlyArrayNonEmpty(places)
-		? Option.some<Town>({falls, places, wards: Array.flatten(places)})
-		: Option.none<Town>()
+	if (!Array.isReadonlyArrayNonEmpty(places)) return Option.none<Town>()
+	const links = Array.flatMap(places, place => {
+		if (place.length < 2) return []
+		const m = new Mason(
+			new Frame({x: 0, z: 0}, {x: 0, z: 1}),
+			place[0]?.options.key ?? [0, 0, 0],
+			place[0]?.options.style
+		)
+		forRange(0, place.length, aIdx => {
+			const a = place[aIdx]
+			if (Predicate.isUndefined(a)) return
+			forRange(Number.increment(aIdx), place.length, bIdx => {
+				const b = place[bIdx]
+				if (Predicate.isNotUndefined(b)) linkPair(m, {a, aIdx, b, bIdx})
+			})
+		})
+		return Array.isArrayEmpty(m.solids) ? [] : [{solids: m.solids, stamps: m.stamps}]
+	})
+	return Option.some<Town>({falls, links, places, wards: Array.flatten(places)})
 }
 
 // Pauses between any two pieces of the work.
@@ -52,7 +131,9 @@ export function* settle(i: number, j: number, seed: number, bare: Bare) {
 	const land = {
 		bed: (x, z) => bare.read(x, z).bed,
 		dry: (x, z) => {
-			if (Math.abs(survey(x, z, seed).axis) < 8 || larger(Math.abs(x), Math.abs(z)) < 130) return false
+			if (Math.abs(survey(x, z, seed).axis) < 8 || larger(Math.abs(x), Math.abs(z)) < 130 || bare.gorge(x, z)) {
+				return false
+			}
 			const here = bare.read(x, z)
 			return (
 				here.fall === 0 &&
@@ -70,7 +151,7 @@ export function* settle(i: number, j: number, seed: number, bare: Bare) {
 		within: (x, z) => Math.floor(x / REALM) === i && Math.floor(z / REALM) === j
 	} satisfies Country
 	const town = {places: Array.empty<readonly Site[]>()}
-	if (Predicate.isNotUndefined(falls)) town.places = [yield* grow(falls.homes, land, 7)]
+	if (Predicate.isNotUndefined(falls)) town.places = [yield* grow(falls.homes, land, 6)]
 	for (const nth of Array.range(Predicate.isUndefined(falls) ? 0 : 1, 2)) {
 		const standing = Array.flatten(town.places)
 		const open = {
@@ -78,9 +159,9 @@ export function* settle(i: number, j: number, seed: number, bare: Bare) {
 			dry: (x: number, z: number) => Array.every(standing, site => site.beyond(x, z) > APART) && land.dry(x, z)
 		}
 		for (const first of Option.toArray(yield* found({i, j, seed}, nth, (x, z) => biomeAt(x, z, seed).style, open))) {
-			// The first place of a realm may be a hill town, the others are hamlets.
+			// Primary places grow into multi-ward hill towns; secondary ones into 2–3 ward villages.
 			const roll = scatter(i, j, seed + 7000 + nth)
-			const most = nth === 0 ? 2 + Math.floor(roll * 4) : 1 + Math.floor(roll * 2)
+			const most = nth === 0 ? 3 + Math.floor(roll * 3) : 2 + Math.floor(roll * 2)
 			town.places = [...town.places, yield* grow(first, open, most)]
 		}
 	}
@@ -88,15 +169,15 @@ export function* settle(i: number, j: number, seed: number, bare: Bare) {
 }
 
 // What one field holds of a town: every solid and every drawn part whose middle lies there, and all that reaches in.
-type Built = {readonly solids: readonly Solid[]; readonly stamps: readonly Stamp[]}
 export function wardsAt(town: Town, i: number, j: number) {
 	return Array.filter(town.wards, site => site.beyond((i + 0.5) * FIELD, (j + 0.5) * FIELD) < FIELD * 0.75 + 5)
 }
 export function holding(town: Town, i: number, j: number) {
 	const x = i * FIELD
 	const z = j * FIELD
-	const built: readonly Built[] = [
+	const built: readonly Town['links'][number][] = [
 		...(Predicate.isUndefined(town.falls) ? [] : [town.falls.works]),
+		...town.links,
 		...Array.map(wardsAt(town, i, j), Struct.get('ward'))
 	]
 	const near = Array.flatMap(built, one =>
@@ -118,34 +199,63 @@ export function shape(town: Town, x: number, z: number, ground: Ground & {readon
 	return Predicate.isUndefined(town.falls) ? graded : path(town.falls, x, z, graded)
 }
 
-// Where a road may reach a settlement: the open ends of the lowest street of each of its wards.
+// Where a road may reach a settlement: first the grand Foot Gate of each climbing avenue (framing the stairs and summit keep),
+// plus open ends of the lowest contour street and upper exits of non-landmark wards.
 export function gatesOf(town: Town, place: readonly Site[]) {
-	return Array.flatMap(place, site =>
-		pipe(
+	return Array.flatMap(place, site => {
+		const ways = streets(site.options)
+		const footWay = Array.headNonEmpty(ways)
+		const headWay = Array.lastNonEmpty(ways)
+		const footU = footWay.u + footWay.width / 2
+		const headU = headWay.u + headWay.width / 2
+		const topY = site.options.y + site.options.rows * site.options.rise * STOREY
+		return Array.filter(
 			[
-				{out: -1, u: 0},
-				{out: 1, u: site.options.length}
-			],
-			Array.map(end => ({
-				at: {
-					x: site.frame.east(end.u - end.out, STREET / 2),
-					y: site.options.y,
-					z: site.frame.south(end.u - end.out, STREET / 2)
+				{
+					at: {x: site.frame.east(footU, -2.4), y: site.options.y, z: site.frame.south(footU, -2.4)},
+					front: true,
+					out: {x: -site.options.uphill.x, z: -site.options.uphill.z},
+					side: 0
 				},
-				out: {x: site.options.uphill.z * end.out, z: -site.options.uphill.x * end.out},
-				side: end.out
-			})),
-			Array.filter(gate => {
-				const x = gate.at.x + gate.out.x * 13
-				const z = gate.at.z + gate.out.z * 13
-				return (
-					site.options.river !== (gate.side < 0 ? 0 : 1) &&
-					Array.every(town.wards, other => other === site || other.beyond(x, z) > 7) &&
-					(Predicate.isUndefined(town.falls) || !clearing(town.falls, x, z))
+				...(site.options.landmark
+					? []
+					: [
+							{
+								at: {x: site.frame.east(headU, site.deep + 2.2), y: topY, z: site.frame.south(headU, site.deep + 2.2)},
+								front: false,
+								out: {x: site.options.uphill.x, z: site.options.uphill.z},
+								side: 0
+							}
+						]),
+				...Array.map(
+					[
+						{out: -1, u: -1.8},
+						{out: 1, u: site.options.length + 1.8}
+					],
+					end => ({
+						at: {x: site.frame.east(end.u, STREET / 2), y: site.options.y, z: site.frame.south(end.u, STREET / 2)},
+						front: false,
+						out: {x: site.options.uphill.z * end.out, z: -site.options.uphill.x * end.out},
+						side: end.out
+					})
 				)
-			})
+			],
+			gate => {
+				const x6 = gate.at.x + gate.out.x * 6
+				const z6 = gate.at.z + gate.out.z * 6
+				const x13 = gate.at.x + gate.out.x * 13
+				const z13 = gate.at.z + gate.out.z * 13
+				return (
+					!(gate.side !== 0 && site.options.river === (gate.side < 0 ? 0 : 1)) &&
+					Array.every(
+						town.wards,
+						other => other === site || (other.beyond(x6, z6) > 5 && other.beyond(x13, z13) > 8)
+					) &&
+					(Predicate.isUndefined(town.falls) || !clearing(town.falls, x13, z13))
+				)
+			}
 		)
-	)
+	})
 }
 
 // Metres outside the ground a town keeps for itself, the slopes between two wards included.
