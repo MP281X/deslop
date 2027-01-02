@@ -27,85 +27,40 @@ env:
   DESLOP_SIMULATOR: '1'
 
 jobs:
-  plan:
-    name: Plan
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    outputs:
-      builds: ${{ steps.plan.outputs.builds }}
-    steps:
-      # A fetch now and then waits for ever, and git's own limits miss it. Ended from outside, the checkout fetches again.
-      - &limit
-        name: Limit git fetch
-        run: |
-          mkdir "$RUNNER_TEMP/limit"
-          cat > "$RUNNER_TEMP/limit/git" <<EOF
-          #!/usr/bin/perl
-          my @git = ('$(command -v git)', @ARGV);
-          exec @git unless grep { \$_ eq 'fetch' } @ARGV;
-          my \$git = fork // die;
-          if (!\$git) { setpgrp; exec @git }
-          my \$signal = 'TERM';
-          \$SIG{ALRM} = sub { kill \$signal, -\$git; \$signal = 'KILL'; alarm 5 };
-          alarm 30;
-          waitpid \$git, 0;
-          exit(\$? >> 8 || \$? && 1);
-          EOF
-          chmod +x "$RUNNER_TEMP/limit/git"
-          echo "$RUNNER_TEMP/limit" >> "$GITHUB_PATH"
-      - uses: actions/checkout@v7
-      - uses: voidzero-dev/setup-vp@v1.23.2
-        with:
-          node-version: '26'
-      - name: Find apps without a client
-        id: plan
-        env:
-          GH_TOKEN: ${{ github.token }}
-          APPS: ${{ inputs.apps }}
-        run: |
-          source .github/simulator.sh
-          plan_simulator_builds
-
-  simulator:
-    name: Simulator ${{ matrix.app }}
-    needs: plan
-    if: needs.plan.outputs.builds != '[]'
-    strategy:
-      fail-fast: false
-      # Leave two Macs for TestFlight.
-      max-parallel: 3
-      matrix:
-        include: ${{ fromJSON(needs.plan.outputs.builds) }}
-    # One upload at a time for a given native key.
-    concurrency:
-      group: simulator-${{ matrix.native }}
-      queue: max
+  share:
     runs-on: xcode-27
     timeout-minutes: 45
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [stash, trips]
     env:
-      GH_TOKEN: ${{ github.token }}
       APP: ${{ matrix.app }}
-      # The app that comes out must carry the key Linux planned it under.
-      DESLOP_RUNTIME_VERSION: ${{ matrix.native }}
     steps:
-      - *limit
       - uses: actions/checkout@v7
       - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '26'
-      - name: Build development client
-        env:
+      - env:
           APPLE_TEAM_ID: 99K7MQUK7F
+          DESLOP_SIMULATOR: 1
         run: |
           source .github/iphone.sh
           cd "apps/$APP"
+          export DESLOP_RUNTIME_VERSION=$(vp exec deslop-iphone native | tail -n 1)
           prepare_iphone
+          for file in ios/*/*.entitlements ios/.targets/*Share/generated.entitlements; do
+            case $file in *Widget*) continue;; esac
+            /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$file" || true
+            /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" -c "Add :com.apple.security.application-groups:0 string group.xyz.mp281x.scratch.$APP" "$file"
+            echo "$file"; cat "$file"
+          done
           build_simulator_app "$RUNNER_TEMP/derived"
           (cd "$products" && tar -czf "$RUNNER_TEMP/client.tar.gz" *.app)
       - uses: actions/upload-artifact@v7
         with:
-          name: simulator-client-${{ matrix.native }}
+          name: scratch-share-${{ matrix.app }}
           path: ${{ runner.temp }}/client.tar.gz
           compression-level: 0
-          overwrite: true
-          if-no-files-found: error
