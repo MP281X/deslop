@@ -132,11 +132,14 @@ export function partFindings(folder: string, workspace: Workspace, parts: {reado
 	return pipe(
 		[
 			{
-				message: 'keep only port, title and optionally hostname in config.',
+				message: 'keep only port, title and optionally hostname in config, and testFlight in an iPhone app.',
 				wrong:
 					!Array.contains(sections, 'port') ||
 					!Array.contains(sections, 'title') ||
-					Array.some(sections, key => !Array.contains<string>(['hostname', 'port', 'title'], key))
+					Array.some(
+						sections,
+						key => !Array.contains(['hostname', 'port', 'title', ...(parts.iphone ? ['testFlight'] : [])], key)
+					)
 			},
 			{
 				message: 'set config.hostname to a lowercase DNS name with a dot, without a scheme or path.',

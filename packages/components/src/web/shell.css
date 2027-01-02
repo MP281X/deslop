@@ -214,7 +214,7 @@
 	order: 1;
 }
 
-.ui-bar-notice > button {
+.ui-bar-notice > [popovertarget] {
 	display: flex;
 	align-items: center;
 	gap: 4px;
@@ -231,11 +231,11 @@
 	cursor: pointer;
 }
 
-.ui-bar-notice > button > .ui-icon {
+.ui-bar-notice > [popovertarget] > .ui-icon {
 	flex: none;
 }
 
-.ui-bar-notice > button > span:not(.ui-icon) {
+.ui-bar-notice > [popovertarget] > span:not(.ui-icon) {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -366,7 +366,7 @@
 	.ui-shell > .ui-bar:has(.ui-search) .ui-bar-notice {
 		margin-inline: -4px -8px;
 	}
-	.ui-shell > .ui-bar .ui-bar-notice > button > span:not(.ui-icon) {
+	.ui-shell > .ui-bar .ui-bar-notice > [popovertarget] > span:not(.ui-icon) {
 		display: none;
 	}
 }

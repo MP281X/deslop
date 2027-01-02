@@ -3,6 +3,7 @@ import './layout.css'
 import {
 	Array,
 	Effect,
+	Equal,
 	Exit,
 	Filter,
 	Function,
@@ -22,11 +23,12 @@ import {Component, Mount} from 'effect/ui'
 
 import {couldNotLoad, readingOf} from '@deslop/components/format'
 import type {SymbolName} from '@deslop/components/model'
+import {RETRY} from '@deslop/components/panes'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import type {Tone} from '@deslop/components/tokens'
 import {Icon} from '@deslop/components/web'
 import {Button} from '@deslop/components/web/controls'
-import {Empty, Spinner} from '@deslop/components/web/feedback'
+import {ActButton, Empty, Spinner} from '@deslop/components/web/feedback'
 import {watch} from '@deslop/components/web/layout'
 import {Cinema, MediaImage} from '@deslop/components/web/media'
 import type {WebHost} from '@deslop/components/web/page'
@@ -452,7 +454,7 @@ function strip<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNullable<OpmScree
 			.class('app-reader-page')
 			.children(
 				Empty(h, {
-					actions: screen.readerProblem.retry ? [screen.retry(Button(h), 'click').children('Retry')] : [],
+					actions: Option.toArray(Option.map(screen.readerProblem.act, act => ActButton(h, act, screen.retry))),
 					cause: screen.readerProblem.cause,
 					symbol: STATE_SYMBOLS.failed,
 					title: screen.readerProblem.title,
@@ -571,7 +573,13 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 	const alert = Option.isSome(notice)
 	const showCount =
 		screen.readerSize.width >= 640 && matchMedia('(hover: hover)').matches && String.isNonEmpty(screen.place)
-	const text = Option.getOrElse(notice, Function.constant(screen.place))
+	const text = Option.match(notice, {onNone: Function.constant(screen.place), onSome: Struct.get('text')})
+	// The pages stay up on their own, so only an update is worth a button over them.
+	const act = pipe(
+		notice,
+		Option.flatMap(Struct.get('act')),
+		Option.filter(offered => !Equal.equals(offered, RETRY))
+	)
 	const back = {href: sectionPath(screen.section), label: 'OPM', press: screen.selection.back}
 	return Cinema(h)
 		.attrs({'data-app': 'opm', 'data-reader': ''})
@@ -586,7 +594,8 @@ export function ChapterReader<M>(h: WebHost<M>, screen: OpmScreen, reader: NonNu
 						.key(`${alert}`)
 						.attrs(alert ? textStyle('status') : {})
 						.attrs({'data-tone': alert ? 'error' : undefined, role: alert ? 'alert' : 'status', title: text})
-						.children(alert && Icon(h, 'exclamationmark.triangle', 14), text)
+						.children(alert && Icon(h, 'exclamationmark.triangle', 14), text),
+				Option.getOrUndefined(Option.map(act, offered => ActButton(h, offered, screen.retry).key('act')))
 			)
 		)
 		.onMount(ReaderChrome({}))

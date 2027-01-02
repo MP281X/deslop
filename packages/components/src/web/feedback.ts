@@ -10,7 +10,7 @@ import {RestoreSheetFocus} from './focus.ts'
 import {Icon} from './icon.ts'
 
 import type {Press, QuestionOptions, SymbolName} from '#src/shared/model.ts'
-import type {paneProblem} from '#src/shared/panes.ts'
+import type {Act, paneProblem} from '#src/shared/panes.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // An empty, failed or waiting place: its symbol, what it is, why, and what to do about it, centred where the content would be.
@@ -40,10 +40,15 @@ export function Empty<M>(
 		)
 }
 
-// Why a read failed, and Retry where asking again can help.
+// What can help, pressed through the shell's `retry`.
+export function ActButton<M>(h: Html.H<M>, act: Act, press: Press) {
+	return press(Button(h, {disabled: act.busy}), 'click').children(act.label)
+}
+
+// Why a read failed, and what can help.
 export function Failed<M>(h: Html.H<M>, problem: Option.Option.Value<ReturnType<typeof paneProblem>>, retry: Press) {
 	return Empty(h, {
-		actions: problem.retry ? [retry(Button(h), 'click').children('Retry')] : [],
+		actions: Option.toArray(Option.map(problem.act, act => ActButton(h, act, retry))),
 		cause: problem.cause,
 		symbol: STATE_SYMBOLS.failed,
 		title: problem.title,

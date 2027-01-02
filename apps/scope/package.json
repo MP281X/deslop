@@ -28,6 +28,7 @@
 	},
 	"config": {
 		"port": 5106,
+		"testFlight": "6840173088",
 		"title": "Scope"
 	}
 }

@@ -34,6 +34,8 @@ final class SidebarPageProps: UIBaseViewProps {
   @Field var selected = ""
   @Field var account = ""
   @Field var notice = ""
+  // The app and its server are different versions, as JSON.
+  @Field var mismatch = ""
   @Field var accent = ""
   // Each completed write as one haptic: the count grows by one per write, the feedback says how the last one ended.
   @Field var writeCount = 0
@@ -69,6 +71,7 @@ struct SidebarPageView: ExpoSwiftUI.View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color(uiColor: .systemGroupedBackground))
         .environment(\.pageReturns, returns)
+        .versionBar(VersionMismatch(prop: props.mismatch)) { props.onRetry([:]) }
     }
     .background { ForEach(Array(parts.filter(\.props.over).enumerated()), id: \.offset) { $1.id(ObjectIdentifier($1.props)) } }
     .onChange(of: props.items, initial: true) { items = [SidebarItem](prop: $1) ?? [] }

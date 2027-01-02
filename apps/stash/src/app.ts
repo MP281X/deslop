@@ -106,9 +106,9 @@ function settleShares($: Step) {
 const Screen = Component.define({message: Message, model: Model, name: 'Stash', props: screenProps(WallRoute)}).make({
 	init: $ => initialModel($.props.route),
 	parts: (p, model) => {
-		const reads = screenReads([model.notes], {app: 'Stash', noun: 'saves'})
+		const reads = screenReads([model.notes], {app: 'Stash', noun: 'saves', session: p.props.session})
 		const saves = shownOf(model, p.props.now)
-		const near = nearOf(saves, model, p.props.now)
+		const near = nearOf(saves, model, p.props)
 		const tile = model.route.search.tile
 		const opened = Array.findFirst(near, save => Option.contains(tile, save.id))
 		return {
@@ -142,7 +142,9 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 			kinds: kindsOf(model.notes),
 			near,
 			// What was asked while the saves are not current goes once the server is back.
-			notice: Option.map(reads.notice, why => (p.isRunning(Run) ? `${why} Your change waits.` : why)),
+			notice: Option.map(reads.notice, told =>
+				p.isRunning(Run) ? {...told, text: `${told.text} Your change waits.`} : told
+			),
 			opened,
 			pictureFailed: pressOn(p, (key: string) => Message.PictureFailed({key})),
 			routeMissing:

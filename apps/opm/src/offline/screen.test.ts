@@ -47,7 +47,8 @@ it.effect.each(['broken', '[]', '{}'])(
 								write: (entry, text) => Effect.sync(() => MutableHashMap.set(disk, entry, text))
 							}
 						}
-					}
+					},
+					Effect.succeedNone
 				),
 				Layer.succeed(
 					HttpClient.HttpClient,

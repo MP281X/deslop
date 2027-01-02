@@ -28,6 +28,7 @@
 	},
 	"config": {
 		"port": 5104,
+		"testFlight": "6825897634",
 		"title": "OPM"
 	}
 }

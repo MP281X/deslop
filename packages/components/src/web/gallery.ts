@@ -19,7 +19,7 @@ import {WallCard} from './wall.ts'
 
 import {Profile, SignedIn} from '#src/shared/model.ts'
 import type {Press} from '#src/shared/model.ts'
-import {LOADING, READY} from '#src/shared/panes.ts'
+import {LOADING, READY, RETRY} from '#src/shared/panes.ts'
 import type {Scheme} from '#src/shared/tokens.ts'
 import {HOURS, Hour, Tile, TileId, TileMark, Wall} from '#src/shared/wall.ts'
 
@@ -126,7 +126,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 					waiting: Function.constUndefined
 				},
 				name: 'OPM',
-				notice: 'Showing the last reading from 2 min ago',
+				notice: {act: Option.some(RETRY), text: 'Showing the last reading from 2 min ago'},
 				retry: still
 			}),
 			Shell(h, {

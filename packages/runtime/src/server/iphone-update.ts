@@ -3,7 +3,9 @@ import {
 	DateTime,
 	Effect,
 	FileSystem,
+	Function,
 	Option,
+	Order,
 	Path,
 	Predicate,
 	Record,
@@ -14,15 +16,17 @@ import {
 } from 'effect'
 
 import {Digest} from 'effect/crypto'
-import {HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
+import {HttpClientRequest, HttpMiddleware, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effect/http'
 
 import {route} from '#server/auth.ts'
 import {packageMetadata, packageRoot} from '#server/package.ts'
 import {dataDirectory} from '#server/store.ts'
 import {OpenTo} from '#server/strangers.ts'
-import {IPHONE_EXPORT, IPhoneExport} from '#shared/iphone-update.ts'
+import {releaseOrder} from '#server/update.ts'
+import {fetchDecoded, okJson} from '#shared/fetch.ts'
+import {IPHONE_EXPORT, IPhoneExport, IPhoneRunning, IPhoneStanding} from '#shared/iphone-update.ts'
 import type {IPhoneAsset} from '#shared/iphone-update.ts'
-import {IPHONE_UPDATE_PATH} from '#shared/origins.ts'
+import {IPHONE_STANDING_PATH, IPHONE_UPDATE_PATH} from '#shared/origins.ts'
 import {AppVersion} from '#shared/schema.ts'
 
 // A server-only release must not relabel an unchanged update, even on a phone downloading it for the first time.
@@ -52,6 +56,34 @@ export function acceptsUpdate(request: HttpServerRequest.HttpServerRequest, runt
 	)
 }
 
+// How a phone stands to this release. The newest of its JavaScript may have come inside the native build, which has no update id.
+export function standingOf(
+	phone: IPhoneRunning,
+	server: {readonly id: string; readonly runtime: string; readonly update: AppVersion; readonly version: AppVersion}
+) {
+	if (phone.runtime === server.runtime) {
+		return Option.contains(phone.update, server.id) || Option.contains(phone.bundle, server.update) ? 'Same' : 'Ready'
+	}
+	// A phone ahead of its server waits for the server, which updates itself.
+	return Order.isGreaterThan(releaseOrder)(phone.native, server.version) ? 'Coming' : 'TestFlight'
+}
+
+// Every release records here what Apple took for TestFlight.
+const UPLOADS = 'https://api.github.com/repos/MP281X/deslop/deployments'
+const Uploads = Schema.Array(
+	Schema.Struct({created_at: Schema.DateTimeUtcFromString, payload: Schema.Struct({fingerprint: Schema.String})})
+)
+
+// Whether TestFlight's newest build of an app is the one that runs this server's JavaScript, which Apple offers some minutes after the upload.
+export function isOffered(uploads: typeof Uploads.Type, runtime: string, now: DateTime.Utc) {
+	return Option.exists(
+		Array.head(uploads),
+		upload =>
+			upload.payload.fingerprint === runtime &&
+			DateTime.isLessThanOrEqualTo(upload.created_at, DateTime.subtractDuration(now, '15 minutes'))
+	)
+}
+
 // Expo's update protocol, for the person Gateway lets in: a phone on the tailnet needs no sign-in. An app without an iPhone part has no route.
 export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 	const access = (yield* OpenTo) === 'admin' ? 'admin' : 'user'
@@ -68,7 +100,19 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 	}
 	const hash = yield* sha256(text)
 	const directory = yield* dataDirectory
-	const first = yield* firstServed(path.join(directory, 'iphone-update.json'), hash, (yield* packageMetadata).version)
+	const metadata = yield* packageMetadata
+	const first = yield* firstServed(path.join(directory, 'iphone-update.json'), hash, metadata.version)
+	// GitHub answers a caller without a key 60 times an hour, and the whole machine is one caller.
+	const uploads = yield* Effect.cachedWithTTL(
+		fetchDecoded(
+			HttpClientRequest.get(UPLOADS, {
+				urlParams: {environment: `testflight-${String.replace(metadata.name, '@deslop/', '')}`, per_page: 1}
+			}),
+			okJson(Uploads),
+			'5 seconds'
+		),
+		'2 minutes'
+	)
 	// In a UUID's shape.
 	const id = pipe(
 		yield* sha256(`${hash} ${first.at}`),
@@ -99,6 +143,34 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 			Effect.map(HttpServerRequest.HttpServerRequest, request =>
 				acceptsUpdate(request, built.runtimeVersion, id) ? update : HttpServerResponse.empty({headers, status: 204})
 			)
+		),
+		route[access](
+			'GET',
+			IPHONE_STANDING_PATH,
+			Effect.gen(function* () {
+				const standing = standingOf(yield* HttpServerRequest.schemaSearchParams(IPhoneRunning), {
+					id,
+					runtime: built.runtimeVersion,
+					update: first.version,
+					version: metadata.version
+				})
+				const offered =
+					standing === 'TestFlight' &&
+					Option.isSome(metadata.config.testFlight) &&
+					(yield* uploads.pipe(
+						Effect.zipWith(DateTime.now, (found, now) => isOffered(found, built.runtimeVersion, now)),
+						Effect.tapError(error => Effect.logWarning('TestFlight uploads unknown', error)),
+						// More likely there than not, and a way on beats none.
+						Effect.orElseSucceed(Function.constTrue)
+					))
+				return yield* HttpServerResponse.schemaJson(IPhoneStanding)(
+					IPhoneStanding.make({
+						standing: standing === 'TestFlight' && !offered ? 'Coming' : standing,
+						testFlight: metadata.config.testFlight
+					}),
+					{headers: {'cache-control': 'no-store'}}
+				)
+			})
 		),
 		route[access](
 			'GET',

@@ -3,10 +3,11 @@ import {Array, Option, Schema, String, Struct, pipe} from 'effect'
 import {PlatformColor} from 'react-native'
 
 import {Modifier} from '@deslop/components/native/modifiers'
+import {noticeOf} from '@deslop/components/native/sidebar'
 import {partView, unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import type {Theme} from '@deslop/components/native/theme'
-import {PaneRead, paneProblem} from '@deslop/components/panes'
+import {MismatchBar, PaneRead, paneProblem} from '@deslop/components/panes'
 import {APP_TINTS} from '@deslop/components/tokens'
 
 import type {TripsScreen} from '#app.ts'
@@ -81,6 +82,7 @@ export const Page = Schema.fromJsonString(
 		// Every travel day on show, a line each.
 		lines: Schema.Array(Schema.Struct({date: Told, id: RideId, rides: Schema.Array(LineRideWire)})),
 		loading: Schema.Boolean,
+		mismatch: Schema.OptionFromOptionalKey(MismatchBar),
 		notice: Told,
 		past: Schema.Struct({any: Schema.Boolean, shown: Schema.Boolean}),
 		ticket: Schema.OptionFromOptionalKey(
@@ -144,6 +146,8 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			)
 		} satisfies LineRideWire
 	}
+	// The page already says it in full.
+	const told = noticeOf(Option.filter(screen.notice, () => Option.isNone(paneProblem(screen.read))))
 	const profile = Option.map(screen.accountSignOut.account, Struct.get('profile'))
 	// oxlint-disable-next-line effecttsgo/schema-sync -- made here from values already decoded, for a view drawn at once
 	const page = Schema.encodeSync(Page)({
@@ -161,8 +165,8 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 			rides: Array.map(line.rides, ride => drawn(ride, screen.opened))
 		})),
 		loading: PaneRead.is('Loading')(screen.read),
-		// The page already says it in full.
-		notice: Option.filter(screen.notice, () => Option.isNone(paneProblem(screen.read))),
+		mismatch: told.mismatch,
+		notice: told.warning,
 		past: Struct.pick(screen.past, ['any', 'shown']),
 		// The ticket opened over the rides: its file once it is here, or why it cannot open.
 		ticket: Option.map(screen.ticket, doc => {

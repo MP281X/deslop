@@ -95,7 +95,9 @@ function rearranged($: Now & Step, step: Step) {
 	const [before, after] = Array.map([$.model, step.model], model =>
 		Array.map(chaptersScreen(model, $.props.now).shelf.rows, Struct.get('id'))
 	)
-	return isChapter(step.model.route) || Option.isNone(shelfReads($.model).shown) || Equal.equals(before, after)
+	return isChapter(step.model.route) ||
+		Option.isNone(shelfReads($.model, $.props.session).shown) ||
+		Equal.equals(before, after)
 		? step
 		: step.viewTransition(['design-layout'])
 }
@@ -108,7 +110,7 @@ const Screen = Component.define({
 	restore: false
 }).make({
 	init: $ => initialModel($.props.route),
-	parts: (p, model) => chapterParts(p, model, p.props.now),
+	parts: (p, model) => chapterParts(p, model, p.props),
 	subscriptions: $ => chapterSubscriptions($.model),
 	update: {
 		// Back closes the chapter onto the section it was opened from, where the chapter shown before stays shown.

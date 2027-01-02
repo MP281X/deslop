@@ -82,6 +82,8 @@ import WidgetKit
 
     AsyncFunction("mayRestart") { () async -> Bool in await mayRestart() }
 
+    AsyncFunction("isIdle") { () async -> Bool in await isIdle() }
+
     Events("reconnected", "folded")
     OnStartObserving("folded") {
       DispatchQueue.main.async { [self] in
@@ -154,6 +156,17 @@ public extension View {
 @MainActor func presented() -> [UIViewController] {
   UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).compactMap(\.rootViewController)
     .flatMap { sequence(first: $0) { $0.presentedViewController }.dropFirst() }
+}
+
+// Whether the app in front may start again at once: nothing stands open over it that the start would close, and nobody types.
+@MainActor private func isIdle() -> Bool {
+  let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
+  return UIApplication.shared.applicationState == .active
+    && presented().allSatisfy { $0.view.viewWithTag(Reopens.tag) != nil } && !windows.contains(where: types)
+}
+
+@MainActor private func types(in view: UIView) -> Bool {
+  (view is UITextInput && view.isFirstResponder) || view.subviews.contains(where: types)
 }
 
 // Two seconds after leaving the screen, whether the app may start again: still out of sight, with nothing open over it that the start would close for good, such as a ticket, a question, a picker or a sign-in.

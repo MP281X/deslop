@@ -30,6 +30,7 @@
 	},
 	"config": {
 		"port": 5108,
+		"testFlight": "6821336145",
 		"title": "Stash"
 	}
 }

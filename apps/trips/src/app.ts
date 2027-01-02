@@ -1,9 +1,10 @@
-import {Array, Function, HashSet, Number, Option, Record, Stream, String, Struct, pipe} from 'effect'
+import {Array, Function, HashSet, Number, Option, Record, Stream, Struct, pipe} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 import {Head, Subscription} from 'effect/ui'
 import type {Component, View} from 'effect/ui'
 
+import {RETRY} from '@deslop/components/panes'
 import {NO_ACTIONS, actionParts} from '@deslop/runtime/client/actions'
 import {Session, shellApp} from '@deslop/runtime/client/app-shell'
 import type {AppScreen} from '@deslop/runtime/client/app-shell'
@@ -59,7 +60,7 @@ const Screen = definition.make({
 	}),
 	parts: (p, model) => {
 		const now = clockOf(model, p.props.now)
-		const reads = screenReads([model.board], {app: 'Trips', noun: 'trips'})
+		const reads = screenReads([model.board], {app: 'Trips', noun: 'trips', session: p.props.session})
 		const state = boardState(model, p.props.session)
 		const content = boardOf(model)
 		const rides = Array.flatMap(Option.toArray(content), Struct.get('rides'))
@@ -204,9 +205,15 @@ const Screen = definition.make({
 			local: state.local,
 			// A stale timetable must not hide why a saved ticket cannot refresh.
 			notice: pipe(
-				Array.getSomes([Option.flatMap(board, Struct.get('notice')), state.notice]),
-				Array.join('. '),
-				Option.liftPredicate(String.isNonEmpty)
+				board,
+				Option.flatMap(Struct.get('notice')),
+				Option.map(stale =>
+					Option.match(state.notice, {
+						onNone: () => ({act: Option.some(RETRY), text: stale}),
+						onSome: told => ({act: told.act, text: `${stale}. ${told.text}`})
+					})
+				),
+				Option.orElse(() => state.notice)
 			),
 			// Opens a ride where it stands, by its id.
 			open: hear(p, (ride: RideId) => Option.some(Message.OpenedRide({id: ride}))),

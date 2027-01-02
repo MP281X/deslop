@@ -32,7 +32,7 @@ import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {AppVersion, RUNTIME_PATH, RuntimeConfig} from '#shared/schema.ts'
 
 // Compare the numeric components of stable versions, including when a registry mirror lags.
-const releaseOrder = Order.mapInput(Order.Array(Order.BigInt), (version: AppVersion) =>
+export const releaseOrder = Order.mapInput(Order.Array(Order.BigInt), (version: AppVersion) =>
 	pipe(version, String.split('.'), Array.map(BigInt))
 )
 

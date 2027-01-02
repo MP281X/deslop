@@ -1,12 +1,12 @@
 import './system.css'
 
-import {Function, Option, Predicate, Struct} from 'effect'
+import {Equal, Function, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
 
-import {Button, Menu, Search} from './controls.ts'
-import {Failed} from './feedback.ts'
+import {Menu, Search} from './controls.ts'
+import {ActButton, Failed} from './feedback.ts'
 import {Icon} from './icon.ts'
 import {ROW_OPEN, RowLink} from './menu.ts'
 import {KeepPlace, ListPlace} from './place.ts'
@@ -16,7 +16,8 @@ import {SIGN_OUT} from '#src/shared/components.ts'
 import {appMarks} from '#src/shared/marks.ts'
 import {Profile, accountLabel} from '#src/shared/model.ts'
 import type {Press, SignedIn} from '#src/shared/model.ts'
-import {PaneRead, paneProblem} from '#src/shared/panes.ts'
+import {PaneRead, RETRY, paneProblem} from '#src/shared/panes.ts'
+import type {Notice} from '#src/shared/panes.ts'
 
 // What a failed refresh's warning opens.
 const NOTICE = 'ui-notice'
@@ -138,6 +139,27 @@ export function crumbs<M>(
 	]
 }
 
+// What a bar says of a page that may not be current. Its words open under it, with Retry; an Update stands in the bar itself.
+export function noticeParts<M>(h: Html.H<M>, notice: Notice, press: Press) {
+	return [
+		h.button
+			.key('warning')
+			.attrs({'aria-label': notice.text, popovertarget: NOTICE, title: notice.text, type: 'button'})
+			.children(Icon(h, 'exclamationmark.triangle', 14), h.span.attr('aria-hidden', 'true').children(notice.text)),
+		h.span
+			.key('words')
+			.attrs({id: NOTICE, popover: 'auto', role: 'status'})
+			.children(notice.text, Equal.equals(notice.act, Option.some(RETRY)) && ActButton(h, RETRY, press)),
+		...Option.toArray(
+			pipe(
+				notice.act,
+				Option.filter(act => !Equal.equals(act, RETRY)),
+				Option.map(act => ActButton(h, act, press).key('act'))
+			)
+		)
+	]
+}
+
 // The app's one bar, the same in every app: its icon and name, the page opened in it, a failed refresh's notice and what narrows the page; at its end search and the account's picture.
 function appBar<M>(
 	h: Html.H<M>,
@@ -147,7 +169,7 @@ function appBar<M>(
 		readonly aside: View.Input<M>
 		readonly filters: View.Input<M>
 		readonly name: string
-		readonly notice: Option.Option<string>
+		readonly notice: Option.Option<Notice>
 		readonly opened: Option.Option<CrumbOptions<M>>
 		readonly retry: Press
 		readonly search: View.Input<M>
@@ -166,17 +188,7 @@ function appBar<M>(
 					.children(
 						...Option.match(options.notice, {
 							onNone: Function.constant([]),
-							onSome: notice => [
-								h.button
-									.attrs({'aria-label': notice, popovertarget: NOTICE, title: notice, type: 'button'})
-									.children(
-										Icon(h, 'exclamationmark.triangle', 14),
-										h.span.attr('aria-hidden', 'true').children(notice)
-									),
-								h.span
-									.attrs({id: NOTICE, popover: 'auto', role: 'status'})
-									.children(notice, options.retry(Button(h), 'click').children('Retry'))
-							]
+							onSome: told => noticeParts(h, told, options.retry)
 						})
 					),
 				Predicate.isNotUndefined(options.filters) &&
@@ -233,7 +245,7 @@ export function Shell<M>(
 		readonly listKey?: string | undefined
 		// The app's name in its bar, such as Deploy.
 		readonly name: string
-		readonly notice?: string | undefined
+		readonly notice?: Notice | undefined
 		// The page opened in it, which its bar names.
 		readonly opened?: Option.Option<CrumbOptions<M>>
 		readonly retry: Press

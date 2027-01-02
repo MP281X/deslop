@@ -6,13 +6,18 @@ import {RpcClient, RpcClientError} from 'effect/rpc'
 import {Socket} from 'effect/socket'
 import {Command, Query, Subscription, UiRpc} from 'effect/ui'
 
+import {VERSION_MISMATCH} from '@deslop/components/format'
+
 import {accountLifecycle} from '#client/account.ts'
 import type {AccountHost} from '#client/account.ts'
-import {isDeniedCause, isRefusal, isOutage, isOutdated, liveStream, watchQuery} from '#client/live-stream.ts'
-import {writeOutcome} from '#client/protocol.ts'
+import {isDeniedCause, isOutage, isOutdated, isRefusal, isUnread, liveStream, watchQuery} from '#client/live-stream.ts'
+import {WriteError, writeOutcome} from '#client/protocol.ts'
 import type {layerSocketProtocol} from '#client/protocol.ts'
 import {isSavedRead} from '#client/snapshot.ts'
+import {watchVersion} from '#client/version.ts'
+import type {Standing} from '#client/version.ts'
 import {Account, AuthError} from '#shared/auth.ts'
+import {Reopened} from '#shared/rpc.ts'
 
 // A retired socket cannot deliver a late reply or accept another request, even if its client is still held by a command.
 const retired = RpcClientError.RpcClientError.make({
@@ -28,9 +33,12 @@ type Client<Self, Call> = Pick<Context.Service<Self, Call>, 'useSync'> & {readon
 function makeShell(
 	transport: ReturnType<typeof layerSocketProtocol>,
 	host: AccountHost,
+	// How often somebody came back to the app or asked it again, and how it stands to its server's release.
+	kept: {readonly looksAtom: Atom.Writable<number>; readonly version: Effect.Success<ReturnType<typeof watchVersion>>},
 	registry: AtomRegistry.AtomRegistry
 ) {
-	const looksAtom = Atom.keepAlive(Atom.make(0))
+	const looksAtom = kept.looksAtom
+	const version = kept.version
 	const lifecycle = accountLifecycle(host, registry)
 	// Closing the previous account's layer interrupts every open stream and drops its entries together.
 	const queryRuntime = Atom.runtime(get => {
@@ -66,6 +74,7 @@ function makeShell(
 		connect: <Self, Call>(client: Client<Self, Call>) => AtomRegistry.mount(registry, client.runtime),
 		// Counts each time somebody came back to the app or asked it again.
 		looksAtom: Atom.readable(get => get(looksAtom)),
+		mismatch: version.mismatch,
 		protocol: (get: Atom.AtomContext) => {
 			const generation = get(lifecycle.credentials)
 			const connection = get(lifecycle.connection)
@@ -80,8 +89,11 @@ function makeShell(
 			}
 			return Layer.effect(
 				RpcClient.Protocol,
-				Effect.map(RpcClient.Protocol, protocol =>
-					RpcClient.Protocol.of({
+				Effect.gen(function* () {
+					const protocol = yield* RpcClient.Protocol
+					// A server that comes back may be another version.
+					yield* Reopened.pipe(Effect.flatMap(Effect.andThen(version.recheck)), Effect.forever, Effect.forkScoped)
+					return RpcClient.Protocol.of({
 						...protocol,
 						run(client, receive) {
 							return protocol.run(client, response =>
@@ -96,7 +108,7 @@ function makeShell(
 							return yield* protocol.send(client, request, transferables)
 						})
 					})
-				)
+				})
 			).pipe(Layer.provideMerge(transport), Layer.fresh)
 		},
 		retry: () => {
@@ -140,14 +152,16 @@ function makeShell(
 					// Query stores typed failures, but a defect ends changes and an interruption reverts to a live-looking success.
 					Stream.catchCause(cause => {
 						if (Cause.hasFails(cause)) return Stream.failCause(cause)
-						if (isOutdated(cause)) lifecycle.check()
-						return Stream.fail(
+						const stopped = Stream.fail(
 							AuthError.make({
 								cause: Option.some(Cause.squash(cause)),
 								message: 'The live read stopped.',
 								reason: 'Invalid'
 							})
 						)
+						if (!isOutdated(cause)) return stopped
+						lifecycle.check()
+						return Stream.unwrap(Effect.as(version.ask, stopped))
 					})
 				)
 			})
@@ -204,7 +218,21 @@ function makeShell(
 		}),
 		// Asks for a change and says of one that failed whether it may have been made.
 		write: <Self, Call, A, E, R>(client: Client<Self, Call>, request: (call: Call) => Effect.Effect<A, E, R>) =>
-			writeOutcome(ask(client, request))
+			Effect.catchCauseIf(
+				writeOutcome(ask(client, request)),
+				cause => isOutdated(cause),
+				cause =>
+					Effect.flatMap(version.ask, differs => {
+						if (!differs) return Effect.failCause(cause)
+						const defect = Cause.squash(cause)
+						return WriteError.make({
+							cause: defect,
+							message: isUnread(defect)
+								? `${VERSION_MISMATCH}, so nothing was changed.`
+								: `${VERSION_MISMATCH}. Check if the change was made before trying again.`
+						})
+					})
+			)
 	}
 }
 
@@ -227,8 +255,12 @@ export class Refresh extends Command.Service<Refresh>()('Shell/Refresh', {args: 
 	static readonly layer = this.toLayer(Shell.useSync(shell => () => Effect.sync(shell.retry)))
 }
 
-// The host gives the shell its transport and account operations; the commands share the same lifecycle and registry.
-export function layerShell(protocol: ReturnType<typeof layerSocketProtocol>, host: AccountHost<HttpClient.HttpClient>) {
+// The host gives the shell its transport, account operations and how it stands to its server's release; the commands share the same lifecycle and registry.
+export function layerShell(
+	protocol: ReturnType<typeof layerSocketProtocol>,
+	host: AccountHost<HttpClient.HttpClient>,
+	standing: Effect.Effect<Option.Option<Standing>, never, HttpClient.HttpClient>
+) {
 	return Layer.mergeAll(
 		Refresh.layer,
 		Authenticate.toLayer(Effect.map(Shell, shell => () => shell.authenticate)),
@@ -241,6 +273,13 @@ export function layerShell(protocol: ReturnType<typeof layerSocketProtocol>, hos
 					const registry = yield* AtomRegistry.AtomRegistry
 					// oxlint-disable-next-line repository/fetch-decoded -- hands the client to the host's reads, which fetch through fetchDecoded
 					const client = yield* HttpClient.HttpClient
+					const looksAtom = Atom.keepAlive(Atom.make(0))
+					// Once they match again, what could not be read is asked for anew.
+					const version = yield* watchVersion(
+						Effect.provideService(standing, HttpClient.HttpClient, client),
+						registry,
+						() => registry.update(looksAtom, Number.increment)
+					)
 					const shell = makeShell(
 						protocol,
 						{
@@ -248,6 +287,7 @@ export function layerShell(protocol: ReturnType<typeof layerSocketProtocol>, hos
 							endSession: Effect.provideService(host.endSession, HttpClient.HttpClient, client),
 							read: Effect.provideService(host.read, HttpClient.HttpClient, client)
 						},
+						{looksAtom, version},
 						registry
 					)
 					yield* AtomRegistry.mount(registry, shell.account)

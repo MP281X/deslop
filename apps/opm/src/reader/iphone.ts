@@ -2,7 +2,7 @@ import {Array, Function, Number, Option, Predicate, Schema, Struct} from 'effect
 
 import {couldNotLoad, readingOf} from '@deslop/components/format'
 import {Modifier, SECONDARY} from '@deslop/components/native/modifiers'
-import {unavailable} from '@deslop/components/native/states'
+import {problemAct, unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {STATE_SYMBOLS} from '@deslop/components/sections'
 import {iphonePalettes} from '@deslop/components/tokens'
@@ -137,8 +137,8 @@ function pager(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 function body(screen: OpmScreen, reader: NonNullable<OpmScreen['reader']>) {
 	if (Predicate.isNotUndefined(screen.readerProblem)) {
 		return unavailable<never>(system, {
+			...problemAct(screen.readerProblem, screen.retry),
 			cause: screen.readerProblem.cause,
-			retry: screen.readerProblem.retry ? screen.retry : undefined,
 			symbol: STATE_SYMBOLS.failed,
 			title: screen.readerProblem.title
 		})
