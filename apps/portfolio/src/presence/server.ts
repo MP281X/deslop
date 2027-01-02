@@ -100,7 +100,7 @@ export class Presence extends Context.Service<Presence>()('@deslop/portfolio/pre
 					return SubscriptionRef.update(room, settled(sockets, guest))
 				}
 			)
-			if (!payload.watch) return Stream.never
+			if (!payload.watch) return Stream.concat(Stream.succeed(Scene.make({own: guest, visitors: []})), Stream.never)
 			return changed.pipe(
 				Stream.mapEffect(() => SubscriptionRef.get(room)),
 				// A move to the same place is told to nobody.

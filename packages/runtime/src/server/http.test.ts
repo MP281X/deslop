@@ -255,9 +255,17 @@ it('takes the trace a caller names only by real ids', () => {
 	assert.isFalse(namesTrace({}))
 })
 
-it('takes every address but the home for a stray, also one that is no URL', () => {
+it('takes every address but the home and declared pages for a stray, also one that is no URL', () => {
 	const strays = ['/nope', '/nope/', '/nope?next=/', '//nope', '/.env']
-	assert.deepStrictEqual(Array.filter(['/', '//', '/?from=a.link', '/index.html', ...strays], isStray), strays)
+	assert.deepStrictEqual(
+		Array.filter(['/', '//', '/?from=a.link', '/index.html', ...strays], url => isStray(url)),
+		strays
+	)
+	const cvStrays = ['/cv//', '/cv/more', '/cv2', '//cv', '/nope?next=/cv']
+	assert.deepStrictEqual(
+		Array.filter(['/', '/cv', '/cv/', '/CV', '/cv?print=1', ...cvStrays], url => isStray(url, ['/cv'])),
+		cvStrays
+	)
 })
 
 it.effect.each([

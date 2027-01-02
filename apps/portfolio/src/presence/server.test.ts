@@ -22,7 +22,6 @@ import {TestClock} from 'effect/testing'
 
 import {Presence} from './server.ts'
 
-import type {Scene} from '#presence/contract.ts'
 import {
 	PACE,
 	PREFERRED,
@@ -31,6 +30,7 @@ import {
 	JoinVisitor,
 	MoveVisitor,
 	PresenceError,
+	Scene,
 	Visitor,
 	VisitorId
 } from '#presence/contract.ts'
@@ -239,9 +239,9 @@ it.effect(
 	Effect.fnUntraced(function* () {
 		const presence = yield* room
 		const observer = yield* tab(presence, OBSERVER, 0)
-		const received = yield* Ref.make(0)
-		yield* presence.join(onCv, 1, GUEST).pipe(
-			Stream.runForEach(() => Ref.update(received, Number.increment)),
+		const received = yield* Ref.make<Scene[]>([])
+		const cv = yield* presence.join(onCv, 1, GUEST).pipe(
+			Stream.runForEach(scene => Ref.update(received, Array.append(scene))),
 			Effect.forkScoped
 		)
 		const own = GUEST
@@ -266,7 +266,14 @@ it.effect(
 		yield* Fiber.interrupt(profile.fiber)
 		yield* publish
 		yield* observer.until(next => Array.some(next.visitors, visitor => visitor.id === own && !visitor.isDrawn))
-		assert.strictEqual(yield* Ref.get(received), 0)
+		// The CV receives one empty acknowledgement on join and no roster or movements afterwards.
+		assert.deepStrictEqual(yield* Ref.get(received), [Scene.make({own, visitors: []})])
+
+		// Closing the last tab removes the visitor from the room.
+		yield* Fiber.interrupt(cv)
+		yield* publish
+		const after = yield* observer.until(next => !Array.some(next.visitors, visitor => visitor.id === own))
+		assert.deepStrictEqual(Array.map(after.visitors, Struct.get('id')), [observer.own])
 	})
 )
 

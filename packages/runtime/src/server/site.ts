@@ -1,4 +1,4 @@
-import {Duration, Effect, FileSystem, Layer, Option, Path, Ref, Schema, String, pipe} from 'effect'
+import {Array, Duration, Effect, FileSystem, Layer, Option, Path, Ref, Schema, String, pipe} from 'effect'
 
 import {
 	Headers,
@@ -46,26 +46,19 @@ const compressedFiles = HttpRouter.middleware(
 	)
 ).layer
 
-// Whether an address asks for a page other than the home, which answers in its place. Read as typed: as a URL, `//` is none.
-export function isStray(url: string) {
-	return Option.isNone(String.match(url, /^\/+(?:index\.html)?(?:\?|$)/u))
-}
-
-// Where strangers come, such an address says that nothing is there, so no search engine lists it; people still land on the page.
-const strayAddresses = HttpRouter.middleware(
-	Effect.map(
-		OpenTo,
-		open => app =>
-			Effect.zipWith(HttpServerRequest.HttpServerRequest, app, (request, response) =>
-				open === 'guest' &&
-				response.status === 200 &&
-				String.startsWith(response.headers['content-type'] ?? '', 'text/html') &&
-				isStray(request.url)
-					? HttpServerResponse.setStatus(response, 404)
-					: response
-			)
+// Whether an address asks for a page other than the home or a declared clean path, which answers in its place. Read as typed: as a URL, `//` is none.
+export function isStray(url: string, pages: readonly `/${string}`[] = []) {
+	if (Option.isSome(String.match(url, /^\/+(?:index\.html)?(?:\?|$)/u))) return false
+	const normalized = pipe(
+		url,
+		String.split('?'),
+		Array.head,
+		Option.getOrElse(() => url),
+		String.replace(/\/$/u, ''),
+		String.toLowerCase
 	)
-).layer
+	return !Array.some(pages, page => normalized === String.toLowerCase(page))
+}
 
 // How long a browser stays the same guest.
 const GUEST_LEASE = Duration.days(365)
@@ -120,22 +113,60 @@ export function fileAnswer<R>(
 	)
 }
 
-export const layerWeb = Layer.unwrap(
-	Effect.gen(function* () {
-		const path = yield* Path.Path
-		const client = path.join(import.meta.dirname, 'client')
-		if (!(yield* (yield* FileSystem.FileSystem).exists(path.join(client, 'index.html')))) {
-			return Layer.empty
-		}
-		const cacheControl = 'public, max-age=31536000, immutable'
-		const site = yield* HttpStaticServer.make({cacheControl: 'no-cache', index: 'index.html', root: client, spa: true})
-		const assets = yield* HttpStaticServer.make({cacheControl, index: undefined, root: client})
-		return Layer.provide(
-			Layer.mergeAll(
-				HttpRouter.add('GET', '/assets/*', fileAnswer(assets)),
-				HttpRouter.add('GET', '/*', fileAnswer(site))
-			),
-			Layer.mergeAll(compressedFiles, guestCookies, strayAddresses)
-		)
-	})
-)
+export function layerWeb(pages: readonly `/${string}`[] = []) {
+	return Layer.unwrap(
+		Effect.gen(function* () {
+			const path = yield* Path.Path
+			const client = path.join(import.meta.dirname, 'client')
+			if (!(yield* (yield* FileSystem.FileSystem).exists(path.join(client, 'index.html')))) {
+				return Layer.empty
+			}
+			const cacheControl = 'public, max-age=31536000, immutable'
+			const site = yield* HttpStaticServer.make({
+				cacheControl: 'no-cache',
+				index: 'index.html',
+				root: client,
+				spa: true
+			})
+			const assets = yield* HttpStaticServer.make({cacheControl, index: undefined, root: client})
+			// Where strangers come, an undeclared address says that nothing is there, so no search engine lists it; people still land on the page.
+			const strayAddresses = HttpRouter.middleware(
+				Effect.map(
+					OpenTo,
+					open => app =>
+						Effect.zipWith(HttpServerRequest.HttpServerRequest, app, (request, response) =>
+							open === 'guest' &&
+							response.status === 200 &&
+							String.startsWith(response.headers['content-type'] ?? '', 'text/html') &&
+							isStray(request.url, pages)
+								? HttpServerResponse.setStatus(response, 404)
+								: response
+						)
+				)
+			).layer
+			const cleanPages = Array.map(pages, cleanPath =>
+				HttpRouter.add(
+					'GET',
+					cleanPath,
+					fileAnswer(
+						Effect.flatMap(HttpServerRequest.HttpServerRequest, request =>
+							Effect.provideService(
+								site,
+								HttpServerRequest.HttpServerRequest,
+								request.modify({url: `${cleanPath}.html`})
+							)
+						)
+					)
+				)
+			)
+			return Layer.provide(
+				Layer.mergeAll(
+					HttpRouter.add('GET', '/assets/*', fileAnswer(assets)),
+					...cleanPages,
+					HttpRouter.add('GET', '/*', fileAnswer(site))
+				),
+				Layer.mergeAll(compressedFiles, guestCookies, strayAddresses)
+			)
+		})
+	)
+}
