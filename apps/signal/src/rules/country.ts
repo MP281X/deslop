@@ -165,11 +165,15 @@ export class Country {
 			)
 		)
 	}
-	// Who lives within `r` metres, as far as the land there has been surveyed: nobody waits for it.
+	// Who lives within `r` metres, as far as the land all round them has been surveyed: nobody waits for it.
 	inhabited(x: number, z: number, r: number) {
 		return pipe(
 			fieldsWithin(x, z, r),
-			Array.filter(cell => this.fields.has(cell.i, cell.j)),
+			Array.filter(cell =>
+				Array.every(squares({x: (cell.i + 0.5) * FIELD, z: (cell.j + 0.5) * FIELD}, FIELD, FIELD), at =>
+					this.fields.has(at[0], at[1])
+				)
+			),
 			Array.map(cell => this.field(cell.i, cell.j).fight),
 			Array.getSomes,
 			Array.filter(fight => exactHypot(fight.at.x - x, fight.at.z - z) < r)

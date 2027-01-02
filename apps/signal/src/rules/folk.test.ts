@@ -8,6 +8,8 @@ import {Folk} from './folk.ts'
 import type {View} from './folk.ts'
 import {homesOf} from './homes.ts'
 import {forRange, larger} from './math.ts'
+import {squares} from './shelf.ts'
+import {FIELD} from './survey.ts'
 import {HZ} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
@@ -24,6 +26,8 @@ it('shows a company from afar where the fight will have it, and leaves it to the
 		Array.findFirst(one => Array.isReadonlyArrayNonEmpty(one.beat)),
 		Option.getOrThrow
 	)
+	// Nobody stands where the land round him is not known yet.
+	for (const near of squares(fight.at, FIELD, FIELD)) country.field(near[0], near[1])
 	const folk = new Folk(land)
 	const at = {x: fight.at.x + 40, z: fight.at.z}
 	function watch(from: number, seconds: number, view: Partial<View> = {}) {
