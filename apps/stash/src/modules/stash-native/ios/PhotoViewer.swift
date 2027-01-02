@@ -518,7 +518,8 @@ private struct SmallPicture<Rest: View>: View {
   var body: some View {
     Color.clear
       .overlay(alignment: fill ? .top : .center) {
-        if let image {
+        // Its tile's copy until the whole one is there, and where that cannot come.
+        if let image = image ?? (longest > 640 ? address.flatMap(Thumbnails.kept) : nil) {
           Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit).allowsHitTesting(false)
         } else if missing || address == nil {
           rest

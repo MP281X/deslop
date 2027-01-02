@@ -42,8 +42,8 @@ private struct TableLayout: Layout {
   let columns: Int
   let scrolls: Bool
 
-  private static let gap = CGSize(width: 16, height: 8)
-  private static let least: CGFloat = 80
+  private static let gap = CGSize(width: 8, height: 8)
+  private static let least: CGFloat = 60
 
   struct Plan {
     // What each column asks for, which no width changes.
@@ -64,13 +64,13 @@ private struct TableLayout: Layout {
 
   private func plan(_ width: CGFloat?, _ parts: Subviews, _ cache: inout Plan) {
     if !cache.widths.isEmpty, cache.asked == width { return }
-    // No narrower than a few words, whatever the page has left; a table that scrolls gives each twice that.
+    // No narrower than a few words, whatever the page has left; a table that scrolls gives each more.
     let least = cache.wide.map { min($0, Self.least) }
     let room = (width ?? 0) - Self.gap.width * CGFloat(columns - 1)
     func fit(_ cap: CGFloat) -> [CGFloat] { zip(least, cache.wide).map { max($0, min($1, cap)) } }
     cache.asked = width
     cache.widths =
-      scrolls ? fit(2 * Self.least) : fit(stride(from: max(room, Self.least), through: Self.least, by: -4).first { fit($0).reduce(0, +) <= room } ?? Self.least)
+      scrolls ? fit(160) : fit(stride(from: max(room, Self.least), through: Self.least, by: -4).first { fit($0).reduce(0, +) <= room } ?? Self.least)
     let cells = parts.filter { !$0[IsLine.self] }
     cache.heights = stride(from: 0, to: cells.count, by: columns).map { row in
       (0..<columns).map { column in

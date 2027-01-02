@@ -204,15 +204,25 @@ const PackedPage = Mount.makeStream('PackedPage', {args: {}}, (sheet: HTMLElemen
 			lay()
 			sized.disconnect()
 			sized.observe(page)
-			for (const cell of cellsIn(sheet)) sized.observe(cell)
+			// What a cell holds, as its own height is the one it was given.
+			for (const cell of cellsIn(sheet)) {
+				for (const part of cell.children) sized.observe(part)
+			}
 		}
 		heed()
-		const byMiddle = Order.mapInput(Order.Number, (cell: HTMLElement) => {
-			const box = cell.getBoundingClientRect()
+		const byMiddle = Order.mapInput(Order.Number, (part: Element) => {
+			const box = part.getBoundingClientRect()
 			return Math.abs(box.top + box.height / 2 - page.getBoundingClientRect().top - page.clientHeight / 2)
 		})
-		// The cell read now is the one whose middle is nearest that of the screen.
-		const reading = keepReading(page, () => pipe(cellsIn(sheet), Array.sort(byMiddle), Array.take(1)))
+		// What is read now is the passage whose middle is nearest that of the screen.
+		const reading = keepReading(page, () =>
+			pipe(
+				sheet.querySelectorAll('[data-cell] :is(h2, h3, p, pre, li, tr, [data-pictures])'),
+				Array.fromIterable,
+				Array.sort(byMiddle),
+				Array.take(1)
+			)
+		)
 		const changed = new MutationObserver(() => {
 			heed()
 			reading.restore()
@@ -322,7 +332,9 @@ const LightboxPlace = Mount.makeStream(
 			}
 			function click(event: MouseEvent) {
 				// The second click of a double one on its tile is none on the page.
-				if (!(event.target instanceof Element) || event.timeStamp - openedAt < DOUBLE_CLICK_MS) return
+				if (!(event.target instanceof Element) || (event.detail > 1 && event.timeStamp - openedAt < DOUBLE_CLICK_MS)) {
+					return
+				}
 				const step = event.target.closest<HTMLElement>('[data-turn]')
 				if (Predicate.isNotNull(step)) {
 					turn(Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))

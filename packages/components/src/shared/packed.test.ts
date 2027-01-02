@@ -44,4 +44,6 @@ it('grows the picture into what a few words leave', () => {
 	const along = {height: DUO.width, width: DUO.height}
 	assert.strictEqual(standOf(along, {cells: 1, shape: Option.some(0.9)}).span, 1)
 	assert.strictEqual(packed(along, [120], Option.some(0.9)).stand.span, 2)
+	assert.strictEqual(packed(along, [20], Option.some(1.5)).stand.span, 2)
+	assert.strictEqual(packed({height: 812, width: 375}, [20], Option.some(1.5)).stand.span, 1)
 })

@@ -168,7 +168,9 @@ export function packedPage(
 ) {
 	if (!page.whole) return laid(room, stand, page.cells)
 	const first = cut(room, stand, page.cells)
-	if (stand.span === 0 || first.length > room.height || first.empty < EMPTY) return first
+	if (stand.span === 0 || stand.span === stand.columns || first.length > room.height || first.empty < EMPTY) {
+		return first
+	}
 	const shape = Option.getOrElse(page.shape, Function.constant(1))
 	const words = laid(room, {...stand, height: 0, span: 0}, page.cells).length
 	return pipe(
