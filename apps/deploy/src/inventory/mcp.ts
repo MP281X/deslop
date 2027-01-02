@@ -1,8 +1,7 @@
-import {Array, Effect, Function, Ref, Option, Predicate, String, Struct} from 'effect'
+import {Array, Effect, Function, Option, Predicate, String, Struct} from 'effect'
 
-import {Tool} from 'effect/ai'
+import {Tool, Toolkit} from 'effect/ai'
 
-import {Picture} from '@deslop/runtime/server/mcp'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppList, InventoryQuery} from './contract.ts'
@@ -23,7 +22,7 @@ const listApps = Tool.make('list_apps', {
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
-export const inventoryTools = viewed(listApps, {title: 'Deploy apps'})
+export const inventoryTools = Toolkit.make(viewed(listApps, {title: 'Deploy apps'}))
 
 export const inventoryToolHandlers = inventoryTools.toLayer(
 	Effect.gen(function* () {
@@ -51,13 +50,9 @@ export const inventoryToolHandlers = inventoryTools.toLayer(
 				)
 				const ids = Array.map([...result.apps, ...others], Struct.get('id'))
 				const shown = Array.filter(found.stands, stand => Array.isArrayNonEmpty(Array.intersection(stand.items, ids)))
-				yield* Ref.set(
-					yield* Picture,
-					renderMcp(h => appsView(h, Array.map(shown, Struct.get('tile')), {alone: ids.length === 1}))
-				)
+				yield* renderMcp(h => appsView(h, Array.map(shown, Struct.get('tile')), {alone: ids.length === 1}))
 				return result
-			}),
-			list_apps_view: () => Effect.flatten(Effect.flatMap(Picture, Ref.get))
+			})
 		})
 	})
 )
