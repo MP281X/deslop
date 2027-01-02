@@ -14,9 +14,16 @@ final class StashNativeModule: Module, @unchecked Sendable {
     Name("StashNative")
 
     AsyncFunction("settleShares") { [pending] in
-      let snapshot = try await pending.settle()
-      if snapshot.owner != nil { ShareFailure.ask() }
-      return snapshot.items
+      for _ in 0..<3 {
+        do {
+          let snapshot = try await pending.settle()
+          if snapshot.owner != nil { ShareFailure.ask() }
+          return snapshot.items
+        } catch is CancellationError {
+          continue
+        }
+      }
+      return []
     }
 
     AsyncFunction("discardShare") { [pending] (id: String) in

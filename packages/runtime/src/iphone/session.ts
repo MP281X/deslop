@@ -1,5 +1,5 @@
 import type {Context, Record} from 'effect'
-import {Equal, MutableRef, Number, Effect, Layer, Option, Predicate, Schema, String} from 'effect'
+import {Equal, MutableRef, Number, Effect, Layer, Option, Predicate, Schema, Semaphore, String} from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
@@ -58,6 +58,7 @@ export function iphoneSession(
 	WebSocket: IPhoneWebSocket
 ) {
 	const epochs = MutableRef.make(0)
+	const writes = Semaphore.makeUnsafe(1)
 	const storedSession = Effect.map(
 		answerOf(failure('Could not read the session'), () => store.readSession()),
 		Schema.decodeUnknownOption(Session)
@@ -110,7 +111,10 @@ export function iphoneSession(
 			return Option.some(
 				Effect.andThen(
 					Effect.sync(() => MutableRef.increment(epochs)),
-					answerOf(signInFailure, () => store.writeSession(secret))
+					Semaphore.withPermit(
+						writes,
+						answerOf(signInFailure, () => store.writeSession(secret))
+					)
 				)
 			)
 		}),
@@ -123,20 +127,27 @@ export function iphoneSession(
 				Effect.provideService(FetchHttpClient.Fetch, fetch),
 				Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
 			)
-			// Let in by the tailnet, over a session that has ended: its key would only have the widget refused outside.
-			if (!account.signOut && Option.isSome(secret) && Equal.equals(yield* currentSecret, secret)) {
-				yield* Effect.ignore(clear, {log: 'Warn', message: 'The key of an ended session is still here'})
-			}
-			// Bind the confirmed account to the exact credential Gateway just checked, unless sign-in or sign-out raced it.
-			if (MutableRef.get(epochs) === epoch) {
-				const confirmed = account.signOut ? Option.getOrUndefined(secret) : undefined
-				yield* Effect.ignore(
-					answerOf(failure('Could not record the confirmed account'), () =>
-						store.confirmSessionOwner(account.id, confirmed)
-					),
-					{log: 'Warn', message: 'The confirmed account could not be saved for shares'}
-				)
-			}
+			yield* Semaphore.withPermit(
+				writes,
+				Effect.gen(function* () {
+					if (MutableRef.get(epochs) !== epoch) return
+					// Let in by the tailnet, over a session that has ended: its key must leave before the admin is admitted so the previous confirmed owner never stays active.
+					if (!account.signOut && Option.isSome(secret) && Equal.equals(yield* currentSecret, secret)) {
+						if (MutableRef.get(epochs) !== epoch) return
+						yield* clear
+					}
+					// Bind the confirmed account to the exact credential Gateway just checked, unless sign-in or sign-out raced it.
+					if (MutableRef.get(epochs) === epoch) {
+						const confirmed = account.signOut ? Option.getOrUndefined(secret) : undefined
+						yield* Effect.ignore(
+							answerOf(failure('Could not record the confirmed account'), () =>
+								store.confirmSessionOwner(account.id, confirmed)
+							),
+							{log: 'Warn', message: 'The confirmed account could not be saved for shares'}
+						)
+					}
+				})
+			)
 			return account
 		}),
 		sessionHeaders,
@@ -149,7 +160,7 @@ export function iphoneSession(
 			const headers = yield* Effect.result(sessionHeaders)
 			// Catch pictures requested between retiring the view and removing its key. Dropping an
 			// expired key on the tailnet, above, is not a departure and keeps the view's pictures.
-			const unheard = (yield* clear.pipe(
+			const unheard = (yield* Semaphore.withPermit(writes, clear).pipe(
 				Effect.ensuring(clearPictures),
 				Effect.tapError(error => Effect.logWarning('Could not clear the session', error)),
 				Effect.isSuccess

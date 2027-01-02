@@ -165,7 +165,10 @@ public struct ShareUploads: Sendable {
     guard !confirmed.owner.isEmpty,
       Self.owner(of: body) == confirmed.owner,
       (try? KeychainSession(app: app).confirmed()) == confirmed
-    else { return }
+    else {
+      Self.markCancelled(body)
+      return
+    }
     var signed = request
     signed.setValue(confirmed.owner, forHTTPHeaderField: Self.ownerHeader)
     let session = session(Self.id(body))

@@ -228,10 +228,9 @@ export function refusedText(error: AuthError) {
 	return HttpServerResponse.text(error.message, failureOptions(error))
 }
 
-// A queued iPhone share names the account that made it; refuse it with 401 if Gateway now names someone else so a tailnet fallback never files it under the admin.
+// A queued iPhone share must name the account that made it; refuse missing or mismatched owners with 401 so neither a pre-update upload nor a tailnet fallback can file it under the admin.
 export function shareOwnerRefusal(headers: Headers.Headers, user: Member) {
-	const claimed = headers[SHARE_OWNER_HEADER]
-	if (Predicate.isUndefined(claimed) || claimed === user.id) return Option.none<HttpServerResponse.HttpServerResponse>()
+	if (headers[SHARE_OWNER_HEADER] === user.id) return Option.none<HttpServerResponse.HttpServerResponse>()
 	return Option.some(HttpServerResponse.text('Sign in again to upload this share.', {status: 401}))
 }
 

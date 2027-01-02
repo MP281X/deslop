@@ -187,9 +187,12 @@ it('the compiler refuses a payload that names its caller or an id without a bran
 	assert.deepStrictEqual(refused, [true, true, false])
 })
 
-it('a phone share header that names another account is refused with 401 so a tailnet fallback never adopts it', () => {
+it('a phone share header that is missing or names another account is refused with 401 so a tailnet fallback never adopts it', () => {
 	const admin = Member.make({id: UserId.make('github:1'), kind: 'admin', name: 'owner'})
-	assert.deepStrictEqual(shareOwnerRefusal(Headers.empty, admin), Option.none())
+	assert.strictEqual(
+		Option.getOrUndefined(Option.map(shareOwnerRefusal(Headers.empty, admin), Struct.get('status'))),
+		401
+	)
 	assert.deepStrictEqual(shareOwnerRefusal(Headers.fromInput({[SHARE_OWNER_HEADER]: 'github:1'}), admin), Option.none())
 	assert.strictEqual(
 		Option.getOrUndefined(

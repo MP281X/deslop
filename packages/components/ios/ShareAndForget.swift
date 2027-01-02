@@ -27,14 +27,20 @@ public struct ShareMessageError: SafeShareError {
     // NSExtensionRequestHandling cannot take a sending context. Hand it once to the main actor.
     nonisolated(unsafe) let context = context
     Task { @MainActor in
+      let currentOwner: () -> String? = {
+        Bundle.containingApp.flatMap { try? KeychainSession(app: $0).confirmed()?.owner }
+      }
+      let initialOwner = currentOwner()
       var ended = false
       @MainActor func finish(_ error: Error?) async {
         guard !ended else { return }
         ended = true
-        if let error {
+        if let error, currentOwner() == initialOwner {
+          let alertId = UUID().uuidString.lowercased()
           let reason = (error as? any SafeShareError)?.errorDescription ?? "Could not share this item. Try again."
           let body = [ShareFailure.name(of: context), reason].compactMap(\.self).joined(separator: ": ")
-          await ShareFailure.post(UUID().uuidString.lowercased(), title: self.failure, cause: body)
+          await ShareFailure.post(alertId, title: self.failure, cause: body)
+          if currentOwner() != initialOwner { ShareFailure.settled(alertId) }
         }
         // A failed share completes too, as its alert has said why.
         context.completeRequest(returningItems: nil)
@@ -112,14 +118,13 @@ public enum ShareFailure {
 
   // Withdraws every share alert (queued upload or share-sheet failure) when the account leaves or changes.
   public static func clearAll() {
-    let center = UNUserNotificationCenter.current()
-    center.getPendingNotificationRequests { requests in
+    UNUserNotificationCenter.current().getPendingNotificationRequests { requests in
       let ids = requests.map(\.identifier).filter { $0.hasPrefix("share.") }
-      if !ids.isEmpty { center.removePendingNotificationRequests(withIdentifiers: ids) }
+      if !ids.isEmpty { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
     }
-    center.getDeliveredNotifications { notifications in
+    UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
       let ids = notifications.map(\.request.identifier).filter { $0.hasPrefix("share.") }
-      if !ids.isEmpty { center.removeDeliveredNotifications(withIdentifiers: ids) }
+      if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
     }
   }
 

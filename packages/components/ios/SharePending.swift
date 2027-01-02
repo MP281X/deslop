@@ -277,10 +277,12 @@ public actor SharePending<Policy: SharePolicy> {
         if uploading {
           state = .uploading
           seenUploading.insert(id)
-          let checkedAt = uploadChecked[id] ?? now
-          uploadChecked[id] = checkedAt
-          // Background session writes the answer or posts finishedNotification; one fallback wake from check time covers an unseen completion even on shares older than 4 minutes.
-          noteWake(checkedAt.addingTimeInterval(policy.patience))
+          let lastCheck = uploadChecked[id] ?? now
+          let nextWake = lastCheck.addingTimeInterval(policy.patience)
+          let wakeAt = nextWake > now ? nextWake : now.addingTimeInterval(policy.patience)
+          uploadChecked[id] = nextWake > now ? lastCheck : now
+          // Background session writes the answer or posts finishedNotification; one fallback wake from check time covers an unseen completion without busy-looping after patience elapses.
+          noteWake(wakeAt)
         } else if let latest = ShareUploads.readAnswer(Policy.Answer.self, at: answerFile, for: entry, owner: confirmed.owner) {
           if policy.isAccepted(latest) {
             if policy.dropOnAccept {
@@ -325,7 +327,9 @@ public actor SharePending<Policy: SharePolicy> {
       items.append(item)
     }
 
-    guard ownerVersion == version else { throw CancellationError() }
+    guard ownerVersion == version, (try? KeychainSession(app: .main).confirmed()) == confirmed else {
+      throw CancellationError()
+    }
     uploadChecked = uploadChecked.filter { seenUploading.contains($0.key) }
     scheduleWake(earliestWake)
     return SharePendingSnapshot(owner: confirmed?.owner, items: items)
@@ -378,6 +382,7 @@ public actor SharePending<Policy: SharePolicy> {
     }
     guard !Task.isCancelled,
       ShareUploads.owner(of: body) == confirmed.owner,
+      (try? KeychainSession(app: .main).confirmed()) == confirmed,
       let request = policy.request(for: body, confirmed: confirmed)
     else { return }
     async let seen: ()? = policy.minimumAttempt > .zero ? (try? Task.sleep(for: policy.minimumAttempt)) : ()
