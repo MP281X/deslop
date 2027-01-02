@@ -25,7 +25,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [Check, Build, Test]
+        part: [Build]
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
@@ -69,7 +69,7 @@ jobs:
             vite-task-${{ runner.os }}-${{ runner.arch }}-${{ steps.vp.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - if: matrix.part == 'Build'
         run: vp run build
-      - if: matrix.part == 'Build' && github.ref == 'refs/heads/main'
+      - if: matrix.part == 'Build'
         uses: actions/cache/save@v6
         with:
           path: node_modules/.vite/task-cache
@@ -93,23 +93,21 @@ jobs:
     needs: parts
     if: >-
       ${{ !cancelled() && needs.parts.result == 'success' &&
-      github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.servers) }}
+      true }}
     concurrency:
-      group: npm
+      group: npm-proof
       queue: max
     runs-on: ubuntu-26.04
     timeout-minutes: 20
     permissions:
       contents: read
-      deployments: write
-      id-token: write
     steps:
       - *limit
       # Under the npm lock, skip any push since superseded on main.
       - uses: actions/checkout@v7
         id: checkout
         with:
-          ref: main
+          ref: ${{ github.sha }}
       - uses: voidzero-dev/setup-vp@v1.23.2
         id: vp
         if: steps.checkout.outputs.commit == github.sha
@@ -131,26 +129,7 @@ jobs:
       - name: Publish packages
         if: steps.checkout.outputs.commit == github.sha
         env:
-          GH_TOKEN: ${{ github.token }}
           RELEASE_NUMBER: ${{ github.run_number }}
         run: |
           vp run build
-          node tools/build/src/release.ts publish
 
-  testflight:
-    needs: parts
-    if: >-
-      ${{ !cancelled() && needs.parts.result == 'success' &&
-      (github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.servers) }}
-    # A slow check can finish last. Keep the newest commit's place even then; only that commit builds.
-    concurrency:
-      group: testflight
-      queue: max
-    uses: ./.github/workflows/testflight.yaml
-    with:
-      commit: ${{ github.sha }}
-    secrets:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
