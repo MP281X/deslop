@@ -272,6 +272,7 @@ it('asks for an update only when the server and the app read different contracts
 	}
 	for (const cause of [
 		Cause.fail(unavailable),
+		Cause.fail(AuthError.make({message: 'Sign in', reason: 'SignIn'})),
 		Cause.fail(failure('Broken')),
 		Cause.die(failure('A handler broke')),
 		Cause.die('boom'),
