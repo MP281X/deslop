@@ -460,7 +460,7 @@ struct StepBlock: View {
           .foregroundStyle(post.quiet ? Ink.rest : Ink.of(post.tone))
           // It hangs in the room the platforms leave, so it moves nothing.
           .overlay(alignment: leaves ? .bottomTrailing : .bottomLeading) {
-            if let at = post.seenAt, !stacked { seen(at).fixedSize().alignmentGuide(.bottom) { $0[.top] + 4 } }
+            if let at = post.seenAt, !stacked { seen(at).fixedSize().alignmentGuide(.bottom) { $0[.top] - 4 } }
           }
       }
       if !leaves || stacked { clock }

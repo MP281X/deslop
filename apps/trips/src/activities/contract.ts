@@ -22,7 +22,7 @@ export const Glyph = Schema.Literals([
 ])
 
 // Where to stand, with no value until it is posted.
-export class Post extends Schema.Class<Post, {readonly brand: unique symbol}>('trips/Post')({
+export class Berth extends Schema.Class<Berth, {readonly brand: unique symbol}>('trips/Berth')({
 	label: Schema.String,
 	// Only last seen there, since its report went quiet.
 	last: Schema.OptionFromOptionalKey(Schema.Literal(true)),
@@ -40,7 +40,7 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 	legs: Schema.Array(
 		Schema.Struct({
 			// The platform it gets in at, once its operator named it, which shows where no ride follows.
-			alights: Schema.OptionFromOptionalKey(Post),
+			alights: Schema.OptionFromOptionalKey(Berth),
 			arrives: Schema.String,
 			arrivesAt: DateTimeUtcFromFiniteMillis,
 			// The booked clock, struck beside a later one.
@@ -60,14 +60,14 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 			// The change to the next leg, in the ink of whether it still works, and where that one is boarded when it is not among these.
 			onward: Schema.OptionFromOptionalKey(
 				Schema.Struct({
-					post: Schema.OptionFromOptionalKey(Post),
+					post: Schema.OptionFromOptionalKey(Berth),
 					text: Schema.String,
 					tone: Schema.OptionFromOptionalKey(Tone)
 				})
 			),
 			// The colour of the time left before it is time to go, and from then on. On board it is always green.
 			paces: Schema.Struct({going: Tone, waiting: Tone}),
-			post: Schema.OptionFromOptionalKey(Post),
+			post: Schema.OptionFromOptionalKey(Berth),
 			// It will not run, said in place of the time left.
 			problem: Schema.OptionFromOptionalKey(Schema.String),
 			seat: Schema.OptionFromOptionalKey(Schema.String),

@@ -1,6 +1,6 @@
 import {Array, DateTime, Number, Option, Schema, Struct, pipe} from 'effect'
 
-import {ActivityProps, ActivityPropsJson, Post} from './contract.ts'
+import {ActivityProps, ActivityPropsJson, Berth} from './contract.ts'
 import {PATIENCE} from './policy.ts'
 
 import {dayDoneOf} from '#day/shared.ts'
@@ -106,7 +106,7 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 					return Option.map(text, found => brief(found, limit))
 				}
 				function boards(at: {readonly gate: Leg['gate']; readonly post: string; readonly seen: Leg['seen']}) {
-					return Post.make({
+					return Berth.make({
 						label: at.post,
 						last: Option.as(at.seen, true as const),
 						value: cut(
@@ -125,7 +125,7 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 					: {going: paceOf(leg.ride, goes), waiting: paceOf(leg.ride, DateTime.subtractDuration(goes, '1 millis'))}
 				return {
 					alights: Option.map(leg.alights, found =>
-						Post.make({
+						Berth.make({
 							label: leg.post,
 							last: Option.as(found.seenAt, true as const),
 							value: cut(Option.some(found.value)),
