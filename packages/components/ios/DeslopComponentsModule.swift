@@ -6,6 +6,10 @@ import SwiftUI
 import UIKit
 import WidgetKit
 
+public extension Notification.Name {
+  static let deslopReconnected = Notification.Name("deslop.network.reconnected")
+}
+
 // Expo’s Module superclass is not Sendable. All mutable state stays on the main actor.
 @MainActor public final class DeslopComponentsModule: Module, @unchecked Sendable {
   private var monitor: Task<Void, Never>?

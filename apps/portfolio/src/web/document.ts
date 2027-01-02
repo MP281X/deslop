@@ -43,7 +43,7 @@ function page(head: string, body: string) {
 }
 export const document = {
 	color: NIGHT,
-	// A release builds from the whole history, so each app's newest commit is the one GitHub shows.
+	// A release builds from the whole history, so each app's newest commit to its code is the one GitHub shows.
 	html: Effect.gen(function* () {
 		const spawner = yield* ChildProcessSpawner.ChildProcessSpawner
 		const commits = yield* Effect.forEach(
@@ -51,7 +51,7 @@ export const document = {
 			app =>
 				Effect.flatMap(
 					spawner.string(
-						ChildProcess.make('git', ['log', '-1', '--format=%cI', '--', `../${String.toLowerCase(app)}`], {
+						ChildProcess.make('git', ['log', '-1', '--format=%cI', '--', `../${String.toLowerCase(app)}/src`], {
 							forceKillAfter: '5 seconds'
 						})
 					),

@@ -23,17 +23,7 @@ import {
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
 import {TestClock} from 'effect/testing'
 
-import {
-	Build,
-	ReleaseError,
-	Uploads,
-	inTestFlight,
-	missingPackage,
-	publish,
-	publishTarball,
-	readRegistry,
-	released
-} from './release-steps.ts'
+import {Deployments, ReleaseError, Statuses, holds, publish, publishTarball} from './release-steps.ts'
 
 const TLOG: Reply = {code: 1, stderr: 'npm error code TLOG_CREATE_ENTRY_ERROR', stdout: ''}
 const NOT_FOUND: Reply = {code: 1, stderr: 'npm error code E404', stdout: ''}
@@ -76,110 +66,131 @@ const scripted = Effect.fnUntraced(function* (replies: readonly Reply[]) {
 	}
 })
 
-it('skips a release once a newer one or the same version is out', () => {
-	assert.deepStrictEqual(
-		Array.map(['0.1.12', '0.1.10', '0.1.9', '0.1.0'], version => released({version}, 10)),
-		[true, true, false, false]
-	)
-})
+function ok(stdout: string) {
+	return {code: 0, stderr: '', stdout}
+}
 
-it('tells a package npm never saw from a registry that did not answer', () => {
-	assert.isTrue(missingPackage(NOT_FOUND))
-	assert.isTrue(missingPackage({stderr: '', stdout: '{"error": {"code": "E404"}}'}))
-	assert.isFalse(missingPackage({stderr: 'npm error code ETIMEDOUT', stdout: ''}))
+// What GitHub answers for the newest deployment, then for how it ended.
+const recorded = Effect.fnUntraced(function* (fingerprint: string, release: number, states: readonly string[]) {
+	return [
+		ok(yield* Schema.encodeEffect(Deployments)([{id: 7, payload: {fingerprint, release}}])),
+		ok(yield* Schema.encodeEffect(Statuses)(Array.map(states, state => ({state}))))
+	]
 })
 
 it.layer(
 	Layer.mergeAll(
 		Path.layer,
-		Layer.succeed(
-			FileSystem.FileSystem,
-			FileSystem.makeNoop({readFileString: () => Effect.succeed('{"name": "@deslop/stash"}')})
+		ConfigProvider.layer(
+			ConfigProvider.fromUnknown({
+				GITHUB_REPOSITORY: 'owner/repo',
+				GITHUB_SHA: 'abc',
+				GITHUB_STEP_SUMMARY: '/summary',
+				RELEASE_NUMBER: '10'
+			})
 		)
 	)
-)(test =>
+)(test => {
 	test.effect(
-		'stops at the first unreadable registry state before any publish',
+		'leaves an app alone only when its newest release succeeded with the same contents, or a newer run owns it',
 		Effect.fnUntraced(function* () {
-			const outage = yield* scripted([{code: 1, stderr: 'npm error code EAI_AGAIN', stdout: ''}])
-			const failure = yield* Effect.flip(
-				Effect.provideService(
-					readRegistry('/repo', 'apps/stash'),
-					ChildProcessSpawner.ChildProcessSpawner,
-					outage.spawner
+			const held = Effect.fnUntraced(function* (replies: readonly Reply[]) {
+				const gh = yield* scripted(replies)
+				const answer = yield* holds('npm-stash', 'aaa').pipe(
+					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, gh.spawner),
+					Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({writeFileString: () => Effect.void}))
 				)
-			)
-			assert.instanceOf(failure, ReleaseError)
-			assert.deepStrictEqual(yield* Ref.get(outage.calls), ['npm view @deslop/stash name version --json'])
-			// Without a version there is nothing to compare against.
-			const empty = yield* scripted([{code: 0, stderr: '', stdout: '{"name": "@deslop/stash"}'}])
+				assert.strictEqual(
+					Option.getOrThrow(Array.head(yield* Ref.get(gh.calls))),
+					'gh api repos/owner/repo/deployments --method GET -f environment=npm-stash'
+				)
+				return answer
+			})
+			assert.isTrue(yield* held(yield* recorded('aaa', 9, ['success'])))
+			assert.isTrue(yield* held(yield* recorded('bbb', 11, ['success'])))
+			// Something else went out since, as before a revert.
+			assert.isFalse(yield* held(yield* recorded('bbb', 9, ['success'])))
+			// Cut short, or never released.
+			assert.isFalse(yield* held(yield* recorded('aaa', 9, [])))
+			assert.isFalse(yield* held(yield* recorded('bbb', 11, [])))
+			// A newer run failed after another newer one had released.
 			assert.isTrue(
-				yield* Effect.isFailure(
-					Effect.provideService(
-						readRegistry('/repo', 'apps/stash'),
-						ChildProcessSpawner.ChildProcessSpawner,
-						empty.spawner
-					)
-				)
+				yield* held([
+					ok(
+						yield* Schema.encodeEffect(Deployments)([
+							{id: 8, payload: {fingerprint: 'ccc', release: 12}},
+							{id: 7, payload: {fingerprint: 'bbb', release: 11}}
+						])
+					),
+					ok('[]'),
+					ok(yield* Schema.encodeEffect(Statuses)([{state: 'success'}]))
+				])
 			)
+			assert.isFalse(yield* held([ok('[]')]))
+			// GitHub did not answer.
+			assert.isTrue(Exit.isFailure(yield* Effect.exit(held([{code: 1, stderr: 'HTTP 502', stdout: ''}]))))
 		})
 	)
-)
 
-it.layer(
-	Layer.mergeAll(
-		Path.layer,
-		ConfigProvider.layer(ConfigProvider.fromUnknown({GITHUB_STEP_SUMMARY: '/summary', RELEASE_NUMBER: '10'}))
-	)
-)(test =>
 	test.effect(
-		'skips a private app without reading the registry or publishing while publishing the others',
+		'publishes only what changed, records it around the publish, and lets no failure keep the others back',
 		Effect.fnUntraced(function* () {
 			const summary = yield* Ref.make(Array.empty<string>())
-			const ok: Reply = {code: 0, stderr: '', stdout: ''}
-			const npm = yield* scripted([
-				{code: 0, stderr: '', stdout: 'sandbox\nstash\n'},
-				{code: 0, stderr: '', stdout: '{"name":"@deslop/lint","version":"0.1.10"}'},
-				{code: 0, stderr: '', stdout: '{"name":"@deslop/stash","version":"0.1.9"}'},
-				ok,
-				ok,
-				ok,
-				ok,
-				ok,
-				ok
+			const done = ok('')
+			const packed = ok('{"integrity":"aaa"}')
+			const cli = yield* scripted([
+				ok('broken\nsandbox\nstash\n'),
+				// The linter is unchanged.
+				packed,
+				...(yield* recorded('aaa', 9, ['success'])),
+				// This one cannot be packed.
+				done,
+				done,
+				{code: 1, stderr: 'no dist', stdout: ''},
+				// Stash holds other contents.
+				done,
+				done,
+				packed,
+				...Array.take(yield* recorded('bbb', 9, []), 1),
+				done,
+				packed,
+				ok('8\n'),
+				done,
+				done
 			])
 			const fs = FileSystem.makeNoop({
 				makeTempDirectoryScoped: () => Effect.succeed('/tmp/pack'),
-				readFile: () => Effect.succeed(new Uint8Array([1])),
-				readFileString: file => {
-					if (String.endsWith(file, 'apps/sandbox/package.json')) {
-						return Effect.succeed('{"name":"@deslop/sandbox","private":true}')
-					}
-					if (String.endsWith(file, 'apps/stash/package.json')) return Effect.succeed('{"name":"@deslop/stash"}')
-					return Effect.succeed('{"name":"@deslop/lint"}')
-				},
+				readFileString: file =>
+					Effect.succeed(
+						String.endsWith(file, 'apps/sandbox/package.json')
+							? '{"name":"@deslop/sandbox","private":true}'
+							: '{"name":"@deslop/stash"}'
+					),
+				remove: () => Effect.void,
 				writeFileString: (_, line) => Ref.update(summary, Array.append(line))
 			})
-			yield* publish.pipe(
+			const failure = yield* publish.pipe(
 				Effect.provideService(FileSystem.FileSystem, fs),
-				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, npm.spawner)
+				Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, cli.spawner),
+				Effect.flip
 			)
-			const calls = yield* Ref.get(npm.calls)
-			assert.isFalse(Array.some(calls, String.includes('sandbox')))
-			assert.isTrue(Array.some(calls, String.startsWith('npm view @deslop/stash ')))
-			assert.deepStrictEqual(Array.takeRight(calls, 3), [
+			assert.instanceOf(failure, ReleaseError)
+			assert.deepStrictEqual(Array.takeRight(yield* Ref.get(cli.calls), 6), [
+				'gh api repos/owner/repo/deployments --method GET -f environment=npm-stash',
 				'npm pkg set version=0.1.10',
-				'vp pm pack --out /tmp/pack/package.tgz',
-				'npm publish --loglevel=warn /tmp/pack/package.tgz'
+				'vp pm pack --json --out /tmp/pack/package.tgz',
+				'gh api repos/owner/repo/deployments --jq .id -f ref=abc -f environment=npm-stash -F auto_merge=false -F required_contexts[] -f payload[fingerprint]=aaa -F payload[release]=10',
+				'npm publish --loglevel=warn /tmp/pack/package.tgz',
+				'gh api repos/owner/repo/deployments/8/statuses --silent -f state=success'
 			])
 			assert.deepStrictEqual(yield* Ref.get(summary), [
-				'- @deslop/lint already has 0.1.10\n',
+				'- npm-lint unchanged since run 9\n',
 				'- @deslop/sandbox private\n',
 				'- @deslop/stash 0.1.10\n'
 			])
 		})
 	)
-)
+})
 
 const publishWith = Effect.fnUntraced(function* (replies: readonly Reply[]) {
 	const npm = yield* scripted(replies)
@@ -206,51 +217,16 @@ it.effect(
 		assert.isTrue(Exit.isSuccess(retried.exit))
 		assert.strictEqual(retried.calls.length, 3)
 
-		const refused = yield* publishWith([{code: 1, stderr: 'npm error code E403', stdout: ''}])
+		const refusal = {code: 1, stderr: 'npm error code E403', stdout: ''}
+		const refused = yield* publishWith([refusal, NOT_FOUND])
 		assert.isTrue(Exit.isFailure(refused.exit))
-		assert.strictEqual(refused.calls.length, 1)
+		assert.strictEqual(refused.calls.length, 2)
 
-		const exhausted = yield* publishWith([TLOG, NOT_FOUND, TLOG, NOT_FOUND, TLOG])
+		// A rerun whose first try published and then failed.
+		assert.isTrue(Exit.isSuccess((yield* publishWith([refusal, {code: 0, stderr: '', stdout: '0.1.10\n'}])).exit))
+
+		const exhausted = yield* publishWith([TLOG, NOT_FOUND, TLOG, NOT_FOUND, TLOG, NOT_FOUND])
 		assert.isTrue(Exit.isFailure(exhausted.exit))
 		assert.strictEqual(Array.countBy(exhausted.calls, String.startsWith('npm publish')), 3)
 	})
-)
-
-// Release 10 asks whether TestFlight holds its build, regardless of age.
-const held = Effect.fnUntraced(function* (payload: {readonly fingerprint: string; readonly release: number}) {
-	const stdout = yield* Schema.encodeEffect(Uploads)([{payload}])
-	const github = yield* scripted([{code: 0, stderr: '', stdout}])
-	const uploaded = yield* Effect.provideService(
-		inTestFlight(Build.make({app: 'stash', fingerprint: 'aaa'})),
-		ChildProcessSpawner.ChildProcessSpawner,
-		github.spawner
-	)
-	assert.deepStrictEqual(yield* Ref.get(github.calls), [
-		'gh api repos/owner/repo/deployments --method GET -f environment=testflight-stash -f per_page=1'
-	])
-	return uploaded
-})
-
-it.layer(
-	Layer.mergeAll(
-		Path.layer,
-		FileSystem.layerNoop({writeFileString: () => Effect.void}),
-		ConfigProvider.layer(
-			ConfigProvider.fromUnknown({
-				GITHUB_REPOSITORY: 'owner/repo',
-				GITHUB_STEP_SUMMARY: '/summary',
-				RELEASE_NUMBER: '10'
-			})
-		)
-	)
-)(test =>
-	test.effect(
-		'uploads an app again only when its newest upload is older and holds something else',
-		Effect.fnUntraced(function* () {
-			assert.isTrue(yield* held({fingerprint: 'aaa', release: 9}))
-			assert.isTrue(yield* held({fingerprint: 'aaa', release: 10}))
-			assert.isFalse(yield* held({fingerprint: 'bbb', release: 9}))
-			assert.isTrue(yield* held({fingerprint: 'bbb', release: 11}))
-		})
-	)
 )

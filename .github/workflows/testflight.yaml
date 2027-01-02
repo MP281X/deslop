@@ -95,13 +95,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node tools/build/src/release.ts testflight-check
       - name: Archive
-        if: steps.check.outputs.held == 'false'
+        if: steps.check.outputs.deployment
         run: |
           source .github/iphone.sh
           cd "apps/$APP"
           archive_iphone "$RUNNER_TEMP/app.xcarchive"
       - name: Sign and upload
-        if: steps.check.outputs.held == 'false'
+        if: steps.check.outputs.deployment
         env:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
@@ -114,8 +114,8 @@ jobs:
           unset ASC_KEY_P8
           export_iphone "$RUNNER_TEMP/app.xcarchive" "$RUNNER_TEMP/export"
       - name: Record upload
-        if: steps.check.outputs.held == 'false'
+        if: steps.check.outputs.deployment
         env:
-          COMMIT: ${{ inputs.commit }}
+          DEPLOYMENT: ${{ steps.check.outputs.deployment }}
           GH_TOKEN: ${{ github.token }}
         run: node tools/build/src/release.ts testflight-record

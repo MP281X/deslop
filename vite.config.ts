@@ -77,6 +77,13 @@ export default defineConfig({
 					findings('health --css --only-rules css-duplicate-block,css-token-drift')
 				]
 			},
+			build: [
+				// Portfolio dates the apps from git's history, which Vite+ does not follow: cached, it would keep old dates.
+				// The linter goes before the apps, as the phones' exports list its folder.
+				'vp run --filter @deslop/lint --filter @deslop/portfolio build',
+				// Each app's own steps run again only when something they read has changed.
+				"vp run --cache --filter './apps/*' --filter '!@deslop/portfolio' build"
+			],
 			check: {command: 'deslop-lint check', dependsOn: ['analysis', 'source']},
 			source: {command: 'vp check'}
 		}

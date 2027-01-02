@@ -31,7 +31,7 @@ it.effect(
 	'asks an app for what its parts need and for nothing of the parts it lacks',
 	Effect.fnUntraced(function* () {
 		const phone = yield* Schema.decodeEffect(Workspace)(
-			'{"config":{"port":5100,"title":"Notes"},"main":"src/iphone/main.ts","scripts":{"build":"deslop-server && deslop-iphone"}}'
+			'{"config":{"port":5100,"title":"Notes"},"main":"src/iphone/main.ts","scripts":{"build":"deslop-iphone && deslop-server"}}'
 		)
 		const bare = yield* Schema.decodeEffect(Workspace)(
 			'{"config":{"port":5100,"title":"Notes"},"scripts":{"build":"deslop-server"}}'

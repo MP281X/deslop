@@ -1,5 +1,6 @@
 import CryptoKit
 internal import DeslopComponents
+internal import DeslopShare
 internal import ExpoModulesCore
 internal import ExpoUI
 import Foundation

@@ -1,6 +1,7 @@
 import Foundation
-#if canImport(DeslopComponents)
+#if canImport(DeslopShare)
   internal import DeslopComponents
+  internal import DeslopShare
 #endif
 
 // The bookings the share sheet queued in the App Group, each a body file named by its id and tagged with the Gateway-confirmed account that made it;

@@ -127,7 +127,8 @@ export function sideEffectFindings(folder: string, workspace: Workspace) {
 export function partFindings(folder: string, workspace: Workspace, parts: {readonly iphone: boolean}) {
 	if (!appWorkspace(folder) || Option.isNone(String.match(folder, WORKSPACE))) return []
 	const sections = pipe(workspace.config, Option.map(Record.keys), Option.getOrElse(Array.empty<string>))
-	const build = parts.iphone ? 'deslop-server && deslop-iphone' : 'deslop-server'
+	// The phone's export first: it lists what stands in dist, so a page built before it would count as its input.
+	const build = parts.iphone ? 'deslop-iphone && deslop-server' : 'deslop-server'
 	const main = Option.liftPredicate('src/iphone/main.ts', () => parts.iphone)
 	return pipe(
 		[
