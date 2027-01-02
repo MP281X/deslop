@@ -50,14 +50,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		Result: Row,
 		execute: () => sql`SELECT ${itemColumns}, NULL AS lessons FROM notes ORDER BY ${NEWEST}`
 	})
-	const rowsOf = SqlSchema.findAll({
-		Request: Schema.Array(NoteId),
-		Result: Row,
-		execute: ids => sql`
-				SELECT ${itemColumns}, lessons FROM notes WHERE id IN ${sql.in(ids)}
-				ORDER BY instr(${Array.join(ids, ' ')}, id)
-			`
-	})
 	// Count and page the same hits, then read pictures and lessons for just that page.
 	const matching = SqlSchema.findOne({
 		Request: Schema.Struct({
@@ -131,8 +123,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 	})
 
 	return {
-		// The notes with these ids, in their order.
-		itemsOf: (ids: readonly NoteId[]) => Effect.map(rowsOf(ids), Array.getSomes),
 		// The notes a search finds, the best match of its words first, else the newest.
 		matching: Effect.fnUntraced(function* (request: Parameters<typeof matching>[0]) {
 			const result = yield* matching(request)

@@ -3,8 +3,10 @@ import {assert, it} from '@effect/vitest'
 import {
 	Array,
 	Context,
+	Deferred,
 	Effect,
 	Exit,
+	Function,
 	Layer,
 	Logger,
 	MutableList,
@@ -12,6 +14,7 @@ import {
 	Option,
 	Predicate,
 	Schema,
+	String,
 	Struct,
 	Tracer
 } from 'effect'
@@ -19,16 +22,26 @@ import {
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- which page a tool brings shows only in the registry it is added to.
 import {McpSchema, McpServer, Tool, Toolkit} from 'effect/ai'
 
-import {McpFragment, VIEW_META, viewed} from './mcp-app.ts'
+import {VIEW_META, renderMcp, viewed} from './mcp-app.ts'
 import {layerJudged, layerStructuredTools} from './mcp.ts'
 
 import {CurrentUser, Member, UserId} from '#shared/auth.ts'
 import {answered, layerAnswers} from '#shared/spans.ts'
 
-const ACCESS = {count_item: 'user', list_items: 'user', lost_items: 'user'} as const
+const ACCESS = {count_item: 'user', failed_items: 'user', list_items: 'user', lost_items: 'user'} as const
+
+class NoItemError extends Schema.TaggedError<NoItemError, {readonly brand: unique symbol}>()('NoItemError', {
+	message: Schema.String
+}) {}
 
 function tool<const Name extends Lowercase<string>>(name: Name) {
 	return Tool.make(name, {parameters: Tool.EmptyParams, success: Schema.Struct({done: Schema.Boolean})})
+}
+
+function cardOf(answer: unknown) {
+	if (!Predicate.hasProperty(answer, '_meta') || !Predicate.isObject(answer._meta)) return undefined
+	if (!Predicate.hasProperty(answer._meta, VIEW_META) || !Predicate.isString(answer._meta[VIEW_META])) return undefined
+	return answer._meta[VIEW_META]
 }
 
 const lost = Tool.make('lost_items', {
@@ -36,18 +49,34 @@ const lost = Tool.make('lost_items', {
 	parameters: Tool.EmptyParams,
 	success: Schema.Struct({done: Schema.Boolean})
 })
-const tools = Toolkit.merge(
+const failedTool = Tool.make('failed_items', {
+	failure: Schema.String,
+	parameters: Tool.EmptyParams,
+	success: Schema.Struct({done: Schema.Boolean})
+})
+const tools = Toolkit.make(
 	viewed(tool('list_items'), {title: 'Items'}),
 	viewed(lost, {title: 'Lost'}),
-	Toolkit.make(tool('count_item'))
+	viewed(failedTool, {title: 'Failed'}),
+	tool('count_item')
 )
 
 const handlers = tools.toLayer({
 	count_item: () => Effect.succeed({done: true}),
-	list_items: () => Effect.succeed({done: true}),
-	list_items_view: input => Effect.succeed(McpFragment.make({html: Option.some(`<p>${input.result.done}</p>`)})),
-	lost_items: () => Effect.succeed({done: true}),
-	lost_items_view: () => Effect.fail('Storage failed.')
+	failed_items: Effect.fnUntraced(function* () {
+		yield* renderMcp(h => h.p.children('secret'))
+		return yield* Effect.fail('Storage failed.')
+	}),
+	list_items: Effect.fnUntraced(function* () {
+		yield* renderMcp(h => h.p.children('shown'))
+		return {done: true}
+	}),
+	lost_items: Effect.fnUntraced(function* () {
+		yield* renderMcp(() => {
+			throw NoItemError.make({message: 'View crashed.'})
+		})
+		return {done: true}
+	})
 })
 
 // The registry each tool is added to, which keeps what a call of it runs.
@@ -88,7 +117,12 @@ it.effect(
 			Array.map(server.resources, each => Struct.pick(each.resource, ['_meta', 'name', 'uri'])),
 			[
 				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: true}}, name: 'Items', uri: 'ui://deslop/list_items'},
-				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: true}}, name: 'Lost', uri: 'ui://deslop/lost_items'}
+				{_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: true}}, name: 'Lost', uri: 'ui://deslop/lost_items'},
+				{
+					_meta: {ui: {csp: {resourceDomains: []}, prefersBorder: true}},
+					name: 'Failed',
+					uri: 'ui://deslop/failed_items'
+				}
 			]
 		)
 		assert.deepStrictEqual(
@@ -96,6 +130,7 @@ it.effect(
 			[
 				['list_items', {ui: {resourceUri: 'ui://deslop/list_items'}}],
 				['lost_items', {ui: {resourceUri: 'ui://deslop/lost_items'}}],
+				['failed_items', {ui: {resourceUri: 'ui://deslop/failed_items'}}],
 				['count_item', undefined]
 			]
 		)
@@ -103,7 +138,7 @@ it.effect(
 )
 
 it.effect(
-	'sends a picture beside its result, and the result alone when there is none, logging one that failed',
+	'attaches a picture only to a successful result without leaking it to the model, and still answers when drawing fails',
 	Effect.fnUntraced(function* () {
 		const kept = keeping()
 		const logged = MutableRef.make(0)
@@ -118,24 +153,107 @@ it.effect(
 			Effect.provideContext(context),
 			asked
 		)
+		const metas = Array.map(answers, cardOf)
+		assert.isTrue(Predicate.isString(metas[0]) && String.includes(metas[0], '<p>shown</p>'))
+		assert.deepStrictEqual(Array.drop(metas, 1), [undefined, undefined, undefined])
 		assert.deepStrictEqual(
-			Array.map(answers, answer => (Predicate.hasProperty(answer, '_meta') ? answer._meta : undefined)),
-			[{[VIEW_META]: '<p>true</p>'}, undefined, undefined]
-		)
-		assert.deepStrictEqual(
-			Array.map(answers, answer => Predicate.hasProperty(answer, 'structuredContent') && answer.structuredContent),
-			[{done: true}, {done: true}, {done: true}]
+			Array.map(answers, answer =>
+				Predicate.hasProperty(answer, 'structuredContent') ? answer.structuredContent : undefined
+			),
+			[{done: true}, {done: true}, undefined, {done: true}]
 		)
 		assert.strictEqual(MutableRef.get(logged), 1)
 	})
 )
 
 it.effect(
-	'runs a tool only for whom it names, and one that names nobody for the admin alone',
+	'keeps concurrent callers’ pictures apart',
 	Effect.fnUntraced(function* () {
 		const kept = keeping()
-		const context = yield* McpServer.toolkit(tools).pipe(
-			Layer.provide(handlers),
+		const aliceEntered = yield* Deferred.make<void>()
+		const bobFinished = yield* Deferred.make<void>()
+		const perUser = Toolkit.make(
+			viewed(Tool.make('own_items', {parameters: Tool.EmptyParams, success: Schema.Struct({who: Schema.String})}), {
+				title: 'Own'
+			})
+		)
+		const context = yield* McpServer.toolkit(perUser).pipe(
+			Layer.provide(
+				perUser.toLayer({
+					own_items: Effect.fnUntraced(function* () {
+						const who = Option.match(yield* Effect.serviceOption(CurrentUser), {
+							onNone: Function.constant(''),
+							onSome: Struct.get('name')
+						})
+						yield* renderMcp(h => h.p.children(who))
+						if (who === 'alice') {
+							yield* Deferred.succeed(aliceEntered, undefined)
+							yield* Deferred.await(bobFinished)
+						}
+						return {who}
+					})
+				})
+			),
+			Layer.provide(layerStructuredTools({own_items: 'user'})),
+			Layer.provide(kept.registry),
+			Layer.build
+		)
+		const call = Option.getOrThrow(Array.head(MutableList.toArray(kept.calls)))
+		function runAs(id: string, name: string) {
+			return call({}).pipe(
+				Effect.provideContext(context),
+				Effect.provideService(CurrentUser, Member.make({id: UserId.make(id), kind: 'user', name})),
+				asked
+			)
+		}
+		const [alice, bob] = yield* Effect.all(
+			[
+				runAs('github:1', 'alice'),
+				Deferred.await(aliceEntered).pipe(
+					Effect.andThen(runAs('github:2', 'bob')),
+					Effect.tap(() => Deferred.succeed(bobFinished, undefined))
+				)
+			],
+			{concurrency: 'unbounded'}
+		)
+		const aliceCard = cardOf(alice) ?? ''
+		const bobCard = cardOf(bob) ?? ''
+		assert.isTrue(String.includes(aliceCard, '<p>alice</p>'))
+		assert.isTrue(String.includes(bobCard, '<p>bob</p>'))
+		assert.isFalse(String.includes(aliceCard, 'bob'))
+		assert.isFalse(String.includes(bobCard, 'alice'))
+	})
+)
+
+it.effect(
+	'runs a tool only for whom it names, and a refused call reads and draws nothing',
+	Effect.fnUntraced(function* () {
+		const kept = keeping()
+		const reads = MutableRef.make(0)
+		const draws = MutableRef.make(0)
+		const guarded = Toolkit.make(
+			viewed(tool('list_items'), {title: 'Items'}),
+			viewed(tool('admin_items'), {title: 'Admin'}),
+			tool('count_item')
+		)
+		const context = yield* McpServer.toolkit(guarded).pipe(
+			Layer.provide(
+				guarded.toLayer({
+					admin_items: Effect.fnUntraced(function* () {
+						MutableRef.increment(reads)
+						yield* renderMcp(h => {
+							MutableRef.increment(draws)
+							return h.p.children('admin')
+						})
+						return {done: true}
+					}),
+					count_item: () => Effect.succeed({done: true}),
+					list_items: Effect.fnUntraced(function* () {
+						yield* renderMcp(h => h.p.children('user'))
+						return {done: true}
+					})
+				})
+			),
 			Layer.provide(layerStructuredTools({count_item: 'admin', list_items: 'user'})),
 			Layer.provide(kept.registry),
 			Layer.build
@@ -151,15 +269,12 @@ it.effect(
 				Effect.provideService(ran(), CurrentUser, Member.make({id: UserId.make('github:7'), kind, name: 'someone'}))
 			)
 		}
-		// In the order they were added: the list, the lost ones, the count.
 		assert.deepStrictEqual(yield* as('user'), [true, false, false])
+		assert.deepStrictEqual([MutableRef.get(reads), MutableRef.get(draws)], [0, 0])
 		assert.deepStrictEqual(yield* as('admin'), [true, true, true])
+		assert.deepStrictEqual([MutableRef.get(reads), MutableRef.get(draws)], [1, 1])
 	})
 )
-
-class NoItemError extends Schema.TaggedError<NoItemError, {readonly brand: unique symbol}>()('NoItemError', {
-	message: Schema.String
-}) {}
 
 const reading = Toolkit.make(
 	Tool.make('read_item', {

@@ -9,7 +9,7 @@ import {answered, detached} from '@deslop/runtime/shared/spans'
 import {listingQueries} from './queries.ts'
 
 import {NotesError, NotesEvent, TagMark, WallList} from '#notes/contract.ts'
-import type {NoteId, NoteItem, NoteStatus} from '#notes/contract.ts'
+import type {NoteId, NoteStatus} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
 import {tileOf} from '#tiles/shared.ts'
@@ -61,11 +61,6 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 					Stream.mapError(asStorageNotesError),
 					Stream.withSpan('Notes.events', {attributes: {'rpc.stream': true}})
 				),
-			// The notes with these ids, in their order; an id no longer saved is left out.
-			items: Effect.fn('Listing.items')(function* (ids: readonly NoteId[]) {
-				if (Array.isReadonlyArrayEmpty(ids)) return Array.empty<NoteItem>()
-				return yield* asNotesError(sql.withTransaction(queries.itemsOf(ids)))
-			}),
 			// A page of the notes a query finds, and how many it finds in all. A #tag that does not exist fails with those that do.
 			list: Effect.fn('Listing.list')(function* (input: {
 				limit: number

@@ -1,6 +1,7 @@
-import {Array, Context, Effect, Function, Option, Schema} from 'effect'
+import {Array, Cause, Context, Effect, Function, Option, Ref, Schema} from 'effect'
 
-import {McpApps, Tool, Toolkit} from 'effect/ai'
+import {McpApps} from 'effect/ai'
+import type {Tool} from 'effect/ai'
 import type {View} from 'effect/ui'
 import {Html, HtmlServer} from 'effect/ui/html'
 
@@ -68,67 +69,66 @@ addEventListener('error', ({target}) => {
 // Where a tool's result carries its drawn picture: `_meta` reaches the host's page and never the model that called. The host keeps it with the chat, so nothing private goes in.
 export const VIEW_META = 'deslop/view'
 
-export class McpFragment extends Schema.Class<McpFragment, {readonly brand: unique symbol}>('runtime/McpFragment')({
-	html: Schema.OptionFromOptionalKey(Schema.String)
-}) {}
-
 // A tool name as MCP allows it, safe to write into the page's script.
 export type ToolName = Lowercase<string>
 
 // The title of the page a tool's picture is drawn in, on the tool the model calls; `layerStructuredTools` serves the page beside it.
 export class ViewTitle extends Context.Service<ViewTitle, string>()('@deslop/runtime/server/mcp-app/ViewTitle') {}
 
-// On a `<tool>_view`, the tool whose picture it draws.
-export class ViewOf extends Context.Service<ViewOf, string>()('@deslop/runtime/server/mcp-app/ViewOf') {}
+// Private to one call: `renderMcp` writes the drawn HTML here, and `layerStructuredTools` attaches it only to a successful result's `_meta`.
+export const Picture = Context.Reference<Option.Option<Ref.Ref<Option.Option<string>>>>(
+	'@deslop/runtime/server/mcp-app/Picture',
+	{defaultValue: () => Option.none()}
+)
 
 // The page's address follows from its tool, so nothing else has to name it.
 function viewUri(tool: string) {
 	return `ui://deslop/${tool}` as const
 }
 
-// A tool with its picture, drawn by a second handler named after it, which no client can call: the server runs it on the structured result the model received, decoded with the tool's own success schema, and sends what it drew beside that result. So a card needs nothing from us once it is in the chat, and keeps showing what the model saw. A picture whose rows are private to the caller, such as Gateway's keys, names the services it reads them with.
+// A tool with its picture: the server serves the page beside it and attaches what `renderMcp` drew in the handler to each successful result, so a card needs nothing from us once it is in the chat and keeps showing what the model saw.
 export function viewed<
 	const Name extends ToolName,
-	Success extends Schema.Top,
-	Failure extends Schema.Top,
-	Parameters extends Schema.Top,
-	FailureMode extends Tool.FailureMode,
-	Requirements,
-	const Dependencies extends Context.Key<unknown, unknown>[] = []
->(
-	tool: Tool.Tool<
-		Name,
-		{
-			readonly failure: Failure
-			readonly failureMode: FailureMode
-			readonly parameters: Parameters
-			readonly success: Success
-		},
-		Requirements
-	>,
-	options: {readonly dependencies?: Dependencies; readonly title: string}
-) {
-	return Toolkit.make(
-		tool.annotate(McpApps.ToolUi, {resourceUri: viewUri(tool.name)}).annotate(ViewTitle, options.title),
-		Tool.make(`${tool.name}_view` as const, {
-			dependencies: options.dependencies,
-			failure: tool.failureSchema,
-			parameters: Schema.Struct({result: tool.successSchema}),
-			success: McpFragment
-		}).annotate(ViewOf, tool.name)
-	)
+	Config extends {
+		readonly failure: Schema.Top
+		readonly failureMode: Tool.FailureMode
+		readonly parameters: Schema.Top
+		readonly success: Schema.Top
+	},
+	Requirements
+>(tool: Tool.Tool<Name, Config, Requirements>, options: {readonly title: string}) {
+	return tool.annotate(McpApps.ToolUi, {resourceUri: viewUri(tool.name)}).annotate(ViewTitle, options.title)
 }
 
-// Hydration state stays on the server.
+// Draws the card for the current tool call, leaving hydration state on the server. A render failure is logged and swallowed so the model keeps its answer and the card says its picture failed.
 export function renderMcp(view: (h: WebHost) => View.Input<never>) {
-	const content = Html.component({message: Schema.Never, model: Schema.Null, name: 'McpView'}).make({
-		init: Function.constNull,
-		update: Function.constNull,
-		view: h => h.div.class('ui-mcp').children(view(h))
-	})
-	return Effect.map(HtmlServer.renderToHtml(content, {}, {static: true}), rendered =>
-		// The renderer already logged the failure. Even a failed root leaves HTML comments.
-		McpFragment.make({html: Option.liftPredicate(rendered.html, () => Array.isReadonlyArrayEmpty(rendered.failures))})
+	return Effect.flatMap(Picture, slot =>
+		Option.match(slot, {
+			onNone: () => Effect.void,
+			onSome: ref => {
+				const content = Html.component({message: Schema.Never, model: Schema.Null, name: 'McpView'}).make({
+					init: Function.constNull,
+					update: Function.constNull,
+					view: h => h.div.class('ui-mcp').children(view(h))
+				})
+				return HtmlServer.renderToHtml(content, {}, {static: true}).pipe(
+					Effect.flatMap(rendered =>
+						// The renderer already logged the failure. Even a failed root leaves HTML comments.
+						Ref.set(
+							ref,
+							Option.liftPredicate(rendered.html, () => Array.isReadonlyArrayEmpty(rendered.failures))
+						)
+					),
+					Effect.catchCauseIf(
+						cause => !Cause.hasInterruptsOnly(cause),
+						Effect.fnUntraced(function* (cause) {
+							yield* Ref.set(ref, Option.none())
+							yield* Effect.logError('The MCP picture failed', cause)
+						})
+					)
+				)
+			}
+		})
 	)
 }
 

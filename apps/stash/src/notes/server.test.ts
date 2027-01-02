@@ -127,11 +127,6 @@ it.layer(notesLayer)(test =>
 			assert.deepStrictEqual([Array.map(first.items, Struct.get('id')), first.total], [[FIRST], 2])
 			const rest = yield* listing.list({...page, offset: Option.getOrThrow(first.next)})
 			assert.deepStrictEqual(Array.map(rest.items, Struct.get('id')), [SECOND])
-			assert.deepStrictEqual(Array.map(yield* listing.items([FIRST, THIRD, SECOND]), Struct.get('id')), [
-				FIRST,
-				THIRD,
-				SECOND
-			])
 		})
 	)
 )
