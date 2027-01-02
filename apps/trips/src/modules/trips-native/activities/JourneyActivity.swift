@@ -129,7 +129,10 @@ private struct Day {
 
     // The minutes left, which VoiceOver hears with how late the ride leaves.
     private func minutes(_ leg: Leg, _ window: Window, size: CGFloat, width: UIFont.Width = .standard, alignment: TextAlignment) -> some View {
-        Minutes(goal: window.moment == .aboard ? leg.arrivesAt : leg.departsAt, size: size, width: width, alignment: alignment).accessibilityLabel { minutes in
+        let goal = window.moment == .aboard ? leg.arrivesAt : leg.departsAt
+        // As many figures as it starts with, so its unit stands beside it.
+        let figures = String(max(0, Int(goal.timeIntervalSince(max(.now, window.opens ?? .now)) / 60 + 0.5))).count
+        return Minutes(goal: goal, size: size, width: width, figures: max(2, figures), alignment: alignment).accessibilityLabel { minutes in
             minutes
             if window.moment == .waiting, let late = leg.late { Text("\(late) \(late == 1 ? "minute" : "minutes") late") }
         }
@@ -393,24 +396,26 @@ private struct Day {
     private static let number: CGFloat = 17
 
     // One number over its small sign. Both ends of the Island are one of these in every state, so neither ever moves,
-    // shrinks or changes size. The Duo's leaves 30 points between its edges.
+    // shrinks or changes size. Alone beside another app's, all outside a circle 30 points wide is cut: three figures fit
+    // it just above the middle, and two small signs beside each other at its foot.
     private func slot<Value: View, Sign: View>(@ViewBuilder _ value: () -> Value, @ViewBuilder sign: () -> Sign) -> some View {
-        VStack(spacing: 0) {
+        VStack(spacing: 1) {
             value()
                 .font(.system(size: Self.number, weight: .bold).width(.condensed).monospacedDigit())
                 .lineLimit(1)
-                .frame(width: 30, height: 20)
+                .frame(width: 30, height: 14)
             sign()
-                .font(.system(size: 9, weight: .bold))
-                .frame(height: 11)
+                .font(.system(size: 8, weight: .bold))
+                .frame(height: 8)
         }
+        .padding(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
     }
 
     private static let change = "arrow.left.arrow.right"
 
     // What the minutes are for: to leave, to change or to arrive.
     private func goes(_ leg: Leg, _ window: Window) -> some View {
-        HStack(spacing: 1) {
+        HStack(spacing: -1) {
             if window.moment == .aboard {
                 Image(systemName: "flag.fill")
             } else if leg.changes == true {
@@ -428,7 +433,7 @@ private struct Day {
         switch post.label {
         case "Gate": Image(systemName: "door.left.hand.open").accessibilityLabel(post.label)
         case "Bay": Image(systemName: "signpost.right.fill").accessibilityLabel(post.label)
-        default: Rails().stroke(lineWidth: 1.5).frame(width: 11, height: 9).accessibilityLabel(post.label).accessibilityElement()
+        default: Rails().stroke(lineWidth: 1.5).frame(width: 10, height: 8).accessibilityLabel(post.label).accessibilityElement()
         }
     }
 }
@@ -456,6 +461,7 @@ private struct Minutes: View {
     let goal: Date
     let size: CGFloat
     let width: UIFont.Width
+    let figures: Int
     let alignment: TextAlignment
 
     var body: some View {
@@ -467,7 +473,7 @@ private struct Minutes: View {
             .minimumScaleFactor(1)
             .multilineTextAlignment(alignment)
             .fixedSize(horizontal: false, vertical: true)
-            .frame(width: 3 * ("0" as NSString).size(withAttributes: [.font: font]).width, height: font.lineHeight, alignment: .top)
+            .frame(width: CGFloat(figures) * ("0" as NSString).size(withAttributes: [.font: font]).width, height: font.lineHeight, alignment: .top)
             .clipped()
     }
 }

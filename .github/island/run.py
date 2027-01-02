@@ -7,6 +7,13 @@ def sh(*a, env=None, t=60):
     print('$', ' '.join(a)[:150], r.returncode, round(time.time()-b,1), (r.stdout + r.stderr)[-300:], flush=True); return r
 def ad(*a, t=90): return sh('agent-device', *a, '--platform', 'ios', '--udid', D, t=t)
 def shot(name, pose): sh('xcrun', 'simctl', 'io', D, 'screenshot', '--display=' + ('1' if pose == 'closed' else '3'), '--mask=black', f'{O}/{name}.png')
+def still(name, pose):
+    import hashlib
+    last = None
+    for _ in range(5):
+        shot(name, pose); now = hashlib.md5(open(f'{O}/{name}.png', 'rb').read()).hexdigest()
+        if now == last: return
+        last = now; time.sleep(.4)
 def start(app, props):
     f = pathlib.Path(O, f'{app}.json'); f.write_text(json.dumps(props)); log = pathlib.Path(str(f) + '.log'); log.unlink(missing_ok=True)
     sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, f'xyz.scratch.{app}', env={'SIMCTL_CHILD_PROPS': str(f)})
@@ -64,17 +71,17 @@ if pose == 'open':
     for i in range(0, len(W), 2): sheet(f'{pose}-widgets-{i // 2}', WIDGETS=','.join(W[i:i + 2]), LARGE='1')
 else:
     sheet(f'{pose}-widgets-big', WIDGETS=','.join(W[:3]), BIG='1')
-if pose == 'closed':
+if True:
     start('island', S['01-waiting']()); home(); time.sleep(3)
     for name in ['06-aboard', '04-late', '08-gate']:
         start('island', S[name]()); home()
-        ad('lock-screen', 'lock'); time.sleep(2); sh('xcrun', 'simctl', 'io', D, 'screenshot', f'{O}/x.png'); shot(f'{pose}-lock-{name}', pose); ad('lock-screen', 'unlock')
+ad('swipe', '200', '1', '200', '620'); time.sleep(2); shot(f'{pose}-lock-{name}', pose); ad('swipe', '200', '670', '200', '100'); time.sleep(1)
 for name, make in {**S, **{'day-' + k: v for k, v in DAY.items()}}.items():
-    start('island', make()); home(); time.sleep(2); shot(f'{pose}-{name}', pose)
+    start('island', make()); home(); time.sleep(1.5); still(f'{pose}-{name}', pose)
 x, y = (os.environ.get('AT') or ('418 100' if pose == 'closed' else '903 62')).split()
 for name in ['01-waiting', '04-late', '06-aboard', '07-change', '08-gate', '11-missed']:
     start('island', S[name]()); home(); time.sleep(1.5)
     ad('longpress', x, y, '1200', t=40); shot(f'{pose}-held-{name}', pose)
 start('beside', S['06-aboard']())
 for name in list(S):
-    start('island', S[name]()); home(); time.sleep(2); shot(f'{pose}-two-{name}', pose)
+    start('island', S[name]()); home(); time.sleep(1.5); still(f'{pose}-two-{name}', pose)

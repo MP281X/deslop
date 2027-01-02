@@ -28,7 +28,7 @@ private struct Sheet: View {
     }
   }
   @ViewBuilder func widget(_ scene: RideScene, _ family: WidgetFamily, _ w: CGFloat, _ h: CGFloat) -> some View {
-    Group { if let ride = scene.rides.first { Journey(ride: ride, later: Array(scene.rides.dropFirst())).dynamicTypeSize(...DynamicTypeSize.xLarge) } else { Text("No trips") } }
-      .environment(\.widgetFamily, family).frame(width: w, height: h).background(Color(light: "#ffffff", dark: "#1c1c1e")).clipShape(.rect(cornerRadius: 24))
+    Group { if let ride = scene.rides.first { drawn(ride, Array(scene.rides.dropFirst()), family).dynamicTypeSize(...DynamicTypeSize.xLarge) } else { Text("No trips") } }
+      .frame(width: w, height: h).background(Color(light: "#ffffff", dark: "#1c1c1e")).clipShape(.rect(cornerRadius: 24))
   }
 }
