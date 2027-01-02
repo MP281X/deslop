@@ -25,11 +25,12 @@ fn band(vi:u32,r:u32,vp:mat4x4f)->Band{
  let g=.5*((c-a)+2.*(2.*a-5.*b+4.*c-d)*t+3.*(3.*b-a-3.*c+d)*t*t);
  let T=normalize(g.xyz+vec3f(1e-6,0.,0.));let V=normalize(frame.eye-p.xyz);
  var S=cross(T,V);let l=length(S);S/=max(l,.05);
- let turn=u*3.6+f32(id)*1.7;
+ // The hood's are thick ribbons: they hardly twist, and are never thin from the side.
+ let turn=u*select(3.6,1.2,hood)+f32(id)*1.7;
  let X=normalize(cross(T,vec3f(.31,.9,.29)));let Y=cross(T,X);let face=X*cos(turn)+Y*sin(turn);
  let lean=abs(dot(face,S));
  let brush=1.+.16*sin(u*19.+f32(id)*5.);
- let w=p.w*.5*mix(.50,1.20,smoothstep(.05,.7,lean))*brush;
+ let w=p.w*.5*mix(select(.50,.90,hood),1.20,smoothstep(.05,.7,lean))*brush;
  let q=p.xyz+S*side*w;
  let dye=select(u32(bones[row+TONES+2u].w),0u,hood);
  return Band(vp*vec4f(q,1.),q,vec3f(u,side,p.w),id|(dye<<8u),normalize(cross(S,T)));

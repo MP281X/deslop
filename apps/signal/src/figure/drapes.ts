@@ -234,8 +234,9 @@ export class Drapes {
 	}
 
 	private lay() {
+		// The legs, from the fifth solid on, are wound twice as thick as the rest.
 		Array.forEach(this.body.rig.solids, (part, nth) =>
-			this.capsules[nth]?.lay(part.a, part.b, part.radius + OFF + this.look.wound)
+			this.capsules[nth]?.lay(part.a, part.b, part.radius + OFF + this.look.wound * (nth < 4 ? 1 : 2))
 		)
 		this.limb(8, 5, 7, 0.07)
 		this.limb(9, 6, 8, 0.07)
