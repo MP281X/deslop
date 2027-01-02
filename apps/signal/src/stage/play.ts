@@ -137,7 +137,19 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		Deferred.doneUnsafe(lost, Effect.die('Terrain worker failed'))
 	})
 	watch.unpacked('lagoon', performance.now() - started)
-	options.onLand(() => lagoon.land)
+	const wardrobe = new Wardrobe<StretchError, HttpClient.HttpClient>(lagoon.land.encounters, {
+		gone: cause => {
+			Deferred.doneUnsafe(lost, Effect.failCause(cause))
+		},
+		load: look =>
+			Effect.map(figure(look), asset => {
+				MutableRef.increment(SIGNS)
+				engine.cast.add(asset)
+			}),
+		renew: options.renew
+	})
+	// Start the known outfits while the controls load, before the first pose asks for them.
+	for (const task of wardrobe.asks([])) run(task)
 	yield* Effect.gen(function* () {
 		const program = yield* Fiber.join(brushes)
 		const start = performance.now()
@@ -157,7 +169,9 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	options.opening.progress(0.82)
 	document.body.classList.add('on')
 	const moving = performance.now()
+	const approach = lagoon.scenery.land.approach.bind(lagoon.scenery.land)
 	const world = yield* (yield* Fiber.join(motion)).running({
+		approach,
 		canvas: page.canvas.element,
 		engine,
 		land: lagoon.land,
@@ -174,6 +188,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		screen: options.screen
 	})
 	const admin = new Door({
+		approach,
 		engine,
 		friends: options.friends,
 		land: lagoon.land,
@@ -213,6 +228,8 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 	// A page nobody looks at is not drawn: the wait for a seat begins with its first picture.
 	watch.opens('unseen')
 	yield* pictured
+	// Don't spend the line's three seconds of silence compiling shaders or waiting for the tab.
+	options.onLand(() => lagoon.land)
 	watch.opens('seat')
 	const pictures = new Pictures({
 		calm: page.calm,
@@ -222,6 +239,8 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		friends: options.friends,
 		lagoon,
 		lifts: () => {
+			// The first view shows through the cover before the controls start ticking.
+			world.sheet.layout(world.hands.edges)
 			page.lifts()
 			watch.opens('uncover')
 			watch.gate('uncover')
@@ -234,17 +253,7 @@ const open = Effect.fnUntraced(function* (options: PlayOptions, page: Page) {
 		run: effect => {
 			run(effect)
 		},
-		wardrobe: new Wardrobe<StretchError, HttpClient.HttpClient>(lagoon.land.encounters, {
-			gone: cause => {
-				Deferred.doneUnsafe(lost, Effect.failCause(cause))
-			},
-			load: look =>
-				Effect.map(figure(look), asset => {
-					MutableRef.increment(SIGNS)
-					engine.cast.add(asset)
-				}),
-			renew: options.renew
-		}),
+		wardrobe,
 		watch,
 		world
 	})

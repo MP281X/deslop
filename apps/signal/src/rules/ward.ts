@@ -6,8 +6,7 @@ import {edgeOf} from './edges.ts'
 import {Errand} from './errand.ts'
 import {RISE, STOREY, raise} from './house.ts'
 import type {House, Top} from './house.ts'
-import {Facing, Frame, Mason} from './mason.ts'
-import type {Style} from './mason.ts'
+import {Facing, Frame, Mason, Style} from './mason.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
 import type {Trade} from './rooms.ts'
 import {occupySquare} from './squares.ts'
@@ -38,20 +37,22 @@ export type Rise = typeof Rise.Type
 export const Rise = Schema.Literals([0, 1])
 const River = Schema.Literals([0, 1, 'none'])
 const Use = Schema.Literals(['alley', 'court', 'house', 'ruin'])
-export type WardOptions = {
-	readonly at: {readonly x: number; readonly z: number}
-	readonly key: readonly [number, number, number]
-	readonly landmark: boolean
-	readonly length: number
+export type WardOptions = typeof WardOptions.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- The builder and terrain workers exchange plain lots by structured clone.
+export const WardOptions = Schema.Struct({
+	at: Schema.Struct({x: Schema.Finite, z: Schema.Finite}),
+	key: Schema.Tuple([Schema.Int, Schema.Int, Schema.Int]),
+	landmark: Schema.Boolean,
+	length: Schema.Finite,
 	// How many storeys each street lies above the one before it.
-	readonly rise: Rise
+	rise: Rise,
 	// The end of the ward that the water runs past.
-	readonly river: typeof River.Type
-	readonly rows: number
-	readonly style: Style
-	readonly uphill: {readonly x: number; readonly z: number}
-	readonly y: number
-}
+	river: River,
+	rows: Schema.Int,
+	style: Style,
+	uphill: Schema.Struct({x: Schema.Finite, z: Schema.Finite}),
+	y: Schema.Finite
+})
 export type Front = {readonly u: number; readonly width: number}
 type Lot = Front & {readonly kind: typeof Use.Type}
 

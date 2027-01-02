@@ -1,6 +1,6 @@
 // One lattice, in metres. The renderer decimates it only beyond reach of the actors.
 // Integer mixing and polynomial interpolation keep hosts and WebKit in agreement.
-import {Array, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
+import {Array, Number, Option, Order, Predicate, Schema, String, Struct, pipe} from 'effect'
 
 import type {Falls, Knot, Shore} from './biome.ts'
 import {biomeAt} from './biomes.ts'
@@ -14,11 +14,14 @@ import type {Flat, Spot} from './math.ts'
 import {fallsAt, sample} from './relief.ts'
 import type {SettlementName} from './settlements.ts'
 import {Shelf, squares} from './shelf.ts'
-import {AXES, PITCH, STRETCH, FIELD, DISTRICT, REALM, scatter, survey, fieldKey} from './survey.ts'
+import {AXES, PITCH, STRETCH, FIELD, DISTRICT, REALM, scatter, survey, fieldAt, fieldKey} from './survey.ts'
 import {gatesOf, outside, settle, shape} from './town.ts'
 import type {Town} from './town.ts'
 import {Vec} from './vector.ts'
+import {WardOptions} from './ward.ts'
 
+// One character per field: absent station or the chosen shelf out of 21.
+const SHELVES = '-ABCDEFGHIJKLMNOPQRSTU'
 // Knots four and nine metres from the middle of a shelf.
 const AROUND = [
 	[-5, -5],
@@ -42,6 +45,40 @@ const NOWHERE: Knot = {bed: 0, fall: 0, grove: 0, i: 0, j: 0, snow: 0, water: 0}
 // The corners, the edges and the middle of a court.
 const PEGS = Array.cartesian([-14, 0, 14], [-14, 0, 14])
 
+export type Plans = typeof Plans.Type
+// oxlint-disable-next-line @deslop/lint/schema-class -- Vite embeds this same plain record in the browser bundle.
+export const Plans = Schema.Struct({
+	courts: Schema.Array(Schema.String),
+	towns: Schema.Record(Schema.String, Schema.Array(Schema.Array(WardOptions))),
+	watches: Schema.Array(Schema.String)
+})
+function choices(radius: number, pick: (i: number, j: number) => number) {
+	const span = Array.range(-radius, Number.decrement(radius))
+	return Array.map(span, i =>
+		pipe(
+			span,
+			Array.map(j => SHELVES[Number.increment(pick(i, j))] ?? '-'),
+			Array.join('')
+		)
+	)
+}
+// A district has at most one court, in one of sixteen fields. Keep its
+// address, not the height, settlement, roads or any of their geometry.
+export function courtsOf(map: Watershed, radius: number) {
+	return choices(radius, (i, j) => {
+		const site = map.districts.of(i, j)
+		if (Predicate.isUndefined(site)) return -1
+		const at = fieldAt(site.key)
+		return at.i - 4 * i + 4 * (at.j - 4 * j)
+	})
+}
+function courtAt(map: Watershed, i: number, j: number) {
+	const radius = map.plans.courts.length / 2
+	return map.plans.courts[i + radius]?.[j + radius]
+}
+export function watchesOf(map: Watershed, radius: number) {
+	return choices(radius, (i, j) => Option.getOrUndefined(map.stations.of(i, j))?.k ?? -1)
+}
 export type Site = Spot & {
 	readonly at: SpawnPoint
 	readonly key: number
@@ -56,8 +93,13 @@ function surveySite(i: number, j: number, map: Watershed) {
 		return map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
 	}
 	const roll = scatter(i, j, seed + 43)
+	const court = courtAt(map, i, j)
+	if (court === '-') return undefined
 	return pipe(
-		Array.makeBy(16, k => {
+		Predicate.isUndefined(court)
+			? Array.range(0, 15)
+			: [Number.decrement(Option.getOrUndefined(String.indexOf(SHELVES, court)) ?? 0)],
+		Array.map(k => {
 			const a = i * 4 + (k % 4)
 			const b = j * 4 + Math.floor(k / 4)
 			const x = a * FIELD + 20
@@ -78,13 +120,15 @@ function surveySite(i: number, j: number, map: Watershed) {
 		Array.sort(byMerit),
 		Array.findFirst(p => {
 			if (
-				larger(Math.abs(p.x), Math.abs(p.z)) < 70 ||
-				map.reserved(p.x, p.z, 36) ||
-				Math.abs(survey(p.x, p.z, seed).axis) < 16
+				Predicate.isUndefined(court) &&
+				(larger(Math.abs(p.x), Math.abs(p.z)) < 70 ||
+					map.reserved(p.x, p.z, 36) ||
+					Math.abs(survey(p.x, p.z, seed).axis) < 16)
 			) {
 				return Option.none()
 			}
 			if (
+				Predicate.isUndefined(court) &&
 				!Array.every(PEGS, by => {
 					const here = read(p.x + by[0], p.z + by[1])
 					return here.bed > here.water + 0.28 && p.y > here.water + 0.55 && Math.abs(here.bed - p.y) < 7
@@ -454,6 +498,11 @@ export class Watershed {
 	// The first look at a corner of slate wears its gullies out, so no two corners in one piece.
 	private *seek(i: number, j: number) {
 		if (this.districts.has(i, j)) return
+		if (Predicate.isNotUndefined(courtAt(this, i, j))) {
+			this.districts.of(i, j)
+			yield
+			return
+		}
 		for (const k of Array.range(0, 15)) {
 			this.raw(((i * 4 + (k % 4)) * FIELD + 20) / PITCH, ((j * 4 + Math.floor(k / 4)) * FIELD + 20) / PITCH)
 			yield
@@ -475,6 +524,7 @@ export class Watershed {
 		yield
 		const town = yield* settle(i, j, this.seed, {
 			bowl,
+			plan: Option.fromUndefinedOr(this.plans.towns[fieldKey(i, j)]),
 			read: (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
 		})
 		return {bowl, town}
@@ -504,7 +554,7 @@ export class Watershed {
 
 	// A staggered watch line: diagonally adjacent fields are 56.6 m
 	// apart. Pick a dry shelf before grading it; never dam a channel.
-	readonly stations = new Shelf<Option.Option<Spot>>((i, j) => this.lookout(i, j))
+	readonly stations = new Shelf<Option.Option<Spot & {readonly k: number}>>((i, j) => this.lookout(i, j))
 	private isCourt(i: number, j: number) {
 		return this.districts.of(Math.floor(i / 4), Math.floor(j / 4))?.key === fieldKey(i, j)
 	}
@@ -530,17 +580,26 @@ export class Watershed {
 		const a = Math.floor(x / PITCH)
 		const b = Math.floor(z / PITCH)
 		const y: number = this.raw(a, b).bed
-		const around = Array.map(AROUND, way => this.raw(a + way[0], b + way[1]))
-		if (!Array.every(around, one => one.bed > one.water + 0.18 && y > one.water + 0.55)) return Option.none()
-		const rough = Array.reduce(around, 0, (most, one) => larger(most, Math.abs(one.bed - y)))
-		// What a bank of five metres can level out without a wall that stops a walker.
-		return rough < 5 ? Option.some({rough, x, y, z}) : Option.none()
+		const result = {k, rough: 0, x, y, z}
+		for (const way of AROUND) {
+			const one = this.raw(a + way[0], b + way[1])
+			result.rough = larger(result.rough, Math.abs(one.bed - y))
+			// A five metre bank would need a wall that stops a walker.
+			if (one.bed <= one.water + 0.18 || y <= one.water + 0.55 || result.rough >= 5) return Option.none()
+		}
+		return Option.some(result)
 	}
 	private lookout(i: number, j: number) {
+		const radius = this.plans.watches.length / 2
+		const planned = this.plans.watches[i + radius]?.[j + radius]
+		if (Predicate.isNotUndefined(planned)) {
+			const k = Number.decrement(Option.getOrUndefined(String.indexOf(SHELVES, planned)) ?? 0)
+			return k < 0 ? Option.none() : this.shelf(i, j, k)
+		}
 		const x = i * FIELD + 20
 		const z = j * FIELD + 20
 		if (this.isCourt(i, j) || this.reserved(x, z, 12) || larger(Math.abs(x), Math.abs(z)) < 40 || !this.gap(i, j)) {
-			return Option.none<Spot>()
+			return Option.none()
 		}
 		return pipe(
 			Array.range(0, 20),
@@ -551,6 +610,7 @@ export class Watershed {
 	}
 
 	readonly seed: number
+	plans: Plans = {courts: [], towns: {}, watches: []}
 	private readonly shore: Shore
 	private readonly reaches = new Shelf<Option.Option<Falls>>((i, j) => fallsAt(i, j, this.seed))
 	private readonly samples = Array.allocate<Knot>(131_072)

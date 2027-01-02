@@ -20,12 +20,14 @@ import type {Engine, RenderStateOptions} from '#render/engine.ts'
 import type {BossHalf} from '#rules/encounter.ts'
 import {enemyAt, numberOfEnemy} from '#rules/kinds.ts'
 import type {EnemyName} from '#rules/kinds.ts'
-import type {Land} from '#rules/land.ts'
+import type {Land, SpawnPoint} from '#rules/land.ts'
+import type {Flat} from '#rules/math.ts'
 import type {Manner} from '#rules/mind.ts'
 import {CLEAR} from '#rules/weather.ts'
 import type {SkyKind} from '#rules/weather.ts'
 
 export type DoorOptions = {
+	readonly approach: (at: {readonly x: number; readonly yaw?: number; readonly z: number}) => void
 	readonly engine: Engine
 	readonly friends: MutableRef.MutableRef<Option.Option<Friends>>
 	readonly land: Land
@@ -41,6 +43,8 @@ export class Door {
 	// While he may, and once it has come.
 	private drawn = Option.none<Shapes>()
 	private asked = false
+	private crossing = Option.none<{readonly spot: SpawnPoint; readonly until: number}>()
+	private previous: Flat = {x: 0, z: 0}
 	private readonly retries = new Retries(LATER)
 	// A drag may deliver hundreds of samples. Every accepted change renews every seat's checkpoint.
 	private readonly changes = MutableHashMap.empty<typeof SkyKind.Type, number>()
@@ -153,7 +157,26 @@ export class Door {
 		const spot = this.places[place]?.spot
 		if (Predicate.isUndefined(spot)) return
 		this.admin?.link.sendAdmin(AdminAction.cases.Teleport.make({place}))
-		this.on.world.camera.face(spot.yaw)
+		this.crossing = Option.none()
+		if (Math.hypot(spot.x - this.previous.x, spot.z - this.previous.z) <= 32) {
+			this.on.world.camera.face(spot.yaw)
+			return
+		}
+		this.on.approach(spot)
+		this.crossing = Option.some({spot, until: performance.now() + 10_000})
+	}
+
+	// Turning at the departure point would summon a second horizon
+	// there while the workers should be making the destination.
+	arrives(at: Flat) {
+		Option.map(this.crossing, trip => {
+			if (performance.now() <= trip.until) {
+				if (Math.hypot(at.x - this.previous.x, at.z - this.previous.z) < 16) return
+				if (Math.hypot(trip.spot.x - at.x, trip.spot.z - at.z) < 32) this.on.world.camera.face(trip.spot.yaw)
+			}
+			this.crossing = Option.none()
+		})
+		this.previous = at
 	}
 	startBenchmark() {
 		if (Predicate.isUndefined(this.admin) || Option.isSome(this.bench)) return

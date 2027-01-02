@@ -48,9 +48,7 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
  let p=props[id];
  var stamp=p.stamp;
  var far=false;
- var seed=false;
  let opens=phase!=2u && blocks(stamp.pos,stamp.scale.x);
- var tier=0u;
  if(phase==2u){
   if(run.local==0u || !reachesLight(p)){return;}
  }else{
@@ -82,9 +80,6 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
     return;
    }
   }
-  // In a deep stack, limit duplicate vertex work to the front walls.
-  tier=u32(depth>8.);
-  seed=phase==0u && !far && stamp.pos.w>RING && (hi.x-lo.x)*(hi.y-lo.y)>.12 && depth<22.;
  }
  if(run.lit==0u){stamp.turn.w=0.;}
  let band=u32(far);
@@ -96,9 +91,5 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
  if(opens){
   let at=atomicAdd(&draws[run.command+4u].instances,1u);
   packed[run.base+2u*run.capacity+at]=stamp;
- }
- if(seed){
-  let at=atomicAdd(&draws[run.command+4u+tier].instances,1u);
-  packed[run.base+(2u+tier)*run.capacity+at]=stamp;
  }
 }

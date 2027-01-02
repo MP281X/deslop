@@ -2,7 +2,7 @@
 import {Array, Number, Option, Result, Tuple} from 'effect'
 
 // The milliseconds in which a stretch of work shows once it is done, and the looks a part's curve is drawn through.
-const STRETCH = 160
+const STRETCH = 80
 const LOOKS = 32
 
 // A part comes in while the work goes `from` … `to`; `look` says how it looks `u` of the way. One that is only passing is gone again at the end.

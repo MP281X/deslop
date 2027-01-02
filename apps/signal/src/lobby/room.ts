@@ -41,6 +41,7 @@ export type Remembered = {
 	readonly expiresAt: number
 	readonly key: string
 	readonly name: string
+	readonly played: boolean
 	readonly wanted: string
 }
 
@@ -127,7 +128,7 @@ export class Seat {
 
 	// Somebody who was here before his place was given away.
 	returns(remembered: Remembered) {
-		this.played = true
+		this.played = remembered.played
 		this.name = remembered.name
 		this.wanted = remembered.wanted
 	}
@@ -287,16 +288,19 @@ export class Lobby {
 		const calm = friend?.calm ?? spot
 		this.remembered = pipe(
 			this.remembered,
-			Array.filter(one => one.key !== seat.key),
+			Array.filter(one => one.key !== seat.key && one.expiresAt > this.clock),
 			Array.append({
 				at: view.dead ? calm : spot,
 				calm,
 				colour: friend?.colour ?? -1,
-				expiresAt: this.clock + REMEMBER,
+				expiresAt: this.clock + (seat.played ? REMEMBER : LEASE),
 				key: seat.key,
 				name: seat.name,
+				played: seat.played,
 				wanted: seat.wanted
 			}),
+			// A burst of unfinished arrivals must not evict anyone who played.
+			Array.sortWith(one => (one.played ? 1 : 0), Number.Order),
 			Array.takeRight(KEPT)
 		)
 	}
@@ -418,7 +422,9 @@ export class Lobby {
 	disconnect(slot: number, line: Line, how: {readonly lost: boolean}) {
 		const seat = this.seats[slot]
 		if (Predicate.isUndefined(seat) || !Option.contains(seat.line, line)) return
-		if (seat.played) this.remember(slot, seat)
+		// If the first checkpoint takes longer than the line survives, retry on
+		// the same ground. Remember the spot without reserving an unused seat.
+		this.remember(slot, seat)
 		seat.close(this.clock, this.game.m.tick)
 		this.dirtyNames()
 		if (seat.isFree) {

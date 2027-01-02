@@ -1,6 +1,6 @@
 // Which solids are where: one field cut into cells, and in each cell every solid that touches it, whichever field drew
 // it, by height. Feet read them from the highest down, heads from the lowest up, so that both stop at the first.
-import {Array, Number, Order, Predicate, pipe} from 'effect'
+import {Array, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import {clamp, f64, forRange, larger, smaller} from './math.ts'
 import type {Area, Solid} from './solid.ts'
@@ -31,36 +31,48 @@ export class Page {
 	private readonly pieces: readonly Piece[]
 	// Where each of them begins and ends, side by side: a fight asks for all of them all the time.
 	private readonly bounds: Float64Array
-	private readonly floors: readonly (readonly Piece[])[]
-	private readonly roofs: readonly (readonly Piece[])[]
-	private readonly nearby: readonly (readonly Piece[])[]
+	private index = Option.none<{
+		readonly floors: readonly (readonly Piece[])[]
+		readonly nearby: readonly (readonly Piece[])[]
+		readonly roofs: readonly (readonly Piece[])[]
+	}>()
 
+	private isClose(solid: Solid) {
+		const x = this.i * FIELD
+		const z = this.j * FIELD
+		return (
+			solid.x1 >= x - CLOSE && solid.x0 <= x + FIELD + CLOSE && solid.z1 >= z - CLOSE && solid.z0 <= z + FIELD + CLOSE
+		)
+	}
 	constructor(at: {readonly i: number; readonly j: number}, around: readonly Piece[]) {
 		this.i = at.i
 		this.j = at.j
-		const x = at.i * FIELD
-		const z = at.j * FIELD
-		function isClose(solid: Solid) {
-			return (
-				solid.x1 >= x - CLOSE && solid.x0 <= x + FIELD + CLOSE && solid.z1 >= z - CLOSE && solid.z0 <= z + FIELD + CLOSE
-			)
-		}
 		// What it drew itself is its own to give wherever that lies: a rail may stand wholly in the next field.
-		this.pieces = Array.filter(around, one => (one.i === at.i && one.j === at.j) || isClose(one.solid))
-		const close = Array.filter(this.pieces, one => isClose(one.solid))
+		this.pieces = Array.filter(around, one => (one.i === at.i && one.j === at.j) || this.isClose(one.solid))
+
 		this.bounds = Float64Array.from(
 			Array.flatMap(this.pieces, one => [one.solid.x0, one.solid.x1, one.solid.z0, one.solid.z1])
 		)
-		this.floors = this.cut(
-			pipe(
-				close,
-				Array.filter(one => one.solid.stand),
-				Array.sort(fromTop)
+	}
+	// A long sightline can cross dozens of fields. Only footsteps and close contacts need a cell index.
+	private get cells() {
+		const kept = Option.getOrUndefined(this.index)
+		if (Predicate.isNotUndefined(kept)) return kept
+		const close = Array.filter(this.pieces, one => this.isClose(one.solid))
+		const cells = {
+			floors: this.cut(
+				pipe(
+					close,
+					Array.filter(one => one.solid.stand),
+					Array.sort(fromTop)
+				),
+				0
 			),
-			0
-		)
-		this.roofs = this.cut(Array.sort(close, fromBelow), 0)
-		this.nearby = this.cut(close, CLOSE)
+			nearby: this.cut(close, CLOSE),
+			roofs: this.cut(Array.sort(close, fromBelow), 0)
+		}
+		this.index = Option.some(cells)
+		return cells
 	}
 
 	private cut(pieces: readonly Piece[], margin: number) {
@@ -88,7 +100,7 @@ export class Page {
 	// All of a span that reaches no more than `CLOSE` metres from its middle, which lies in this field.
 	closeTo(span: Span, own: Give, guest: Give) {
 		const cell = this.column((span.x0 + span.x1) / 2) * ACROSS + this.row((span.z0 + span.z1) / 2)
-		for (const piece of this.nearby[cell] ?? []) {
+		for (const piece of this.cells.nearby[cell] ?? []) {
 			const solid: Solid = piece.solid
 			if (solid.x0 < span.x1 && solid.x1 > span.x0 && solid.z0 < span.z1 && solid.z1 > span.z0) {
 				;(isInside(piece, span) ? own : guest)(solid)
@@ -124,7 +136,7 @@ export class Page {
 
 	// The highest top under a ceiling, `ground` where none is higher.
 	floor(x: number, z: number, ground: number, ceiling: number) {
-		for (const piece of this.floors[this.column(x) * ACROSS + this.row(z)] ?? []) {
+		for (const piece of this.cells.floors[this.column(x) * ACROSS + this.row(z)] ?? []) {
 			const solid: Solid = piece.solid
 			if (solid.y1 <= ground) return ground
 			if (solid.y1 <= ceiling && solid.beside(x, z, 0) && solid.covers(x, z)) return solid.y1
@@ -134,7 +146,7 @@ export class Page {
 
 	// The lowest underside above a height.
 	roof(x: number, z: number, y: number) {
-		for (const piece of this.roofs[this.column(x) * ACROSS + this.row(z)] ?? []) {
+		for (const piece of this.cells.roofs[this.column(x) * ACROSS + this.row(z)] ?? []) {
 			const solid: Solid = piece.solid
 			if (solid.y0 > y && solid.beside(x, z, 0) && solid.covers(x, z)) return solid.y0
 		}

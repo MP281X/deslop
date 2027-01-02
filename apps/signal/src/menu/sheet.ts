@@ -106,7 +106,6 @@ export class Sheet {
 		const mini = this.mini.g.canvas
 		mini.id = 'sheet-corner'
 		mini.style.backgroundImage = `url("${cornerUrl}")`
-		mini.hidden = false
 		this.benchBtn = makeButton('Stop benchmark', () => {
 			Option.map(this.dev, dev => dev.stopBenchmark())
 		})
@@ -219,7 +218,10 @@ export class Sheet {
 		this.draw()
 	}
 
-	private layout(edges: Edges) {
+	layout(edges: Edges) {
+		const shape = `${edges.wide} ${edges.high} ${edges.top} ${edges.left} ${edges.right} ${edges.low}`
+		if (edges.wide <= 0 || this.shape === shape) return
+		this.shape = shape
 		const free = edges.wide - edges.left - edges.right
 		const topBar = larger(edges.top + 6, 8)
 		const from = topBar + HUD.height + 2
@@ -467,11 +469,7 @@ export class Sheet {
 		if (hand.open && this.visiting) this.friends.sync()
 		if (this.name.renamed() && this.currentTab() === 'settings') this.draw()
 		this.syncAdmin()
-		const shape = `${edges.wide} ${edges.high} ${edges.top} ${edges.left} ${edges.right} ${edges.low}`
-		if (edges.wide > 0 && this.shape !== shape) {
-			this.shape = shape
-			this.layout(edges)
-		}
+		this.layout(edges)
 		this.sinks(edges.high, dt)
 		if (this.speed.picture(at, metrics)) this.drawFps()
 	}

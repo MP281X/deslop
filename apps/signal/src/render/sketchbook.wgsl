@@ -153,7 +153,10 @@ fn glance(sheet:Sheet,w:vec3f)->vec3f{
 }
 // No red: that is only ever a blow to get out of.
 const EMBER=vec3f(217.,154.,58.)/255.;
-@fragment fn impression(i:Horizon)->@location(0) vec4f{
+// One painting, with the dry, unbroken sheet specialized at pipeline creation.
+@fragment fn impression(i:Horizon)->@location(0) vec4f{return finishPage(i,false);}
+@fragment fn unbroken(i:Horizon)->@location(0) vec4f{return finishPage(i,true);}
+fn finishPage(i:Horizon,plain:bool)->vec4f{
  let xy=vec2i(i.pos.xy);
  let p=i.uv;
  let pixel=1./frame.screen;
@@ -177,9 +180,9 @@ const EMBER=vec3f(217.,154.,58.)/255.;
  let dusk=saturate(frame.night*2.-1.);
  // Let rip's whole() fast path return before the cut; folding it away moves fine grain.
  if(sky){dome=smoothstep(.02,.67,ray.y);}
- rip(pt);
+ if(!plain){rip(pt);}
  let hidden=abs(info.a-HIDDEN)<.001;
- let reclaims=id>=KEPT&&frame.shrine.w>.5&&frame.shrine.z<19.;
+ let reclaims=!plain&&id>=KEPT&&frame.shrine.w>.5&&frame.shrine.z<19.;
  var drawing=PAPER;
  var wash=colour.rgb;
  if(sky){
@@ -199,7 +202,7 @@ const EMBER=vec3f(217.,154.,58.)/255.;
   let outline=max(e.x,fold*(.52+.41*far))*info.a;
   var pen=max(outline,info.b*(.61+.84*press));
   if(plant){pen*=select(.87,.64,m==GRASS);}
-  if(here<1.||reclaims){
+  if(!plain&&(here<1.||reclaims)){
    var amount=pen;
    if(water){
     amount=max(rippleInk(pt.xz,time,d),select(smoothstep(.42,.6,info.b),.72,m==KOI));
@@ -261,7 +264,7 @@ const EMBER=vec3f(217.,154.,58.)/255.;
   }
  }
  // Rain falls in both looks: pale over the wash, dark on the paper.
- let rain=frame.rain;
+ let rain=select(frame.rain,0.,plain);
  var wetness=0.;
  if(rain>0.&&frame.moves>0.){
   let lean=.13+.30*frame.gale*dot(frame.wind,normalize(transpose(frame.viewProj)[0].xz));
@@ -299,5 +302,6 @@ const EMBER=vec3f(217.,154.,58.)/255.;
   picture*=mix(vec3f(1.),vec3f(.72,.80,.88),rain);
   picture=mix(picture,light*vec3f(.86,.92,.95),.8*wetness);
  }
+ if(plain){return vec4f(picture,1.);}
  return vec4f(stitchAt(picture,drawing),1.);
 }

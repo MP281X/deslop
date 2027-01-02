@@ -177,12 +177,14 @@ export class Pictures {
 		return full
 	}
 
-	// A millisecond of every picture goes to the land ahead, so that no step ever waits for it.
+	// Use the trip to survey walls under long sightlines before the first aim.
+	// During play only spend what remains of this refresh's CPU budget.
 	private scout(focus: PlayFocus) {
 		Option.map(this.on.lagoon.land.country, country => {
-			const until = Number.increment(performance.now())
-			const ahead = {more: true}
-			while (ahead.more) ahead.more = country.scout(focus.x, focus.z) && performance.now() < until
+			const until = this.streaming ? performance.now() + 5 : Number.min(performance.now() + 0.55, this.last + 7)
+			while (performance.now() < until && country.scout(focus.x, focus.z)) {
+				// Stop between generator steps.
+			}
 		})
 		this.on.watch.picture.mark(Step.Land)
 	}
@@ -242,6 +244,7 @@ export class Pictures {
 	}
 
 	private follow(moment: Moment) {
+		this.on.door.arrives(moment.focus)
 		const cam = this.on.world.camera.step(secondsOf(moment.dt), moment.player, {
 			aspect: this.on.canvas.element.width / this.on.canvas.element.height,
 			calm: this.on.calm.matches,

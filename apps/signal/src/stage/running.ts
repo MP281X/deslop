@@ -22,6 +22,7 @@ export type World = {
 }
 
 export const running = Effect.fn('Stage.running')(function* (options: {
+	readonly approach: (at: {readonly x: number; readonly yaw?: number; readonly z: number}) => void
 	readonly canvas: HTMLCanvasElement
 	readonly engine: Engine
 	readonly land: Land
@@ -43,6 +44,7 @@ export const running = Effect.fn('Stage.running')(function* (options: {
 	return {
 		actors: new Actors(options.engine.cast),
 		atlas: new Atlas({
+			approach: options.approach,
 			land: options.land,
 			parcel: options.parcel,
 			resume: () => hands.lockMouse(),

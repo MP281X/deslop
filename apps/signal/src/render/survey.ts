@@ -2,7 +2,7 @@
 import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import type {Pieces, Tile} from './pieces.ts'
-import type {Staging} from './props.ts'
+import type {Baked} from './terrain.ts'
 import {CELLS, MEADOW, REACHES, ROOT, SIDE} from './terrain.ts'
 
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
@@ -12,12 +12,15 @@ import {FIELD, PITCH} from '#rules/survey.ts'
 const HORIZON = 720
 // Metres around the middle where the authored shore stands in for the four finest tiles.
 const COVE = 190
-// Of the props around him.
-const PROPS = 286
+// Even at 23 m/s give the workers more than a second to cross a tile boundary.
+const AHEAD = 32
+// Metres held for the first steps while workers bake the full circle.
+const STRIDE = 10
+const PROPS = 280
 // Reserve angular headroom even at the far edge. Fixed metre padding
 // alone is exhausted within a few degrees on the outermost ring.
 export const TURN = 0.4
-const RANGE = Math.ceil((HORIZON + 8) / (SIDE * ROOT))
+const RANGE = Math.ceil((HORIZON + AHEAD) / (SIDE * ROOT))
 
 const byDistance = Order.mapInput(Number.Order, (tile: Tile) => tile.distance)
 
@@ -36,10 +39,11 @@ type Walk = {
 	// At the coarser of two sizes, before the finer is left.
 	readonly eases: (x: number, z: number, step: number) => void
 	readonly leaf: (x: number, z: number, step: number, d: number) => void
+	readonly padding: number
 	readonly sees: Sees
 }
 export type Shown = {readonly band: number; readonly lit: number; readonly near: number}
-export type Field = Shown & {readonly props: Staging}
+export type Field = Shown & {readonly props: Extract<Baked, {readonly props: unknown}>['props']}
 
 // Of the ground, whatever the height.
 export function seesFrom(x: number, z: number, view: Float32Array) {
@@ -120,28 +124,66 @@ export class Survey {
 			leaf: (x, z, step, d) => {
 				this.draw(x, z, step, {d, sees})
 			},
+			padding: 0,
 			sees
 		})
 		this.terrain = Array.sort(this.drawn, byDistance)
 	}
 
 	// All that the next turn or step may ask for, with both sizes wherever one gives way to the other.
-	reserve() {
-		const hold = this.pieces.hold.bind(this.pieces)
-		const edge = Math.abs(larger(Math.abs(this.x), Math.abs(this.z)) - COVE) < 14
+	reserve(sees: Sees, options: {readonly landing: boolean}) {
+		// On arrival, cover the first stride in the direction of the view first.
+		// The rest of the walk (including a turn all the way round) bakes during play.
+		if (options.landing) this.ahead(sees, STRIDE, {landing: true})
+		this.ahead(Function.constTrue, AHEAD, {landing: false})
+	}
+	// A destination is only a guess until the server answers. Never make
+	// the view at the point of departure wait on these jobs.
+	approach(at: {readonly x: number; readonly yaw?: number; readonly z: number}) {
+		this.begin(at.x, at.z)
+		if (Predicate.isUndefined(at.yaw)) {
+			this.ahead(Function.constTrue, STRIDE, {landing: false})
+			return
+		}
+		const along = Math.cos(at.yaw)
+		const across = Math.sin(at.yaw)
+		this.ahead(
+			(x, z, r) => {
+				const dx = x - at.x
+				const dz = z - at.z
+				const depth = dx * across + dz * along
+				return depth + r > -10 && Math.abs(dx * along - dz * across) < depth + r * 2 + 20
+			},
+			STRIDE,
+			{landing: false}
+		)
+	}
+	private ahead(sees: Sees, padding: number, options: {readonly landing: boolean}) {
+		const hold = (x: number, z: number, step: number) => {
+			const size = step * SIDE
+			const a = x * PITCH
+			const b = z * PITCH
+			if (this.distance(a, b, size) < 48 + padding || sees(a + size / 2, b + size / 2, size * 0.72 + padding)) {
+				this.pieces.hold(x, z, step, options)
+			}
+		}
+		const edge = Math.abs(larger(Math.abs(this.x), Math.abs(this.z)) - COVE) < padding
 		for (const cove of edge ? [true, false] : [this.cove]) {
 			this.roots({
 				cove,
 				eases: hold,
 				leaf: (x, z, step, d) => {
-					if (step > 1 && d < step * SIDE * 1.65 + 6) eachQuarter(x, z, step, hold)
+					if (step > 1 && d < step * SIDE * 1.65 + padding) eachQuarter(x, z, step, hold)
 					hold(x, z, step)
 				},
-				sees: Function.constTrue
+				padding,
+				sees
 			})
 		}
 		this.around((a, b, d) => {
-			if (d <= PROPS) this.pieces.hold(a, b, 0)
+			if (d <= PROPS + padding && (d < 52 + padding || sees(a * FIELD + 20, b * FIELD + 20, 38 + padding))) {
+				this.pieces.hold(a, b, 0, options)
+			}
 		})
 	}
 
@@ -158,14 +200,14 @@ export class Survey {
 		const a = x * PITCH
 		const b = z * PITCH
 		const d = this.distance(a, b, size)
-		if (d > HORIZON + 8 || this.rejects(a + size / 2, b + size / 2, {d, sees: walk.sees, size})) return
+		if (d > HORIZON + walk.padding || this.rejects(a + size / 2, b + size / 2, {d, sees: walk.sees, size})) return
 		const whole = step === 1 || d >= size * 1.65
 		if (walk.cove && larger(a, b) <= 0 && smaller(a, b) >= -size) {
 			if (step === 1) return
 		} else if (whole) {
 			walk.leaf(x, z, step, d)
 			return
-		} else if (d > size * 1.65 - 6) {
+		} else if (d > size * 1.65 - walk.padding) {
 			walk.eases(x, z, step)
 		}
 		eachQuarter(x, z, step, (u, v, half) => {
@@ -192,8 +234,13 @@ export class Survey {
 		if (d < 48) this.shade[this.shade.length] = tile
 		if (!seen) return
 		tile.distance = d
-		tile.corners = cornersAt(d)
-		tile.count = Number.sumAll(Array.filter(tile.mesh.roots, (_, i) => d < (REACHES[i] ?? 0)))
+		// A circle around the eye, as in the shader. Skip a band only
+		// when even the nearest corner or edge is beyond its last blade.
+		const dx = larger(0, Math.abs(x * PITCH + size / 2 - this.x) - size / 2)
+		const dz = larger(0, Math.abs(z * PITCH + size / 2 - this.z) - size / 2)
+		const nearest = Math.hypot(dx, dz)
+		tile.corners = cornersAt(nearest)
+		tile.count = Number.sumAll(Array.filter(tile.mesh.roots, (_, i) => nearest < (REACHES[i] ?? 0)))
 		this.drawn[this.drawn.length] = tile
 		if (tile.mesh.waterCount > 0) this.rivers[this.rivers.length] = tile
 		if (d < MEADOW) this.meadow[this.meadow.length] = tile
@@ -212,7 +259,7 @@ export class Survey {
 	props(sees: Sees) {
 		this.around((a, b, d) => {
 			const near = d < 52
-			if (near || (d <= 280 && sees(a * FIELD + 20, b * FIELD + 20, 38))) {
+			if (near || (d <= PROPS && sees(a * FIELD + 20, b * FIELD + 20, 38))) {
 				this.show(a, b, {band: innerBand(d), lit: 1, near: near ? 1 : 0})
 			}
 		})

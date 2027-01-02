@@ -39,7 +39,10 @@ import stratus from '#bin/stratus.bin?url'
 import wilds from '#bin/wilds.bin?url'
 import {readLagoon} from '#rules/lagoon.ts'
 import {KIND} from '#rules/structures.ts'
+import type {Plans} from '#rules/watershed.ts'
 import {loadParcel} from '#stretch/loader.ts'
+
+declare const SIGNAL_PLANS: Plans
 
 export type SceneryParts = {
 	readonly cove: Cove
@@ -182,6 +185,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 		},
 		{concurrency: 'unbounded'}
 	)
+	loaded.asset.country.map.plans = SIGNAL_PLANS
 	const grove = yield* uploadGrove(device, Array.flatten(loaded.groves))
 	const environment = new Environment()
 	const vertices: Uint8Array = loaded.asset.terrain.vertices

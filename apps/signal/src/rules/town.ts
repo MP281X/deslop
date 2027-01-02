@@ -14,8 +14,8 @@ import type {Stamp} from './mason.ts'
 import {larger, smaller} from './math.ts'
 import type {Solid} from './solid.ts'
 import {FIELD, REALM, scatter, survey} from './survey.ts'
-import type {Site} from './ward.ts'
-import {grade, STREET} from './ward.ts'
+import type {WardOptions} from './ward.ts'
+import {grade, Site, STREET} from './ward.ts'
 
 export type Town = {
 	readonly falls: ReturnType<typeof settleFalls>
@@ -25,15 +25,30 @@ export type Town = {
 export type Bare = {
 	// The bowl of this realm: nobody settles there.
 	readonly bowl: Option.Option<Cirque>
+	readonly plan: Option.Option<readonly (readonly WardOptions[])[]>
 	readonly read: (x: number, z: number) => {readonly bed: number; readonly fall: number; readonly water: number}
 }
 // Far enough apart to be two places.
 const APART = 90
 
+function laidOut(falls: Town['falls'], places: Town['places']) {
+	return Array.isReadonlyArrayNonEmpty(places)
+		? Option.some<Town>({falls, places, wards: Array.flatten(places)})
+		: Option.none<Town>()
+}
+
 // Pauses between any two pieces of the work.
 export function* settle(i: number, j: number, seed: number, bare: Bare) {
 	const falls = settleFalls(i, j, seed)
 	yield
+	// Only the winning lots are cached. Build their streets, houses and collisions exactly as on the server.
+	const plan = Option.getOrUndefined(bare.plan)
+	if (Predicate.isNotUndefined(plan)) {
+		return laidOut(
+			falls,
+			Array.map(plan, place => Array.map(place, options => new Site(options)))
+		)
+	}
 	const land = {
 		bed: (x, z) => bare.read(x, z).bed,
 		dry: (x, z) => {
@@ -69,9 +84,7 @@ export function* settle(i: number, j: number, seed: number, bare: Bare) {
 			town.places = [...town.places, yield* grow(first, open, most)]
 		}
 	}
-	return Array.isArrayNonEmpty(town.places)
-		? Option.some<Town>({falls, places: town.places, wards: Array.flatten(town.places)})
-		: Option.none<Town>()
+	return laidOut(falls, town.places)
 }
 
 // What one field holds of a town: every solid and every drawn part whose middle lies there, and all that reaches in.

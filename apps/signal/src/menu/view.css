@@ -133,7 +133,7 @@ body {
 
 #cover.clear #backdrop {
 	opacity: 0;
-	transition: opacity 280ms cubic-bezier(0.36, 0.03, 0.35, 1);
+	transition: opacity 100ms cubic-bezier(0.36, 0.03, 0.35, 1);
 }
 
 #cover.clear #actor {

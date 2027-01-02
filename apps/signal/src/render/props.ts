@@ -76,7 +76,6 @@ export const PARTS = pipe(
 				Array.map(drawn.mesh, name => ({
 					casts: true,
 					far: drawn.far,
-					kind: drawn.shape === 'block' ? drawn.kind : 0,
 					leaf: drawn.leaf,
 					name,
 					reach: drawn.reach,
@@ -88,7 +87,6 @@ export const PARTS = pipe(
 		Array.map(EXTRAS, name => ({
 			casts: name !== 'ring',
 			far: '',
-			kind: 0,
 			leaf: '',
 			name,
 			reach: Infinity,
@@ -99,7 +97,6 @@ export const PARTS = pipe(
 		Array.map(PartName.literals, part => ({
 			casts: true,
 			far: '',
-			kind: part === 'bent_pine_wood' ? 0 : KIND.built,
 			leaf: LEAVES[part] ?? '',
 			name: wardMesh(part),
 			reach: HashSet.has(INDOORS, wardMesh(part)) ? 44 : Infinity,
@@ -216,7 +213,7 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 			if (Predicate.isUndefined(box) || Predicate.isUndefined(run)) return Result.failVoid
 			return Result.succeed({
 				index,
-				limit: part.reach,
+				limit: smaller(part.reach, 470),
 				// What people built is drawn from afar, for the whole settlement at once.
 				site: Option.isSome(field.site) && part.sort === 'building',
 				words: boundStamps(Float32Array.from(Array.flatMap(run, Struct.get('words'))), box)
@@ -224,4 +221,3 @@ export function stageField(country: Country, a: number, b: number, bounds: reado
 		})
 	}
 }
-export type Staging = ReturnType<typeof stageField>

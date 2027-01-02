@@ -1,4 +1,4 @@
-import {Array, Number} from 'effect'
+import {Array, Number, Schema} from 'effect'
 
 import type {Extent} from './bounds.ts'
 import {MATERIAL} from './materials.ts'
@@ -32,10 +32,10 @@ export const ROOTS = VERTICES + 2 * TERRAIN_COUNT
 export const CROWNS = ROOTS + 4 * CELLS * CELLS
 
 export type PlotRequest = {readonly step: number; readonly x: number; readonly z: number}
+export const STEMS = TERRAIN_COUNT + 72 + 12 * 12 * 6
 export function triangleOrder() {
 	const crownStart = TERRAIN_COUNT + 72
-	const crownCount = 12 * 12 * 6
-	const indices = new Uint16Array(crownStart + crownCount)
+	const indices = new Uint16Array(STEMS + 24)
 	// Share ring vertices across the seam and the neighbouring tiers.
 	forRange(0, 12 * 12, k => {
 		const next = k % 12 === 11 ? k - 11 : Number.increment(k)
@@ -46,6 +46,8 @@ export function triangleOrder() {
 		const start = k - (k % 12)
 		const corner = [0, 1, 2, 1, 4, 2, 2, 4, 8, 4, 10, 8][k % 12] ?? 0
 		indices[TERRAIN_COUNT + k] = k < 12 ? k : start + corner
+		// Beyond flower range the first fan, too, only needs six distinct vertices.
+		if (k < 24) indices[STEMS + k] = start + corner
 	})
 	forRange(0, CELLS * CELLS, k => {
 		const i = k + Math.floor(k / CELLS)
@@ -274,4 +276,25 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 	}
 }
 
-export type Baked = ReturnType<typeof bake>
+export type Baked = typeof Baked.Type
+export const Baked = Schema.Union([
+	Schema.Struct({
+		bytes: Schema.instanceOf(ArrayBuffer),
+		crowns: Schema.Int,
+		foam: Schema.Array(Schema.Finite),
+		roots: Schema.Array(Schema.Int),
+		waterCount: Schema.Int
+	}),
+	Schema.Struct({
+		props: Schema.Struct({
+			packets: Schema.Array(
+				Schema.Struct({
+					index: Schema.Int,
+					limit: Schema.Finite,
+					site: Schema.Boolean,
+					words: Schema.instanceOf(Float32Array)
+				})
+			)
+		})
+	})
+])

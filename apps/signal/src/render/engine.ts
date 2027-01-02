@@ -302,6 +302,13 @@ export class Engine {
 	) {
 		if (options.painted) paper.bloom(passes, page)
 		paper.print(passes, page, {
+			// whole() in common.wgsl, without rain or a reclaiming shrine.
+			dry:
+				f32(this.frame.style, 0) >= 1 &&
+				f32(this.frame.zone, 2) <= 0 &&
+				f32(this.frame.ebb, 3) <= 0 &&
+				f32(this.frame.rain, 0) === 0 &&
+				(f32(this.frame.shrine, 3) <= 0.5 || f32(this.frame.shrine, 2) >= 19),
 			over: pass => {
 				this.effects(pass)
 				options.glass(pass, this.frame.viewProj)

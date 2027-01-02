@@ -1,9 +1,15 @@
-import {Array, Effect, FileSystem, Path, String} from 'effect'
+import {gunzipSync} from 'node:zlib'
+
+import {Array, Effect, FileSystem, Path, String, Option, Record, Schema, Struct, Tuple} from 'effect'
 
 import type {Plugin} from 'vite-plus'
 
+import {readLagoon} from '#rules/lagoon.ts'
+import {DISTRICT, FIELD, fieldKey, REALM} from '#rules/survey.ts'
+import {courtsOf, Plans, watchesOf} from '#rules/watershed.ts'
 import {PIECES} from '#stage/drawing.ts'
 
+const DEFINE: {SIGNAL_PLANS: Plans} = {SIGNAL_PLANS: {courts: [], towns: {}, watches: []}}
 const REST_PARTS = ['still', 'back', 'low', 'up'] as const
 
 const inlineWebp = Effect.fnUntraced(function* (file: string, id: string, extraClass: string) {
@@ -13,8 +19,35 @@ const inlineWebp = Effect.fnUntraced(function* (file: string, id: string, extraC
 	return `<img id="${id}"${String.isNonEmpty(extraClass) ? ` class="${extraClass}"` : ''} alt="" src="data:image/webp;base64,${Buffer.from(bytes).toString('base64')}" />`
 })
 
+// Build the same plans as the server, once per client bundle. Its content hash covers both the seed
+// and the generator. Beyond the starting districts the country surveys normally.
+const plans = Effect.gen(function* () {
+	const fs = yield* FileSystem.FileSystem
+	const parcel = yield* fs.readFile('src/bin/lagoon.bin')
+	const lagoon = yield* readLagoon(Uint8Array.from(gunzipSync(parcel)).buffer)
+	const span = Array.range(-6, 5)
+	const result = {
+		courts: courtsOf(lagoon.country.map, (5 * REALM) / DISTRICT),
+		towns: Record.fromEntries(
+			Array.cartesianWith(span, span, (i, j) => {
+				const town = lagoon.country.map.realm(i * REALM, j * REALM).value.town
+				return Tuple.make(
+					fieldKey(i, j).toString(),
+					Array.map(Option.getOrUndefined(town)?.places ?? [], place => Array.map(place, Struct.get('options')))
+				)
+			})
+		),
+		watches: watchesOf(lagoon.country.map, (5 * REALM) / FIELD)
+	} satisfies Plans
+	// A cold crossing asks the lobby to validate the same destination.
+	yield* fs.makeDirectory('dist', {recursive: true})
+	yield* fs.writeFileString('dist/plans.json', yield* Schema.encodeEffect(Schema.fromJsonString(Plans))(result))
+	return result
+})
+
 export const document = {
 	html: Effect.gen(function* () {
+		DEFINE.SIGNAL_PLANS = yield* plans
 		const openingImgs = yield* Effect.forEach(
 			PIECES,
 			piece => inlineWebp(`opening-${piece.id}`, `part-${piece.id}`, ''),
@@ -57,5 +90,12 @@ export const document = {
 </html>
 `
 	}),
-	plugins: Array.empty<Plugin>()
+	plugins: [
+		{
+			config() {
+				return {define: DEFINE}
+			},
+			name: 'signal-plans'
+		}
+	] satisfies Plugin[]
 }
