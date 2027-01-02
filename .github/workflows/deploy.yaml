@@ -22,7 +22,11 @@ defaults:
 jobs:
   replay:
     runs-on: ubuntu-26.04
-    timeout-minutes: 90
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [A, B, C, D]
     permissions:
       contents: read
     steps:
@@ -36,4 +40,4 @@ jobs:
       - run: |
           mkdir "$RUNNER_TEMP/replay"; cp -r .replay/* "$RUNNER_TEMP/replay/"
           git clone -q . "$RUNNER_TEMP/replay/clone"; git -C "$RUNNER_TEMP/replay/clone" reset -q --hard edd82ad7b428d4bc3331e6d20bbcf8acac972ec9
-          env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL bash "$RUNNER_TEMP/replay/run.sh"
+          env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL bash "$RUNNER_TEMP/replay/run.sh" ${{ matrix.part }}
