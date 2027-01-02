@@ -13,7 +13,6 @@ One developer, one user: break routes, RPCs, keys and stored shapes; no aliases.
 - **Apps.** Web and iPhone share one Effect model. Scaffold with `vp create app`, never by copying. Design folded, one-handed first; keep selection, scroll, focus and pending work across folds.
 - **iPhone uploads.** Native changes go through TestFlight as they merge; TypeScript reaches phones from each app's server. App and server may be out of step: write nothing for older versions of either.
 - **Merging.** Once its checks pass, the orchestrator merges fixes, cleanup and improvements itself, without my `merge`. Changes to design, behaviour, stored data or these rules wait for me.
-- **Usage limits.** T3 Code snoozes a thread that stops because its usage limit ran out and restarts it at the reset. Leave it alone until then.
 - **Agent rules.** Show me any rule a change to `agents/` or `AGENTS.md` would drop and let me decide.
 
 ## My taste

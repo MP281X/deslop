@@ -42,6 +42,8 @@ Every repo, GitHub or GitLab, template or none: follow `verify`’s PR/MR format
 
 Delegate only for independent judgment or genuinely parallel work, never to relay messages. Run `quota` first and use its pick (or an eligible allowed cross-family advisor for review); wait for reset if none meets floors (≥10% weekly, ≥5% session). Honor model bans and inherit hard constraints in every child/subagent. No fast mode. Reasoning: `medium`, or `high` for missed causes, big architecture or stored-data changes — no other level. Only these models:
 
+T3 Code snoozes a thread that stops because its usage limit ran out and restarts it at the reset. Leave it alone until then.
+
 - **Advisors** (judgement, hard work): Claude Opus 5.6, Gemini 4 Neon, GPT-6.3 Astra.
 - **Small and right:** Claude Sonnet.
 - **Fast, never judging:** Fireworks Nexus.
