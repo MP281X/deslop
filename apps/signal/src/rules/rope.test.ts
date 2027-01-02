@@ -261,6 +261,30 @@ describe('his weight on the rope', () => {
 		assert.isAbove(energyOf(one), had * 0.75)
 	})
 
+	it('is not pressed up a wall by rope and stick', () => {
+		const one = new Alone([makeBox({hx: 10, hz: 0.25, x: 0, y0: 0, y1: 30, z: 3.25})])
+		one.catches(new Vec(0, 2, 3), 0.5)
+		const top = {y: 0}
+		forRange(0, 3 * HZ, () => {
+			one.run(1)
+			top.y = larger(top.y, one.me.place.y + one.me.alt)
+		})
+		assert.isBelow(top.y, 6)
+		assert.strictEqual(one.me.alt, 0)
+	})
+
+	it('lies round what comes between him and its hold', () => {
+		const post = makeBox({hx: 0.5, hz: 1, x: 1, y0: 0, y1: 3, z: 5})
+		const one = new Alone([post])
+		one.me.velocity.x = 9
+		one.catches(new Vec(0, 0.05, 18), 0.5)
+		forRange(0, HZ / 2, () => {
+			one.run(1)
+			if (one.me.hook.swings) assert.isTrue(one.me.hook.passage.sees(one.me.place, one.me.hook.at))
+		})
+		assert.isBelow(one.me.hook.at.z, 7)
+	})
+
 	it.each([8, 3])('gives him no more than his arm and legs can, held %i metres up', high => {
 		const one = caught([oak(0, 20, high)])
 		const rope: Handling['rope'] = one.me.feel.rope

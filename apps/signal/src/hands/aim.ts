@@ -283,7 +283,7 @@ export class Aim {
 		const flat = Math.hypot(x, z)
 		const far = Math.hypot(flat, up)
 		if (!Number.between(far, {maximum: ROPE.hold, minimum: ROPE.least})) return Infinity
-		if (ahead < 0.5) return shy.behind + far * shy.metre
+		if (ahead < 0.1) return shy.behind + far * shy.metre
 		const view = larger(0, Math.abs(wrap(Math.atan2(x, z) - this.looks)) - shy.view.from) * shy.view.each
 		const kept = Option.exists(this.was, was => was.who === LAND && was.at.distance(at) < 1.5) ? feel.hook.keep : 0
 		const turn = Math.atan2(aside, ahead)

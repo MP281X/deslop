@@ -21,6 +21,8 @@ import {ACTORS, DT, FRIENDS, LAND} from './wire.ts'
 
 // Metres beyond which an enemy is no danger to who lands there.
 const DANGER = 8
+// Steps between two looks at what has come before his rope.
+const SNAGS = 4
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 function planted(one: Fighter, far: number) {
@@ -296,6 +298,17 @@ export class Hook {
 		else Option.map(this.other(who), one => this.at.set(one.hook.target))
 	}
 
+	// What comes between him and its hold holds it from there on: it lies round the edge of that, and the rest is shorter.
+	private snags() {
+		const here = this.here()
+		this.passage.gather(here, this.eyelet)
+		const own = 0.12 / larger(0.12, shoulderOf(here, this.spot).distance(this.eyelet))
+		Option.map(this.passage.meets(this.spot, this.eyelet, own), at => {
+			this.rope.length = larger(0, this.rope.length - at.distance(this.eyelet))
+			this.at.set(this.eyelet.set(at))
+		})
+	}
+
 	// It finds no hold, or loses it.
 	private slip() {
 		this.drop()
@@ -340,6 +353,7 @@ export class Hook {
 		}
 		this.flying = false
 		this.out = true
+		if (this.who === LAND) this.snags()
 		this.rope.bites({round: this.who !== LAND})
 		this.fighter.tell('bite', this.at, 1)
 	}
@@ -355,6 +369,7 @@ export class Hook {
 		fighter.act.t = smaller(fighter.act.t + dt, 1)
 		fighter.hang(dt)
 		this.arm = 1 - (1 - this.arm) * exactExp(-dt * 48)
+		if (this.who === LAND && this.rope.steps % SNAGS === 0) this.snags()
 		this.hold(this.who)
 		if (this.isGone) {
 			this.loose()
@@ -395,6 +410,8 @@ export class Hook {
 		const steps = this.rope.rewind(late)
 		this.loose()
 		forRange(0, steps, () => {
+			// Without the stick he goes on the way he goes.
+			if (this.fighter.rests && this.coasts) this.fighter.want.set(this.fighter.velocity)
 			this.fighter.sampleEnv()
 			this.rest(DT)
 			this.fighter.travel(DT)

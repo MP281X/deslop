@@ -16,7 +16,7 @@ import {DT} from './wire.ts'
 
 // What is kept of each step: where he was, how he went and how the ground lay under him, or what he could step over then
 // would be a wall now.
-const EACH = 9
+const EACH = 10
 // Steps that can be taken back.
 export const BACK = 32
 // So many steps lie between two looks at the floor before him.
@@ -67,6 +67,8 @@ export class Rope {
 	fresh = 0
 	// He goes up over the edge it held, to a place behind it.
 	tops = false
+	// His boots have met a wall since he threw it: 1 then, else 0.
+	private trod = 0
 	readonly ledged = new Vec()
 	readonly past = new Float64Array(BACK * EACH)
 	private readonly line = new Vec()
@@ -112,6 +114,7 @@ export class Rope {
 		this.length = this.far
 		this.round = options.round
 		this.tops = false
+		this.trod = 0
 		this.hung = 0
 		this.skid = 0
 		// It runs in as fast as he comes already.
@@ -304,9 +307,11 @@ export class Rope {
 		return way.add(this.spot.put(x, 0, z), -aside * this.feel.straight * smooth(flat, 3, 8) * (1 - turns))
 	}
 
-	// His boots against a wall he is flung at: half of what it takes of his speed takes him up it.
+	// His boots against a wall he is flung at: half of what it takes of his speed takes him up it. Once for every throw,
+	// and only from a blow: what rope and stick press him against it with gives him nothing.
 	treads(flat: number) {
-		if (this.round || this.flat > flat - 0.5) return
+		if (this.round || this.trod > 0 || this.flat > flat - this.feel.bears * DT) return
+		this.trod = 1
 		const up = larger(0, this.fighter.vy)
 		const lost = flat * flat - this.flat * this.flat
 		this.fighter.vy = larger(this.fighter.vy, Math.sqrt(up * up + lost * this.feel.treads))
@@ -368,7 +373,7 @@ export class Rope {
 		const v: Vec = fighter.velocity
 		const rail: Vec = fighter.ground.rail
 		this.past.set(
-			[place.x, place.y + fighter.alt, place.z, v.x, fighter.vy, v.z, rail.x, rail.z, fighter.ground.ride],
+			[place.x, place.y + fighter.alt, place.z, v.x, fighter.vy, v.z, rail.x, rail.z, fighter.ground.ride, this.trod],
 			(this.steps % BACK) * EACH
 		)
 	}
@@ -386,6 +391,9 @@ export class Rope {
 		fighter.vy = f64(this.past, at + 4)
 		fighter.ground.rail.put(f64(this.past, at + 6), 0, f64(this.past, at + 7))
 		fighter.ground.ride = f64(this.past, at + 8)
+		this.trod = f64(this.past, at + 9)
+		// Nor has he gone up over the edge yet.
+		this.tops = false
 		fighter.contact.leaves()
 		this.down = BACK
 		return by + since
@@ -511,6 +519,7 @@ export class Rope {
 		)
 		this.low = tape.num(this.low)
 		this.reels = tape.num(this.reels)
+		this.trod = tape.num(this.trod)
 		tape.nums(this.past)
 	}
 }

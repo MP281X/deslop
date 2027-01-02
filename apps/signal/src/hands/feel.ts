@@ -90,7 +90,7 @@ export const feel = {
 		// Metres ahead of him that it takes hold of a floor to draw him along.
 		drawn: 18,
 		// Where it feels for the face of something: radians aside and up, and round him when there is nothing before him.
-		feelers: {aside: [0, -0.35, 0.35, -0.8, 0.8], round: [-1.3, 1.3, -1.9, 1.9, 3.14], up: [0.2, 0.5, 0.85, 1.3]},
+		feelers: {aside: [0, -0.35, 0.35, -0.8, 0.8], round: [-1.3, 1.3, -1.9, 1.9, 3.14], up: [0.2, 0.5, 0.85, 1.3, 1.47]},
 		// A thumb that leaves the rope with a flick, as anywhere: points, in so many milliseconds.
 		flick: {far: 24, within: 90},
 		// Metres a second in the air from which the way he flies is the way he wants to go.

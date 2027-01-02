@@ -85,8 +85,9 @@ export class Passage {
 		return this.clear(this.eye, at)
 	}
 
-	// What a rope thrown that way meets first, a little before it.
-	meets(from: Vec, to: Vec) {
+	// What a rope thrown that way meets first, a little before it. What reaches into the last `own` of its way does not
+	// count: that is what it holds on to.
+	meets(from: Vec, to: Vec, own = 0) {
 		const first = {share: 1}
 		const normal = new Vec()
 		for (const solid of this.close) {
@@ -94,6 +95,7 @@ export class Passage {
 				isBetween(solid, from, to) &&
 				this.cut.through(solid, from, to) &&
 				this.cut.from > 0 &&
+				this.cut.to <= 1 - own &&
 				this.cut.from < first.share
 			) {
 				first.share = this.cut.from
