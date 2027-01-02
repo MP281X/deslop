@@ -1,5 +1,5 @@
 // A remote friend as he is shown: what is over of him, from pose to pose, and a little beyond when news is late.
-import {Array, Function, Number, Option} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import {Act} from './act.ts'
 import type {ActorView} from './actor.ts'
@@ -32,7 +32,6 @@ const GRAVITY = 17
 const DASH_SPEED = 21
 const TURN_A = new Quat()
 const TURN_B = new Quat()
-const PROBE = new Way()
 
 export type Life = {readonly down: boolean; readonly immune: number; readonly life: number}
 
@@ -236,6 +235,7 @@ export class Puppet {
 	private coastAlt = 0
 	private coastVy = 0
 	private readonly shift = new Vec()
+	private readonly way = new Vec()
 
 	constructor(slot: number, land: Land) {
 		this.land = land
@@ -306,7 +306,7 @@ export class Puppet {
 
 	private converge(tick: number, dt: number) {
 		if (this.coastSec > 0 || this.tick === -Infinity) return tick
-		const off = tick - this.tick
+		const off = tick - (this.tick + dt * HZ)
 		if (Math.abs(off) <= 0.05) {
 			this.tick = tick
 			return tick
@@ -322,8 +322,9 @@ export class Puppet {
 		const matched = this.matchCoast(tick, latest.tick)
 		const next = matched + dt * HZ
 		// Wait for forward progress before correcting a moving friend. A still
-		// one always matches the newest pose, so waiting would freeze it.
-		if (next > latest.tick && exactHypot(latest.velocity.x, latest.velocity.z) > 0.15) {
+		// one always matches the newest pose, so waiting would freeze it. So does one who
+		// now walks slowly and was shown far ahead: for him it ends after a while.
+		if (next > latest.tick && this.coastSec < 6 * COASTS && exactHypot(latest.velocity.x, latest.velocity.z) > 0.15) {
 			this.coast(latest, next, dt)
 			return false
 		}
@@ -402,25 +403,29 @@ export class Puppet {
 		if (this.coastAlt === 0) this.coastVy = 0
 	}
 
-	// On by the speed he is shown at. Walls stop only the part of the way that goes into them, over and over for a corner.
-	// He comes up to one ever slower: he may have turned before it.
+	// On by the speed he is shown at. Walls stop only the part of the way that goes into them, over and over for a corner,
+	// and all of it where that leaves no way. He comes up to one ever slower: he may have turned before it.
 	private slide(dt: number, slows: number) {
 		const at = this.coastAt
-		const to = this.shift.sum(at, this.body.velocity, dt * slows)
+		const way = this.way.put(0, 0, 0).add(this.body.velocity, dt * slows)
 		const y = at.y + this.coastAlt
-		const walls = Array.filter(
-			this.land.near(to.x, to.z, BODY_RADIUS + 0.15),
-			solid => solid.y1 > y && solid.y0 <= y + 2
+		const reach = exactHypot(way.x, way.z) / 2 + BODY_RADIUS + 0.15
+		// Seen from where he is, so that no step is long enough to come out behind one.
+		const walls = pipe(
+			this.land.near(at.x + way.x / 2, at.z + way.z / 2, reach),
+			Array.filter(solid => solid.y1 > y && solid.y0 <= y + 2),
+			Array.map(solid => {
+				const out = solid.away(at.x, at.z, new Way())
+				return {most: smaller(1, 12 * dt) * larger(0, out.d - BODY_RADIUS), out}
+			})
 		)
-		for (const solid of [...walls, ...walls, ...walls]) {
-			const way = solid.away(to.x, to.z, PROBE)
-			const into = (at.x - to.x) * way.x + (at.z - to.z) * way.z
-			const clearance = larger(0, way.d + into - BODY_RADIUS)
-			const by = larger(0, into - smaller(1, 12 * dt) * clearance)
-			to.x += by * way.x
-			to.z += by * way.z
+		for (const wall of [...walls, ...walls, ...walls]) {
+			const by = larger(0, -(way.x * wall.out.x + way.z * wall.out.z) - wall.most)
+			way.x += by * wall.out.x
+			way.z += by * wall.out.z
 		}
-		return to
+		const isShut = Array.some(walls, wall => -(way.x * wall.out.x + way.z * wall.out.z) > wall.most + 1e-4)
+		return this.shift.sum(at, way, isShut ? 0 : 1)
 	}
 
 	private show(tick: number) {
