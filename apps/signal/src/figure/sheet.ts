@@ -10,7 +10,7 @@ import type {Vec} from '#rules/vector.ts'
 
 // Metres a point may go in one picture.
 const FASTEST = 0.12
-const PASSES = [0, 1, 2, 3, 4] as const
+const PASSES = [0, 1, 2, 3] as const
 
 export type Cut = {
 	// The bone's number in the order the look binds them.
@@ -217,15 +217,21 @@ export class Sheet extends Knots {
 		// A limp body's hem hangs no more, and never into the ground.
 		if (this.cut.flat > 0 && air.slack < 1) {
 			this.hem(this.cut.flat * (1 - air.slack) - air.slack)
-			this.lie(capsules)
+			// Raised, cloth that goes all round him may lie in him again.
+			if (this.cut.closed) {
+				this.lie(capsules)
+				this.tighten(rig)
+			}
 			this.land(rig, 0)
 		}
-		for (const _ of PASSES) {
-			this.land(rig, 0)
-			this.gather()
-			this.shorten()
-		}
+		for (const _ of PASSES) this.tighten(rig)
 		if (air.doze > 0) this.doze(air.doze, this.cut.cols * 3, this.points.length)
+	}
+
+	private tighten(rig: Rig) {
+		this.land(rig, 0)
+		this.gather()
+		this.shorten()
 	}
 
 	private lie(capsules: readonly Capsule[]) {

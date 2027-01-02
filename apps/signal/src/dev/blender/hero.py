@@ -648,7 +648,7 @@ def leg(body, side):
 
     def held(t, at):
         return between([(-1.05, 0), (-0.92, thigh)], -at[1]) if at[1] > 0.75 else between([(-0.63, thigh), (-0.46, shin)], -at[1])
-    limb(body, axis, held, 2, 1.3 * side, (0.064, 0.044, 0.049), 19 if body.fine else 10, 0.05)
+    limb(body, axis, held, 2, 1.3 * side, (0.071, 0.05, 0.052), 19 if body.fine else 10, 0.05)
 
 
 def neck(body):
