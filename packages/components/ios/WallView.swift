@@ -731,8 +731,8 @@ private struct PersonPicture: View {
       }
     }
     .task(id: address) {
-      guard let url = URL(string: address) else { return }
       picture = nil
+      guard let url = URL(string: address) else { return }
       let loaded = await PictureLoad.avatar(url)
       if !Task.isCancelled { picture = loaded }
     }

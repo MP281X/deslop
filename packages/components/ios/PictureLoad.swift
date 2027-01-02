@@ -9,16 +9,49 @@ import UIKit
   }
 
   private static var running = [Key: PictureLoad]()
+  private static var lastWake = ContinuousClock.now
+  private static var probe: ContinuousClock.Instant?
   private var listeners = [UUID: AsyncStream<Result<Data, Error>>.Continuation]()
   private var work: Task<Void, Never>?
   private var pause: Task<Void, Never>?
 
   // A return or a new connection cuts the wait short, never a request already under way.
-  static func wake() {
+  public static func wake() {
+    lastWake = .now
+    if probe != nil { probe = lastWake }
     for load in running.values { load.pause?.cancel() }
   }
 
+  // Once the server refuses the session, let one picture test it. A wake opens that gate
+  // before the waits end; a successful probe releases the others without another backoff.
+  public static func authenticated(_ request: URLRequest, session: URLSession, asked: Int) async throws -> (Data, URLResponse) {
+    guard asked == KeptPictures.cleared else { throw CancellationError() }
+    if let next = probe {
+      guard next <= .now else { throw URLError(.userAuthenticationRequired) }
+      probe = .now + .seconds(9)
+    }
+    let result: (Data, URLResponse)
+    do {
+      result = try await session.data(for: request)
+    } catch {
+      if Task.isCancelled, probe != nil, asked == KeptPictures.cleared { wake() }
+      throw error
+    }
+    guard asked == KeptPictures.cleared else { throw CancellationError() }
+    let status = (result.1 as? HTTPURLResponse)?.statusCode
+    if status == 401 || status == 403 {
+      probe = .now + .seconds(9)
+      throw URLError(.userAuthenticationRequired)
+    }
+    if probe != nil, let status, status < 500 {
+      probe = nil
+      wake()
+    }
+    return result
+  }
+
   static func forget() {
+    probe = nil
     for (key, load) in running where key.generation != KeptPictures.cleared { load.stop() }
   }
 
@@ -62,11 +95,17 @@ import UIKit
   private func run(_ key: Key, fetch: @Sendable () async throws -> Data) async {
     var seconds = 2
     while !Task.isCancelled, key.generation == KeptPictures.cleared {
+      let began = Self.lastWake
       do {
         let data = try await fetch()
         for listener in listeners.values { listener.yield(.success(data)) }
         break
       } catch {
+        // The probe may have succeeded while a denied peer was returning to the main actor.
+        if began != Self.lastWake {
+          seconds = 2
+          continue
+        }
         for listener in listeners.values { listener.yield(.failure(error)) }
       }
       // A server can restart without the phone changing networks.
@@ -75,7 +114,7 @@ import UIKit
       if Task.isCancelled { wait.cancel() }
       await wait.value
       pause = nil
-      seconds = min(60, seconds * 2)
+      seconds = wait.isCancelled ? 2 : min(60, seconds * 2)
     }
     if Self.running[key] === self { Self.running[key] = nil }
     for listener in listeners.values { listener.finish() }
