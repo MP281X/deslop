@@ -81,13 +81,12 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 						return sql`SELECT rowid AS hit, 0 AS score, createdAt, id FROM notes WHERE ${condition}`
 					}
 					const parts = yield* rank(found.terms)
-					// Two clues in a short save are unlikely to be incidental. One word or a
-					// guess earns no length bonus. It halves at 1 KiB; SQLite can read the
-					// byte counts without fetching the linked document or the note.
-					return sql`SELECT hit, points + iif(clues < 2, 0, clues * 32.0 * 1024 / (1024 +
+					// Two exact clues in the edited fields earn a single capped
+					// bonus. Bucket byte counts so tiny wording changes don't break ties.
+					return sql`SELECT hit, points + iif(clues < 2, 0, 32.0 / (2 + (
 						octet_length(title) + octet_length(summary) + coalesce(octet_length(lessons), 0) +
 						coalesce(octet_length(note), 0) + octet_length(text) + coalesce(octet_length(document), 0)
-					)) AS score, createdAt, id FROM (SELECT hit, sum(points) AS points, sum(clue) AS clues FROM (${parts}) GROUP BY hit)
+					) / 1024)) AS score, createdAt, id FROM (SELECT hit, sum(points) AS points, sum(clue) AS clues FROM (${parts}) GROUP BY hit)
 						JOIN notes ON notes.rowid = hit WHERE ${condition}`
 				})
 			})

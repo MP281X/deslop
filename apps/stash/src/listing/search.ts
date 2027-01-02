@@ -109,8 +109,8 @@ export function ranking(sql: SqlClient.SqlClient) {
 			const other = String.endsWith(term, 's') ? String.slice(term, 0, -1) : `${term}s`
 			const forms = Option.isSome(String.match(term, /^[a-z]{3,24}$/u)) ? `(${spelled} OR ${quoted(other)})` : spelled
 			return [
-				sql`SELECT rowid AS hit, 4 AS points, 1 AS clue FROM note_posts WHERE note_posts MATCH ${spelled}`,
-				field(forms, 4),
+				post(spelled, 4),
+				sql`SELECT rowid AS hit, 4 AS points, 1 AS clue FROM note_search WHERE note_search MATCH ${forms}`,
 				field(word, 1),
 				field(`{title byline}: ${forms}`, 4),
 				field(`{summary rules tags}: ${forms}`, 2)
@@ -129,19 +129,9 @@ export function ranking(sql: SqlClient.SqlClient) {
 		// Remembered fragments survive a wrong or missing word elsewhere in a question.
 		const phrases = Array.zipWith(exact, Array.drop(exact, 1), (a, b) => field(`${a} + ${b}`, 8))
 		const hits = [...fallback, ...parts, ...raw, ...prefix, ...phrases]
-		if (!Number.between(terms.length, {maximum: 5, minimum: 2})) return union(hits)
-		// Reward a complete passage per word, even if it is buried in a long
-		// transcript. A partial cluster earns just the pairs that survived.
-		const pairs =
-			exact.length === 2
-				? []
-				: Array.flatMap(exact, (a, i) =>
-						pipe(
-							exact,
-							Array.drop(Number.increment(i)),
-							Array.map(b => post(near([a, b]), 4))
-						)
-					)
+		if (terms.length === 1) return union(hits)
+		const phrase = post(Array.join(exact, ' + '), Number.multiply(4, exact.length))
+		if (terms.length > 5) return union([...hits, phrase])
 		// Check one correction at a time rather than every combination of spellings.
 		const corrected = Array.flatMap(others, (more, i) =>
 			pipe(
@@ -156,6 +146,13 @@ export function ranking(sql: SqlClient.SqlClient) {
 		const partial =
 			words.length > 2
 				? [
+						...Array.flatMap(exact, (a, i) =>
+							pipe(
+								exact,
+								Array.drop(Number.increment(i)),
+								Array.map(b => post(near([a, b]), 4))
+							)
+						),
 						field(
 							pipe(
 								words,
@@ -168,10 +165,10 @@ export function ranking(sql: SqlClient.SqlClient) {
 				: []
 		return union([
 			...hits,
-			...pairs,
+			phrase,
+			// Credit a whole passage per word, even if it is buried in a long post.
 			post(near(exact), Number.multiply(12, exact.length)),
-			// A phrase anywhere in the original post is a focused passage of its own.
-			post(Array.join(exact, ' + '), Number.multiply(16, exact.length)),
+			field(`{title summary byline}: (${Array.join(words, ' AND ')})`, 12),
 			field(nearAny, 10),
 			field(Array.join(any, ' AND '), 4),
 			field(Array.join(exact, ' AND '), 5),
