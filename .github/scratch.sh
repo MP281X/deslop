@@ -16,9 +16,17 @@ build() { # id name
   codesign -f -s - $B/PlugIns/W.appex; codesign -f -s - $B
 }
 build xyz.scratch.island Island > $O/build.log 2>&1 && build xyz.scratch.beside Beside >> $O/build.log 2>&1 || { cat $O/build.log; exit 1; }
+sheet() {
+  local B=$RUNNER_TEMP/Sheet.app; mkdir -p $B $RUNNER_TEMP/s; local P=packages/components/ios
+  sed 's/^private struct Day/struct Day/' $N/activities/JourneyActivity.swift > $RUNNER_TEMP/s/JourneyActivity.swift
+  sed -e 's/^@main struct TripsWidgets/struct TripsWidgets/' -e 's/^private struct/struct/' -e 's/WidgetApp.tint/Color(light: "#0a7", dark: "#5cc8ff")/' $N/activities/TripsWidget.swift > $RUNNER_TEMP/s/TripsWidget.swift
+  xcrun swiftc -sdk $SDK -target $T -parse-as-library -O -default-isolation MainActor -module-name Sheet .github/island/Sheet.swift $L $RUNNER_TEMP/s/*.swift $P/AppInks.swift $P/widget/WidgetFrame.swift $P/widget/WidgetClient.swift $P/ShareUploads.swift -o $B/Sheet || return 1
+  plist xyz.scratch.sheet Sheet Sheet APPL '<key>UILaunchScreen</key><dict/>' > $B/Info.plist; codesign -f -s - $B; xcrun simctl install $D $B
+}
 npm i -g agent-device@0.22.0 > /dev/null 2>&1
 wait
 xcrun simctl ui $D appearance dark
 xcrun simctl install $D $RUNNER_TEMP/Island.app; xcrun simctl install $D $RUNNER_TEMP/Beside.app
+sheet > $O/sheet.log 2>&1 || tail -40 $O/sheet.log
 export UDID=$D O
 python3 .github/island/run.py

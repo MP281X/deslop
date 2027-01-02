@@ -126,8 +126,8 @@ private struct Day {
     }
 
     // The minutes left, which VoiceOver hears with how late the ride leaves.
-    private func minutes(_ leg: Leg, _ window: Window, size: CGFloat, alignment: TextAlignment) -> some View {
-        Minutes(goal: window.moment == .aboard ? leg.arrivesAt : leg.departsAt, size: size, alignment: alignment).accessibilityLabel { minutes in
+    private func minutes(_ leg: Leg, _ window: Window, size: CGFloat, width: UIFont.Width = .standard, alignment: TextAlignment) -> some View {
+        Minutes(goal: window.moment == .aboard ? leg.arrivesAt : leg.departsAt, size: size, width: width, alignment: alignment).accessibilityLabel { minutes in
             minutes
             if window.moment == .waiting, let late = leg.late { Text("\(late) \(late == 1 ? "minute" : "minutes") late") }
         }
@@ -172,7 +172,7 @@ private struct Day {
     // A platform longer than a gate keeps its number and the first letter of each word: "2 Tronco" is "2T".
     private static func short(_ value: String) -> String {
         let words = value.split(separator: " ")
-        guard value.count > 4, let first = words.first else { return value }
+        guard value.count > (words.count > 1 ? 3 : 4), let first = words.first else { return value }
         return String((first + words.dropFirst().map { $0.prefix(1) }.joined()).prefix(4))
     }
 
@@ -346,7 +346,7 @@ private struct Day {
                             }
                         } left: {
                             slot {
-                                minutes(leg, window, size: Self.number, alignment: .center)
+                                minutes(leg, window, size: Self.number, width: .condensed, alignment: .center)
                             } sign: {
                                 goes(leg, window).accessibilityLabel(leg.title)
                             }
@@ -365,7 +365,8 @@ private struct Day {
                 if post.isBroken, window.moment == .aboard {
                     Image(systemName: "exclamationmark").accessibilityLabel("Check connection")
                 } else {
-                    Text(post.value.map(Self.short) ?? "–").accessibilityLabel(post.value ?? "not known yet")
+                    let short = post.value.map(Self.short) ?? "–"
+                    Text(short).fontWidth(short.count > 3 ? .compressed : .condensed).accessibilityLabel(post.value ?? "not known yet")
                 }
             } sign: {
                 sign(post)
@@ -378,11 +379,12 @@ private struct Day {
     private static let number: CGFloat = 17
 
     // One number over its small sign. Both ends of the Island are one of these in every state, so neither ever moves,
-    // shrinks or changes size: three digits wide, which an hour and a half or a gate takes.
+    // shrinks or changes size. The Duo's leaves 30 points between its edges: three condensed digits, or a gate of four
+    // letters in the narrowest face, which is as tall.
     private func slot<Value: View, Sign: View>(@ViewBuilder _ value: () -> Value, @ViewBuilder sign: () -> Sign) -> some View {
         VStack(spacing: 0) {
             value()
-                .font(.system(size: Self.number, weight: .bold).monospacedDigit())
+                .font(.system(size: Self.number, weight: .bold).width(.condensed).monospacedDigit())
                 .lineLimit(1)
                 .fixedSize()
                 .frame(height: 20)
@@ -390,7 +392,7 @@ private struct Day {
                 .font(.system(size: 9, weight: .bold))
                 .frame(height: 11)
         }
-        .frame(minWidth: 34)
+        .frame(width: 30)
     }
 
     private static let change = "arrow.left.arrow.right"
@@ -442,13 +444,14 @@ private struct Rails: Shape {
 private struct Minutes: View {
     let goal: Date
     let size: CGFloat
+    let width: UIFont.Width
     let alignment: TextAlignment
 
     var body: some View {
-        let font = UIFont.monospacedDigitSystemFont(ofSize: size, weight: .bold)
+        let font = UIFont.systemFont(ofSize: size, weight: .bold, width: width)
         let end = goal.addingTimeInterval(30)
         Text(.currentDate, format: .timer(countingDownIn: end.addingTimeInterval(-86_400)..<end, showsHours: false, maxFieldCount: 1, maxPrecision: .seconds(60)))
-            .font(Font(font))
+            .font(Font(font).monospacedDigit())
             .lineLimit(2)
             .minimumScaleFactor(1)
             .multilineTextAlignment(alignment)

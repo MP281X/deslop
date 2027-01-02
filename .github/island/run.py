@@ -44,14 +44,35 @@ def shift(text):
     p.pop('freshUntil', None); return p
 DAY = {f.stem: (lambda f=f: shift(f.read_text())) for f in sorted(pathlib.Path('.github/island/day').glob('*.json'))}
 pose = os.environ['POSE']
+S['13-long-gate'] = lambda: p(leg(188, 290, late=14, paces=red, glyph='airplane', title='BA 553', to='London', post=dict(label='Gate', value='C10A'), **{'from': 'Roma'}))
+S['14-tronco'] = lambda: p(leg(12, 90, post=dict(label='Platform', value='12 Tronco')))
+def sheet(name, **env):
+    sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, 'xyz.scratch.sheet', env={'SIMCTL_CHILD_' + k: v for k, v in env.items()}); time.sleep(3.5); shot(name, pose)
+def cards(name, keys, **env):
+    files = []
+    for k in keys:
+        f = pathlib.Path(O, f'card-{k}'); f.write_text(json.dumps({**S, **DAY}[k]())); files.append(str(f))
+    sheet(name, CARDS=','.join(files), **env)
+W = sorted(str(f.resolve()) for f in pathlib.Path('.github/island/widget').glob('*.json'))
 ad('open', 'com.apple.Preferences'); ad('fold', pose); time.sleep(2)
+K = list(S); n = 3
+for i in range(0, len(K), n): cards(f'{pose}-cards-{i // n}', K[i:i + n])
+cards(f'{pose}-cards-big', K[3:6], BIG='1')
+if pose == 'open':
+    for i in range(0, len(W), 2): sheet(f'{pose}-widgets-{i // 2}', WIDGETS=','.join(W[i:i + 2]), LARGE='1')
+else:
+    sheet(f'{pose}-widgets-big', WIDGETS=','.join(W[:3]), BIG='1')
+if pose == 'closed':
+    start('island', S['01-waiting']()); home(); time.sleep(3)
+    for name in ['06-aboard', '04-late', '08-gate']:
+        start('island', S[name]()); home()
+        ad('lock-screen', 'lock'); time.sleep(2); sh('xcrun', 'simctl', 'io', D, 'screenshot', f'{O}/x.png'); shot(f'{pose}-lock-{name}', pose); ad('lock-screen', 'unlock')
 for name, make in {**S, **{'day-' + k: v for k, v in DAY.items()}}.items():
-    start('island', make()); home(); shot(f'{pose}-{name}', pose)
-start('beside', S['06-aboard']()); 
-for name in ['01-waiting', '03-unknown', '04-late', '06-aboard', '10-arrived', '11-missed']:
-    start('island', S[name]()); home(); shot(f'{pose}-two-{name}', pose)
-sh('xcrun', 'simctl', 'uninstall', D, 'xyz.scratch.beside')
+    start('island', make()); home(); time.sleep(2); shot(f'{pose}-{name}', pose)
+x, y = (os.environ.get('AT') or ('418 100' if pose == 'closed' else '903 62')).split()
 for name in ['01-waiting', '04-late', '06-aboard', '07-change', '08-gate', '11-missed']:
-    start('island', S[name]()); home()
-    x, y = (os.environ.get('AT') or ('28 60' if pose == 'closed' else '334 30')).split()
+    start('island', S[name]()); home(); time.sleep(1.5)
     ad('longpress', x, y, '1200', t=40); shot(f'{pose}-held-{name}', pose)
+start('beside', S['06-aboard']())
+for name in list(S):
+    start('island', S[name]()); home(); time.sleep(2); shot(f'{pose}-two-{name}', pose)
