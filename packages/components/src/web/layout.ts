@@ -97,12 +97,16 @@ export function firstIn(node: Element, list: Element, last: Option.Option<Elemen
 // Where a tile starts and ends down the page.
 export type Reach = {readonly bottom: number; readonly top: number}
 
-// The runs that reach into the view, and those kept wherever they stand.
-export function runsNear(runs: readonly Reach[], view: Reach & {readonly kept: readonly number[]}) {
+// The runs of so many tiles with one that reaches into the view, and those of the tiles kept wherever they stand.
+export function runsNear(
+	tiles: readonly Reach[],
+	view: Reach & {readonly kept: readonly number[]; readonly run: number}
+) {
 	return pipe(
-		runs,
-		Array.flatMap((run, at) => (run.bottom > view.top && run.top < view.bottom ? [at] : [])),
+		tiles,
+		Array.flatMap((tile, at) => (tile.bottom > view.top && tile.top < view.bottom ? [at] : [])),
 		Array.appendAll(view.kept),
+		Array.map(at => Math.floor(at / view.run)),
 		HashSet.fromIterable
 	)
 }
@@ -137,9 +141,9 @@ export function keepReading(
 	}
 	// What a new size scrolls says nothing of where the reader went.
 	function scrolled() {
-		if (sizeOf(node) !== place.size || Math.abs(node.scrollTop - place.left) < 1) return
+		if (Math.abs(node.scrollTop - place.left) < 1 || sizeOf(node) !== place.size) return
 		remember()
-		place.follow = Option.filter(place.follow, found => found.isConnected && fullyShown(node, found))
+		follow()
 	}
 	// A scroll of theirs that is still to be heard, which goes on from the line. One the browser cut short is none of theirs.
 	function unheard() {
@@ -152,8 +156,8 @@ export function keepReading(
 		return moved === 0 ? item.under : item.stood - moved
 	}
 	function restore() {
-		const moved = unheard()
 		const isFold = sizeOf(node) !== place.size
+		const moved = unheard()
 		const kept = Array.findFirst(place.line, item => item.at.isConnected)
 		Option.match(kept, {
 			onNone: () => {

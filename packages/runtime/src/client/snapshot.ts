@@ -43,8 +43,6 @@ export type SnapshotStorage = {
 }
 
 export type SnapshotOptions<A> = {
-	// Fast equality for large views so unchanged or newly changed copies skip structural hashing.
-	readonly isSame?: (one: A, other: A) => boolean
 	// What is left of a view once at least that many characters are taken out of it. Without it one too large is not kept.
 	readonly smaller?: (value: A, excess: number) => A
 }
@@ -195,7 +193,7 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 	const snapshot = shell.snapshot(kept.schema, kept)
 	const loaded = yield* snapshot.load
 	const copyAtom = Atom.keepAlive(
-		Atom.make(Option.map(loaded, copy => Equal.byReference({generation: 0, savedAt: copy.savedAt, value: copy.value})))
+		Atom.make(Option.map(loaded, copy => ({generation: 0, savedAt: copy.savedAt, value: copy.value})))
 	)
 	// The copy written since the launch, which trails the one shown while a write waits or after it failed. The launch's own is written again by its first answer, even an equal one, so its date is when it last held.
 	const written = MutableRef.make(Option.none<{readonly generation: number; readonly value: A}>())
@@ -229,7 +227,6 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 			found => Equal.byReference({generation, value: found})
 		)
 	})
-	const sameView = kept.isSame ?? Equal.equals
 	yield* Atom.toStream(viewAtom).pipe(
 		Stream.runForEach(
 			Effect.fnUntraced(function* (view) {
@@ -240,12 +237,12 @@ export const deviceView = Effect.fnUntraced(function* <A, R extends {readonly _t
 				if (
 					Option.exists(
 						MutableRef.get(written),
-						saved => saved.generation === generation && (saved.value === value || sameView(saved.value, value))
+						saved => saved.generation === generation && Equal.equals(saved.value, value)
 					)
 				) {
 					return
 				}
-				registry.set(copyAtom, Option.some(Equal.byReference({generation, savedAt: yield* DateTime.now, value})))
+				registry.set(copyAtom, Option.some({generation, savedAt: yield* DateTime.now, value}))
 				MutableRef.set(written, (yield* snapshot.save(generation, value)) ? view : Option.none())
 			})
 		),

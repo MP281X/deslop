@@ -4,6 +4,7 @@ import {Router} from 'effect/ui'
 
 import {registerPhone} from '@deslop/components/native/app'
 import {isTileOpen} from '@deslop/runtime/client/wall'
+import {activation} from '@deslop/runtime/iphone/notifications'
 import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
@@ -16,7 +17,7 @@ import {StashNative} from '#media/iphone.ts'
 import {NotesError} from '#notes/contract.ts'
 import {atDevice} from '#notes/shared.ts'
 
-// Whenever the app launches, returns to the foreground, reconnects, or the share extension queues, answers or drops a save.
+// Whenever the share extension queues a save, or one is answered or let go.
 const queued = Stream.callback<void>(queue =>
 	Effect.acquireRelease(
 		Effect.sync(() =>
@@ -30,7 +31,7 @@ const queued = Stream.callback<void>(queue =>
 
 // The phone hands over, resends or lets go of the saves the share extension queued; saves arrive only by share.
 const layerDevice = Layer.succeed(Device, {
-	activation: queued,
+	activation: Stream.merge(activation, queued),
 	discardShare: Effect.fnUntraced(function* (id: ShareId) {
 		return yield* atDevice('The share could not be deleted.', () => StashNative.discardShare(id))
 	}),

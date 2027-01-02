@@ -324,29 +324,4 @@ it('asks for the open note and the newest ones it lacks, and again for one that 
 	const next = Copy.next(Option.some(whole), changed, {...NOTHING_READ, gathered: [{page, tile: note({})}]})
 	assert.deepStrictEqual(next.pages, {})
 	assert.deepStrictEqual(missing(next), [ID])
-	// Returning with the same list and no new pages keeps the previous copy by reference.
-	assert.strictEqual(Copy.next(Option.some(whole), list, NOTHING_READ), whole)
-	const rebuilt = Copy.next(Option.none(), list, {
-		...NOTHING_READ,
-		gathered: [
-			{page, tile: note({})},
-			{page, tile: note({id: other})}
-		]
-	})
-	assert.isTrue(Copy.isSame(whole, rebuilt))
-	assert.isFalse(Copy.isSame(whole, next))
-})
-
-it('keeps the same saves array across reconnect waiting flips and quiet clock ticks, updating once a stuck duration changes', () => {
-	const stuck = holding([note({createdAt: DateTime.subtract(NOW, {minutes: 90}), status: 'failed'})])
-	const first = savesOf(stuck, NOW)
-	// A socket reconnect flips `waiting` without changing the list value.
-	const waiting = {...stuck, notes: AsyncResult.waiting(stuck.notes)}
-	assert.strictEqual(savesOf(waiting, NOW), first)
-	// One minute later a 1-hour stuck badge still reads `1 h`.
-	assert.strictEqual(savesOf(stuck, DateTime.add(NOW, {minutes: 1})), first)
-	// Half an hour later it rolls over to `2 h` and rebuilds.
-	const later = savesOf(stuck, DateTime.add(NOW, {minutes: 31}))
-	assert.notStrictEqual(later, first)
-	assert.deepStrictEqual(Option.map(later[0]?.badge ?? Option.none(), Struct.get('label')), Option.some('2\u00A0h'))
 })

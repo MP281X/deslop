@@ -11,7 +11,6 @@ import {
 	Option,
 	Predicate,
 	Queue,
-	Record,
 	Schema,
 	String,
 	Struct,
@@ -80,26 +79,20 @@ export type TileOptions<M> = {
 const isSame = Array.makeEquivalence<unknown>(Equal.equals)
 
 // Where each tile stands among all, by its id.
-type Places = Record.ReadonlyRecord<string, number>
+type Places = MutableHashMap.MutableHashMap<string, number>
 
 // What only a mounted wall knows of what it is drawn with: where each picture stands, and which runs of tiles are near.
 type Wall = {
-	// Each run's reach is in widths of the page.
-	readonly near: (
-		runs: readonly Run[],
-		count: number,
-		places: Places,
-		opened: Option.Option<string>
-	) => HashSet.HashSet<number>
+	// Each tile's reach is in widths of the page.
+	readonly near: (tiles: readonly Reach[], places: Places, opened: Option.Option<string>) => HashSet.HashSet<number>
 	readonly place: (columns: number, ids: readonly string[], shapes: Placed['shapes']) => Placed
 }
 const walls = new WeakMap<Drawn, Wall>()
 
 // One Tab stop among all of them.
 function stopAt(links: readonly HTMLElement[], stop: Option.Option<HTMLElement>) {
-	const chosen = Option.getOrElse(stop, () => links[0])
 	for (const link of links) {
-		const tabIndex = link === chosen ? 0 : -1
+		const tabIndex = link === Option.getOrElse(stop, () => links[0]) ? 0 : -1
 		if (link.tabIndex !== tabIndex) link.tabIndex = tabIndex
 	}
 }
@@ -118,7 +111,7 @@ function idAt(element: Element) {
 }
 
 function placeOf(places: Places, element: Element) {
-	return Option.flatMap(idAt(element), id => Record.get(places, id))
+	return Option.flatMap(idAt(element), id => MutableHashMap.get(places, id))
 }
 
 // Keeps the reader's place in the wall and one Tab stop. Sends the layout whenever the pane takes another size or has scrolled on.
@@ -130,12 +123,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			columns: 0,
 			focused: Option.none<HTMLElement>(),
 			height: 0,
-			layoutVersion: 0,
-			observedVersion: 0,
 			opened: Option.none<string>(),
-			places: Record.empty<string, number>(),
-			scrollFrame: 0,
-			stop: Option.none<HTMLElement>(),
+			places: MutableHashMap.empty<string, number>(),
 			top: 0,
 			width: 0
 		}
@@ -145,47 +134,33 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		})
 		const layouts = MutableHashMap.empty<number, Placed>()
 		const wall: Wall = {
-			near: (runs, count, places, opened) => {
+			near: (tiles, places, opened) => {
 				state.places = places
 				state.opened = Option.orElse(opened, () => state.opened)
-				const top =
-					state.layoutVersion === state.observedVersion
-						? state.top
-						: reading.aim(
-								flow(
-									element => placeOf(places, element),
-									Option.flatMap(at => Array.get(runs[Math.floor(at / RUN)]?.tiles ?? [], at % RUN)),
-									Option.map(tile => tile.top * state.width)
-								)
-							)
-				const viewTop = (top - state.height * SCREENS.drawn) / state.width
-				const viewBottom = (top + state.height * (1 + SCREENS.drawn)) / state.width
-				// The first and the last are where Home and End go. The one with the focus keeps it, and the one opened last, also by its address, takes it back.
-				const kept = [
-					...(count > 0 ? [0, Math.floor(Number.decrement(count) / RUN)] : []),
-					...Option.toArray(
-						pipe(
-							state.focused,
-							Option.filter(Struct.get('isConnected')),
-							Option.flatMap(link => placeOf(places, link)),
-							Option.map(at => Math.floor(at / RUN))
-						)
-					),
-					...Option.toArray(
-						pipe(
-							state.opened,
-							Option.flatMap(id => Record.get(places, id)),
-							Option.map(at => Math.floor(at / RUN))
-						)
+				const top = reading.aim(
+					flow(
+						element => placeOf(places, element),
+						Option.flatMap(at => Array.get(tiles, at)),
+						Option.map(tile => tile.top * state.width)
 					)
-				]
-				return runsNear(runs, {bottom: viewBottom, kept, top: viewTop})
+				)
+				return runsNear(tiles, {
+					bottom: (top + state.height * (1 + SCREENS.drawn)) / state.width,
+					// The first and the last are where Home and End go. The one with the focus keeps it, and the one opened last, also by its address, takes it back.
+					kept: [
+						0,
+						Number.decrement(tiles.length),
+						...Option.toArray(placeOf(places, node.querySelector(':focus') ?? node)),
+						...Option.toArray(Option.flatMap(state.opened, id => MutableHashMap.get(places, id)))
+					],
+					run: RUN,
+					top: (top - state.height * SCREENS.drawn) / state.width
+				})
 			},
 			// A scroll and a fold back take their tiles from one layout. A changed one leaves what is being read where it stands.
 			place: (columns, ids, shapes) => {
 				const last = Option.getOrUndefined(MutableHashMap.get(layouts, columns))
 				if (Predicate.isNotUndefined(last) && isSame(last.ids, ids) && isSame(last.shapes, shapes)) return last
-				state.layoutVersion += 1
 				// One longer at its foot is the rest of a list shown in part, as on a return: it is dealt as if it were whole at once, under a page that stays where it was left.
 				const isRest = pipe(
 					last?.ids ?? [],
@@ -217,54 +192,29 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			Queue.offerUnsafe(out, next)
 		}
 		function scrolled() {
-			// Defer run swaps to the next animation frame so sibling scroll listeners never read layout after a DOM mutation.
-			if (state.scrollFrame !== 0 || Math.abs(scroller.scrollTop - state.top) <= state.height * SCREENS.step) return
-			state.scrollFrame = requestAnimationFrame(() => {
-				state.scrollFrame = 0
-				draw()
-			})
+			if (Math.abs(scroller.scrollTop - state.top) > state.height * SCREENS.step) draw()
 		}
 		function linksIn() {
 			return Array.fromIterable(node.querySelectorAll<HTMLElement>('[data-tile] [data-row-link]'))
 		}
 		function settle() {
-			const active =
-				document.activeElement instanceof HTMLElement && node.contains(document.activeElement)
-					? Option.fromNullishOr(document.activeElement.closest<HTMLElement>('[data-tile] [data-row-link]'))
-					: Option.none<HTMLElement>()
-			state.focused = active
-			const chosen = pipe(
-				active,
-				Option.orElse(() => Option.filter(state.stop, Struct.get('isConnected'))),
-				Option.orElse(() => Option.fromNullishOr(node.querySelector<HTMLElement>('[data-tile] [data-row-link]'))),
-				Option.getOrUndefined
-			)
-			if (Predicate.isUndefined(chosen)) return
-			const prev = Option.getOrUndefined(state.stop)
-			if (Predicate.isNotUndefined(prev) && prev !== chosen && prev.tabIndex !== -1) prev.tabIndex = -1
-			if (chosen.tabIndex !== 0) chosen.tabIndex = 0
-			state.stop = Option.some(chosen)
+			const links = linksIn()
+			state.focused = Array.findFirst(links, link => link === document.activeElement)
+			stopAt(links, state.focused)
 		}
 		// Tab enters the wall where it is being read.
 		function onKeyDown(event: KeyboardEvent) {
 			if (event.key !== 'Tab' || node.contains(document.activeElement)) return
 			const links = linksIn()
-			const chosen = Array.findFirst(links, link => fullyShown(scroller, link))
-			stopAt(links, chosen)
-			state.stop = Option.orElse(chosen, () => Array.head(links))
+			stopAt(
+				links,
+				Array.findFirst(links, link => fullyShown(scroller, link))
+			)
 		}
-		// Before the change is painted. Only restore scroll position when the layout itself changed (fold or list update); after a jump swaps placeholders for real tiles, re-anchor onto a connected tile.
+		// Before the change is painted.
 		const changed = new MutationObserver(() => {
-			if (state.layoutVersion !== state.observedVersion) {
-				state.observedVersion = state.layoutVersion
-				reading.restore()
-				if (Option.isNone(reading.first())) reading.remember()
-			} else if (
-				!Option.exists(reading.first(), element => element.isConnected && element.hasAttribute('data-tile')) &&
-				scroller.scrollTop > 0
-			) {
-				reading.remember()
-			}
+			reading.restore()
+			if (Option.isNone(reading.first())) reading.remember()
 			// Deleted, a tile leaves its focus to the one after it, or else before it, that shows whole.
 			const deleted = pipe(
 				state.focused,
@@ -290,9 +240,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			state.width = width
 			// The columns the styles give the tiles, as drawn.
 			const grid = node.querySelector('[data-tiles]') ?? node
-			const nextColumns = String.split(getComputedStyle(grid).gridTemplateColumns, ' ').length
-			if (nextColumns !== state.columns) state.layoutVersion += 1
-			state.columns = nextColumns
+			state.columns = String.split(getComputedStyle(grid).gridTemplateColumns, ' ').length
 			draw()
 		}
 		// At once, so the first tiles wait for no other frame.
@@ -305,7 +253,6 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 		node.addEventListener('focusin', settle)
 		document.addEventListener('keydown', onKeyDown, {capture: true})
 		return () => {
-			cancelAnimationFrame(state.scrollFrame)
 			changed.disconnect()
 			resized.disconnect()
 			reading.stop()
@@ -362,7 +309,7 @@ function drawTile<M>(
 		})
 		.children(
 			tile
-				.open(RowLink(h, Option.some(tile.href)).attrs({'aria-label': tile.label, 'data-row-link': '', tabindex: '-1'}))
+				.open(RowLink(h, Option.some(tile.href)).attrs({'aria-label': tile.label, 'data-row-link': ''}))
 				.children(
 					h.span
 						.class('ui-tile-cover')
@@ -569,7 +516,8 @@ function pageOf<M>(
 	}
 ) {
 	const page = wall.layout(drawn, wall.ids)
-	const near = walls.get(drawn)?.near(page.runs, wall.ids.length, wall.places, wall.opened) ?? HashSet.empty()
+	const tiles = Array.flatMap(page.runs, Struct.get('tiles'))
+	const near = walls.get(drawn)?.near(tiles, wall.places, wall.opened) ?? HashSet.empty()
 	return {
 		grid: h.div.class(page.name).attr('data-tiles', '').style(page.page),
 		runs: Array.map(page.runs, (run, at) => ({at, isNear: HashSet.has(near, at), run}))
@@ -579,13 +527,6 @@ function pageOf<M>(
 function placesOf(run: Run, at: number) {
 	return Array.map(run.tiles, (tile, index) => ({...tile.place(), index: at * RUN + index}))
 }
-
-const indexedIds = Function.memoize((items: readonly {readonly id: string}[]) => {
-	const ids = Array.map(items, Struct.get('id'))
-	return {ids, places: Record.fromEntries(Array.map(ids, (id, at) => Tuple.make(id, at)))}
-})
-
-const EMPTY_PLACES: Places = Record.empty()
 
 // Pictures side by side, however many: only those near the view are drawn, and a new width moves them and draws none anew.
 export function Tiles<M, A extends {readonly id: string}>(
@@ -603,10 +544,9 @@ export function Tiles<M, A extends {readonly id: string}>(
 		readonly words: (row: A) => readonly string[]
 	}
 ) {
-	const indexed = indexedIds(options.rows)
-	const ids = indexed.ids
-	const places = indexed.places
+	const ids = Array.map(options.rows, Struct.get('id'))
 	const rows = Array.chunksOf(options.rows, RUN)
+	const places = MutableHashMap.fromIterable(Array.map(ids, (id, at) => Tuple.make(id, at)))
 	function near(run: Run, at: number) {
 		return Array.zipWith(rows[at] ?? [], placesOf(run, at), (row, place) =>
 			drawTile(h, options.tile(row), {...place, count: ids.length, id: row.id})
@@ -675,7 +615,7 @@ export function TileBones<M>(
 				key: options.key ?? 'tiles',
 				props: {},
 				view: tiles => {
-					const page = pageOf(h, tiles.drawn, {ids: [], layout, opened: Option.none(), places: EMPTY_PLACES})
+					const page = pageOf(h, tiles.drawn, {ids: [], layout, opened: Option.none(), places: MutableHashMap.empty()})
 					return tiles
 						.root(h.div)
 						.class('ui-tiles')

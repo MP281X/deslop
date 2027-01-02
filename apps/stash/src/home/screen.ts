@@ -2,18 +2,18 @@ import {
 	Array,
 	DateTime,
 	Duration,
+	Equal,
 	Filter,
 	Function,
+	HashSet,
 	MutableHashMap,
 	MutableRef,
 	Number,
 	Option,
 	Order,
-	Record,
 	Schema,
 	String,
 	Struct,
-	Tuple,
 	pipe
 } from 'effect'
 
@@ -29,7 +29,7 @@ import {paneRead} from '@deslop/runtime/client/pane'
 import {placeFields} from '@deslop/runtime/client/workspace'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {Action, Notes, Page, Refused, ShareId, sameTile} from '#reads.ts'
+import {Action, Notes, Page, Refused, ShareId} from '#reads.ts'
 
 import {NoteId, NotePage, NoteTile} from '#notes/contract.ts'
 import {captureTarget} from '#notes/shared.ts'
@@ -39,6 +39,10 @@ import type {SourceMark} from '#tiles/shared.ts'
 const NOTHING = NotePage.make({note: '', shapes: {}})
 
 const ReadPage = AsyncResult.Schema(Page)
+
+type Saved = typeof Saved.Type
+// What a tile stands for: a note, or a share the phone still holds.
+export const Saved = Schema.Union([NoteTile, Refused])
 
 export type Model = typeof Model.Type
 export const Model = Schema.Struct({
@@ -84,7 +88,7 @@ export function initialModel(route: WallRoute): Model {
 	}
 }
 
-export function notesOf(notes: Model['notes']) {
+function notesOf(notes: Model['notes']) {
 	return Option.match(AsyncResult.value(notes), {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
 }
 
@@ -273,32 +277,18 @@ function saveOf(input: SaveInput) {
 	} satisfies Save
 }
 
-type CachedSave<A> = {readonly from: A; readonly now: DateTime.Utc; readonly save: Save}
-
-type SaveCache<A> = {
-	readonly isSame: (one: A, other: A) => boolean
-	readonly map: MutableHashMap.MutableHashMap<string, CachedSave<A>>
-}
-
 // A save is worked out again only when it changes, or as a stuck one's hours go by, so a new list or a clock tick redraws no other tile.
-const savedNotes: SaveCache<NoteTile> = {isSame: sameTile, map: MutableHashMap.empty<string, CachedSave<NoteTile>>()}
-const savedShares: SaveCache<Refused> = {
-	isSame: Schema.toEquivalence(Refused),
-	map: MutableHashMap.empty<string, CachedSave<Refused>>()
-}
+const saves = MutableHashMap.empty<string, {readonly from: Saved; readonly now: DateTime.Utc; readonly save: Save}>()
+const isSame = Schema.toEquivalence(Saved)
 
-function kept<A extends {readonly id: string}>(cache: SaveCache<A>, from: A, now: DateTime.Utc, make: () => Save) {
+function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
 	return pipe(
-		MutableHashMap.get(cache.map, from.id),
-		Option.filter(
-			known =>
-				(known.from === from || cache.isSame(known.from, from)) &&
-				(known.now === now || Option.isNone(known.save.stuck))
-		),
+		MutableHashMap.get(saves, from.id),
+		Option.filter(known => isSame(known.from, from) && (known.now === now || Option.isNone(known.save.stuck))),
 		Option.map(Struct.get('save')),
 		Option.getOrElse(() => {
 			const save = make()
-			MutableHashMap.set(cache.map, from.id, {from, now, save})
+			MutableHashMap.set(saves, from.id, {from, now, save})
 			return save
 		})
 	)
@@ -332,23 +322,19 @@ function listSaves(model: Model, now: DateTime.Utc) {
 		Array.appendAll(Array.filter(model.refused, share => !isDeleted(model, share.id)))
 	)
 	// No title stays behind once its save is gone, or all are after a sign-out.
-	const noteIds = Record.fromIterableWith(notes, note => Tuple.make<[string, boolean]>(note.id, true))
-	const shareIds = Record.fromIterableWith(shares, share => Tuple.make<[string, boolean]>(share.id, true))
-	for (const id of Array.fromIterable(MutableHashMap.keys(savedNotes.map))) {
-		if (!Record.has(noteIds, id)) MutableHashMap.remove(savedNotes.map, id)
-	}
-	for (const id of Array.fromIterable(MutableHashMap.keys(savedShares.map))) {
-		if (!Record.has(shareIds, id)) MutableHashMap.remove(savedShares.map, id)
+	const listed = HashSet.fromIterable<string>(Array.map([...shares, ...notes], Struct.get('id')))
+	for (const id of Array.fromIterable(MutableHashMap.keys(saves))) {
+		if (!HashSet.has(listed, id)) MutableHashMap.remove(saves, id)
 	}
 	const [stuck, fine] = Array.partition(
 		[
 			...pipe(
 				shares,
 				// One Stash has taken by now is a note already, by the same id.
-				Array.filter(share => !Record.has(noteIds, share.id)),
+				Array.filter(share => !Array.some(notes, note => TileId.make(note.id) === TileId.make(share.id))),
 				Array.sortWith(Struct.get('queuedAt'), Order.flip(DateTime.Order)),
 				Array.map(share =>
-					kept(savedShares, share, now, () => {
+					kept(share, now, () => {
 						const id = shareTile(share)
 						const link = Option.fromUndefinedOr(captureTarget(share.text))
 						const title = titleOf({
@@ -383,7 +369,7 @@ function listSaves(model: Model, now: DateTime.Utc) {
 				)
 			),
 			...Array.map(notes, note =>
-				kept(savedNotes, note, now, () => {
+				kept(note, now, () => {
 					const id = TileId.make(note.id)
 					const failed = NoteTile.isStuck(note)
 					return saveOf({
@@ -423,36 +409,19 @@ function listSaves(model: Model, now: DateTime.Utc) {
 	return [...stuck, ...fine]
 }
 
-const listed = MutableRef.make<{
-	readonly notes: readonly NoteTile[]
-	readonly refused: readonly Refused[]
-	readonly saves: readonly Save[]
-	readonly shown: Model['shown']
-	readonly stuck: readonly Save[]
-}>({notes: [], refused: [], saves: [], shown: [], stuck: []})
+// One by one, as most are the very same.
+const isSameEach = Array.makeEquivalence<unknown>(Equal.equals)
+const listed = MutableRef.make<{readonly from: readonly unknown[]; readonly saves: readonly Save[]}>({
+	from: [],
+	saves: []
+})
 
-// Worked out again only when one of them, what was asked of them or a stuck save's displayed age changes, not on a socket reconnect or every clock tick.
+// Worked out again only when one of them, what was asked of them or the clock changes, not as one is opened, its picture comes or a return is told that nothing changed.
 export function savesOf(model: Model, now: DateTime.Utc) {
-	const notes = notesOf(model.notes)
+	const from = [Option.getOrUndefined(AsyncResult.value(model.notes)), model.shown, model.refused, now]
 	const last = MutableRef.get(listed)
-	if (
-		notes === last.notes &&
-		model.shown === last.shown &&
-		model.refused === last.refused &&
-		Array.every(last.stuck, save =>
-			Option.exists(save.stuck, shown => shown.label === stuckFor(save.savedAt, now).label)
-		)
-	) {
-		return last.saves
-	}
-	const next = listSaves(model, now)
-	return MutableRef.setAndGet(listed, {
-		notes,
-		refused: model.refused,
-		saves: next,
-		shown: model.shown,
-		stuck: Array.filter(next, save => Option.isSome(save.stuck))
-	}).saves
+	if (isSameEach(from, last.from)) return last.saves
+	return MutableRef.setAndGet(listed, {from, saves: listSaves(model, now)}).saves
 }
 
 // The first in the wall's bar, in place of a tag.
@@ -500,11 +469,10 @@ const drawn = MutableRef.make<readonly Save[]>([])
 // The saves of that kind, and the one open over them whatever its tags have become.
 export function shownOf(model: Model, now: DateTime.Utc) {
 	const kind = kindOf(model)
-	const all = savesOf(model, now)
-	if (kind === EVERYTHING.id) return all
 	const found = Array.filter(
-		all,
-		save => Array.contains(save.tags, kind) || Option.contains(model.route.search.tile, save.id)
+		savesOf(model, now),
+		save =>
+			kind === EVERYTHING.id || Array.contains(save.tags, kind) || Option.contains(model.route.search.tile, save.id)
 	)
 	const before = MutableRef.get(drawn)
 	return before.length === found.length && Array.every(found, (save, at) => save === before[at])

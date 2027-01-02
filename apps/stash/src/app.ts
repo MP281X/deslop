@@ -36,11 +36,9 @@ import {
 	landed,
 	nearOf,
 	noteOf,
-	notesOf,
 	shownOf,
 	windowOf
 } from '#home/screen.ts'
-import type {Save} from '#home/screen.ts'
 import {NoteId} from '#notes/contract.ts'
 import {captureUrl} from '#notes/shared.ts'
 
@@ -76,13 +74,11 @@ function choose($: Step, kind: string) {
 // A save that comes, goes or takes another place fades there rather than jumps, unless one is open over the wall or nothing was there before.
 function changed($: Now & Step, model: Partial<Model>) {
 	const next = {...$.model, ...model}
+	const [before, after] = Array.map([$.model, next], found => Array.map(shownOf(found, $.props.now), Struct.get('id')))
 	const step = $.set(next)
-	if (isTileOpen(next.route) || Option.isNone(AsyncResult.value($.model.notes))) return step
-	const before = shownOf($.model, $.props.now)
-	const after = shownOf(next, $.props.now)
-	if (before === after) return step
-	if (before.length === after.length && Array.every(before, (save, at) => save.id === after[at]?.id)) return step
-	return step.viewTransition(['design-layout'])
+	return isTileOpen(next.route) || Option.isNone(AsyncResult.value($.model.notes)) || Equal.equals(before, after)
+		? step
+		: step.viewTransition(['design-layout'])
 }
 
 // A save that goes takes its open viewer with it.
@@ -107,47 +103,6 @@ function settleShares($: Step) {
 	return $.run(Command.map(Settle.make({}), refused => Message.Refused({refused})))
 }
 
-type Parts = Component.PartsHelper<Message, unknown, never>
-
-function wallParts(p: Parts) {
-	return {
-		open: pressOn(p, (id: string) => Message.Open({tile: TileId.make(id)})),
-		pictureFailed: pressOn(p, (key: string) => Message.PictureFailed({key}))
-	}
-}
-
-const cachedWallParts = new WeakMap<
-	readonly Save[],
-	{readonly generation: number; readonly kind: string; readonly lost: readonly string[]; readonly wall: WallParts}
->()
-
-type WallParts = {
-	readonly kind: string
-	readonly lost: readonly string[]
-	readonly open: ReturnType<typeof wallParts>['open']
-	readonly pictureFailed: ReturnType<typeof wallParts>['pictureFailed']
-}
-
-// The wall's tile state and handlers stay the same for as long as the list, kind, lost pictures and account generation do, so `h.lazy` skips redrawing the wall on unrelated updates.
-function wallPartsOf(
-	p: Parts,
-	saves: readonly Save[],
-	options: {readonly generation: number; readonly kind: string; readonly lost: readonly string[]}
-) {
-	const cached = cachedWallParts.get(saves)
-	if (
-		Predicate.isNotUndefined(cached) &&
-		cached.generation === options.generation &&
-		cached.kind === options.kind &&
-		cached.lost === options.lost
-	) {
-		return cached.wall
-	}
-	const wall: WallParts = {...wallParts(p), kind: options.kind, lost: options.lost}
-	cachedWallParts.set(saves, {generation: options.generation, kind: options.kind, lost: options.lost, wall})
-	return wall
-}
-
 const Screen = Component.define({message: Message, model: Model, name: 'Stash', props: screenProps(WallRoute)}).make({
 	init: $ => initialModel($.props.route),
 	parts: (p, model) => {
@@ -156,8 +111,6 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 		const near = nearOf(saves, model, p.props.now)
 		const tile = model.route.search.tile
 		const opened = Array.findFirst(near, save => Option.contains(tile, save.id))
-		const kind = kindOf(model)
-		const wall = wallPartsOf(p, saves, {generation: p.props.session.generation, kind, lost: model.lost})
 		return {
 			...reads,
 			...actionParts(p, model, {
@@ -179,19 +132,19 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 			),
 			canWrite: Session.admitted(p.props.session) && AsyncResult.isSuccess(model.notes),
 			// A press on the bar over the wall, and the same of the iPhone's, which names the kind itself.
-			choose: pressOn(p, (chosen: string) => Message.Choose({kind: chosen})),
-			chooseKind: p.part(chooseRow<Message>({open: chosen => Option.some(Message.Choose({kind: chosen}))})),
+			choose: pressOn(p, (kind: string) => Message.Choose({kind})),
+			chooseKind: p.part(chooseRow<Message>({open: kind => Option.some(Message.Choose({kind}))})),
 			// The tile a native wall opens.
 			chosen: p.part(chooseTile<Message>({close: Message.Close(), open: id => Message.Open({tile: id})})),
 			isLost: (key: string) => Array.contains(model.lost, key),
 			// What the wall shows, of all its bar offers.
-			kind,
+			kind: kindOf(model),
 			kinds: kindsOf(model.notes),
 			near,
 			// What was asked while the saves are not current goes once the server is back.
 			notice: Option.map(reads.notice, why => (p.isRunning(Run) ? `${why} Your change waits.` : why)),
 			opened,
-			pictureFailed: wall.pictureFailed,
+			pictureFailed: pressOn(p, (key: string) => Message.PictureFailed({key})),
 			routeMissing:
 				WallRoute.isAnyOf(['NotFound'])(model.route) ||
 				(AsyncResult.isSuccess(model.notes) &&
@@ -205,7 +158,10 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 			// What a native viewer asks of the save it showed, which another may have replaced since.
 			runAsked: hear(p, (asked: Asked) => Option.map(askedAction(saves, asked), action => Message.Act({action}))),
 			saves,
-			selection: {back: press(p, Message.Close()), select: wall.open},
+			selection: {
+				back: press(p, Message.Close()),
+				select: pressOn(p, (id: string) => Message.Open({tile: TileId.make(id)}))
+			},
 			// An opened save, once its note is there too.
 			shown: pipe(
 				reads.shown,
@@ -220,28 +176,25 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 					)
 				])
 			),
-			wall,
 			writing: p.isRunning(Run)
 		}
 	},
 	subscriptions: $ => [
 		watchPlace(WallRoute, Message.Place),
 		watchRead('notes', StashReads, reads => reads.notes, Message.Notes),
-		// What the opened save says, and those a swipe from it, only while a save is open so closing leaves no idle streams behind.
-		...(isTileOpen($.model.route)
-			? pipe(
-					windowOf(shownOf($.model, $.props.now), $.model),
-					Array.flatMap(save => Option.toArray(noteOf(save))),
-					Array.map(id =>
-						watchRead(
-							`page:${id}`,
-							StashReads,
-							reads => reads.page(id),
-							page => Message.Page({id, ...page})
-						)
-					)
+		// What the opened save says, and those a swipe from it, there before they are turned to. Closed, they are not asked again on each return.
+		...pipe(
+			isTileOpen($.model.route) ? windowOf(shownOf($.model, $.props.now), $.model) : [],
+			Array.flatMap(save => Option.toArray(noteOf(save))),
+			Array.map(id =>
+				watchRead(
+					`page:${id}`,
+					StashReads,
+					reads => reads.page(id),
+					page => Message.Page({id, ...page})
 				)
-			: []),
+			)
+		),
 		Subscription.make('drop', Session.admitted($.props.session) && AsyncResult.isSuccess($.model.notes), available =>
 			Stream.map(dropped({available}), link => Message.Dropped({link}))
 		),
@@ -306,13 +259,6 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 						EVERYTHING.id
 					),
 		Notes: ($, input) => {
-			if (
-				Array.isReadonlyArrayEmpty($.model.shown) &&
-				notesOf(input.result) === notesOf($.model.notes) &&
-				AsyncResult.isSuccess(input.result) === AsyncResult.isSuccess($.model.notes)
-			) {
-				return $.evolve({notes: input.result})
-			}
 			const step = changed($, {
 				notes: input.result,
 				shown: caughtUp($.model, item => isAwaited({...$.model, notes: input.result}, item))
@@ -320,15 +266,15 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 			// A share opened on its way is a note once Stash has it.
 			const next = Option.match(landed(step.model), {onNone: () => step, onSome: tile => renamed(step, tile)})
 			// A share queued while offline keeps its capture id. Never replay a screen action on reconnect.
-			if (AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)) {
-				return settleShares(Array.isReadonlyArrayEmpty(next.model.lost) ? next : next.evolve({lost: []}))
-			}
-			return next
+			return AsyncResult.isSuccess(input.result) && !AsyncResult.isSuccess($.model.notes)
+				? settleShares(next.evolve({lost: []}))
+				: next
 		},
 		Open: ($, input) => open($, input.tile),
-		// What a save said last stays while it is asked again.
+		// What a save said last stays until Stash answers again, also out of its reach.
 		Page: ($, input) =>
-			AsyncResult.isInitial(input.result) && Record.has($.model.pages, input.id)
+			!AsyncResult.isSuccess(input.result) &&
+			pipe($.model.pages, Record.get(input.id), Option.flatMap(AsyncResult.value), Option.isSome)
 				? $
 				: $.evolve({
 						// Only what the viewer can turn to is held.
@@ -346,7 +292,7 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 			const step = $.evolve({refused, shown: caughtUp($.model, item => isAwaited({...$.model, refused}, item))})
 			return isShareGone(step.model, $.props.now) ? close(step) : step
 		},
-		Wake: $ => settleShares(Array.isReadonlyArrayEmpty($.model.lost) ? $ : $.evolve({lost: []}))
+		Wake: $ => settleShares($.evolve({lost: []}))
 	}
 })
 
