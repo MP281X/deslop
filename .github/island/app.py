@@ -24,7 +24,12 @@ for pose in os.environ['POSES'].split(','):
         ad('open', B, t=150); ad('fold', pose); time.sleep(3); shot('lit')
         n = f"{O}/lit-{'fold' if pose == 'closed' else 'open'}.png"
         if os.path.exists(n) and os.path.getsize(n) > 150000: break
-    for s in ['aboard', 'waiting', 'go', 'late', 'change', 'tight', 'missed', 'last', 'flight', 'before', 'stale', 'cancelled', 'empty', 'overdue', 'tronco']:
+    time.sleep(20)
+    for _ in range(6):
+        r = ad('snapshot')
+        if r and 'Would Like' not in r.stdout: break
+        ad('alert', 'dismiss'); ad('find', 'Don’t Allow', 'click'); time.sleep(2)
+    for s in ['aboard', 'waiting', 'go', 'late', 'change', 'tight', 'missed', 'last', 'flight', 'before', 'stale', 'cancelled', 'empty', 'overdue', 'tronco', 'aboard', 'waiting']:
         serve(s); sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, B); time.sleep(9); shot(f'{pose}-{s}')
     sh('xcrun', 'simctl', 'ui', D, 'content_size', 'accessibility-extra-extra-extra-large')
     for s in ['aboard', 'waiting']:
