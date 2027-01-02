@@ -4,14 +4,13 @@ import {Router} from 'effect/ui'
 import {Linking} from 'react-native'
 
 import {startPath} from './start.ts'
-import type {LeftPlace} from './start.ts'
 
 export function iphoneRouter(
 	routes: Router.Routes,
 	appOrigin: string,
 	scheme: string,
 	options: {
-		place?: Effect.Effect<Option.Option<LeftPlace>>
+		place?: Effect.Effect<Option.Option<string>>
 		replace?: (location: Router.Location) => boolean
 		subscribe?: (go: (path: string) => void) => {remove: () => void}
 		// The path of the notification that started the app; `subscribe` hears the later ones.

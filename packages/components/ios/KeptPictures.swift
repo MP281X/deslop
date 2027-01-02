@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import Synchronization
 import UIKit
@@ -11,6 +12,22 @@ public enum KeptPictures {
   public static var cleared: Int { clears.withLock { $0.generation } }
 
   public static func file(_ name: String) -> URL { folder.appending(path: name) }
+
+  public static func name(_ address: String) -> String {
+    SHA256.hash(data: Data(address.utf8)).map { String(format: "%02x", $0) }.joined()
+  }
+
+  public static func read(_ name: String, asked: Int) -> Data? {
+    guard clears.withLock({ $0.generation == asked }) else { return nil }
+    guard let data = try? Data(contentsOf: file(name)) else { return nil }
+    return clears.withLock { $0.generation == asked } ? data : nil
+  }
+
+  public static func drop(_ name: String) {
+    clears.withLock { _ in
+      try? FileManager.default.removeItem(at: file(name))
+    }
+  }
 
   // A full phone keeps none. `asked` is what `cleared` was when it was asked for.
   public static func keep(_ data: Data, as name: String, asked: Int) {

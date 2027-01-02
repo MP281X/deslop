@@ -95,17 +95,25 @@ export function chapterView(model: Model) {
 	return {...strip, current, reader, shown: pagesOf(strip.pages, current), turn}
 }
 
-// The pages near the one shown, two turns behind for a quick reversal. The iPhone downloads further ahead than it draws, so a run of quick turns, into the next chapter too, finds each page already on the phone.
+// The pages near the one shown: current turn first, then those ahead, then two behind for a quick reversal.
 export function windowPages(model: Model, ahead = model.native ? 5 : 2) {
 	const reading = chapterView(model)
 	if (Predicate.isUndefined(reading)) return []
-	const start = Number.max(0, reading.turn - 2)
-	return pipe(
+	const forward = pipe(
 		reading.turns,
-		Array.drop(start),
-		Array.take(Number.increment(reading.turn + ahead) - start),
+		Array.drop(reading.turn),
+		Array.take(Number.increment(ahead)),
 		Array.flatMap(turn => pagesOf(reading.pages, turn))
 	)
+	const behindStart = Number.max(0, reading.turn - 2)
+	const behind = pipe(
+		reading.turns,
+		Array.drop(behindStart),
+		Array.take(reading.turn - behindStart),
+		Array.reverse,
+		Array.flatMap(turn => pagesOf(reading.pages, turn))
+	)
+	return [...forward, ...behind]
 }
 
 // Whether its host no longer has it, as it told this device or the server.
@@ -117,6 +125,18 @@ export function pageGone(model: Model, page: {chapter: ChapterKey; src: string})
 			entry => entry.number === page.chapter.number && Array.contains(entry.gone, page.src)
 		)
 	)
+}
+
+// All non-gone pages of the chapter being read, from the current page to its end and then those before it, so the whole open chapter is kept offline without downloading whole series.
+export function chapterFillPages(model: Model) {
+	const reading = chapterView(model)
+	if (Predicate.isUndefined(reading)) return []
+	const current = readingOf(reading.reader)
+	const chapter = Array.filter(reading.pages, page => Equal.equals(page.chapter, current))
+	const at = reading.shown[0]?.page ?? 0
+	const forward = Array.filter(chapter, page => page.page >= at)
+	const backward = Array.reverse(Array.filter(chapter, page => page.page < at))
+	return Array.filter([...forward, ...backward], page => !pageGone(model, page))
 }
 
 // Whether it stands as it will: drawn, or gone.

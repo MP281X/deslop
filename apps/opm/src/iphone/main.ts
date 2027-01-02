@@ -19,10 +19,6 @@ const root = new Directory(Paths.document, 'opm-offline')
 const cleared = MutableRef.make(0)
 const layerPages = Layer.provide(Layer.effect(PageDevice, pageDevice(root, cleared)), Digest.layerWebCrypto)
 
-function isChapter(route: OpmRoute) {
-	return Predicate.isNotUndefined(targetOf(route))
-}
-
 const layerShell = layerIPhoneShell({
 	files: {
 		clear: Effect.andThen(
@@ -33,8 +29,7 @@ const layerShell = layerIPhoneShell({
 	},
 	name: 'opm',
 	notifications: true,
-	reopens: isChapter,
-	replace: isChapter,
+	replace: route => Predicate.isNotUndefined(targetOf(route)),
 	route: OpmRoute
 })
 
