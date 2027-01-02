@@ -1,6 +1,6 @@
 import {Array, DateTime, Duration, Effect, Option, Schema, Struct, pipe} from 'effect'
 
-import {Tool} from 'effect/ai'
+import {Tool, Toolkit} from 'effect/ai'
 
 import {clockIn, inZone, spanOf} from '@deslop/components/format'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
@@ -46,7 +46,7 @@ const showItinerary = Tool.make('show_itinerary', {
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
-export const itineraryTools = viewed(showItinerary, {title: 'Itinerary'})
+export const itineraryTools = Toolkit.make(viewed(showItinerary, {title: 'Itinerary'}))
 
 // Each coming leg with what moved from the plan as booked: the board's own, so the model reads the platform and lateness in the words the screens show.
 export function legsOf(rides: RideList, now: DateTime.Utc): typeof Coming.Type.coming {
@@ -110,16 +110,12 @@ export function legsOf(rides: RideList, now: DateTime.Utc): typeof Coming.Type.c
 export const itineraryToolHandlers = itineraryTools.toLayer(
 	Effect.map(Rides, rides =>
 		itineraryTools.of({
-			show_itinerary: () =>
-				rides.list.pipe(
-					Effect.zipWith(DateTime.now, legsOf),
-					Effect.map(coming => ({coming}))
-				),
-			// The next trip alone: the time left and two lines per ride, read-only and without a code or a name.
-			show_itinerary_view: Effect.fnUntraced(function* () {
+			show_itinerary: Effect.fnUntraced(function* () {
+				const list = yield* rides.list
 				const now = yield* DateTime.now
-				const board = itinerary(yield* rides.list, now)
-				return yield* renderMcp(h => tripAnswer(h, nextRides(board, now)))
+				// The next trip alone: the time left and two lines per ride, read-only and without a code or a name.
+				yield* renderMcp(h => tripAnswer(h, nextRides(itinerary(list, now), now)))
+				return {coming: legsOf(list, now)}
 			})
 		})
 	)
