@@ -70,6 +70,14 @@ export function noticeOf(notice: Option.Option<Notice>) {
 	}
 }
 
+// The version mismatch as a Swift view's own bar reads it; what covers the page shows it too.
+export function mismatchProp(notice: Option.Option<Notice>) {
+	return Option.match(noticeOf(notice).mismatch, {
+		onNone: Function.constant(''),
+		onSome: bar => encodeJson({act: Option.getOrUndefined(bar.act), text: bar.text})
+	})
+}
+
 // One page under the Duo's sidebar: the account at its top and any items under it, or along the top on the open Duo in portrait. A tap opens an item, and a slide opens each it passes at once, so `open` may come several times in quick succession.
 export function sidebarPage<M>(options: {
 	// The app's own colour, such as `APP_TINTS.stash.dark`.
@@ -85,18 +93,11 @@ export function sidebarPage<M>(options: {
 	readonly sidebar?: SidebarItemsOptions | undefined
 	readonly writes?: Writes | undefined
 }) {
-	const told = noticeOf(options.notice)
 	const view = page<M>()
 		.prop('accent', options.accent)
 		.prop('items', encodeJson(options.sidebar?.items ?? []))
-		.prop(
-			'mismatch',
-			Option.match(told.mismatch, {
-				onNone: Function.constant(''),
-				onSome: bar => encodeJson({act: Option.getOrUndefined(bar.act), text: bar.text})
-			})
-		)
-		.prop('notice', Option.getOrElse(told.warning, Function.constant('')))
+		.prop('mismatch', mismatchProp(options.notice))
+		.prop('notice', Option.getOrElse(noticeOf(options.notice).warning, Function.constant('')))
 		.prop('selected', options.sidebar?.selected ?? '')
 		.prop(
 			'account',

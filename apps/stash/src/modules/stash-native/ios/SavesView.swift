@@ -57,9 +57,12 @@ final class SavesProps: UIBaseViewProps {
   @Field var near = ""
   // Why a write failed, while a save is open.
   @Field var failure = ""
+  // The app and its server are different versions, as JSON: the save open covers the page's own bar.
+  @Field var mismatch = ""
   var onAct = EventDispatcher()
   var onChoose = EventDispatcher()
   var onDismiss = EventDispatcher()
+  var onRetry = EventDispatcher()
 }
 
 // Whether the wall is moving, asked by each picture as it comes on screen; nothing is drawn from it.
@@ -107,6 +110,7 @@ struct SavesView: ExpoSwiftUI.View {
           shown: opened, order: [String](prop: props.order) ?? [], saves: saves, notes: parts, accent: Color(token: props.accent) ?? .white, zoom: zoom,
           turn: turn, act: { props.onAct(["act": $0, "id": $1]) }, close: close
         )
+        .versionBar(VersionMismatch(prop: props.mismatch)) { props.onRetry([:]) }
         .alert(props.failure, isPresented: Binding(get: { !props.failure.isEmpty }, set: { if !$0 { props.onDismiss([:]) } })) {
           Button("OK") {}
         }

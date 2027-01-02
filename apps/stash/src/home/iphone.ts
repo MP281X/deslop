@@ -7,7 +7,7 @@ import {nativeComponents} from '@deslop/components/native/components'
 import {accountAlert, systemFailure, systemQuestion} from '@deslop/components/native/confirmation'
 import {markdown, markdownBones} from '@deslop/components/native/markdown'
 import type {PhoneHost} from '@deslop/components/native/pane'
-import {sidebarPage} from '@deslop/components/native/sidebar'
+import {mismatchProp, sidebarPage} from '@deslop/components/native/sidebar'
 import {partView, unavailable} from '@deslop/components/native/states'
 import {packageView, system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
@@ -28,12 +28,13 @@ import type {NotePage} from '#notes/contract.ts'
 type SavesEncoded = {
 	readonly accent: string
 	readonly failure: string
+	readonly mismatch: string
 	readonly near: string
 	readonly opened: string
 	readonly order: string
 }
 
-const savesView = packageView<SavesEncoded>('SavesView', ['act', 'choose', 'dismiss'], 'StashNative')
+const savesView = packageView<SavesEncoded>('SavesView', ['act', 'choose', 'dismiss', 'retry'], 'StashNative')
 // The wall, or what one save says.
 const notePart = packageView<{readonly save: string}>('NotePartView', [], 'StashNative')
 const notePicture = packageView<{
@@ -179,27 +180,31 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 					main: screen.chosen(
 						screen.runAsked(
 							screen.dismissFailure(
-								savesView<never>()
-									.key('wall')
-									// The viewer is dark in both schemes.
-									.prop('accent', APP_TINTS.stash.dark)
-									.prop('failure', failure)
-									.prop('near', encodeJson(near))
-									.prop('order', isOver ? encodeJson(Array.map(screen.saves, Struct.get('id'))) : '')
-									.prop('opened', Option.match(opened, {onNone: Function.constant(''), onSome: encodeJson}))
-									.children(
-										notePart<never>()
-											.key('wall')
-											.children(
-												partView(system, {
-													content: () => wall(screen, theme),
-													read: screen.read,
-													retry: screen.retry,
-													waiting: () => grid(screen, theme, bones)
-												})
-											),
-										...notes
-									),
+								screen.retry(
+									savesView<never>()
+										.key('wall')
+										// The viewer is dark in both schemes.
+										.prop('accent', APP_TINTS.stash.dark)
+										.prop('failure', failure)
+										.prop('mismatch', mismatchProp(screen.notice))
+										.prop('near', encodeJson(near))
+										.prop('order', isOver ? encodeJson(Array.map(screen.saves, Struct.get('id'))) : '')
+										.prop('opened', Option.match(opened, {onNone: Function.constant(''), onSome: encodeJson}))
+										.children(
+											notePart<never>()
+												.key('wall')
+												.children(
+													partView(system, {
+														content: () => wall(screen, theme),
+														read: screen.read,
+														retry: screen.retry,
+														waiting: () => grid(screen, theme, bones)
+													})
+												),
+											...notes
+										),
+									'retry'
+								),
 								'dismiss'
 							),
 							'act',

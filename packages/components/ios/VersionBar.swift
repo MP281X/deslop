@@ -28,7 +28,8 @@ private struct VersionBar: View {
       Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.odd).accessibilityHidden(true)
       Text(mismatch.text).font(.subheadline).frame(maxWidth: .infinity, alignment: .leading)
       if let act = mismatch.act {
-        Button(act.label, action: update).buttonStyle(.glassProminent).monospacedDigit().disabled(act.busy)
+        Button(action: update) { Text(act.label).monospacedDigit().foregroundStyle(act.busy ? Color.secondary : Color(light: "#ffffff", dark: "#000000")) }
+          .buttonStyle(.glassProminent).disabled(act.busy)
       }
     }
     .frame(minHeight: 44)
