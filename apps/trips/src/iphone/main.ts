@@ -130,7 +130,8 @@ const layerActions = Layer.succeed(Handset, {
 			Effect.tapError(() => Effect.logWarning('Ticket codes unavailable')),
 			Effect.orElseSucceed(Array.empty<TicketCode>)
 		)
-	})
+	}),
+	ticketWake: tickets.woken
 })
 
 registerPhone(

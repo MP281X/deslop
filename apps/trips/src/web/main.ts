@@ -83,7 +83,8 @@ const layerActions = Layer.succeed(Handset, {
 	previewDocument,
 	restoreActivities: Option.none(),
 	savedDocuments: Stream.succeed([]),
-	ticketCodes: scanTicket
+	ticketCodes: scanTicket,
+	ticketWake: Function.constant(Effect.succeed(Effect.never))
 })
 
 mountPage(TripsRoute, root =>

@@ -34,7 +34,7 @@ import type {PushBundle} from '#push/contract.ts'
 import {restoreActivities} from '#push/screen.ts'
 import {Board, DocumentId, RideId, RidesError} from '#rides/contract.ts'
 import type {BookingDocument, TicketPage} from '#rides/contract.ts'
-import {resumeTicketRead} from '#tickets/screen.ts'
+import {makeWake, resumeTicketRead} from '#tickets/screen.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 
 export type TicketReadError = AuthError | RidesError | RpcClientError.RpcClientError
@@ -71,6 +71,8 @@ export class Handset extends Context.Service<
 		readonly savedDocuments: Stream.Stream<readonly DocumentId[]>
 		// Every code on a ticket in reading order, with the text of the page it is on; none when it holds none or cannot be read.
 		readonly ticketCodes: (ticket: {pages: readonly TicketCode[]; uri: string}) => Effect.Effect<readonly TicketCode[]>
+		// Arms a wake for a ticket's retry backoff before each read attempt when the traveller opens it while keep is running.
+		readonly ticketWake: (id: DocumentId) => Effect.Effect<Effect.Effect<void>>
 	}
 >()('@deslop/trips/reads/Handset') {}
 
@@ -129,21 +131,35 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/rea
 				)
 		})
 		const sessions = yield* AtomRegistry.AtomRegistry
+		const online = makeWake()
+		const reconnected = Stream.merge(
+			recovered,
+			Atom.toStream(shell.reachable).pipe(
+				Stream.changes,
+				Stream.dropWhile(Function.identity),
+				Stream.filter(Function.identity),
+				Stream.as(undefined)
+			)
+		).pipe(Stream.mapEffect(Function.constant(online.pulse)), Stream.drain)
 		// The socket may reopen while fetching a ticket. Never carry the read to another sign-in.
-		function resuming() {
+		function resuming(id: DocumentId) {
 			const generation = sessions.get(shell.credentials)
+			const wake = Effect.zipWith(device.ticketWake(id), online.arm, (ticket, back) => Effect.raceFirst(ticket, back))
 			return resumeTicketRead(
 				() =>
-					generation === sessions.get(shell.credentials) && !sessions.get(shell.blocked) && !sessions.get(shell.outside)
+					generation === sessions.get(shell.credentials) &&
+					!sessions.get(shell.blocked) &&
+					!sessions.get(shell.outside),
+				{wake}
 			)
 		}
 		const document = Effect.fn('TripsReads.document')((id: DocumentId) => {
-			const resume = resuming()
+			const resume = resuming(id)
 			return shell.ask(Client, call => resume(call('rides.document', {id})))
 		})
 		// None of a file the server cannot draw, which opens as it was sent. One it could not be asked for is no such answer.
 		const rendered = Effect.fn('TripsReads.rendered')((id: DocumentId) => {
-			const resume = resuming()
+			const resume = resuming(id)
 			return Effect.catchTag(
 				shell.ask(Client, call => resume(call('rides.pages', {id}))),
 				'RidesError',
@@ -179,7 +195,7 @@ export class TripsReads extends Context.Service<TripsReads>()('@deslop/trips/rea
 		return {
 			board: saved.read(live, Option.some),
 			document,
-			register: Stream.merge(restore, downloads),
+			register: Stream.mergeAll([restore, downloads, reconnected], {concurrency: 'unbounded'}),
 			remove: Effect.fn('TripsReads.remove')((id: RideId) =>
 				// Offline it is refused at once, never held to run later unseen.
 				sessions.get(shell.reachable) ? shell.write(Client, call => call('rides.remove', {id})) : unsent('offline')

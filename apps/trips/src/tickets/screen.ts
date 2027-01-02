@@ -1,6 +1,7 @@
 import {
 	Array,
 	Deferred,
+	Duration,
 	Effect,
 	Fiber,
 	Function,
@@ -8,10 +9,11 @@ import {
 	HashSet,
 	MutableHashMap,
 	MutableRef,
+	Number,
 	Option,
 	Predicate,
 	Record,
-	Schedule,
+	Result,
 	Schema,
 	Semaphore,
 	Stream,
@@ -35,15 +37,54 @@ const EXTENSIONS = {
 } satisfies Record.ReadonlyRecord<DocumentMime, string>
 const TICKET_FAILED = 'The ticket could not be kept on this iPhone.'
 
-// Wait for a dropped connection only for the sign-in that asked. Disk failures, missing tickets
-// and refusals need action. The live board starts another sync when a longer outage ends.
-export function resumeTicketRead(active: () => boolean) {
-	return <A, E>(read: Effect.Effect<A, E>) =>
-		Effect.retry(read, {
-			schedule: Schedule.min([Schedule.exponential('1 second'), Schedule.spaced('10 seconds')]),
-			times: 16,
-			while: error => isDropped(error) && active()
+// A wake signal: `arm` captures the current signal before work starts, so a `pulse` arriving mid-attempt still wakes the wait that follows.
+export function makeWake() {
+	const next = MutableRef.make(Deferred.makeUnsafe<void>())
+	return {
+		arm: Effect.sync(() => Deferred.await(MutableRef.get(next))),
+		pulse: Effect.sync(() => {
+			const current = MutableRef.getAndSet(next, Deferred.makeUnsafe<void>())
+			Deferred.doneUnsafe(current, Effect.void)
 		})
+	}
+}
+
+function retryDelay(remaining: number, streak: number) {
+	return remaining === 0 ? Duration.zero : Duration.min(Duration.seconds(2 ** streak), Duration.seconds(10))
+}
+
+function advanceRetry(
+	left: MutableRef.MutableRef<number>,
+	streak: MutableRef.MutableRef<number>,
+	woken: Option.Option<void>
+) {
+	const pulsed = Option.isSome(woken)
+	MutableRef.set(streak, pulsed ? 0 : Number.increment(MutableRef.get(streak)))
+	MutableRef.set(left, pulsed ? 16 : Number.decrement(MutableRef.get(left)))
+}
+
+// Wait for a dropped connection only for the sign-in that asked. Disk failures, missing tickets
+// and refusals need action. A wake (opening the ticket or reconnecting) ends the backoff sleep at once and resets its streak and retry budget.
+export function resumeTicketRead(
+	active: () => boolean,
+	options: {readonly wake?: Effect.Effect<Effect.Effect<void>>} = {}
+) {
+	const wake = options.wake ?? Effect.succeed(Effect.never)
+	return Effect.fnUntraced(function* <A, E>(read: Effect.Effect<A, E>) {
+		const left = MutableRef.make(16)
+		const streak = MutableRef.make(0)
+		while (MutableRef.get(left) >= 0) {
+			const wait = yield* wake
+			const answer = yield* Effect.result(read)
+			if (Result.isSuccess(answer)) return answer.success
+			if (!isDropped(answer.failure) || !active()) return yield* Effect.fail(answer.failure)
+			const remaining = MutableRef.get(left)
+			const woken = yield* Effect.timeoutOption(wait, retryDelay(remaining, MutableRef.get(streak)))
+			if (!active() || (remaining === 0 && Option.isNone(woken))) return yield* Effect.fail(answer.failure)
+			advanceRetry(left, streak, woken)
+		}
+		return yield* read
+	})
 }
 
 // The folder the tickets live in, by file name; every call may throw.
@@ -77,6 +118,7 @@ export function makeTickets<E = never>(disk: TicketDisk) {
 		readonly done: Deferred.Deferred<string, E | RidesError>
 		readonly fiber: MutableRef.MutableRef<Option.Option<Fiber.Fiber<void>>>
 		readonly opens: MutableRef.MutableRef<number>
+		readonly wake: ReturnType<typeof makeWake>
 	}
 	const registry = AtomRegistry.make()
 	const keptAtom = Atom.keepAlive(Atom.make(HashMap.empty<DocumentId, string>()))
@@ -183,7 +225,11 @@ export function makeTickets<E = never>(disk: TicketDisk) {
 		const at = MutableRef.get(epoch)
 		const active = MutableHashMap.get(pending, id)
 		if (Option.isSome(active) && active.value.at === at) {
-			if (options.opened) MutableRef.increment(active.value.opens)
+			if (options.opened) {
+				MutableRef.increment(active.value.opens)
+				// Opening a ticket whose background keep is sleeping in retry backoff wakes its next try at once.
+				yield* active.value.wake.pulse
+			}
 			return active.value
 		}
 		const done = Deferred.makeUnsafe<string, E | RidesError>()
@@ -192,7 +238,8 @@ export function makeTickets<E = never>(disk: TicketDisk) {
 			cancelled: MutableRef.make(false),
 			done,
 			fiber: MutableRef.make(Option.none()),
-			opens: MutableRef.make(options.opened ? 1 : 0)
+			opens: MutableRef.make(options.opened ? 1 : 0),
+			wake: makeWake()
 		}
 		MutableHashMap.set(pending, id, entry)
 		// Detached so a cancelled preview never stops keeping the file, or strands another caller.
@@ -301,6 +348,12 @@ export function makeTickets<E = never>(disk: TicketDisk) {
 				Effect.flatMap(seen => change(Function.constant(seen.found))),
 				Effect.ignore({log: 'Warn', message: TICKET_FAILED})
 			)
-		)
+		),
+		// Arms a wake for an in-flight download before each read attempt so a tap during the attempt is never lost.
+		woken: (id: DocumentId) =>
+			Effect.flatMap(
+				Effect.sync(() => MutableHashMap.get(pending, id)),
+				Option.match({onNone: () => Effect.succeed(Effect.never), onSome: entry => entry.wake.arm})
+			)
 	}
 }

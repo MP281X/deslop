@@ -10,6 +10,7 @@ import {
 	Function,
 	MutableHashMap,
 	MutableRef,
+	Number,
 	Option,
 	Stream,
 	String,
@@ -20,7 +21,7 @@ import {TestClock} from 'effect/testing'
 
 import {AuthError} from '@deslop/runtime/shared/auth'
 
-import {makeTickets, resumeTicketRead} from './screen.ts'
+import {makeTickets, makeWake, resumeTicketRead} from './screen.ts'
 import type {TicketDisk} from './screen.ts'
 
 import {BookingDocument, DocumentId} from '#rides/contract.ts'
@@ -397,5 +398,110 @@ it.effect(
 		yield* Effect.yieldNow
 		assert.strictEqual(MutableHashMap.size(memory.files), 0)
 		assert.deepStrictEqual(yield* saved(tickets), [])
+	})
+)
+
+it.effect(
+	'opening a ticket wakes a sleeping background retry at once and resets its backoff',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const tickets = makeTickets<AuthError>(memory.disk)
+		const online = makeWake()
+		const offline = MutableRef.make(true)
+		const attempts = MutableRef.make(0)
+		function read(id: DocumentId) {
+			const wake = Effect.zipWith(tickets.woken(id), online.arm, (ticket, back) => Effect.raceFirst(ticket, back))
+			return Effect.suspend(() => {
+				MutableRef.increment(attempts)
+				return MutableRef.get(offline)
+					? Effect.fail(AuthError.make({message: 'Offline', reason: 'Unavailable'}))
+					: Effect.succeed(document(id, 'application/pdf'))
+			}).pipe(resumeTicketRead(Function.constTrue, {wake}))
+		}
+
+		// Let keep exhaust 1s + 2s + 4s + 8s and enter the 10-second backoff sleep.
+		const keeping = yield* Effect.forkChild(tickets.keep([PDF], read))
+		yield* TestClock.adjust('16 seconds')
+		const beforeTap = MutableRef.get(attempts)
+		assert.strictEqual(beforeTap, 5)
+
+		// User taps while still offline: wakes immediately (attempt 6) and resets backoff from 10s to 1s.
+		const opening = yield* Effect.forkChild(tickets.open(PDF, read(PDF)))
+		yield* Effect.yieldNow
+		assert.strictEqual(MutableRef.get(attempts), Number.increment(beforeTap))
+
+		// Connection returns 500ms later: reconnect wake opens at once without waiting 10s.
+		MutableRef.set(offline, false)
+		yield* online.pulse
+		assert.strictEqual(yield* Fiber.join(opening), `file:///tickets/${PDF}.pdf`)
+		yield* Fiber.join(keeping)
+		assert.strictEqual(MutableRef.get(attempts), beforeTap + 2)
+	})
+)
+
+it.effect(
+	'a tap during a slow in-flight attempt is not lost and does not wait out the 10-second backoff',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const tickets = makeTickets<AuthError>(memory.disk)
+		const attempts = MutableRef.make(0)
+		function read(id: DocumentId) {
+			return Effect.gen(function* () {
+				const count = MutableRef.updateAndGet(attempts, Number.increment)
+				yield* Effect.sleep('2 seconds')
+				return yield* count <= 5
+					? AuthError.make({message: 'Offline', reason: 'Unavailable'})
+					: Effect.succeed(document(id, 'application/pdf'))
+			}).pipe(resumeTicketRead(Function.constTrue, {wake: tickets.woken(id)}))
+		}
+
+		// Exhaust 1s + 2s + 4s + 8s backoffs (each with a 2s attempt) and pause mid-attempt on attempt 5 (t = 24s).
+		const keeping = yield* Effect.forkChild(tickets.keep([PDF], read))
+		yield* TestClock.adjust('24 seconds')
+		assert.strictEqual(MutableRef.get(attempts), 5)
+
+		// Tap lands while attempt 5 is still in flight; attempt 5 fails 1s later and retries at once instead of sleeping 10s.
+		const opening = yield* Effect.forkChild(tickets.open(PDF, read(PDF)))
+		yield* Effect.yieldNow
+		yield* TestClock.adjust('3 seconds')
+		assert.strictEqual(yield* Fiber.join(opening), `file:///tickets/${PDF}.pdf`)
+		yield* Fiber.join(keeping)
+		assert.strictEqual(MutableRef.get(attempts), 6)
+	})
+)
+
+it.effect(
+	'a late tap on the last retry attempt resets the retry budget instead of failing at once',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const tickets = makeTickets<AuthError>(memory.disk)
+		const online = makeWake()
+		const offline = MutableRef.make(true)
+		const attempts = MutableRef.make(0)
+		function read(id: DocumentId) {
+			const wake = Effect.zipWith(tickets.woken(id), online.arm, (ticket, back) => Effect.raceFirst(ticket, back))
+			return Effect.suspend(() => {
+				MutableRef.increment(attempts)
+				return MutableRef.get(offline)
+					? Effect.fail(AuthError.make({message: 'Offline', reason: 'Unavailable'}))
+					: Effect.succeed(document(id, 'application/pdf'))
+			}).pipe(resumeTicketRead(Function.constTrue, {wake}))
+		}
+
+		// Advance 130 seconds into an outage (inside the 16th and final backoff sleep, 1+2+4+8+11*10 = 125s).
+		const keeping = yield* Effect.forkChild(tickets.keep([PDF], read))
+		yield* TestClock.adjust('130 seconds')
+		assert.strictEqual(MutableRef.get(attempts), 16)
+
+		// Tap while still offline: triggers attempt 17 AND resets budget so it keeps retrying instead of failing immediately.
+		const opening = yield* Effect.forkChild(tickets.open(PDF, read(PDF)))
+		yield* Effect.yieldNow
+		assert.strictEqual(MutableRef.get(attempts), 17)
+
+		// Connection returns 1 second later and the ticket opens cleanly.
+		MutableRef.set(offline, false)
+		yield* TestClock.adjust('1 second')
+		assert.strictEqual(yield* Fiber.join(opening), `file:///tickets/${PDF}.pdf`)
+		yield* Fiber.join(keeping)
 	})
 )
