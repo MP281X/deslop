@@ -10,6 +10,7 @@ node=$REAL_NODE
 start=$SECONDS
 vp install --frozen-lockfile > "$here/$2.log" 2>&1
 git clean -fdxq apps packages tools -e node_modules -e tsconfig.json -e app.config.ts
+(cd apps/trips; offline vp exec deslop-iphone native > "$here/native.txt" 2>&1 || { cat "$here/native.txt"; exit 1; }) || exit 1
 vp run build >> "$here/$2.log" 2>&1
 built=$((SECONDS-start))
 [[ $(offline "$node" -e 'console.log(require("child_process").execSync("command -v npm; command -v gh").toString())' | paste -sd' ') == "$here/bin/npm $here/bin/gh"* ]] || { echo 'recorders are not in use'; exit 1; }
