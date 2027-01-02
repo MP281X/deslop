@@ -283,6 +283,8 @@ export const OpmRoute = Route.union({
 		search: {
 			// The chapter open in the reader, and its series.
 			chapter: Schema.OptionFromOptional(ChapterNumberFromString),
+			// What is typed in the search, so the page finds it again after it loads anew.
+			query: Schema.OptionFromOptional(Schema.String),
 			// The series the list shows alone; none lists both, OPM's home.
 			section: Schema.OptionFromOptional(Series),
 			series: Schema.OptionFromOptional(Series)

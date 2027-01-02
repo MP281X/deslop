@@ -286,7 +286,7 @@ export function wallApp(name: string, options: WallOptions) {
 								)
 							)
 					),
-					...screenReads([model.wall], {app: name, noun: name}),
+					...screenReads([model.wall], {app: name, noun: name, session: p.props.session}),
 					ask: pressOn(p, (tile: string) => Message.Ask({tile: Option.some(TileId.make(tile))})),
 					chosen: p.part(
 						chooseTile<Message>({close: Message.Close({tile: Option.none()}), open: tile => Message.Open({tile})})

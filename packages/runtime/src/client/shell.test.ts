@@ -31,6 +31,8 @@ import {TestClock} from 'effect/testing'
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- the query owns the subscription and its lifetime, without a UI
 import {Query, UiRpc} from 'effect/ui'
 
+import type {Standing} from './version.ts'
+
 import {blockingFailure, isDeniedCause} from '#client/live-stream.ts'
 import {WriteError} from '#client/protocol.ts'
 import {Shell, layerShell, observeRead} from '#client/shell.ts'
@@ -62,22 +64,26 @@ const CLOSED = RpcClientError.RpcClientError.make({reason: Socket.SocketCloseErr
 function testHost(
 	read: Effect.Effect<Account, AuthError>,
 	storage: Partial<SnapshotStorage> = {},
-	options: {leavesForSignIn?: boolean} = {}
+	options: {leavesForSignIn?: boolean; standing?: Effect.Effect<Option.Option<Standing>>} = {}
 ) {
 	return Layer.provide(
-		layerShell(transport, {
-			acceptSignIn: Effect.succeedNone,
-			endSession: Effect.void,
-			leavesForSignIn: options.leavesForSignIn ?? false,
-			read,
-			recordFirstValue: Function.constant(Effect.void),
-			snapshot: {
-				app: 'app',
+		layerShell(
+			transport,
+			{
+				acceptSignIn: Effect.succeedNone,
+				endSession: Effect.void,
+				leavesForSignIn: options.leavesForSignIn ?? false,
+				read,
+				recordFirstValue: Function.constant(Effect.void),
+				snapshot: {
+					app: 'app',
 
-				origin: 'https://app.example',
-				storage: {read: () => Effect.succeedNone, remove: () => Effect.void, write: () => Effect.void, ...storage}
-			}
-		}),
+					origin: 'https://app.example',
+					storage: {read: () => Effect.succeedNone, remove: () => Effect.void, write: () => Effect.void, ...storage}
+				}
+			},
+			options.standing ?? Effect.succeedNone
+		),
 		Layer.succeed(
 			HttpClient.HttpClient,
 			HttpClient.make(() => Effect.die('No HTTP expected'))

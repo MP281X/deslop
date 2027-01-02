@@ -6,6 +6,7 @@ import type {Component, Mount, View} from 'effect/ui'
 
 import {chooseRow, lostPicture} from '@deslop/components/model'
 import {PaneRead, paneProblem} from '@deslop/components/panes'
+import type {Session} from '@deslop/runtime/client/app-shell'
 import {paneNotice, paneRead, screenReads} from '@deslop/runtime/client/pane'
 import {hear, press, pressOn} from '@deslop/runtime/client/parts'
 import {watchRead} from '@deslop/runtime/client/shell'
@@ -115,13 +116,17 @@ function rowPartsOf(p: Parts, library: Library) {
 }
 
 // The shelf stands on the chapters and the reading places, which decide what is pinned and what is new, so rows never regroup once drawn.
-export function shelfReads(model: Model) {
-	return screenReads([model.catalogue, model.progress], {app: 'OPM', noun: 'chapters'})
+export function shelfReads(model: Model, session: Session) {
+	return screenReads([model.catalogue, model.progress], {app: 'OPM', noun: 'chapters', session})
 }
 
-export function chapterParts(p: Parts, model: Model, now: DateTimeUtcFromFiniteMillis) {
-	const shelf = shelfReads(model)
-	const screen = chaptersScreen(model, now)
+export function chapterParts(
+	p: Parts,
+	model: Model,
+	props: {readonly now: DateTimeUtcFromFiniteMillis; readonly session: Session}
+) {
+	const shelf = shelfReads(model, props.session)
+	const screen = chaptersScreen(model, props.now)
 	const reader = screen.reader
 	const manifest = Option.match(model.reader, {
 		onNone: Array.empty<ManifestRead>,
@@ -153,7 +158,7 @@ export function chapterParts(p: Parts, model: Model, now: DateTimeUtcFromFiniteM
 				})
 			)
 		},
-		notice: paneNotice([model.catalogue, ...manifest, model.progress], 'OPM'),
+		notice: paneNotice([model.catalogue, ...manifest, model.progress], {app: 'OPM', session: props.session}),
 		pictured: hear(p, (image: PageImage) => Option.some(Message.Image(image))),
 		// What the search looks for, across both series.
 		query: model.query,
@@ -161,7 +166,9 @@ export function chapterParts(p: Parts, model: Model, now: DateTimeUtcFromFiniteM
 		// The system's edge swipe, as the reader's chrome or its navigation stack reports it.
 		readerLeft: hear(p, () => Option.some(Message.Back())),
 		readerProblem: Option.getOrUndefined(
-			paneProblem(paneRead([model.progress, ...manifest], {app: 'OPM', noun: reader?.title ?? 'chapter'}))
+			paneProblem(
+				paneRead([model.progress, ...manifest], {app: 'OPM', noun: reader?.title ?? 'chapter', session: props.session})
+			)
 		),
 		readerSize: model.readerSize,
 		reads: [...shelf.reads, ...HashMap.values(model.manifests)],

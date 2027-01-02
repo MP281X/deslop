@@ -24,6 +24,7 @@ import type {TileBadgeOptions} from '@deslop/components/model'
 import {READY} from '@deslop/components/panes'
 import {TileId} from '@deslop/components/wall'
 import {Failure, NO_ACTIONS, actionFields, actionMessages, isShownDone} from '@deslop/runtime/client/actions'
+import type {Session} from '@deslop/runtime/client/app-shell'
 import {paneRead} from '@deslop/runtime/client/pane'
 import {placeFields} from '@deslop/runtime/client/workspace'
 import {WallRoute} from '@deslop/runtime/shared/wall'
@@ -233,7 +234,11 @@ export function windowOf(saves: readonly Save[], model: Model) {
 	)
 }
 
-export function nearOf(saves: readonly Save[], model: Model, now: DateTime.Utc) {
+export function nearOf(
+	saves: readonly Save[],
+	model: Model,
+	props: {readonly now: DateTime.Utc; readonly session: Session}
+) {
 	return Array.map(windowOf(saves, model), save => {
 		const icon = Option.filter(save.icon, key => !Array.contains(model.lost, key))
 		// A share the phone still holds says nothing yet.
@@ -244,13 +249,13 @@ export function nearOf(saves: readonly Save[], model: Model, now: DateTime.Utc) 
 		return {
 			...save,
 			icon,
-			origin: originOf({...save, icon}, now),
+			origin: originOf({...save, icon}, props.now),
 			page: Option.getOrElse(AsyncResult.value(read), Function.constant(NOTHING)),
 			// One that is stuck or waits says why, which is all there is to read of it.
 			read:
 				Option.isSome(save.reason) && Option.isNone(AsyncResult.value(read))
 					? READY
-					: paneRead([read], {app: 'Stash', noun: 'the save'}),
+					: paneRead([read], {app: 'Stash', noun: 'the save', session: props.session}),
 			site: Option.isSome(icon) ? save.mark.label : undefined
 		}
 	})

@@ -28,6 +28,7 @@
 	},
 	"config": {
 		"port": 5103,
+		"testFlight": "6840173210",
 		"title": "Gateway"
 	}
 }

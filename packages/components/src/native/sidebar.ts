@@ -1,4 +1,4 @@
-import {Function, Option, Predicate, pipe} from 'effect'
+import {Equal, Function, Option, Predicate, Struct, pipe} from 'effect'
 
 import type {WriteFeedback} from './modifiers.ts'
 import type {Leaf} from './pane.ts'
@@ -7,6 +7,8 @@ import {encodeJson} from './tiles.ts'
 
 import {Profile} from '#src/shared/model.ts'
 import type {Press, SFSymbol, SignedIn} from '#src/shared/model.ts'
+import {MismatchBar, RETRY} from '#src/shared/panes.ts'
+import type {Notice} from '#src/shared/panes.ts'
 
 // One item of the sidebar and what it opens.
 export type SidebarItemOptions = {
@@ -34,6 +36,7 @@ const page = packageView<{
 	readonly accent: string
 	readonly account: string
 	readonly items: string
+	readonly mismatch: string
 	readonly notice: string
 	readonly selected: string
 	readonly writeCount: number
@@ -50,14 +53,39 @@ export type SidebarItemsOptions = {
 	readonly selected: string
 }
 
+// A notice as the iPhone draws it: a warning's words, or the version mismatch its own bar tells.
+export function noticeOf(notice: Option.Option<Notice>) {
+	const retries = Option.exists(notice, told => Equal.equals(told.act, Option.some(RETRY)))
+	return {
+		mismatch: pipe(
+			notice,
+			Option.filter(() => !retries),
+			Option.map(told => MismatchBar.make(told))
+		),
+		warning: pipe(
+			notice,
+			Option.filter(() => retries),
+			Option.map(Struct.get('text'))
+		)
+	}
+}
+
+// The version mismatch as a Swift view's own bar reads it; what covers the page shows it too.
+export function mismatchProp(notice: Option.Option<Notice>) {
+	return Option.match(noticeOf(notice).mismatch, {
+		onNone: Function.constant(''),
+		onSome: bar => encodeJson({act: Option.getOrUndefined(bar.act), text: bar.text})
+	})
+}
+
 // One page under the Duo's sidebar: the account at its top and any items under it, or along the top on the open Duo in portrait. A tap opens an item, and a slide opens each it passes at once, so `open` may come several times in quick succession.
 export function sidebarPage<M>(options: {
 	// The app's own colour, such as `APP_TINTS.stash.dark`.
 	readonly accent: string
 	readonly account: AccountOptions
 	readonly main: Leaf<M>
-	// Why the page may be out of date, such as the server out of reach: a warning in the sidebar, whose menu says it and offers Retry.
-	readonly notice: Option.Option<string>
+	// Why the page may be out of date, such as the server out of reach: a warning in the sidebar, whose menu says it and offers Retry. Another version of the server stands at the page's foot, with Update.
+	readonly notice: Option.Option<Notice>
 	// The system's alert or question, over everything.
 	readonly over?: Leaf<M> | undefined
 	// Asks again for what the notice is about.
@@ -68,7 +96,8 @@ export function sidebarPage<M>(options: {
 	const view = page<M>()
 		.prop('accent', options.accent)
 		.prop('items', encodeJson(options.sidebar?.items ?? []))
-		.prop('notice', Option.getOrElse(options.notice, Function.constant('')))
+		.prop('mismatch', mismatchProp(options.notice))
+		.prop('notice', Option.getOrElse(noticeOf(options.notice).warning, Function.constant('')))
 		.prop('selected', options.sidebar?.selected ?? '')
 		.prop(
 			'account',

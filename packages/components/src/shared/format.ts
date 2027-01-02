@@ -230,10 +230,8 @@ export function readingOf(thing: string) {
 	return `Reading ${thing}…`
 }
 
-// What an app too old for its server says instead: only its update helps.
-export function updateToRead(app: string) {
-	return `Update ${app} to read this data`
-}
+// What an app says once it and its server are too far apart to read each other, which only an update mends.
+export const VERSION_MISMATCH = 'Version mismatch with the server'
 
 // What an address or a chosen item that is gone says on every surface.
 export const NOT_FOUND = 'Not found'

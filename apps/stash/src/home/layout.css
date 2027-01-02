@@ -289,6 +289,7 @@
 	display: flex;
 	justify-content: center;
 	box-sizing: border-box;
+	position: relative;
 	height: var(--layout-foot);
 	padding: var(--space-12) var(--space-16) 0;
 

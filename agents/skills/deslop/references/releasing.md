@@ -11,7 +11,7 @@ PR edits never trigger Verify: after changing base branch, push a commit or reop
 
 ## A new app
 
-1. iPhone apps: group ID registrations, capability changes, app/group creation and access grants for [approval](../../../preferences.md#commands). Use T3 browser; match app/extension IDs to entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access. In TestFlight, add an internal group with all builds and existing testers.
+1. iPhone apps: group ID registrations, capability changes, app/group creation and access grants for [approval](../../../preferences.md#commands). Use T3 browser; match app/extension IDs to entitlements. At [App Store Connect](https://appstoreconnect.apple.com/apps), **+**, **New App**: iOS, free name, English (U.S.), bundle `xyz.mp281x.<name>`, SKU `<name>`, full access; its Apple ID is `config.testFlight` in `package.json`, where Update opens TestFlight. In TestFlight, add an internal group with all builds and existing testers.
 2. First npm publish (remove `"private": true` in `apps/<name>/package.json` first). Publish and trust print npmjs.com URLs (~5 min TTL): run each in background and show the URL. Merge within 2 days or trust expires (`npm trust list` / `revoke`).
 
 ```bash

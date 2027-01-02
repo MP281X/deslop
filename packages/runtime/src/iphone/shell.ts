@@ -23,7 +23,7 @@ import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
 import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
-import {layerUpdates} from '#iphone/updates.ts'
+import {layerUpdates, phoneVersion} from '#iphone/updates.ts'
 import {iphoneOrigins} from '#shared/origins.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
 
@@ -33,6 +33,7 @@ const LEFT = '~'
 declare type DeviceModule = IPhoneSessionStore & {
 	addListener: (event: 'reconnected', listener: () => void) => {remove: () => void}
 	clearKeptPictures: () => PromiseLike<void>
+	isIdle: () => PromiseLike<boolean>
 	linkScheme: string
 	mayRestart: () => PromiseLike<boolean>
 	prepareOfflineFiles: (folder: string) => PromiseLike<void>
@@ -128,14 +129,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 		remove: entry => write(entry, Option.none()),
 		write: (entry, text) => write(entry, Option.some(text))
 	} satisfies SnapshotStorage
-	const updates = Layer.unwrap(
-		Effect.map(Router.Router, router =>
-			layerUpdates(
-				kept(() => device.mayRestart()),
-				{drop: storage.remove('place'), keep: Effect.suspend(() => storage.write('place', router.location().url))}
-			)
-		)
-	)
 	const leaving = Layer.effectDiscard(
 		Effect.gen(function* () {
 			const reopens = options.reopens
@@ -189,31 +182,45 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				kept(() => device.reloadWidgets()),
 				{log: 'Warn', message: 'The Home Screen widget still shows what it last knew'}
 			)
+			const version = phoneVersion(origins.appOrigin, session.sessionHeaders)
+			const updates = Layer.unwrap(
+				Effect.map(Router.Router, router =>
+					layerUpdates(
+						{idle: kept(() => device.isIdle()), unseen: kept(() => device.mayRestart())},
+						{drop: storage.remove('place'), keep: Effect.suspend(() => storage.write('place', router.location().url))},
+						version
+					)
+				)
+			)
 			const clearPictures = kept(() => device.clearKeptPictures())
-			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket, phoneWakes), {
-				acceptSignIn: Effect.map(session.acceptSignIn, Option.map(Effect.andThen(reload))),
-				endSession: Effect.ensuring(
-					session.signOut(fetch, Effect.ignore(clearPictures, {log: 'Warn', message: 'Could not clear pictures'})),
-					reload
-				),
-				leavesForSignIn: false,
-				read: session.readIPhoneAccount(fetch),
-				recordFirstValue: Context.get(telemetry, FirstValueSink),
-				snapshot: {
-					app: options.name,
-					clearFiles: [
-						clearPictures,
-						...Option.match(Option.fromUndefinedOr(options.files), {onNone: () => [], onSome: files => [files.clear]})
-					],
+			const shell = layerShell(
+				layerSocketProtocol(session.layerIPhoneSocket, phoneWakes),
+				{
+					acceptSignIn: Effect.map(session.acceptSignIn, Option.map(Effect.andThen(reload))),
+					endSession: Effect.ensuring(
+						session.signOut(fetch, Effect.ignore(clearPictures, {log: 'Warn', message: 'Could not clear pictures'})),
+						reload
+					),
+					leavesForSignIn: false,
+					read: session.readIPhoneAccount(fetch),
+					recordFirstValue: Context.get(telemetry, FirstValueSink),
+					snapshot: {
+						app: options.name,
+						clearFiles: [
+							clearPictures,
+							...Option.match(Option.fromUndefinedOr(options.files), {onNone: () => [], onSome: files => [files.clear]})
+						],
 
-					origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
-					storage: {
-						read: entry => (entry === 'copy' ? copy.answer : storage.read(entry)),
-						remove: entry => Effect.andThen(copy.drop, storage.remove(entry)),
-						write: (entry, text) => Effect.andThen(copy.drop, storage.write(entry, text))
+						origin: `${origins.appOrigin}\n${origins.gatewayOrigin}`,
+						storage: {
+							read: entry => (entry === 'copy' ? copy.answer : storage.read(entry)),
+							remove: entry => Effect.andThen(copy.drop, storage.remove(entry)),
+							write: (entry, text) => Effect.andThen(copy.drop, storage.write(entry, text))
+						}
 					}
-				}
-			})
+				},
+				version.standing
+			)
 
 			// Under all of it, so what each part waits for is told too.
 			return Layer.provideMerge(

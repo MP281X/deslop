@@ -7,7 +7,8 @@ import type {Leaf} from './pane.ts'
 import type {SwiftUI} from './swift-ui.ts'
 
 import type {Press, SFSymbol} from '#src/shared/model.ts'
-import {PaneRead, paneProblem} from '#src/shared/panes.ts'
+import {PaneRead, RETRY, paneProblem} from '#src/shared/panes.ts'
+import type {Act} from '#src/shared/panes.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 const FILL = Modifier.cases.frame.make({maxHeight: Option.some(Infinity), maxWidth: Option.some(Infinity)})
@@ -39,10 +40,11 @@ export function unavailableView<M>(
 		)
 }
 
-// Every pane's one empty or failed state, Apple's ContentUnavailableView: a short title in sentence case, as the web words it, such as “No trips yet”, “Couldn’t load notes”, “Not found” or “No results for “q””, the one-line cause under it, and Retry when asking again can help. `questionmark.folder` is for Not found alone.
+// Every pane's one empty or failed state, Apple's ContentUnavailableView: a short title in sentence case, as the web words it, such as “No trips yet”, “Couldn’t load notes”, “Not found” or “No results for “q””, the one-line cause under it, and what can help, Retry unless `act` says otherwise. `questionmark.folder` is for Not found alone.
 export function unavailable<M>(
 	ui: SwiftUI,
 	options: {
+		readonly act?: Act | undefined
 		readonly cause?: string | undefined
 		readonly modifiers?: readonly Modifier[] | undefined
 		readonly retry?: Press | undefined
@@ -58,14 +60,22 @@ export function unavailable<M>(
 				retry(
 					ui
 						.Button<M>()
-						.prop('label', 'Retry')
-						.prop('systemImage', 'arrow.clockwise')
-						.prop('modifiers', [Modifier.cases.buttonStyle.make({style: 'glass'})]),
+						.prop('label', (options.act ?? RETRY).label)
+						.prop('systemImage', (options.act ?? RETRY).symbol)
+						.prop('modifiers', [
+							Modifier.cases.buttonStyle.make({style: 'glass'}),
+							Modifier.cases.disabled.make({disabled: (options.act ?? RETRY).busy})
+						]),
 					'buttonPress'
 				)
 			)
 		)
 	)
+}
+
+// What can help a pane with a problem, and the press that does it.
+export function problemAct(problem: Option.Option.Value<ReturnType<typeof paneProblem>>, retry: Press) {
+	return Option.match(problem.act, {onNone: () => ({}), onSome: act => ({act, retry})})
 }
 
 // One independent part of a page on its read: the system's spinner while its first answer is on the way, why it failed with Retry, or what it holds. A part never draws a failure or a wait of its own.
@@ -90,8 +100,8 @@ export function partView<M>(
 		},
 		onSome: problem =>
 			unavailable<M>(ui, {
+				...problemAct(problem, part.retry),
 				cause: problem.cause,
-				retry: problem.retry ? part.retry : undefined,
 				symbol: STATE_SYMBOLS.failed,
 				title: problem.title
 			})

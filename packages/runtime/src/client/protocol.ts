@@ -20,7 +20,7 @@ import {Socket} from 'effect/socket'
 
 import {layerConnection} from '#client/connection.ts'
 import type {Wakes} from '#client/connection.ts'
-import {layerRpcStreamClient} from '#shared/rpc.ts'
+import {Reopened, layerRpcStreamClient} from '#shared/rpc.ts'
 
 // The two frames this protocol makes itself, shaped as Effect's RPC client encodes them.
 const ClientProtocolErrorFrame = Schema.TaggedStruct('ClientProtocolError', {
@@ -146,7 +146,7 @@ export const layerAnswerDeadline = Layer.effect(
 
 // The one RPC transport of the web and iOS clients: binary frames over a socket that reopens after a drop; iOS supplies its guarded session handshake. A socket that cannot open fails every waiting request and read, so a cold start without a network says so instead of waiting for one.
 export function layerSocketProtocol(socket: Layer.Layer<Socket.Socket>, wakes: Wakes) {
-	return Layer.merge(layerAnswerDeadline, layerRpcStreamClient).pipe(
+	return Layer.mergeAll(layerAnswerDeadline, layerRpcStreamClient, Layer.effect(Reopened, Reopened)).pipe(
 		Layer.provide(layerConnection(wakes)),
 		Layer.provide(socket),
 		Layer.provideMerge(RpcSerialization.layerSchemaBinary())

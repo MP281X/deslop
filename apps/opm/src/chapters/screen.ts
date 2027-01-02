@@ -25,7 +25,7 @@ import {ChapterIdentity, ChapterKey, ChapterNumber, Manifest, ReadingChapter, ke
 import {PlannedTurn, savedPage} from './shared.ts'
 
 import {Lost, askAgain} from '#downloads/screen.ts'
-import {Library, OpmRoute, emptyLibrary, indexLibrary, targetOf} from '#library/screen.ts'
+import {Library, OpmRoute, emptyLibrary, indexLibrary, libraryOf, targetOf} from '#library/screen.ts'
 
 export class ReadingState extends Schema.Class<ReadingState, {readonly brand: unique symbol}>('opm/ReadingState')({
 	// The strip ends with a chapter that arrived ahead and was not turned to yet.
@@ -92,7 +92,7 @@ export function initialModel(route: OpmRoute): Model {
 		native: false,
 		nativeFiles: {},
 		progress: AsyncResult.initial(),
-		query: '',
+		query: Option.getOrElse(libraryOf(route).search.query, Function.constant('')),
 		reader: readerFor(route),
 		readerSize: ReaderSize.make({}),
 		renderer: 0,

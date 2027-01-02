@@ -37,6 +37,6 @@ export function boardState(model: Pick<BoardModel, 'board'>, session: Session) {
 		current:
 			!local && session.reachable && !AsyncResult.isFailure(model.board) && !AsyncResult.isFailure(session.account),
 		local,
-		notice: paneNotice([model.board, session.account], 'Trips')
+		notice: paneNotice([model.board, session.account], {app: 'Trips', session})
 	}
 }

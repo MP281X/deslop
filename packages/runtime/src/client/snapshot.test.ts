@@ -91,7 +91,8 @@ const phone = Effect.fnUntraced(function* (storage: SnapshotStorage) {
 					read: Effect.succeed(OWNER),
 					recordFirstValue: Function.constant(Effect.void),
 					snapshot: {app: 'stash', origin: 'https://one.example', storage}
-				}
+				},
+				Effect.succeedNone
 			),
 			Layer.succeed(
 				HttpClient.HttpClient,

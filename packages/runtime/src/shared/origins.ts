@@ -7,6 +7,9 @@ declare const process: {
 // Where an app's server keeps the newest JavaScript for its iPhone part.
 export const IPHONE_UPDATE_PATH = '/api/iphone-update'
 
+// Where it says how a phone that cannot read it stands to its release.
+export const IPHONE_STANDING_PATH = '/api/iphone-standing'
+
 // The app's own origin, Gateway's and the URL scheme, from the app's name. Expo inlines a direct EXPO_PUBLIC_* reference at bundle time.
 export function iphoneOrigins(name: string, hostname: Option.Option<string> = Option.none()) {
 	return {

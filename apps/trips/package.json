@@ -29,6 +29,7 @@
 	},
 	"config": {
 		"port": 5109,
+		"testFlight": "6827688823",
 		"title": "Trips"
 	}
 }

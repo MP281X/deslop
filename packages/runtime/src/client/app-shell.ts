@@ -12,6 +12,7 @@ import {press} from '#client/parts.ts'
 import {AccountRead, Authenticate, Refresh, Shell, SignOut} from '#client/shell.ts'
 import {signedIn, unconfirmed} from '#client/sign-out.ts'
 import {isSavedRead} from '#client/snapshot.ts'
+import {Mismatch, UpdateApp} from '#client/version.ts'
 import {NOWHERE} from '#client/workspace.ts'
 import {isWaiting} from '#shared/auth.ts'
 import type {AuthError} from '#shared/auth.ts'
@@ -32,6 +33,8 @@ export class Session extends Schema.Class<Session, {readonly brand: unique symbo
 	// Nothing is shown until the server names the account again.
 	blocked: Schema.Boolean,
 	generation: Schema.Int,
+	// Whether the app and its server are known to be different versions.
+	mismatch: Schema.Option(Mismatch),
 	// Whether the page stands on what this device kept, for want of the tailnet or a sign-in.
 	outside: Schema.Boolean,
 	// Whether the latest attempt to reach the server got an answer.
@@ -41,6 +44,7 @@ export class Session extends Schema.Class<Session, {readonly brand: unique symbo
 		account: AsyncResult.initial(),
 		blocked: false,
 		generation: 0,
+		mismatch: Option.none(),
 		outside: false,
 		reachable: true
 	})
@@ -153,6 +157,7 @@ function appShell(options: {readonly name: string}) {
 									account: get(shell.account),
 									blocked: get(shell.blocked),
 									generation: get(shell.credentials),
+									mismatch: get(shell.mismatch),
 									outside: get(shell.outside),
 									reachable: get(shell.reachable)
 								})
@@ -168,7 +173,13 @@ function appShell(options: {readonly name: string}) {
 			AcknowledgeSignOutProblem: $ => $.evolve({failure: Option.none()}),
 			Clock: ($, message) => $.evolve({now: message.now}),
 			Failed: ($, message) => $.evolve({failure: Option.some(Struct.pick(message, ['text', 'title']))}),
-			Retry: $ => $.run(Command.asNoop(Refresh.make({}))),
+			// Between different versions only an update helps, which the same button then offers.
+			Retry: $ =>
+				$.run(
+					Option.exists($.model.session.mismatch, mismatch => mismatch.standing === 'Ready')
+						? Command.asNoop(UpdateApp.make({}))
+						: Command.asNoop(Refresh.make({}))
+				),
 			// Never retain the previous page in a transition snapshot when access changes.
 			Session: ($, message) => {
 				const signedOut = Match.value(accessOf(message.session.account)).pipe(

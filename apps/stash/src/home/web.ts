@@ -32,7 +32,7 @@ import {Markdown} from '@deslop/components/web/markdown'
 import {Hidden, IconLink, MediaImage, PictureButton, Thumbnail, Viewer} from '@deslop/components/web/media'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
-import {Screen, Shell} from '@deslop/components/web/shell'
+import {Screen, Shell, VersionNotice} from '@deslop/components/web/shell'
 import {rowOf} from '@deslop/components/web/split'
 import {Mark} from '@deslop/components/web/status'
 import {TileBones, Tiles, masonryLayout} from '@deslop/components/web/tiles'
@@ -469,6 +469,8 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 				.class('app-lightbox-foot')
 				.attr('data-action-bar', '')
 				.children(
+					// The open save covers the wall's own.
+					VersionNotice(h, screen.notice, screen.retry),
 					[
 						...Option.toArray(
 							Option.map(save.retries, action =>

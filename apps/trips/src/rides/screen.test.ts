@@ -4,6 +4,7 @@ import {Array, Cause, DateTime, Option, Schema, Struct} from 'effect'
 
 import {AsyncResult} from 'effect/reactivity'
 
+import {RETRY} from '@deslop/components/panes'
 import {Failure, NO_ACTIONS, answered, begun} from '@deslop/runtime/client/actions'
 import {Session} from '@deslop/runtime/client/app-shell'
 import {savedRead} from '@deslop/runtime/client/snapshot'
@@ -48,7 +49,10 @@ it('says whether the board shown is a saved copy or not current, and why, and st
 	assert.isFalse(
 		boardState(
 			{board: AsyncResult.success(board)},
-			Session.make({...Struct.pick(Session.initial, ['account', 'blocked', 'generation', 'outside']), reachable: false})
+			Session.make({
+				...Struct.pick(Session.initial, ['account', 'blocked', 'generation', 'mismatch', 'outside']),
+				reachable: false
+			})
 		).current
 	)
 	assert.deepStrictEqual(
@@ -56,7 +60,7 @@ it('says whether the board shown is a saved copy or not current, and why, and st
 			{board: AsyncResult.failure(cause, {previousSuccess: Option.some(AsyncResult.success(board))})},
 			Session.initial
 		),
-		{current: false, local: false, notice: Option.some('The trips storage failed.')}
+		{current: false, local: false, notice: Option.some({act: Option.some(RETRY), text: 'The trips storage failed.'})}
 	)
 	const unavailable = AsyncResult.fail(AuthError.make({message: 'No answer.', reason: 'Unavailable'}))
 	const saved = {board: savedRead(board, LAST_UPDATE, {waiting: true}), shown: []}
@@ -64,7 +68,7 @@ it('says whether the board shown is a saved copy or not current, and why, and st
 		boardState(
 			saved,
 			Session.make({
-				...Struct.pick(Session.initial, ['blocked', 'generation', 'outside', 'reachable']),
+				...Struct.pick(Session.initial, ['blocked', 'generation', 'mismatch', 'outside', 'reachable']),
 				account: unavailable
 			})
 		),

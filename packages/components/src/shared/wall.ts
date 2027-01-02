@@ -25,7 +25,7 @@ import {compactCountFormat, countFormat, dayOf, hourSpan, inZone, momentOf, noun
 import {Brand} from './marks.ts'
 import {SymbolName} from './model.ts'
 import type {AccountSignOut, Press, QuestionOptions, Selection} from './model.ts'
-import type {PaneRead} from './panes.ts'
+import type {Notice, PaneRead} from './panes.ts'
 import type {WallRange} from './range.ts'
 import type {ShellProblem} from './shell.ts'
 import {FAILED, Squares} from './squares.ts'
@@ -528,7 +528,7 @@ export type WallScreenOptions = {
 	readonly chosen: Press
 	readonly failure: Option.Option<string>
 	readonly failureDismiss: Press
-	readonly notice: Option.Option<string>
+	readonly notice: Option.Option<Notice>
 	readonly opened: Option.Option<string>
 	readonly problem: Option.Option<ShellProblem>
 	readonly question: Option.Option<QuestionOptions>

@@ -28,6 +28,7 @@
 	},
 	"config": {
 		"port": 5102,
+		"testFlight": "6840173068",
 		"title": "Deploy"
 	}
 }

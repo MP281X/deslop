@@ -24,6 +24,7 @@ struct TripsPage: Decodable, Equatable {
   // Every travel day on show, a line each.
   var lines: [TripLine]
   var notice: String?
+  var mismatch: VersionMismatch?
   // Whether there are trips travelled, and whether they are the ones on show.
   var past: Past
   var loading: Bool
@@ -112,8 +113,10 @@ struct TripsHomeView: ExpoSwiftUI.View {
   var body: some View {
     SidebarPage(
       account: page?.account, notice: page?.notice, tool: page.flatMap(look), accent: Color(token: props.accent) ?? .primary,
-      retry: { props.onReload([:]) }, signIn: { props.onSignIn([:]) }, signOut: { props.onSignOut([:]) }, content: content
-    )
+      retry: { props.onReload([:]) }, signIn: { props.onSignIn([:]) }, signOut: { props.onSignOut([:]) }
+    ) { pose in
+      content(pose).versionBar(page?.mismatch) { props.onReload([:]) }
+    }
     .onChange(of: props.page, initial: true) { _, value in
       guard let next = TripsPage(prop: value) else { return }
       if next.shown?.id != page?.shown?.id || next.shown?.open?.codes.isEmpty != false { scanning = false }

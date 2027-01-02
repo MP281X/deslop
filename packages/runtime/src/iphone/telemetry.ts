@@ -129,18 +129,26 @@ const layerFolds = Layer.effectDiscard(
 	})
 )
 
-// The same telemetry as the web's, sent when the app leaves the foreground.
-export function layerIPhoneTelemetry(app: string, appOrigin: string) {
-	return Effect.gen(function* () {
-		const native = Schema.decodeUnknownOption(AppVersion)(
-			requireNativeModule<LaunchModule>('DeslopComponents').nativeVersion
-		)
-		const bundle = isEmbeddedLaunch
+// The native build and the JavaScript it runs, which an update replaces alone.
+export function runningVersions() {
+	const native = Schema.decodeUnknownOption(AppVersion)(
+		requireNativeModule<LaunchModule>('DeslopComponents').nativeVersion
+	)
+	return {
+		bundle: isEmbeddedLaunch
 			? native
 			: Option.map(
 					Schema.decodeUnknownOption(Schema.Struct({extra: Schema.Struct({version: AppVersion})}))(manifest),
 					update => update.extra.version
-				)
+				),
+		native
+	}
+}
+
+// The same telemetry as the web's, sent when the app leaves the foreground.
+export function layerIPhoneTelemetry(app: string, appOrigin: string) {
+	return Effect.gen(function* () {
+		const running = runningVersions()
 		const telemetry = yield* clientTelemetry({
 			config: new URL(RUNTIME_PATH, appOrigin).href,
 			exporter: Effect.succeed({layerOtlp, otlpDrain}),
@@ -151,7 +159,7 @@ export function layerIPhoneTelemetry(app: string, appOrigin: string) {
 					Stream.runForEach(() => Effect.sync(flush)),
 					Effect.forkScoped
 				),
-			phone: {bundle: isEnabled ? bundle : Option.none(), native},
+			phone: {bundle: isEnabled ? running.bundle : Option.none(), native: running.native},
 			service: `${app}-ios`
 		})
 		// The atoms' RPC reads run in a runtime of their own, which takes global layers.

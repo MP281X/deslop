@@ -235,7 +235,8 @@
 	flex: none;
 }
 
-.ui-bar-notice > button > span:not(.ui-icon) {
+.ui-bar-notice > button > span:not(.ui-icon),
+.ui-version > span:not(.ui-icon) {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -261,6 +262,51 @@
 	display: flex;
 	align-items: center;
 	gap: 12px;
+}
+
+/* The app and its server are different versions: said whole, beside its one button. */
+.ui-version {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	min-width: 0;
+	color: var(--error-text);
+	font: 400 0.75rem/1rem var(--font);
+
+	> .ui-icon,
+	> button {
+		flex: none;
+	}
+	> button {
+		margin-inline-start: 4px;
+	}
+	/* A narrow bar has no room for the words, so they stand at the page's foot and move nothing. */
+	@media (width < 640px) {
+		position: fixed;
+		z-index: 2;
+		inset: auto 0 0;
+		box-sizing: border-box;
+		min-height: calc(var(--touch) + 16px);
+		padding: 8px 12px calc(8px + env(safe-area-inset-bottom));
+		border-block-start: 1px solid var(--line);
+		background: var(--panel);
+
+		> span:not(.ui-icon) {
+			flex: 1;
+			white-space: normal;
+		}
+	}
+}
+
+/* On what covers the page it stands over the actions, which stay where they are. */
+[data-action-bar] > .ui-version {
+	position: absolute;
+	inset: auto 0 100%;
+	justify-content: center;
+	min-height: var(--touch);
+	padding: 8px 16px;
+	border-block-start: 1px solid var(--line);
+	background: var(--panel);
 }
 
 /* Search is its glass alone in the bar until a press or /, or while it holds a query. */

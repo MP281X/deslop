@@ -53,7 +53,12 @@ export const MANIFEST_PATH = '/manifest.webmanifest'
 export class PackageMetadata extends Schema.Class<PackageMetadata, {readonly brand: unique symbol}>(
 	'runtime/PackageMetadata'
 )({
-	config: Schema.Struct({hostname: Schema.OptionFromOptionalKey(Hostname), port: Schema.Int, title: Schema.String}),
+	config: Schema.Struct({
+		hostname: Schema.OptionFromOptionalKey(Hostname),
+		port: Schema.Int,
+		testFlight: Schema.OptionFromOptionalKey(Schema.String),
+		title: Schema.String
+	}),
 	name: Schema.String,
 	version: AppVersion
 }) {}

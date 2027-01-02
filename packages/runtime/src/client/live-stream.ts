@@ -201,7 +201,12 @@ export function watchQuery<A, E, R>(
 	})
 }
 
-// Whether this app and its server no longer speak the same contract, which only the app's update mends: the server does not know the method or cannot read what it was asked, or the app cannot read the answer. Any other fault, in a handler or on the way, may pass, so it keeps its Retry.
+// Whether the server could not read what it was asked, so it did nothing.
+export function isUnread(defect: unknown) {
+	return Predicate.isString(defect) && Option.isSome(String.match(defect, UNREAD_QUESTION))
+}
+
+// Whether one side could not read the other, as when they are different versions: the server does not know the method or cannot read what it was asked, or the app cannot read the answer. Only the server's release tells whether they are. Any other fault, in a handler or on the way, may pass.
 export function isOutdated(cause: Cause.Cause<unknown>) {
 	return Array.some(cause.reasons, reason => {
 		const local =
@@ -209,8 +214,7 @@ export function isOutdated(cause: Cause.Cause<unknown>) {
 				? Option.getOrUndefined(reason.error.cause)
 				: undefined
 		const defect = Cause.isDieReason(reason) ? reason.defect : local
-		if (Predicate.isString(defect)) return Option.isSome(String.match(defect, UNREAD_QUESTION))
-		return Schema.isSchemaError(defect)
+		return isUnread(defect) || Schema.isSchemaError(defect)
 	})
 }
 
