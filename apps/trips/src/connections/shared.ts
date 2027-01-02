@@ -15,16 +15,21 @@ import {
 } from '#rides/shared.ts'
 
 const CONNECTION_LIMIT = Duration.hours(12)
+// A replacement for a missed ride leaves from its origin city within four hours of when the missed ride would have arrived.
+const REPLACEMENT_LIMIT = Duration.hours(4)
 
-// A ride goes on from the one before it when it leaves within twelve hours of that arrival, from the same place or city, or elsewhere on the same local day, the ground between them crossed on the way. A replacement leaving from the previous ride's own origin (rather than its destination) starts a journey of its own.
+function sameCity(one: Ride['from'], other: Ride['from']) {
+	return samePlace(one, other) || String.toUpperCase(cityOf(one)) === String.toUpperCase(cityOf(other))
+}
+
+// A ride goes on from the one before it when it leaves within twelve hours of that arrival, from the same place or city, or elsewhere on the same local day, the ground between them crossed on the way. A replacement leaving from the previous ride's own origin city (rather than its destination) starts a journey of its own.
 function goesOn(last: Ride, next: Ride) {
 	const wait = DateTime.distance(last.arrives, next.departs)
 	return (
 		!cancelledOf(last) &&
-		!(samePlace(last.from, next.from) && !samePlace(last.to, next.from)) &&
+		!(sameCity(last.from, next.from) && !sameCity(last.to, next.from)) &&
 		Duration.between(wait, {maximum: CONNECTION_LIMIT, minimum: Duration.zero}) &&
-		(samePlace(last.to, next.from) ||
-			String.toUpperCase(cityOf(last.to)) === String.toUpperCase(cityOf(next.from)) ||
+		(sameCity(last.to, next.from) ||
 			daysBetween(last.arrives, last.to.timeZone, next.departs, next.from.timeZone) === 0)
 	)
 }
@@ -104,7 +109,11 @@ export function gaveWay(ride: Ride, rides: RideList, now: DateTime.Utc) {
 			DateTime.isGreaterThan(other.ride.arrives, ride.departs) &&
 			(DateTime.isLessThan(departureOf(other.ride), arrivalOf(ride)) ||
 				(own.phase === 'missed' &&
-					samePlace(other.ride.from, ride.from) &&
-					DateTime.isGreaterThanOrEqualTo(departureOf(other.ride), ride.departs)))
+					sameCity(other.ride.from, ride.from) &&
+					!sameCity(ride.to, other.ride.from) &&
+					DateTime.between(departureOf(other.ride), {
+						maximum: DateTime.addDuration(arrivalOf(ride), REPLACEMENT_LIMIT),
+						minimum: ride.departs
+					})))
 	)
 }

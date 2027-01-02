@@ -7,6 +7,7 @@ import type {Tone} from '@deslop/components/tokens'
 import {MODE_GLYPHS} from '#day/shared.ts'
 import {
 	CHECK_CONNECTION,
+	CHECK_DEPARTURE,
 	boardsAt,
 	delayOf,
 	divertedOf,
@@ -170,6 +171,14 @@ function changeSummary(change: Change) {
 			was: shrankWas(change)
 		}
 	}
+	if (Option.exists(change.duration, gap => Duration.isLessThanOrEqualTo(gap, Duration.zero))) {
+		return {
+			shortText: CHECK_DEPARTURE,
+			text: CHECK_DEPARTURE,
+			tone: Option.some<Tone>('warning'),
+			was: shrankWas(change)
+		}
+	}
 	const span = Option.match(change.duration, {onNone: Function.constant(''), onSome: spanOf})
 	return {
 		shortText: span,
@@ -316,7 +325,7 @@ export type Leg = ReturnType<typeof legFromStep>
 // One travel day's ordered timeline of rides and changes, built once from `timelineOf`.
 export function dayTimeline(day: Journey, now: DateTime.Utc, options: UpdateOptions) {
 	const resolved = {current: options.current !== false}
-	const timeline = timelineOf(day, now)
+	const timeline = timelineOf(day, now, resolved)
 	const changes = Array.map(timeline.steps, (step, index) =>
 		Option.flatMap(step.onward, change =>
 			pipe(
@@ -337,5 +346,5 @@ export function dayTimeline(day: Journey, now: DateTime.Utc, options: UpdateOpti
 			resolved
 		)
 	)
-	return {active: timeline.active, activeIndex: timeline.activeIndex, changes: Array.getSomes(changes), legs, timeline}
+	return {active: timeline.active, legs, timeline}
 }

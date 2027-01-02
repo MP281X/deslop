@@ -25,6 +25,8 @@ export function stillBoardable(ride: Ride, now: DateTime.Utc) {
 // The least time a change needs before it is tight: ten minutes between trains or buses, as a station change takes, and half an hour where a flight is involved.
 const RIDE_CHANGE = Duration.minutes(10)
 const FLIGHT_CHANGE = Duration.minutes(30)
+// A missed or diverted feeder breaks a direct onward connection (under three hours), never an evening return hours later.
+const DIRECT_CHANGE = Duration.hours(3)
 
 export type ChangeStatus = typeof ChangeStatus.Type
 export const ChangeStatus = Schema.Literals(['ok', 'tight', 'missed', 'cancelled'])
@@ -138,22 +140,15 @@ function activePhase(ride: Ride, now: DateTime.Utc) {
 		: ('gate' satisfies RidePhase)
 }
 
-// A fresh operator report made at or after `cutoff` still has `feeder` moving, so it definitely did not arrive in time.
-function confirmedMovingPast(feeder: Step, cutoff: DateTime.Utc, now: DateTime.Utc) {
-	return (
-		Array.contains(Tuple.make('airborne', 'taxiing'), feeder.phase) &&
-		Option.exists(reported(feeder.ride, now), live =>
-			Option.exists(live.statusCheckedAt, checked => DateTime.isGreaterThanOrEqualTo(checked, cutoff))
-		)
-	)
-}
-
-function phaseOf(ride: Ride, now: DateTime.Utc, options: {readonly missed: boolean}) {
+function phaseOf(ride: Ride, now: DateTime.Utc, options: {readonly current: boolean; readonly missed: boolean}) {
 	if (cancelledOf(ride)) return 'cancelled' satisfies RidePhase
 	if (divertedOf(ride)) return 'diverted' satisfies RidePhase
 	// A train that left while the inbound leg was still underway was missed; never infer boarding or arrival from its clock.
 	if (options.missed) return 'missed' satisfies RidePhase
-	if (arrived(ride, now)) return 'landed' satisfies RidePhase
+	// Offline with no fresh report, advance past arrival by the clock just as the widget and Live Activity do.
+	const offlineArrived =
+		!options.current && Option.isNone(reported(ride, now)) && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))
+	if (arrived(ride, now) || offlineArrived) return 'landed' satisfies RidePhase
 	return activePhase(ride, now)
 }
 
@@ -179,20 +174,28 @@ function changeBetween(feeder: Step, next: Ride, now: DateTime.Utc) {
 	const startsAt = arrivalOf(feeder.ride)
 	const endsAt = departureOf(next)
 	const threshold = feeder.ride.mode === 'flight' || next.mode === 'flight' ? FLIGHT_CHANGE : RIDE_CHANGE
-	const feederLost = divertedOf(feeder.ride) || feeder.missed
+	const feederLost = divertedOf(feeder.ride) || (feeder.missed && Duration.isLessThan(booked, DIRECT_CHANGE))
 	const duration = feederLost ? Option.none<Duration.Duration>() : Option.some(DateTime.distance(startsAt, endsAt))
 	const status = statusOf(next, {
 		duration,
 		feederLost,
 		missedByTime:
-			!Option.exists(
-				reported(next, now),
-				live =>
-					!Array.contains(Tuple.make('airborne', 'departed', 'arrived'), live.state) &&
-					Option.exists(live.statusCheckedAt, checked => DateTime.isGreaterThanOrEqualTo(checked, endsAt))
+			!(
+				DateTime.isLessThanOrEqualTo(startsAt, now) &&
+				Option.exists(
+					reported(next, now),
+					live =>
+						!Array.contains(Tuple.make('airborne', 'departed', 'arrived', 'landed'), live.state) &&
+						Option.exists(live.statusCheckedAt, checked => DateTime.isGreaterThanOrEqualTo(checked, endsAt))
+				)
 			) &&
 			(Option.exists(duration, gap => Duration.isLessThanOrEqualTo(gap, Duration.zero)) ||
-				confirmedMovingPast(feeder, endsAt, now)),
+				Option.exists(
+					feeder.ride.live,
+					live =>
+						Array.contains(Tuple.make('airborne', 'departed'), live.state) &&
+						Option.exists(live.statusCheckedAt, checked => DateTime.isGreaterThan(checked, endsAt))
+				)),
 		threshold
 	})
 	return {
@@ -207,17 +210,18 @@ function changeBetween(feeder: Step, next: Ride, now: DateTime.Utc) {
 	} satisfies Change
 }
 
-// Whether `next` could not be boarded from `feeder` (inbound arrived too late, confirmed still moving past departure, diverted, or itself missed).
+// Whether `next` could not be boarded from `feeder` (direct connection broken by diversion/miss, or inbound arrived/confirmed moving past departure).
 function missedFrom(change: Change) {
-	if (cancelledOf(change.next) || divertedOf(change.next)) return false
-	return change.status === 'missed'
+	if (cancelledOf(change.next) || divertedOf(change.next) || change.status !== 'missed') return false
+	return Option.isSome(change.duration) || Duration.isLessThan(change.booked, DIRECT_CHANGE)
 }
 
 // The single ordered timeline of rides and waits for one journey at `now`.
-export function timelineOf(journey: Journey, now: DateTime.Utc) {
+export function timelineOf(journey: Journey, now: DateTime.Utc, options: {readonly current?: boolean} = {}) {
+	const current = options.current !== false
 	const [, raw] = Array.mapAccum(journey, Option.none<Step>(), (previous, ride, index) => {
 		const incoming = Option.map(previous, feeder => changeBetween(feeder, ride, now))
-		const phase = phaseOf(ride, now, {missed: Option.exists(incoming, missedFrom)})
+		const phase = phaseOf(ride, now, {current, missed: Option.exists(incoming, missedFrom)})
 		const step: Step = {
 			gate: gateAt(ride, now),
 			incoming,
@@ -234,20 +238,22 @@ export function timelineOf(journey: Journey, now: DateTime.Utc) {
 		...step,
 		onward: pipe(raw, Array.get(Number.increment(index)), Option.flatMap(Struct.get('incoming')))
 	}))
-	const changes = Array.getSomes(Array.map(steps, Struct.get('onward')))
-	const activeIndex = pipe(
-		steps,
-		Array.findFirstIndex(
-			step =>
-				!(
-					step.phase === 'landed' ||
-					(Array.contains(Tuple.make('diverted', 'missed'), step.phase) &&
-						DateTime.isGreaterThanOrEqualTo(now, arrivalOf(step.ride)))
-				)
+	return {
+		active: pipe(
+			steps,
+			Array.findFirst(
+				step =>
+					!(
+						step.phase === 'landed' ||
+						(Array.contains(Tuple.make('diverted', 'missed'), step.phase) &&
+							DateTime.isGreaterThanOrEqualTo(now, arrivalOf(step.ride)))
+					)
+			),
+			Option.getOrElse(() => Array.lastNonEmpty(steps))
 		),
-		Option.getOrElse(() => Number.decrement(steps.length))
-	)
-	return {active: steps[activeIndex] ?? Array.headNonEmpty(steps), activeIndex, changes, journey, steps}
+		journey,
+		steps
+	}
 }
 
 // Where the day stands at its ride; at a landing the day goes on to the next ride's gate.

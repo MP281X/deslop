@@ -710,3 +710,207 @@ it('keeps the platform visible when onward is still waiting at the platform, and
 	assert.strictEqual(connAlert.title, '<1\u00A0min to change for FR 3522')
 	assert.deepStrictEqual(connAlert.value, Option.some('0'))
 })
+
+it('preserves an evening return after a morning miss, ignores next-week bookings, and keeps confirmed misses sticky', () => {
+	const lateA = train('40', {
+		arrives: at('10:00'),
+		departs: at('09:00'),
+		from: MILANO,
+		live: live(at('10:30'), {
+			arrivalActual: DateTime.toEpochMillis(at('10:30')),
+			departureActual: DateTime.toEpochMillis(at('09:00')),
+			state: 'arrived'
+		}),
+		number: '9611',
+		to: BOLOGNA
+	})
+	const missedB = train('41', {
+		arrives: at('11:30'),
+		departs: at('10:10'),
+		from: BOLOGNA,
+		live: live(at('10:30'), {departureActual: DateTime.toEpochMillis(at('10:10')), state: 'airborne'}),
+		number: '3522',
+		to: FIRENZE
+	})
+	// 1. Evening return at 20:00 (delayed to 20:15, Platform 7) keeps its platform and alerts; never marked missed.
+	const evening = fiveSurfaces(
+		[
+			lateA,
+			missedB,
+			train('42', {
+				arrives: at('21:30'),
+				departs: at('20:00'),
+				from: FIRENZE,
+				live: live(at('19:50'), {
+					departureEstimated: DateTime.toEpochMillis(at('20:15')),
+					departureGate: '7',
+					state: 'scheduled'
+				}),
+				number: '9660',
+				to: MILANO
+			})
+		],
+		at('19:50')
+	)
+	const appEvening = Option.getOrThrow(Array.findFirst(evening.appRides, ride => ride.number === 'FR 9660'))
+	assert.deepStrictEqual(
+		pipe(
+			appEvening.facts,
+			Array.findFirst(fact => fact.label === 'Platform'),
+			Option.map(Struct.get('value'))
+		),
+		Option.some('7')
+	)
+	assert.isTrue(
+		Array.some(evening.alerts, alert => alert.category === 'gate' && String.includes(alert.title, 'FR 9660'))
+	)
+	assert.isTrue(
+		Array.some(evening.alerts, alert => alert.category === 'delay' && String.includes(alert.title, 'FR 9660'))
+	)
+
+	// 2. A booking next week from Bologna does NOT hide missed B today.
+	const nextWeek = fiveSurfaces(
+		[
+			lateA,
+			missedB,
+			train('43', {arrives: at('12:00', 30), departs: at('11:00', 30), from: BOLOGNA, number: '3528', to: FIRENZE})
+		],
+		at('10:35')
+	)
+	assert.deepStrictEqual(Option.map(nextWeek.board.next, Struct.get('id')), Option.some(missedB.id))
+
+	// 3. Confirmed still moving at 10:12 (past B's 10:10 departure) stays missed at 10:20 after reports go silent.
+	const sticky = fiveSurfaces(
+		[
+			train('44', {
+				arrives: at('10:00'),
+				departs: at('09:00'),
+				from: MILANO,
+				live: live(at('10:12'), {
+					arrivalEstimated: DateTime.toEpochMillis(at('10:08')),
+					departureActual: DateTime.toEpochMillis(at('09:00')),
+					state: 'airborne'
+				}),
+				number: '9611',
+				to: BOLOGNA
+			}),
+			train('45', {
+				arrives: at('11:30'),
+				departs: at('10:10'),
+				from: BOLOGNA,
+				live: live(at('10:12'), {departureActual: DateTime.toEpochMillis(at('10:10')), state: 'airborne'}),
+				number: '3522',
+				to: FIRENZE
+			})
+		],
+		at('10:20')
+	)
+	assert.isFalse(Option.getOrThrow(Array.findFirst(sticky.appRides, ride => ride.number === 'FR 3522')).aboard)
+})
+
+it('keeps missed flights from landing, handles same-city replacements, and aligns all surfaces after arrival and offline', () => {
+	// 1. Missed flight stays Check connection after landing (state: 'landed').
+	const landedFlight = fiveSurfaces(
+		[
+			train('46', {
+				arrives: at('10:00'),
+				departs: at('08:00'),
+				from: MILANO,
+				live: live(at('10:50'), {
+					arrivalActual: DateTime.toEpochMillis(at('10:50')),
+					departureActual: DateTime.toEpochMillis(at('08:00')),
+					state: 'arrived'
+				}),
+				number: '9611',
+				to: FIUMICINO
+			}),
+			train('47', {
+				arrives: at('12:30'),
+				departs: at('10:40'),
+				from: FIUMICINO,
+				live: live(at('12:30'), {
+					arrivalActual: DateTime.toEpochMillis(at('12:30')),
+					departureActual: DateTime.toEpochMillis(at('10:40')),
+					state: 'landed'
+				}),
+				mode: 'flight',
+				number: '553',
+				to: HEATHROW
+			})
+		],
+		at('12:30')
+	)
+	assert.deepStrictEqual(landedFlight.mcp, [])
+	assert.deepStrictEqual(landedFlight.widget, [])
+	assert.strictEqual(
+		Option.getOrThrow(
+			Array.findFirst(Option.getOrThrow(Array.head(landedFlight.board.days)).legs, leg => leg.number === 'BA 553')
+		).phase,
+		'missed'
+	)
+
+	// 2. Same-city replacement with a different station name ("Bologna C.le") splits off missed B and leads immediately.
+	const bolognaShort = Schema.decodeSync(Place)({city: 'Bologna', name: 'Bologna C.le', timeZone: 'UTC'})
+	const sameCity = fiveSurfaces(
+		[
+			train('48', {
+				arrives: at('10:00'),
+				departs: at('09:00'),
+				from: MILANO,
+				live: live(at('10:30'), {
+					arrivalActual: DateTime.toEpochMillis(at('10:30')),
+					departureActual: DateTime.toEpochMillis(at('09:00')),
+					state: 'arrived'
+				}),
+				number: '9611',
+				to: BOLOGNA
+			}),
+			train('49', {
+				arrives: at('11:30'),
+				departs: at('10:10'),
+				from: BOLOGNA,
+				live: live(at('10:30'), {departureActual: DateTime.toEpochMillis(at('10:10')), state: 'airborne'}),
+				number: '3522',
+				to: FIRENZE
+			}),
+			train('50', {
+				arrives: at('12:40'),
+				departs: at('11:35'),
+				from: bolognaShort,
+				live: live(at('10:35'), {departureGate: '3', state: 'scheduled'}),
+				number: '3526',
+				to: FIRENZE
+			})
+		],
+		at('10:35')
+	)
+	assert.deepStrictEqual(Option.map(sameCity.board.next, Struct.get('number')), Option.some('FR 3526'))
+	assert.isFalse(
+		Array.some(sameCity.alerts, alert => alert.category === 'connection' && String.includes(alert.title, 'FR 3526'))
+	)
+
+	// 3. Offline since 09:50 at 10:12: app (current: false) leads with B aboard, matching offline widget & island.
+	const offlineNext = fiveSurfaces(
+		[
+			train('51', {
+				arrives: at('10:00'),
+				departs: at('09:00'),
+				from: MILANO,
+				live: live(at('09:50'), {departureActual: DateTime.toEpochMillis(at('09:00')), state: 'airborne'}),
+				number: '9611',
+				to: BOLOGNA
+			}),
+			train('52', {
+				arrives: at('11:30'),
+				departs: at('10:10'),
+				from: BOLOGNA,
+				live: live(at('09:50'), {departureGate: '4', state: 'scheduled'}),
+				number: '3522',
+				to: FIRENZE
+			})
+		],
+		at('10:12'),
+		{current: false}
+	)
+	assert.deepStrictEqual(Option.map(offlineNext.board.next, Struct.get('number')), Option.some('FR 3522'))
+})

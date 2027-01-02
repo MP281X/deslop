@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Effect, Function, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, Option, Schema, pipe} from 'effect'
 
 import {Tool, Toolkit} from 'effect/ai'
 
@@ -73,8 +73,7 @@ function platformWords(
 // Each coming leg with what moved from the plan as booked and the wait onto the next leg: the timeline's own, so the model reads the same waits, platforms and status every screen shows.
 export function legsOf(rides: RideList, now: DateTime.Utc): typeof Coming.Type.coming {
 	return pipe(
-		itinerary(rides, now).ahead,
-		Array.flatMap(Struct.get('legs')),
+		itinerary(rides, now).standing,
 		Array.filter(leg => !leg.past && !afterArrival(leg.ride, now)),
 		Array.map(leg => {
 			const ride = leg.ride
