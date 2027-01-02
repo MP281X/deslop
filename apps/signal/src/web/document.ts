@@ -6,11 +6,11 @@ import type {Plugin} from 'vite-plus'
 
 import {readLagoon} from '#rules/lagoon.ts'
 import {DISTRICT, FIELD, fieldKey, REALM} from '#rules/survey.ts'
-import {courtsOf, Plans, watchesOf} from '#rules/watershed.ts'
+import {courtsOf, EMPTY_PLANS, Plans, watchesOf} from '#rules/watershed.ts'
 import {PIECES} from '#stage/drawing.ts'
 
-const DEFINE: {SIGNAL_PLANS: Plans} = {SIGNAL_PLANS: {courts: [], towns: {}, watches: []}}
 const REST_PARTS = ['still', 'back', 'low', 'up'] as const
+const DEFINE: {SIGNAL_PLANS: Plans} = {SIGNAL_PLANS: EMPTY_PLANS}
 
 const inlineWebp = Effect.fnUntraced(function* (file: string, id: string, extraClass: string) {
 	const fs = yield* FileSystem.FileSystem
@@ -26,7 +26,8 @@ const plans = Effect.gen(function* () {
 	const parcel = yield* fs.readFile('src/bin/lagoon.bin')
 	const lagoon = yield* readLagoon(Uint8Array.from(gunzipSync(parcel)).buffer)
 	const span = Array.range(-6, 5)
-	const result = {
+	const places = {
+		...EMPTY_PLANS,
 		courts: courtsOf(lagoon.country.map, (5 * REALM) / DISTRICT),
 		towns: Record.fromEntries(
 			Array.cartesianWith(span, span, (i, j) => {
@@ -39,6 +40,12 @@ const plans = Effect.gen(function* () {
 		),
 		watches: watchesOf(lagoon.country.map, (5 * REALM) / FIELD)
 	} satisfies Plans
+	lagoon.country.map.plans = places
+	const exits = Record.fromEntries(
+		Array.cartesianWith(span, span, (i, j) => Tuple.make(fieldKey(i, j).toString(), lagoon.country.map.exitsOf(i, j)))
+	)
+	lagoon.country.map.plans = {...places, exits}
+	const result = {...lagoon.country.map.plans, drains: lagoon.country.map.drainsOf((5 * REALM) / DISTRICT)}
 	// A cold crossing asks the lobby to validate the same destination.
 	yield* fs.makeDirectory('dist', {recursive: true})
 	yield* fs.writeFileString('dist/plans.json', yield* Schema.encodeEffect(Schema.fromJsonString(Plans))(result))

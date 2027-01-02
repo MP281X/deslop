@@ -283,6 +283,7 @@ it('posts nobody inside the pier of a bridge', () => {
 it('fills only enclosed lows, independently of the order in which the triangle fan is visited', () => {
 	const forward = new Country(Function.constant(0)).map
 	const reverse = new Country(Function.constant(0)).map
+	reverse.plans = {...reverse.plans, drains: forward.drainsOf(1)}
 	const fan = [
 		[0, 0],
 		[1, 0],

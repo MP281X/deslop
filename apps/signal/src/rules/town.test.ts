@@ -12,7 +12,7 @@ import {terrain} from './terrain.ts'
 import type {Floor} from './terrain.ts'
 import {rowAt, signature} from './ward.ts'
 import type {Site} from './ward.ts'
-import {courtsOf, watchesOf} from './watershed.ts'
+import {courtsOf, EMPTY_PLANS, watchesOf} from './watershed.ts'
 
 import {createTestLand} from '#test/land.ts'
 
@@ -101,6 +101,7 @@ it('gives no ward two houses of one shape and makes a third of them a way throug
 function built(country: Country, i: number, j: number) {
 	const field = country.field(i, j)
 	return {
+		roads: field.roads,
 		stamps: field.stamps,
 		walls: Array.map(field.walls, wall => [wall.name, wall.centre.x, wall.centre.z, wall.y0, wall.y1])
 	}
@@ -114,14 +115,12 @@ it('builds the same land whether it was prepared ahead or asked for at once', ()
 	})
 	const asked = new Country(Function.constant(1))
 	const town = Option.getOrThrow(walker.map.realm(at.x, at.z).value.town)
+	const x = Math.floor(at.x / REALM)
+	const z = Math.floor(at.z / REALM)
 	asked.map.plans = {
-		courts: [],
-		towns: {
-			[fieldKey(Math.floor(at.x / REALM), Math.floor(at.z / REALM))]: Array.map(town.places, place =>
-				Array.map(place, Struct.get('options'))
-			)
-		},
-		watches: []
+		...EMPTY_PLANS,
+		exits: {[fieldKey(x, z)]: walker.map.exitsOf(x, z)},
+		towns: {[fieldKey(x, z)]: Array.map(town.places, place => Array.map(place, Struct.get('options')))}
 	}
 	assert.deepEqual(asked.map.townAt(at.x, at.z)?.falls, town.falls)
 	for (const a of [1, 0, -1]) {
@@ -136,7 +135,7 @@ it('builds the same land whether it was prepared ahead or asked for at once', ()
 it('keeps the same court and lookout on either side of the planned region', () => {
 	const fresh = new Country(Function.constant(1))
 	const planned = new Country(Function.constant(1))
-	planned.map.plans = {courts: courtsOf(fresh.map, 4), towns: {}, watches: watchesOf(fresh.map, 5)}
+	planned.map.plans = {...EMPTY_PLANS, courts: courtsOf(fresh.map, 4), watches: watchesOf(fresh.map, 5)}
 	forRange(-6, 6, i => {
 		forRange(-6, 6, j => {
 			assert.deepEqual(planned.map.districts.of(i, j), fresh.map.districts.of(i, j))

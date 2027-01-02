@@ -11,10 +11,11 @@ import {PITCH} from '#rules/survey.ts'
 it('keeps worker tiles on the collision lattice across negative coordinates, LODs and long jumps', () => {
 	const collision = new Country(Function.constant(1))
 	const worker = new Country(Function.constant(1))
+	worker.map.plans = {...worker.map.plans, drains: collision.map.drainsOf(1)}
 	const order = triangleOrder()
 	for (const step of [1, 2, 4]) {
-		for (const x of [15_600, -28_400, 15_600]) {
-			const z = 14_200
+		for (const x of [-200, 100, 15_600, -28_400, 15_600, 100, -200]) {
+			const z = Math.abs(x) > 200 ? 14_200 : 0
 			const tile = bake(worker, order, {step, x, z}, [])
 			assert.isDefined(tile.bytes)
 			const vertices = new Float32Array(tile.bytes, 0, VERTICES / 4)
