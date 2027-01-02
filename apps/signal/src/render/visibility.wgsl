@@ -20,7 +20,7 @@ fn reachesLight(p:Resident)->bool {
  return all(abs(c.xy)<=r.xy+1.001) && c.z+r.z>=0. && c.z-r.z<=1.;
 }
 
-// A max tree: clear (1) anywhere in a footprint always keeps it open.
+// A min tree for reversed-Z: clear (0) anywhere in a footprint always keeps it open.
 // Use integer texel coordinates throughout, including partial edge blocks.
 fn hidden(lo:vec2f,hi:vec2f,z:f32)->bool {
  let pixels=frame.screen;
@@ -31,9 +31,9 @@ fn hidden(lo:vec2f,hi:vec2f,z:f32)->bool {
  let l=a>>vec2u(level);
  let h=b>>vec2u(level);
  if(any(h-l>vec2u(1u))){return false;}
- let far=max(max(textureLoad(pyramid,l,level).x,textureLoad(pyramid,h,level).x),
-             max(textureLoad(pyramid,vec2u(l.x,h.y),level).x,textureLoad(pyramid,vec2u(h.x,l.y),level).x));
- return z>far;
+ let far=min(min(textureLoad(pyramid,l,level).x,textureLoad(pyramid,h,level).x),
+             min(textureLoad(pyramid,vec2u(l.x,h.y),level).x,textureLoad(pyramid,vec2u(h.x,l.y),level).x));
+ return z<far;
 }
 
 @compute @workgroup_size(64)
@@ -53,9 +53,9 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
   if(run.local==0u || !reachesLight(p)){return;}
  }else{
   let m=frame.viewProj;
-  let c=m*vec4f(p.centre.xyz,1.);
+  let c=m*vec4f(p.centre.xyz-frame.eye,0.)+vec4f(0.,0.,m[3].z,0.);
   let r=abs(m[0])*p.radius.x+abs(m[1])*p.radius.y+abs(m[2])*p.radius.z;
-  if(c.w+r.w<=0. || any(abs(c.xy)>r.xy+c.w+r.w) || c.z+r.z<0.){return;}
+  if(c.w+r.w<=0. || any(abs(c.xy)>r.xy+c.w+r.w)){return;}
   if(stamp.pos.w<=RING && distance(stamp.pos.xz,frame.eye.xz)>282.1){return;}
   let depth=c.w-r.w;
   let zoom=length(vec3f(m[0].y,m[1].y,m[2].y))*frame.screen.y*.5;
@@ -66,16 +66,15 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
   far=run.split!=0u && error<budget && !opens;
   var lo=vec2f(0.);
   var hi=vec2f(1.);
-  if(c.z>r.z && depth>0.){
+  if(depth>m[3].z){
    let centre=c.xy*vec2f(.5,-.5);
    let low=centre-r.xy*.5;
    let high=centre+r.xy*.5;
    lo=saturate(.5+min(low/depth,low/(c.w+r.w)));
    hi=saturate(.5+max(high/depth,high/(c.w+r.w)));
-   // z and w grow together in our perspective projection. Subtract
-   // cancellation and raster roundoff before comparing their nearest ratio.
-   let margin=0.000002*(1.+dot(abs(frame.eye.xyz),vec3f(1.))/depth);
-   if(hidden(lo,hi,(c.z-r.z)/depth-margin)){
+   // Conservative reversed-Z upper bound for the nearest point of the box.
+   let margin=0.000004*(1.+m[3].z/depth);
+   if(hidden(lo,hi,m[3].z/depth+margin)){
     if(phase==0u){pending[id]=1u;}
     return;
    }

@@ -46,9 +46,13 @@ fn bootSegment(at:vec2f,delta:vec2f,span:f32)->vec2f{
  let a=saturate(dot(at,delta)/span);
  return vec2f(length(at-delta*a),a);
 }
+// Project relative to the eye so world coordinates kilometres from the Lagoon keep full depth precision.
+fn clipAt(w:vec3f)->vec4f{
+ return frame.viewProj*vec4f(w-frame.eye,0.)+vec4f(0.,0.,frame.viewProj[3].z,0.);
+}
 // Lift only in depth, keeping the mark fixed in the picture.
 fn depthLift(p:vec3f,q:vec3f)->vec4f{
- var c=frame.viewProj*vec4f(p,1.);let l=frame.viewProj*vec4f(q,1.);c.z=l.z/l.w*c.w;
+ var c=clipAt(p);let l=clipAt(q);c.z=l.z/l.w*c.w;
  return c;
 }
 fn ribbonBlack(plane:f32)->vec3f{return mix(vec3f(.066,.056,.088),vec3f(.140,.126,.176),plane);}
@@ -328,10 +332,10 @@ struct Sweep {
  @location(0) @interpolate(linear) xy:vec2f,
  @location(1) @interpolate(flat) info:vec4f, @location(2) world:vec4f
 }
-fn blank()->Sweep{return Sweep(vec4f(0.,0.,2.,1.),vec2f(0.),vec4f(0.),vec4f(0.));}
+fn blank()->Sweep{return Sweep(vec4f(0.,0.,-1.,1.),vec2f(0.),vec4f(0.),vec4f(0.));}
 fn sweep(a:vec3f,b:vec3f,seed:f32,weight:f32,idx:u32,day:f32)->Sweep{
- let A=frame.viewProj*vec4f(a,1.);
- let B=frame.viewProj*vec4f(b,1.);
+ let A=clipAt(a);
+ let B=clipAt(b);
  if(min(A.w,B.w)<.06){return blank();}
  let delta=(B.xy/B.w-A.xy/A.w)*frame.screen*.5;
  let span=length(delta);
@@ -344,7 +348,7 @@ fn sweep(a:vec3f,b:vec3f,seed:f32,weight:f32,idx:u32,day:f32)->Sweep{
  let xy=vec2f(mix(-over,span+over,end),side*5.*scaleAt(d));
  let offset=axis*(xy.x-span*end)+vec2f(-axis.y,axis.x)*xy.y;
  var p=mix(A,B,end);
- p=vec4f(p.xy+offset*2.*p.w/frame.screen,p.z-.000045*p.w,p.w);
+ p=vec4f(p.xy+offset*2.*p.w/frame.screen,p.z+.000045*p.w,p.w);
  return Sweep(p,xy,vec4f(seed,span,d,weight),vec4f(mix(a,b,end),day));
 }
 @fragment fn graphite(i:Sweep)->@location(0) vec4f{

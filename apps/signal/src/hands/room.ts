@@ -10,7 +10,7 @@ import type {Solid} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
 import {Vec} from '#rules/vector.ts'
 
-const CLEARANCE = 0.22
+const CLEARANCE = 0.24
 const SAMPLES = Array.range(1, 14)
 const WAY = new Way()
 const CUT = new Cut()
@@ -19,6 +19,7 @@ export function large(wall: Solid) {
 	// A rock may stand as a post, and be metres thick.
 	if (wall.radius > 0) return wall.radius > (structureOf(wall).hides ? 0.3 : 0.8)
 	if (!structureOf(wall).hides) return false
+	if (wall.name === 'wall') return true
 	return (
 		(wall.half.x > 0.3 && wall.half.y > 0.3) ||
 		(wall.half.y > 0.3 && wall.half.z > 0.3) ||
@@ -145,10 +146,35 @@ export class Room {
 		return this.flies && larger(wall.x1 - wall.x0, wall.z1 - wall.z0) < feel.camera.rope.slips.narrow
 	}
 
+	// Gather nearby solids once at the start of the step so headroom, pivot clamping and raycasts share one view.
+	gather(at: Vec, dt: number) {
+		this.passed = dt
+		this.close = this.around.take(at, 10, dt)
+	}
+
+	// Keep the camera pivot in clear air reachable from the hero's body so rays never start inside walls or ceilings.
+	place(anchor: Vec, want: Vec) {
+		this.at.between(anchor, want, this.freeSpan(anchor, want, {skipPassing: true, start: 1}))
+	}
+
+	// Share of [from, to] that stays CLEARANCE away from nearby walls.
+	private freeSpan(from: Vec, to: Vec, options: {readonly skipPassing: boolean; readonly start: number}) {
+		// The corner of a wall that stands askew reaches further.
+		this.ray.set(from, to, 2 * CLEARANCE)
+		return Array.reduce(this.close, options.start, (free, wall) => {
+			if (!this.ray.touches(wall) || (options.skipPassing && this.passes(wall)) || !large(wall)) return free
+			const away = apart(wall, from)
+			if (away <= 0) return free
+			const grow = smaller(CLEARANCE, larger(0, away - 0.005))
+			return CUT.through(wall, from, to, grow) ? smaller(free, CUT.from) : free
+		})
+	}
+
 	// On a slope the earth would push the lens into his back: while he flies the whole arm goes up over it instead.
 	climbs(delta: Vec, next: Vec, dt: number) {
 		const over: typeof feel.camera.rope.over = feel.camera.rope.over
-		this.at.y = larger(this.at.y, this.land.ground(this.at.x, this.at.z) + over.least)
+		const ceiling = this.at.y + this.ceilingClear(this.at)
+		this.at.y = larger(this.at.y, smaller(ceiling, this.land.ground(this.at.x, this.at.z) + over.least))
 		const want = this.flies ? smaller(over.most, larger(this.under(this.at, delta), this.under(next, delta))) : 0
 		this.raised += (want - this.raised) * (1 - Math.exp(-dt * (want > this.raised ? over.up : over.down)))
 		delta.put(delta.x, delta.y + this.raised, delta.z)
@@ -182,8 +208,10 @@ export class Room {
 			return Math.abs(by) > Math.abs(most) ? by : most
 		})
 		const to = this.sample.put(eye.x + want * dz, eye.y, eye.z - want * dx)
-		const shut = Array.some(this.close, wall => !this.passes(wall) && large(wall) && CUT.through(wall, this.at, to))
+		const shut = !this.eyeClear(to.x, to.y, to.z)
 		this.slip += ((shut ? 0 : want) - this.slip) * (1 - Math.exp(-dt * slips.rate))
+		const moved = this.sample.put(eye.x + this.slip * dz, eye.y, eye.z - this.slip * dx)
+		if (!this.eyeClear(moved.x, moved.y, moved.z)) this.slip = 0
 		eye.put(eye.x + this.slip * dz, eye.y, eye.z - this.slip * dx)
 		// Radians to turn so that he stays where he was in the picture.
 		return Math.atan2(this.slip, larger(1, Math.hypot(this.at.x - eye.x, this.at.z - eye.z)))
@@ -195,8 +223,13 @@ export class Room {
 		const away = apart(wall, this.from)
 		if (away <= 0) return ceiling
 		const pad = smaller(0.32, away * 0.6)
-		if (!isTrunk(wall) && CUT.through(wall, this.from, this.end)) {
-			this.stop = smaller(this.stop, larger(0, CUT.from - 0.045))
+		if (!isTrunk(wall)) {
+			const grow = smaller(CLEARANCE, larger(0, away - 0.005))
+			if (away < CLEARANCE && delta.x * WAY.x + delta.y * WAY.y + delta.z * WAY.z < 0) {
+				this.stop = 0
+			} else if (CUT.through(wall, this.from, this.end, grow)) {
+				this.stop = smaller(this.stop, larger(0, CUT.from))
+			}
 		}
 		const limit = {value: smaller(this.stop, ceiling)}
 		const radius = smaller(away, 1.8)
@@ -231,25 +264,60 @@ export class Room {
 	}
 
 	// A low orbit can outrun the spring on a hill, and over a lip he falls out from under the arm: the lens rides on the
-	// ground without turning, and sinks back. Only where that takes it too high is the last safe point nearer to him.
+	// ground without turning, and sinks back. Only where that takes it too high, or into a ceiling or wall, is the last safe
+	// point nearer to him.
 	settle(out: Vec, delta: Vec, arm: number, length: number) {
 		this.high = out.y
 		const eye = out.sum(this.at, delta, arm / length)
-		const gap = larger(cushion(this.over(eye)), this.lifted - feel.camera.lens.sinks * this.passed)
-		if (gap <= feel.camera.lens.high) {
-			this.lifted = gap
-			eye.y += larger(0, gap)
+		const cap = this.liftCap(eye)
+		const need = this.over(eye)
+		const gap = smaller(cap, larger(cushion(need), this.lifted - feel.camera.lens.sinks * this.passed))
+		if (need <= cap && this.eyeClear(eye.x, eye.y + larger(0, gap), eye.z)) {
+			this.lifted = larger(0, gap)
+			eye.y += this.lifted
 			return arm
 		}
 		const span = {hi: arm, lo: 0}
 		while (span.hi - span.lo > 0.01) {
 			const x = (span.lo + span.hi) * 0.5
-			if (this.over(eye.sum(this.at, delta, x / length)) > smaller(feel.camera.lens.high, 0.27 * x)) span.hi = x
+			eye.sum(this.at, delta, x / length)
+			const c = smaller(0.27 * x, this.liftCap(eye))
+			const n = this.over(eye)
+			const lift = larger(0, n)
+			if (n > c || !this.eyeClear(eye.x, eye.y + lift, eye.z)) span.hi = x
 			else span.lo = x
 		}
-		this.lifted = larger(0, this.over(eye.sum(this.at, delta, span.lo / length)))
+		eye.sum(this.at, delta, span.lo / length)
+		this.lifted = clamp(this.over(eye), 0, this.liftCap(eye))
 		eye.y += this.lifted
 		return span.lo
+	}
+
+	// Maximum vertical lift at eye without entering an overhead solid or rising straight over the hero's head.
+	private liftCap(eye: Vec) {
+		const flat = Math.hypot(eye.x - this.at.x, eye.z - this.at.z)
+		const angleCap = larger(0, flat * 0.85 - (eye.y - this.at.y))
+		return smaller(smaller(feel.camera.lens.high, angleCap), this.ceilingClear(eye))
+	}
+
+	// How many metres eye can rise before reaching within CLEARANCE of any blocking solid overhead.
+	private ceilingClear(eye: Vec) {
+		return Array.reduce(this.close, feel.camera.lens.high, (free, wall) => {
+			if (this.passes(wall) || !large(wall) || wall.y1 <= eye.y || !wall.beside(eye.x, eye.z, CLEARANCE)) return free
+			if (wall.away(eye.x, eye.z, WAY).d >= CLEARANCE) return free
+			return smaller(free, larger(0, wall.y0 - CLEARANCE - eye.y))
+		})
+	}
+
+	// Whether a candidate eye point keeps CLEARANCE from every blocking solid and unobstructed sight from this.at.
+	private eyeClear(x: number, y: number, z: number) {
+		const pt = this.sample.put(x, y, z)
+		return !Array.some(this.close, wall => {
+			if (this.passes(wall) || !large(wall)) return false
+			if (wall.gap(x, y, z, WAY).d < CLEARANCE - 0.005) return true
+			const away = apart(wall, this.at)
+			return away > 0 && CUT.through(wall, this.at, pt, smaller(CLEARANCE * 0.5, away * 0.5))
+		})
 	}
 
 	// How far the ground, and a little room over it, comes up over the lens. So does a rock it was above.
@@ -264,14 +332,18 @@ export class Room {
 	}
 
 	private tops(wall: Solid, eye: Vec) {
-		// A roof it was above, before he went under it, is none of these, nor the floor he came down through.
+		// A roof it was above, before he went under it, is none of these, nor stairs or floor slabs inside a building.
 		return (
 			!this.passes(wall) &&
+			wall.name !== 'steps' &&
+			wall.name !== 'flight' &&
+			wall.name !== 'slab' &&
 			wall.y0 < this.at.y &&
 			wall.y1 < smaller(this.high, eye.y + feel.camera.lens.high) &&
 			large(wall) &&
 			wall.beside(eye.x, eye.z, 0) &&
-			wall.covers(eye.x, eye.z)
+			wall.covers(eye.x, eye.z) &&
+			!CUT.through(wall, this.at, eye, 0)
 		)
 	}
 
@@ -279,16 +351,14 @@ export class Room {
 	// from one picture to the next.
 	reach(delta: Vec, next: Vec, dt: number) {
 		this.passed = dt
-		this.close = this.around.take(this.at, 10, dt)
-		this.fits(this.before(next), delta)
-		const soon = this.stop
+		const soonSoft = this.fits(this.before(next), delta)
 		const later = this.groundLimit
 		const now = this.fits(this.at, delta)
 		// High on a lip it goes on to the edge and sinks behind him.
 		const least = lerp(1.65, 0.4, smooth(this.lifted, 0.2, 0.7))
 		const earth = smaller(later, this.groundLimit)
 		this.shortest = larger(least, delta.length() * (this.lifted > 0.2 ? smaller(earth, now) : earth))
-		return smaller(soon, now)
+		return smaller(soonSoft, now)
 	}
 
 	// Whether the earth itself comes between the eye and a point.
@@ -323,18 +393,19 @@ export class Room {
 		this.dips(this.at, end)
 		const earth = this.stop
 		this.stop = stop
-		return Array.reduce(this.close, earth, (free, wall) =>
-			large(wall) && CUT.through(wall, this.at, end) ? smaller(free, CUT.from) : free
-		)
+		return this.freeSpan(this.at, end, {skipPassing: false, start: earth})
+	}
+
+	// The same from where he will be: no further than the next wall.
+	ahead(next: Vec, delta: Vec) {
+		const from = this.before(next)
+		return this.freeSpan(from, this.end.sum(from, delta), {skipPassing: false, start: 1})
 	}
 
 	// He gets no further than the next wall.
 	private before(next: Vec) {
-		const free = {value: 1}
-		for (const wall of this.close) {
-			if (large(wall) && CUT.through(wall, this.at, next)) free.value = smaller(free.value, CUT.from)
-		}
-		return next.between(this.at, next, larger(0, free.value - 0.1))
+		const free = this.freeSpan(this.at, next, {skipPassing: false, start: 1})
+		return next.between(this.at, next, larger(0, free - 0.1))
 	}
 
 	private fits(from: Vec, delta: Vec) {

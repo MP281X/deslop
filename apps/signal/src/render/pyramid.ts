@@ -18,7 +18,7 @@ export class Pyramid {
 		this.programs = programs
 		// Of no picture yet: it hides nothing.
 		this.tree = this.over(
-			device.createTexture({format: 'depth24plus', size: [1, 1], usage: GPUTextureUsage.TEXTURE_BINDING})
+			device.createTexture({format: 'depth32float', size: [1, 1], usage: GPUTextureUsage.TEXTURE_BINDING})
 		)
 	}
 

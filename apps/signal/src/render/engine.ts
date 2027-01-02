@@ -342,7 +342,7 @@ export const createEngine = Effect.fn('Render.createEngine')(function* (
 	timed('device', asked)
 	const compiled = performance.now()
 	const ready = MutableRef.make(0)
-	const glass = {depthFormat: 'depth24plus', format: opened.format} as const
+	const glass = {depthFormat: 'depth32float', format: opened.format} as const
 	const programs = yield* buildFigurePrograms({
 		device,
 		frame: layouts.frame,

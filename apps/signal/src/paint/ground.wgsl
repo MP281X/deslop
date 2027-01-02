@@ -3,7 +3,7 @@ struct Marks{paper:vec3f,rim:vec3f,ink:vec3f,blood:vec3f,metal:vec3f,spark:vec3f
 @group(1) @binding(0) var<uniform> marks:Marks;
 struct Decal{@builtin(position) clip:vec4f,@location(0) q:vec2f,@location(1) w:vec3f,@location(2) @interpolate(flat) how:vec4f,@location(3) @interpolate(flat) size:vec4f}
 @vertex fn decal(@builtin(vertex_index) i:u32,@location(0) p:vec3f,@location(1) q:vec2f)->Decal{
- let s=marks.slots[i/720u];if(s.how.y>=1.){return Decal(vec4f(2.,2.,2.,1.),q,p,s.how,s.size);}
+ let s=marks.slots[i/720u];if(s.how.y>=1.){return Decal(vec4f(2.,2.,-1.,1.),q,p,s.how,s.size);}
  let e=frame.eye.xyz-p;let d=length(e);let c=depthLift(p,p+e/d*(.008+.0014*d+min(.06,.006*d/max(.2,e.y))));
  return Decal(c,q,p,s.how,s.size);
 }

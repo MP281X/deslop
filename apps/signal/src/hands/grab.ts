@@ -3,7 +3,7 @@ import {Number, Option} from 'effect'
 import type {Aim, Aimed, Sighting} from './aim.ts'
 import type {Grip} from './chalk.ts'
 import {feel} from './feel.ts'
-import {lowOf} from './glass.ts'
+import {isWithin, lowOf, zonesOf} from './glass.ts'
 import type {Edges} from './glass.ts'
 import type {Lens} from './lens.ts'
 import type {Dot, Strokes} from './strokes.ts'
@@ -32,7 +32,7 @@ function within(lens: Lens, point: Vec) {
 }
 
 // Do not point at anything hidden behind a thumb, the life bar or the frame.
-export function visible(lens: Lens, point: Vec, options: {readonly kept: boolean; readonly quiet: boolean}) {
+export function isClear(lens: Lens, point: Vec, options: {readonly kept: boolean; readonly quiet: boolean}) {
 	const at = within(lens, point)
 	const k = options.kept ? 12 : 0
 	const corner =
@@ -86,7 +86,12 @@ export class Grab {
 			this.held = true
 			return GrabHit.Button
 		}
-		if (Option.isSome(mark) && Option.exists(this.target, one => distance(one, at) <= feel.hook.touch)) {
+		// However near its sign is, the corner that fights only fights.
+		if (
+			Option.isSome(mark) &&
+			!isWithin(zonesOf(this.edges(), {leftHand: hand.left}).fight, at) &&
+			Option.exists(this.target, one => distance(one, at) <= feel.hook.touch)
+		) {
 			this.down = mark
 			return GrabHit.Target
 		}

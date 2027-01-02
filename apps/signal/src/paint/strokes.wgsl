@@ -43,7 +43,7 @@ fn owned(k:u32,own:f32)->vec3f{
 }
 struct Mark{@builtin(position) clip:vec4f,@location(0) uv:vec2f,@location(1) wear:vec2f,@location(2) @interpolate(flat) k:vec4f}
 @vertex fn mark(@location(0) p:vec4f,@location(1) uv:vec2f,@location(2) wear:vec2f,@location(3) k:vec4f)->Mark{
- if(p.w< -5.){return Mark(vec4f(p.xy,0.,1.),uv,wear,k);} // on the glass
+ if(p.w< -5.){return Mark(vec4f(p.xy,1.,1.),uv,wear,k);} // on the glass
  let e=frame.eye.xyz-p.xyz;let d=length(e);
  let q=p.xyz+e/d*min(p.w,d*.6);
  let c=depthLift(p.xyz,q);
@@ -187,13 +187,13 @@ fn stand(p0:vec3f)->vec3f{
 }
 struct Rim{@builtin(position) clip:vec4f,@location(0) w:vec3f}
 @vertex fn rim(@location(0) p0:vec3f,@location(2) h:vec4f)->Rim{
- let p=stand(p0);let P=frame.viewProj*vec4f(p,1.);let Q=frame.viewProj*vec4f(p+h.xyz*.02,1.);
+ let p=stand(p0);let P=clipAt(p);let Q=clipAt(p+h.xyz*.02);
  let s=(Q.xy*P.w-P.xy*Q.w)*frame.screen.xy;let d=distance(frame.eye.xyz,p);
  // Keep an unbroken warning core. The outer lip takes the same
  // pressure as every crease, not a second animated noise pattern.
  let stroke=hand((p.y+.39*p.x+.26*p.z)*93.,o.how.z,d);
  let w=o.how.w*max(.64,stroke.width)*max(h.w,.6);
- return Rim(P+vec4f(s/max(length(s),1e-5)*w*2./frame.screen.xy*P.w,.0004*P.w,0.),p);
+ return Rim(P+vec4f(s/max(length(s),1e-5)*w*2./frame.screen.xy*P.w,-.0004*P.w,0.),p);
 }
 @fragment fn rimInk(i:Rim)->@location(0) vec4f{
  if(tornAway(i.w,o.how.y)){discard;}

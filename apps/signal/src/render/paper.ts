@@ -46,7 +46,7 @@ export function drawPool(passes: Passes, page: Page, work: (pass: GPURenderPassE
 	const onto: GPURenderPassDescriptor = {
 		colorAttachments: [{loadOp: 'clear', storeOp: 'store', view: page.pool.createView()}],
 		depthStencilAttachment: {
-			depthClearValue: 1,
+			depthClearValue: 0,
 			depthLoadOp: 'clear',
 			depthStoreOp: 'discard',
 			view: page.poolDepth.createView()
@@ -61,7 +61,7 @@ export function drawSheet(passes: Passes, page: Page, half: GpuPass, work: (pass
 	const onto: GPURenderPassDescriptor = {
 		colorAttachments: Array.map(page.sheet, texture => ({loadOp, storeOp: 'store', view: texture.createView()})),
 		depthStencilAttachment: {
-			depthClearValue: 1,
+			depthClearValue: 0,
 			depthLoadOp: loadOp,
 			depthStoreOp: 'store',
 			view: page.depth.createView()

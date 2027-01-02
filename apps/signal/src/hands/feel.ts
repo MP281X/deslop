@@ -8,12 +8,15 @@ export const feel = {
 		// Behind him with nothing in the way, and how near a wall may push the eye.
 		// Between walls that leave less, or under a roof, it may come this near, and at a wall right behind him nearer still.
 		// There it is metres higher and looks degrees further down.
-		arm: {least: 0.25, length: 5.5, over: 1, shortest: 2.45, tight: 1.25, tilt: 32},
+		arm: {least: 0.25, length: 5.5, shortest: 2.45, tight: 1.25, tilt: 32},
+		// With less than the least metres of arm where it is asked, it leans to one of these degrees up and down, or turns by
+		// as many round him, if that is enough better. Each radian counts as so much of the arm, and halfway there it may have
+		// so many metres less. It goes there at so many radians a second at most.
+		bend: {better: 0.06, least: 1.7, most: 3, passes: 0.6, rate: 6, shy: 0.12, tilts: [-14, 4, 11, 28, 45, 62, 78, 87]},
 		// How much of the springs reduced motion leaves.
 		calm: 0.2,
-		// The eye comes in at once and goes out again only after a while in the clear: metres a second at most, and from
-		// behind something that hides him.
-		clear: {hidden: 480, in: 12, most: 7, out: 2.7, wait: 0.3},
+		// The eye comes in at once and goes out again only after a while in the clear: metres a second at most, out and in.
+		clear: {in: 12, most: 7, near: 12, out: 2.7, wait: 0.3},
 		// He lands: how hard a fall pushes the eye down, and how far it goes.
 		dip: {drag: 22, hardest: 3.6, high: 0.08, low: -0.22, share: 0.34, softest: 0.45, spring: 160},
 		// How fast a fall gets faster, as far as the eye looks ahead.
@@ -25,6 +28,23 @@ export const feel = {
 		// Above his feet, and how fast that follows him up and down.
 		// A climb is looked up ahead of: seconds of it.
 		height: {above: 1.28, climbs: 0.22, most: 0.55, rate: 14},
+		// Under a roof: how tight it is from there on, metres a second the arm comes in and goes out, how near to him it does not
+		// come for what lies ahead, how long it is, and how much longer in a fight. It looks so many seconds ahead, and as if
+		// he stood so many metres to either side or the arm so many radians higher or lower, at so many of them a second.
+		inside: {
+			fights: 0.8,
+			from: 0.2,
+			in: 9,
+			least: 0.8,
+			length: 3,
+			looks: [0.08, 0.16, 0.24, 0.34, 0.45],
+			opens: 2,
+			out: 1.5,
+			sides: [-0.35, -0.15, 0.15, 0.35],
+			steps: 4,
+			swings: 3,
+			tilts: [-0.3, -0.12, 0.12, 0.3]
+		},
 		// Metres the ground may lift the lens before that comes nearer instead, from how many over it it slows down, and how
 		// fast it sinks back.
 		lens: {high: 2.2, sinks: 3, soft: 0.8},
@@ -82,8 +102,8 @@ export const feel = {
 		// A thumb that goes this far without a flick only wanders.
 		wander: 30
 	},
-	// Which part of the glass does what: points from its bottom and sides, and at most this share of it.
-	glass: {left: {far: 200, share: 0.45}, low: {far: 340, share: 0.46}, right: {far: 200, share: 0.5}},
+	// Which part of the glass does what: compact corner patch for attacks, lower corner for walk, the rest turns the view.
+	glass: {fight: {high: 152, share: 0.32, tall: 0.3, wide: 140}, walk: {high: 216, share: 0.39, tall: 0.34, wide: 185}},
 	hook: {
 		// A thumb that leaves the rope with a flick, as anywhere: points, in so many milliseconds.
 		flick: {far: 24, within: 90},
@@ -141,13 +161,13 @@ export const feel = {
 			least: 2.8,
 			out: 16,
 			rate: 9,
-			shy: 0.05,
+			shy: 0.04,
 			turns: [0, -30, 30, -58, 58, -82, 82, -105, 105, -130, 130]
 		},
 		// The eye goes beside his shoulder, so that who he fights stands next to him in the picture: metres, on a narrow
 		// glass, how fast, and how many degrees it looks back. It stays there for seconds after, to see him fall. With a wall
 		// right behind him it goes so many times further round him.
-		shoulder: {lasts: 1.6, narrow: 2.2, rate: 5, tight: 1.3, turns: 7, wide: 1.8},
+		shoulder: {flank: 7, lasts: 1.6, narrow: 2.2, rate: 5, swaps: 5, tight: 1.3, turns: 7, wide: 1.8},
 		// Degrees he may stand off the line to who he fights before the view follows, and from which it does so fully.
 		still: {from: 0.3, to: 3.5},
 		// Somebody tall: degrees his life stroke stays off the edge of the picture, metres the eye goes back for each he is

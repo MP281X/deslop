@@ -83,7 +83,7 @@ fn highPoint(i:Plot,isWater:bool)->CountryVertex{
  let water=mix(i.b.z,i.b.y,morph);
  let w=vec3f(i.p.x,select(bed,water,isWater),i.p.z);
  let n=normalize(vec3f(i.a.x,1.,i.a.y));
- return CountryVertex(frame.viewProj*vec4f(w,1.),w-frame.eye,n,vec4f(select(i.a.zw,vec2f(max(0.,i.cell.w),0.),isWater),water-bed,max(0.,i.b.w)),0.,max(0.,-i.cell.w*.5));
+ return CountryVertex(clipAt(w),w-frame.eye,n,vec4f(select(i.a.zw,vec2f(max(0.,i.cell.w),0.),isWater),water-bed,max(0.,i.b.w)),0.,max(0.,-i.cell.w*.5));
 }
 struct Earth {
  @invariant @builtin(position) pos:vec4f,
@@ -532,7 +532,7 @@ fn parted(w:vec3f)->vec3f{
 
 fn propVertex(v:Vertex,inst:PropInst,env:f32,kind:f32)->PropVertex{
  let w=propTransform(v,inst,false);
- return PropVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,kind,vec2f(inst.scaleSeed.w,f32(v.p.w)),vec2f(9.));
+ return PropVertex(clipAt(w),w,propNormal(v,inst),v.uv,v.colour.r*1.25,env,kind,vec2f(inst.scaleSeed.w,f32(v.p.w)),vec2f(9.));
 }
 
 @vertex fn trunk(v:Vertex,inst:PropInst)->PropVertex{return standing(v,inst);}
@@ -575,7 +575,7 @@ struct LeafVertex {
 }
 @vertex fn propLeaf(v:Vertex,inst:PropInst)->LeafVertex{
  let w=parted(propTransform(v,inst,true));
- return LeafVertex(frame.viewProj*vec4f(w,1.),w,propNormal(v,inst),inst.rotEnv.z,inst.posKind.w);
+ return LeafVertex(clipAt(w),w,propNormal(v,inst),inst.rotEnv.z,inst.posKind.w);
 }
 
 @vertex fn propSolidShade(v:Vertex,inst:PropInst)->@builtin(position) vec4f{
@@ -885,7 +885,7 @@ fn hash22(p:vec2f)->vec2f{
  let vIdx=id%12u;
  let fanIdx=bladeIdx/3u;
  let fanPos=f32(bladeIdx%3u)-1.;
- let clip=frame.viewProj*vec4f(i.p.xyz,1.);
+ let clip=clipAt(i.p.xyz);
  if(clip.w< -4. || abs(clip.x)>clip.w+4.*(1.+abs(frame.viewProj[0].x)+abs(frame.viewProj[2].x)) || abs(clip.y)>clip.w+12.){return blankBlade;}
  let tileDist=distance(frame.eye.xz,i.p.xz);
  // A persistent root sublattice survives both tessellation changes.
@@ -976,7 +976,7 @@ fn hash22(p:vec2f)->vec2f{
   let slopeDrop=dot(i.a.xy,shift)*(1.-lift);
   let at=root+vec3f(shift.x,(lift-base)*height-slopeDrop,shift.y);
   let tile=floor(4.*bladeHash.x);
-  return CountryVertex(frame.viewProj*vec4f(at,1.),at,normal,vec4f(u*2.,tile,base,lift),11.,1.);
+  return CountryVertex(clipAt(at),at,normal,vec4f(u*2.,tile,base,lift),11.,1.);
  }
  if(isReed&&bladeIdx%3u==0u){
   // The head is a russet spindle above a long reed, not a cutout.
@@ -984,7 +984,7 @@ fn hash22(p:vec2f)->vec2f{
   let girth=select(.009,select(.026,.01,t>.95),t>.45);
   let offset=bladeSide*signX*girth+windLean*H*.46*height*height;
   let tip=root+vec3f(offset.x,height*H*1.52,offset.y);
-  return CountryVertex(frame.viewProj*vec4f(tip,1.),tip,hillNorm,vec4f(0.,0.,0.,height),13.,daylightAt(tip,hillNorm));
+  return CountryVertex(clipAt(tip),tip,hillNorm,vec4f(0.,0.,0.,height),13.,daylightAt(tip,hillNorm));
  }
  if(isFlower){
   if(vIdx>=9u){return blankBlade;}
@@ -1006,7 +1006,7 @@ fn hash22(p:vec2f)->vec2f{
    petalT=1.;
   }
   let kind=select(8.,9.,tuftHash.y>.52);
-  return CountryVertex(frame.viewProj*vec4f(posW,1.),posW,mix(hillNorm,tipNorm,petalT),vec4f(i.a.z,g,bladeHash.y,petalT),kind,daylightAt(posW,hillNorm));
+  return CountryVertex(clipAt(posW),posW,mix(hillNorm,tipNorm,petalT),vec4f(i.a.z,g,bladeHash.y,petalT),kind,daylightAt(posW,hillNorm));
  }
 
  let lod=smoothstep(9.,27.,tileDist);
@@ -1026,7 +1026,7 @@ fn hash22(p:vec2f)->vec2f{
  let w=vec3f(point.x,root.y+rise-dot(i.a.xy,bladeSide*width)*(1.-t)*(1.-saturate(fern))-heel,point.y);
 
  let kind=select(select(i.a.z,3.,fern>meadow),10.,isReed);
- return CountryVertex(frame.viewProj*vec4f(w,1.),w,mix(hillNorm,tipNorm,t),vec4f(signX,floor(bladeHash.y*16.),0.,t),kind,daylightAt(w,mix(hillNorm,tipNorm,t)));
+ return CountryVertex(clipAt(w),w,mix(hillNorm,tipNorm,t),vec4f(signX,floor(bladeHash.y*16.),0.,t),kind,daylightAt(w,mix(hillNorm,tipNorm,t)));
 }
 
 // Closed rings of uneven boughs, from a buried skirt to one shared tip.
@@ -1052,7 +1052,7 @@ fn hash22(p:vec2f)->vec2f{
  let y=(t-.085+shake.x*.144*radius)*size.y-dot(inst.rotEnv.xy,skirt)*(1.-t);
  let w=root+vec3f(shift.x,y,shift.y);
  let n=normalize(vec3f(axis.x*(1.-t),.17+.59*t*t+.28*shake.x,axis.y*(1.-t)));
- return CountryVertex(frame.viewProj*vec4f(w,1.),w,n,vec4f(t,seed,0.,0.),inst.posKind.w,1.);
+ return CountryVertex(clipAt(w),w,n,vec4f(t,seed,0.,0.),inst.posKind.w,1.);
 }
 @fragment fn canopy(i:CountryVertex)->Sheet{
  let n=normalize(i.n);
@@ -1094,7 +1094,7 @@ fn hash22(p:vec2f)->vec2f{
  let y=inst.rotEnv.w-.69-.11*t+.084*sin(7.*t)+.035*t*t+(a-.5)*mix(.174,.106,f)*(1.-.66*pow(t,4.))-f*t*.22+flap;
  let shift=span*across+side*(.143+.086*sin(3.14159*a)+.074*sin(8.*t+a)-f*.04+gust0*t*.16*sin(11.*t-time*4.));
  let w=inst.posKind.xyz+vec3f(shift.x,y,shift.y)*horizonFade(inst);
- return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.),vec4f(0.),0.,0.);
+ return CountryVertex(clipAt(w),w,vec3f(0.),vec4f(0.),0.,0.);
 }
 @fragment fn vermilion(i:CountryVertex)->Sheet{
  let n=flatFace(i.w);
@@ -1129,7 +1129,7 @@ fn hash22(p:vec2f)->vec2f{
  let bed=mix(ground[k],ground[k+1u],level-f32(k));
  let y=frame.hero.y+bed+1.09+.32*sin(turn*1.51)+select(.22*lane,.42*cos(lane*2.9),leaf)+width*select(1.,cos(tilt),leaf);
  let w=vec3f(p.x,y,p.y);
- return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.),vec4f(u,corner.y,0.,0.),lane,0.);
+ return CountryVertex(clipAt(w),w,vec3f(0.),vec4f(u,corner.y,0.,0.),lane,0.);
 }
 @fragment fn windStroke(i:CountryVertex)->Sheet{
  if(distance(i.w,frame.eye)<1.9){discard;}

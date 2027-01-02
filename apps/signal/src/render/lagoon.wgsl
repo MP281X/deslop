@@ -75,7 +75,7 @@ fn vertex(i:Vertex,inverted:bool)->BankVertex {
   p.z+=.076*curl*smoothstep(.0,.13,t);
  }
  let w=select(p,p*vec3f(1.,-1.,1.),inverted);
- return BankVertex(frame.viewProj*vec4f(w,1.),p,i.n.xyz,i.uv,i.colour.r*1.25,i.p.w,1.-i.colour.a);
+ return BankVertex(clipAt(w),p,i.n.xyz,i.uv,i.colour.r*1.25,i.p.w,1.-i.colour.a);
 }
 const FLAGSTONE=-32768;
 @vertex fn scene(i:Vertex)->BankVertex{return vertex(i,false);}
@@ -86,7 +86,7 @@ const FLAGSTONE=-32768;
 @vertex fn reflection(i:Vertex)->BankVertex{return vertex(i,true);}
 @vertex fn poolVertex(i:Vertex)->BankVertex{
  let p=vec3f(i.p.xyz)/512.;
- return BankVertex(frame.viewProj*vec4f(p.x,0.,p.z,1.),p,i.n.xyz,i.uv,1.,0,0.);
+ return BankVertex(clipAt(vec3f(p.x,0.,p.z)),p,i.n.xyz,i.uv,1.,0,0.);
 }
 // Tile numbers are the Blender atlas slots, not mesh material IDs. Mirror
 // inside the gutter and take derivatives before folding the coordinates.
@@ -247,7 +247,7 @@ fn card(i:BankVertex)->Sheet{
   v.w.z+=.32*cos(orbit)+spine*axis.y+fin*axis.x-side;
   let ray=v.w-frame.eye;
   let surface=frame.eye+ray*((frame.eye.y-.002)/max(.001,-ray.y));
-  v.pos=frame.viewProj*vec4f(surface,1.);
+  v.pos=clipAt(surface);
   v.w=vec3f(surface.x,v.w.y,surface.z);
  }
  return v;
@@ -408,7 +408,7 @@ fn shallows(i:BankVertex,koi:bool)->Sheet{
 struct Horizon { @builtin(position) pos:vec4f, @location(0) uv:vec2f }
 @vertex fn domeVertex(@builtin(vertex_index) j:u32)->Horizon{
  let xy=vec2f(select(-1.,3.,j==1u),select(-1.,3.,j==2u));
- return Horizon(vec4f(xy,.999999,1.),xy*vec2f(.5,-.5)+.5);
+ return Horizon(vec4f(xy,0.,1.),xy*vec2f(.5,-.5)+.5);
 }
 @fragment fn daylight(i:Horizon)->Sheet{
  let direction=viewRay(i.uv);

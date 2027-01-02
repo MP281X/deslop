@@ -60,10 +60,11 @@ function across(eye: Spot, hero: Spot, part: {readonly at: Spot; readonly deep: 
 }
 
 // How far he is torn open. A door he swings can cross the view alone. In a fight with no room behind him his own back is
-// before the lens, and would hide who he fights.
+// before the lens, and would hide who he fights. With the lens at his hood there is nothing of him to see but its inside.
 function opens(eye: Spot, hero: Spot, actor: Standing, fights: number) {
 	if (actor.nth === 0) {
-		return fights * clamp((BACK - Math.hypot(hero.x - eye.x, hero.y + 1.15 - eye.y, hero.z - eye.z)) / 0.8)
+		const far = Math.hypot(hero.x - eye.x, hero.y + 1.15 - eye.y, hero.z - eye.z)
+		return Number.max(fights * clamp((BACK - far) / 0.8), clamp((0.95 - far) / 0.35))
 	}
 	// A boss may stand behind him and still hold a paw or a fist before him.
 	const large: number = ROSTER[actor.body.kind.name].size
