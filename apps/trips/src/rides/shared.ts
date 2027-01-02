@@ -110,13 +110,16 @@ export function postOf(ride: Ride) {
 	return ride.mode === 'train' ? 'Platform' : 'Gate'
 }
 
-// A service's number as the ticket prints it, its designator beside its digits: "178" and "BA178" both read "BA 178", a Frecciarossa "FR 9515".
-export function titleOf(ride: Ride) {
-	if (String.isEmpty(ride.number)) return ride.airline
-	const number = String.trim(
+// A service's number without its designator, which some tickets print before it.
+export function digitsOf(ride: Ride) {
+	return String.trim(
 		String.startsWith(ride.number, ride.airlineCode) ? String.slice(ride.number, ride.airlineCode.length) : ride.number
 	)
-	return String.trim(`${ride.airlineCode} ${number}`)
+}
+
+// A service's number as the ticket prints it, its designator beside its digits: "178" and "BA178" both read "BA 178", a Frecciarossa "FR 9515".
+export function titleOf(ride: Ride) {
+	return String.isEmpty(ride.number) ? ride.airline : String.trim(`${ride.airlineCode} ${digitsOf(ride)}`)
 }
 
 export function cityOf(place: Place) {
@@ -240,7 +243,8 @@ export function knownAirborne(ride: Ride) {
 	return !cancelledOf(ride) && Option.exists(ride.live, live => live.state === 'airborne')
 }
 
-function firstInstant(times: readonly DateTime.Utc[]) {
+// The soonest of them.
+export function firstInstant(times: readonly DateTime.Utc[]) {
 	return Array.match(times, {
 		onEmpty: () => Option.none<DateTime.Utc>(),
 		onNonEmpty: found => Option.some(Array.min(found, DateTime.Order))
@@ -279,11 +283,22 @@ function gateExpiryOf(ride: Ride) {
 	return Option.flatMap(ride.live, live => Option.flatMap(live.gateCheckedAt, at => expiryAt(ride, at)))
 }
 
+function statusExpiryOf(ride: Ride) {
+	return Option.flatMap(ride.live, live => Option.flatMap(live.statusCheckedAt, at => expiryAt(ride, at)))
+}
+
 function statusStaleAt(ride: Ride, now: DateTime.Utc) {
-	return pipe(
-		ride.live,
-		Option.flatMap(live => Option.flatMap(live.statusCheckedAt, at => expiryAt(ride, at))),
-		Option.exists(DateTime.isLessThanOrEqualTo(now))
+	return Option.exists(statusExpiryOf(ride), DateTime.isLessThanOrEqualTo(now))
+}
+
+// Until when its operator's word on the platform it gets in at holds. Once it arrived it holds for good.
+export function alightsExpiry(ride: Ride, now: DateTime.Utc) {
+	return Option.filter(
+		statusExpiryOf(ride),
+		at =>
+			!landed(ride) &&
+			DateTime.isGreaterThan(at, now) &&
+			Option.exists(ride.live, live => Option.isSome(live.arrivalGate))
 	)
 }
 

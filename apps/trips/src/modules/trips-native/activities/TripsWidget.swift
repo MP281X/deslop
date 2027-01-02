@@ -8,7 +8,7 @@ import WidgetKit
   }
 }
 
-// The next ride as a line on the map, from one stop to the other. A larger size says where to stand and sit, and goes on through the rides after it.
+// When and where, the two numbers the Island has, over where that leads. A larger size says where to sit, and goes on through the rides after it.
 private struct TripsWidget: Widget {
   var body: some WidgetConfiguration {
     homeWidget("The next rides.") { (scene: RideScene, _) in
@@ -26,6 +26,8 @@ private struct RideScene: WidgetScene {
   struct Stop: Codable { let late: Bool; let place: String; let time: String }
   struct Fact: Codable { let label: String; let value: String; var tone: String? = nil }
   struct Change: Codable {
+    // The station it leaves from, when that is another one.
+    var place: String?
     var post: Fact?
     var postUntil: Double?
     let text: String
@@ -33,6 +35,10 @@ private struct RideScene: WidgetScene {
   }
   struct Ride: Codable {
     var aboard: Bool?
+    // Where it gets in, once known.
+    var alights: Fact?
+    // In milliseconds. From then on nobody can say it still holds.
+    var alightsUntil: Double?
     // In milliseconds. Offline, the widget advances past a non-held ride once it arrives.
     var arrivesAt: Double
     var change: Change?
@@ -54,21 +60,24 @@ private struct RideScene: WidgetScene {
 
   var glance: WidgetGlance {
     guard let ride = rides.first else { return WidgetGlance(briefs: ["0"], title: "No trips") }
+    let spoken = { (fact: Fact) in "\(fact.label) \(fact.value)" }
+    // On board, when it gets in and what follows. Never the next train's platform beside a train that has not been boarded yet.
+    if ride.aboard == true, ride.failed == nil {
+      let change = ride.change.map { [$0.text, $0.place, $0.post.map(spoken)].compactMap(\.self).joined(separator: " · ") }
+      return WidgetGlance(briefs: [ride.to.time], title: "\(ride.to.time) \(ride.to.place)", detail: change ?? ride.alights.map(spoken))
+    }
     let when = [ride.day, ride.from.time].compactMap(\.self).joined(separator: " ")
-    // Never put the next train's platform beside a train that has not been boarded yet.
-    let changeDetail = ride.aboard == true ? ride.change.map { change in
-      [change.text, change.post.map { "\($0.label) \($0.value)" }].compactMap(\.self).joined(separator: " · ")
-    } : nil
     return WidgetGlance(
       briefs: [ride.failed ?? ride.day ?? ride.from.time],
       title: ride.failed.map { "\(ride.from.place) \($0.lowercased())" } ?? "\(when) \(ride.from.place)",
-      detail: ride.failed == nil ? changeDetail ?? ride.post.map { "\($0.label) \($0.value)" } ?? "to \(ride.to.place)" : when)
+      detail: ride.failed == nil ? ride.post.map(spoken) ?? "to \(ride.to.place)" : when)
   }
 
   var turns: [Date] {
     rides.flatMap { ride in
       [
         ride.postUntil,
+        ride.alightsUntil,
         ride.change?.postUntil,
         ride.held == true || ride.failed != nil ? nil : ride.departsAt,
         ride.held == true ? nil : ride.arrivesAt
@@ -88,6 +97,9 @@ private struct RideScene: WidgetScene {
         if let post = ride.post, let until = ride.postUntil, now >= until {
           ride.post = Fact(label: "Last \(post.label.lowercased())", value: post.value)
         }
+        if let post = ride.alights, let until = ride.alightsUntil, now >= until {
+          ride.alights = Fact(label: "Last \(post.label.lowercased())", value: post.value)
+        }
         if var change = ride.change, let post = change.post, let until = change.postUntil, now >= until {
           change.post = Fact(label: "Last \(post.label.lowercased())", value: post.value)
           ride.change = change
@@ -96,11 +108,11 @@ private struct RideScene: WidgetScene {
       })
   }
 
-  // Between the two stops, right of the line.
+  // Beside the line from one stop to the other.
   func free(_ family: WidgetFamily, in size: CGSize) -> CGRect {
     if rides.isEmpty { return CGRect(origin: .zero, size: size) }
     let unit = Journey.unit(family, in: size)
-    return CGRect(x: unit * 0.345, y: unit * 0.325, width: size.width - unit * 0.345, height: unit * 0.35)
+    return CGRect(x: 40, y: unit * 0.5, width: size.width - 56, height: unit * 0.2)
   }
 
   static let sample: RideScene = {
@@ -118,7 +130,8 @@ private struct Journey: View {
   let later: [RideScene.Ride]
   @Environment(\.widgetFamily) private var family
   @Environment(\.widgetRenderingMode) private var mode
-  @ScaledMetric(relativeTo: .headline) private var large = 18
+  @ScaledMetric(relativeTo: .title) private var number = 27
+  @ScaledMetric(relativeTo: .headline) private var large = 16
   @ScaledMetric(relativeTo: .caption2) private var small = 11
 
   // The height the next ride takes, which is a whole small or wide one.
@@ -126,19 +139,16 @@ private struct Journey: View {
     family == .systemSmall || family == .systemMedium ? size.height : min(size.height, 158)
   }
 
-  private var arrivalFacts: [RideScene.Fact] {
-    guard ride.failed == nil else { return [] }
-    // Keep Coach/Seat visible before boarding unless the connection is already broken; once aboard show the coming change and next platform.
-    if let change = ride.change, ride.aboard == true || change.tone == "error" {
-      return [RideScene.Fact(label: "Change", value: change.text, tone: change.tone)] + [change.post].compactMap(\.self)
-    }
-    return ride.seat
-  }
+  private static let rail: CGFloat = 23
 
-  private var smallArrivalNote: (text: String, tone: String?)? {
-    guard family == .systemSmall, ride.failed == nil, let change = ride.change, ride.aboard == true || change.tone != nil else { return nil }
-    return (text: "\(ride.to.place) · \(change.text)", tone: change.tone)
-  }
+  // Half as wide, so its words stand closer instead of smaller.
+  private var isSmall: Bool { family == .systemSmall }
+  private var face: Font.Width { isSmall ? .condensed : .standard }
+
+  // What is next on this ride: to leave, or on board the change it makes, or its arrival.
+  private var isAboard: Bool { ride.aboard == true && ride.failed == nil }
+  private var post: RideScene.Fact? { isAboard ? ride.change.map(\.post) ?? ride.alights : ride.failed == nil ? ride.post : nil }
+  private var here: RideScene.Stop { isAboard ? ride.to : ride.from }
 
   var body: some View {
     GeometryReader { space in
@@ -146,101 +156,116 @@ private struct Journey: View {
       let row = 24 + large + small * 1.6
       let shown = Array(later.prefix(max(0, Int((space.size.height - unit) / row))))
       let each = shown.isEmpty ? 0 : (space.size.height - unit) / CGFloat(shown.count)
-      // Alone, it goes from the top to the bottom.
-      let end = shown.isEmpty ? space.size.height : unit
-      let from = CGPoint(x: unit * 0.17, y: unit * 0.23)
-      let bend = CGPoint(x: unit * 0.42, y: unit * 0.76 - 30)
-      let to = CGPoint(x: bend.x, y: end - unit * 0.24)
-      // What comes after the next ride, and what is before it, the later one under it.
-      Path { path in path.addLines([to, CGPoint(x: to.x, y: space.size.height + 10)]) }
-        .stroke(shown.isEmpty ? line : .secondary.opacity(0.5), style: StrokeStyle(lineWidth: 13))
-      Path { path in
-        path.addLines([CGPoint(x: from.x, y: -10), CGPoint(x: from.x, y: from.y + 8), bend, to])
-      }
-      .stroke(line, style: StrokeStyle(lineWidth: 13, lineJoin: .round))
-      .widgetAccentable()
+      Path { path in path.addLines([CGPoint(x: Self.rail, y: unit * 0.52), CGPoint(x: Self.rail, y: shown.isEmpty ? unit - 24 : space.size.height + 10)]) }
+        .stroke(ride.failed == nil ? WidgetApp.tint : .broken, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+        .widgetAccentable()
       WidgetLink(path: ride.link, spoken: "\(ride.from.place) \(ride.from.time), \(ride.to.place) \(ride.to.time)") {
-        ZStack(alignment: .topLeading) {
-          stop(ride.from, day: ride.day, facts: [ride.failed.map { RideScene.Fact(label: "", value: $0, tone: "error") } ?? ride.post].compactMap(\.self), at: from, in: space.size)
-          stop(ride.to, day: nil, subtitle: smallArrivalNote, facts: arrivalFacts, at: to, in: space.size)
+        VStack(spacing: 0) {
+          numbers
+          Spacer(minLength: 0)
+          onward
         }
-        .frame(height: end)
+        .padding(.top, 14)
+        .padding(.bottom, 14)
+        .padding(.horizontal, 16)
+        .frame(width: space.size.width, height: unit)
       }
       ForEach(Array(shown.enumerated()), id: \.offset) { at, ride in
         WidgetLink(path: ride.link, spoken: "\(ride.day ?? ""), \(ride.from.place) \(ride.from.time), \(ride.to.place) \(ride.to.time)") {
-          next(ride, at: to.x).frame(width: space.size.width, height: each)
+          next(ride).frame(width: space.size.width, height: each)
         }
         .offset(y: unit + each * CGFloat(at))
       }
     }
   }
 
-  // Where a tint takes the red away.
-  private var isStruck: Bool { ride.failed != nil && mode != .fullColor }
+  // When at one end and the platform at the other, each over its sign.
+  private var numbers: some View {
+    HStack(alignment: .top, spacing: 4) {
+      VStack(alignment: .leading, spacing: 1) {
+        Text(ride.failed ?? here.time).font(.system(size: number, weight: .bold)).monospacedDigit()
+          .foregroundStyle(here.late || ride.failed != nil ? Color.broken : .primary)
+        HStack(spacing: 4) {
+          Image(systemName: isAboard ? "flag.fill" : ride.symbol).accessibilityHidden(true)
+          Text([ride.day, here.place].compactMap(\.self).joined(separator: " · "))
+        }
+        .font(.system(size: small, weight: .semibold)).foregroundStyle(.secondary)
+      }
+      .layoutPriority(1)
+      Spacer(minLength: 0)
+      if let post {
+        VStack(alignment: .trailing, spacing: 1) {
+          Text(isSmall ? post.value.closedUp : post.value)
+            .font(.system(size: number, weight: .bold).width(isSmall && post.value.count > 2 ? .condensed : .standard)).monospacedDigit()
+            .foregroundStyle(post.label.hasPrefix("Last") ? Color.secondary : .primary)
+          Text(post.label).font(.system(size: small, weight: .semibold)).foregroundStyle(.secondary).lineLimit(2)
+        }
+        .multilineTextAlignment(.trailing)
+      }
+    }
+    .lineLimit(1)
+    .minimumScaleFactor(0.6)
+  }
 
-  private var line: Color { ride.failed == nil ? WidgetApp.tint : .broken }
+  // Where it leads: its last stop, or on board the time there is to change.
+  private var onward: some View {
+    HStack(alignment: .firstTextBaseline, spacing: 6) {
+      dot.alignmentGuide(.firstTextBaseline) { $0[.bottom] - 1 }
+      Group {
+        if let change = ride.change, isAboard || change.tone == "error" && ride.failed == nil {
+          Image(systemName: "arrow.left.arrow.right").font(.system(size: small, weight: .bold)).accessibilityLabel("Change")
+          Text([change.text, isAboard ? change.place : nil].compactMap(\.self).joined(separator: " · ")).lineLimit(isSmall ? 2 : 1)
+        } else if !isAboard {
+          Text(ride.to.place).strikethrough(ride.failed != nil && mode != .fullColor)
+          Text(ride.to.time).monospacedDigit().foregroundStyle(ride.to.late ? Color.broken : .secondary).layoutPriority(1)
+        }
+      }
+      .foregroundStyle(ink(ride.change?.tone))
+      // On the last ride nothing follows, so its seat has the room.
+      let last = isAboard && ride.change == nil
+      if !last { Spacer(minLength: 0) }
+      if !isSmall || last {
+        ForEach(ride.seat, id: \.label) { fact in
+          Text("\(Text(fact.label).foregroundStyle(.secondary)) \(fact.value)")
+        }
+      }
+      if last { Spacer(minLength: 0) }
+    }
+    .font(.system(size: large, weight: .semibold).width(face))
+    .lineLimit(1)
+    .minimumScaleFactor(0.6)
+  }
 
-  private var dot: some View { Circle().fill(.white).stroke(.black, lineWidth: 3).frame(width: 15, height: 15) }
+  private var dot: some View { Circle().fill(.black).stroke(.white, lineWidth: 3).frame(width: 11, height: 11).frame(width: 14) }
 
-  private func factInk(_ tone: String?) -> Color {
-    switch tone {
+  private func ink(_ tone: String?) -> Color {
+    guard isAboard || tone == "error" else { return .primary }
+    return switch tone {
     case "error": .broken
     case "warning": .odd
-    case "healthy": .healthy
     default: .primary
     }
   }
 
-  // Where to stand and sit stands on the right where there is room, the first by the stop it leaves from.
-  @ViewBuilder private func stop(
-    _ stop: RideScene.Stop, day: String?, subtitle: (text: String, tone: String?)? = nil, facts: [RideScene.Fact], at point: CGPoint, in size: CGSize
-  ) -> some View {
-    dot.position(point)
-    HStack(spacing: 14) {
-      VStack(alignment: .leading, spacing: 0) {
-        Text(stop.time).font(.system(size: large, weight: .semibold)).foregroundStyle(stop.late || ride.failed != nil ? Color.broken : .primary)
-          .strikethrough(isStruck)
-        // A long name goes on under itself.
-        Text(subtitle?.text ?? day.map { "\(stop.place), \($0)" } ?? stop.place)
-          .font(.system(size: small, weight: .medium))
-          .foregroundStyle(subtitle?.tone == nil ? Color.secondary : factInk(subtitle?.tone))
-          .lineLimit(2)
-      }
-      Spacer(minLength: 0)
-      ForEach(family == .systemSmall ? [] : facts, id: \.label) { fact in
-        VStack(alignment: .trailing, spacing: 0) {
-          Text(fact.value).font(.system(size: large, weight: .semibold)).foregroundStyle(factInk(fact.tone))
-          Text(fact.label).font(.system(size: small, weight: .medium)).foregroundStyle(.secondary)
-        }
-      }
-    }
-    .lineLimit(1)
-    .minimumScaleFactor(0.5)
-    .padding(.trailing, family == .systemSmall ? 0 : 8)
-    .frame(width: size.width - point.x - 26, height: 48, alignment: .leading)
-    .position(x: point.x + 16 + (size.width - point.x - 26) / 2, y: point.y)
-  }
-
   // A ride after the next one: one stop on the line, with its day.
-  private func next(_ ride: RideScene.Ride, at x: CGFloat) -> some View {
+  private func next(_ ride: RideScene.Ride) -> some View {
     HStack(spacing: 8) {
       dot
       VStack(alignment: .leading, spacing: 1) {
-        Text("\(ride.from.time) \(ride.from.place)").font(.system(size: large - 3, weight: .semibold))
+        Text("\(ride.from.time) \(ride.from.place)").font(.system(size: large - 1, weight: .semibold))
           .foregroundStyle(ride.failed != nil || ride.from.late ? Color.broken : .primary)
         Text(ride.failed ?? "\(ride.to.time) \(ride.to.place)").font(.system(size: small, weight: .medium))
           .foregroundStyle(ride.failed == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.broken))
       }
       Spacer(minLength: 0)
       VStack(alignment: .trailing, spacing: 1) {
-        Image(systemName: ride.symbol).font(.system(size: large - 5, weight: .medium))
+        Image(systemName: ride.symbol).font(.system(size: large - 3, weight: .medium))
         if let day = ride.day { Text(day).font(.system(size: small, weight: .medium)) }
       }
       .foregroundStyle(.secondary)
     }
     .lineLimit(1)
     .minimumScaleFactor(0.5)
-    .padding(.leading, x - 7.5)
-    .padding(.trailing, 16)
+    .padding(.horizontal, 16)
   }
 }

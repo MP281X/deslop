@@ -9,6 +9,7 @@ import {dayLines, nextRides, tripLines} from './screen.ts'
 import {itinerary} from '#itinerary/screen.ts'
 import {lateWords} from '#itinerary/shared.ts'
 import {tripsWidget} from '#itinerary/widget.ts'
+import {markOf} from '#marks/shared.ts'
 import {Ride, RideId, RideTracking, Place, Reservation} from '#rides/contract.ts'
 import {afterArrival} from '#rides/shared.ts'
 
@@ -418,7 +419,16 @@ it('leaves from another station only when it is one, however a booking writes it
 })
 
 function factsOf(rides: readonly Ride[], now: DateTime.Utc) {
-	return Array.map(lines(rides, now)[0]?.rides[0]?.facts ?? [], fact =>
+	const ride = Option.fromUndefinedOr(lines(rides, now)[0]?.rides[0])
+	const post = pipe(
+		ride,
+		Option.filter(found => !found.aboard),
+		Option.flatMap(Struct.get('step')),
+		Option.flatMap(Struct.get('to')),
+		Option.flatMap(Struct.get('post'))
+	)
+	const facts = Option.match(ride, {onNone: Array.empty, onSome: Struct.get('facts')})
+	return Array.map([...Option.toArray(post), ...facts], fact =>
 		Array.join([fact.label, fact.value, ...Option.toArray(fact.seenAt)], ' ')
 	)
 }
@@ -477,4 +487,98 @@ it('keeps the place of a platform not posted yet, and drops it once on board', (
 		'Seat 7B'
 	])
 	assert.deepStrictEqual(factsOf([second()], at('22:05')), ['Platform –', 'Coach 8', 'Seat 7B'])
+})
+
+function stepAt(rides: readonly Ride[], now: DateTime.Utc, index = 0) {
+	return pipe(
+		Option.fromUndefinedOr(lines(rides, now)[0]?.rides[index]),
+		Option.flatMap(Struct.get('step')),
+		Option.match({
+			onNone: Array.empty<string>,
+			onSome: step => [
+				step.place,
+				words(step.wait),
+				// Each platform as the page shows it, and the time there.
+				...Array.map([step.from, step.to], side =>
+					Option.match(side, {
+						onNone: Function.constant(''),
+						onSome: shown =>
+							Array.join(
+								[
+									...Option.toArray(Option.map(shown.post, post => `${post.value}${post.quiet ? ' quiet' : ''}`)),
+									shown.time
+								],
+								' '
+							)
+					})
+				)
+			]
+		})
+	)
+}
+
+it('says the change first on board, from the platform it gets in at to the next one, and the arrival once nothing follows', () => {
+	function riding(checked: string, gate: Partial<typeof RideTracking.Encoded> = {}) {
+		const stamp = DateTime.toEpochMillis(at(checked))
+		return train('50', {
+			arrives: at('10:00'),
+			departs: at('08:00'),
+			live: Schema.decodeSync(RideTracking)({
+				checkedAt: stamp,
+				departureActual: DateTime.toEpochMillis(at('08:00')),
+				state: 'airborne',
+				statusCheckedAt: stamp,
+				...gate
+			}),
+			number: '9721',
+			to: VERONA
+		})
+	}
+	const after = train('51', {arrives: at('11:30'), departs: at('10:21'), from: VERONA, number: '3921', to: UDINE})
+	const now = at('09:16')
+	const riding6 = riding('09:15', {arrivalGate: '6'})
+	assert.deepStrictEqual(stepAt([riding6, after], now), [
+		'Verona Porta Nuova',
+		'21\u00A0min, healthy',
+		'6 10:00',
+		'– quiet 10:21'
+	])
+	assert.deepStrictEqual(stepAt([riding6], now), ['Verona Porta Nuova', '44\u00A0min, healthy', '6 10:00', ''])
+	// Nobody said yet where it gets in, and a report gone quiet only says where it last was.
+	assert.deepStrictEqual(stepAt([riding('09:15')], now)[2], '– quiet 10:00')
+	assert.deepStrictEqual(stepAt([riding('08:10', {arrivalGate: '6'})], now)[2], '6 quiet 10:00')
+	// Once in, the next ride stands first and keeps the platform it is walked from.
+	const landed = riding('10:01', {
+		arrivalActual: DateTime.toEpochMillis(at('10:00')),
+		arrivalGate: '6',
+		state: 'arrived'
+	})
+	assert.deepStrictEqual(stepAt([landed, after], at('10:02'), 1), [
+		'Verona Porta Nuova',
+		'19\u00A0min, healthy',
+		'6 10:00',
+		'– quiet 10:21'
+	])
+	assert.deepStrictEqual(
+		Option.fromUndefinedOr(lines([riding6], at('09:00'))[0]?.rides[0]?.ridden),
+		Option.some(Option.some(50))
+	)
+})
+
+it('knows a train by the sign it carries, however its ticket writes the number, and any other ride by its title', () => {
+	const rides = Array.map(
+		[
+			{airlineCode: 'FR', mode: 'train' as const, number: 'FR 9515'},
+			{airlineCode: 'REG', mode: 'train' as const, number: '3921'},
+			{airlineCode: 'FR', mode: 'flight' as const, number: '553'},
+			{airlineCode: 'FA', mode: 'train' as const, number: '8506'}
+		],
+		fields => markOf(Ride.make({...Struct.pick(LATER, Struct.keys(Ride.fields)), ...fields}))
+	)
+	assert.deepStrictEqual(rides, [
+		Option.some({number: '9515', sign: 'FR'}),
+		Option.some({number: '3921', sign: 'R'}),
+		Option.none(),
+		Option.none()
+	])
 })

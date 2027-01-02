@@ -150,23 +150,71 @@ html[data-design='house']:has(main.ui-cinema),
 [data-connector] {
 	fill: none;
 	stroke: var(--line-ink);
-	stroke-width: 20px;
+	stroke-width: 4px;
 	> path {
 		vector-effect: non-scaling-stroke;
 	}
 	&[data-dashed] {
-		stroke-dasharray: 3px 9px;
+		stroke-dasharray: 4px 8px;
 	}
 	[data-marker] + &[data-dashed] {
-		stroke-dashoffset: 3px;
+		stroke-dashoffset: 4px;
 	}
 }
 [data-marker] {
 	border-radius: 50%;
-	border: 7px solid var(--line-ink);
+	border: 4px solid var(--line-ink);
 	background: var(--panel);
 	&[data-marker='solid'] {
 		border: 4px solid var(--panel);
 		background: var(--line-ink);
+	}
+}
+
+/* A train standing at its platform. Its windows are cut from it, and the edge of the platform runs under it. */
+.ui-train {
+	position: relative;
+	display: block;
+	height: 24px;
+	border-bottom: 2px solid var(--muted);
+	&::before {
+		content: '';
+		position: absolute;
+		inset: 0 0 4px;
+		background: var(--train-ink, var(--ink));
+		clip-path: polygon(0 0, calc(100% - 16px) 0, 100% 100%, 0 100%);
+	}
+	&::after {
+		content: '';
+		position: absolute;
+		inset: 4px 24px auto 8px;
+		border-top: 4px dashed var(--panel);
+	}
+	&[data-mirrored] {
+		scale: -1 1;
+	}
+	&[data-symbol] {
+		text-align: center;
+		&::before,
+		&::after {
+			content: none;
+		}
+	}
+}
+.ui-sign {
+	flex: none;
+	height: 1rem;
+	vertical-align: -0.125rem;
+}
+.ui-share {
+	display: block;
+	height: 4px;
+	background: var(--fill);
+	&::before {
+		content: '';
+		display: block;
+		width: var(--share);
+		height: 100%;
+		background: var(--healthy);
 	}
 }

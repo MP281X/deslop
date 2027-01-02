@@ -172,10 +172,14 @@ function statusOf(
 function changeBetween(feeder: Step, next: Ride, now: DateTime.Utc) {
 	const booked = DateTime.distance(feeder.ride.arrives, next.departs)
 	const startsAt = arrivalOf(feeder.ride)
+	// A ride still on its way past its estimate gets in no sooner than now, so the wait shrinks by the minute. A report that lags is no proof the next ride was missed.
+	const begins = Array.contains(Tuple.make('airborne', 'taxiing'), feeder.phase)
+		? DateTime.max(startsAt, now)
+		: startsAt
 	const endsAt = departureOf(next)
 	const threshold = feeder.ride.mode === 'flight' || next.mode === 'flight' ? FLIGHT_CHANGE : RIDE_CHANGE
 	const feederLost = divertedOf(feeder.ride) || (feeder.missed && Duration.isLessThan(booked, DIRECT_CHANGE))
-	const duration = feederLost ? Option.none<Duration.Duration>() : Option.some(DateTime.distance(startsAt, endsAt))
+	const duration = feederLost ? Option.none<Duration.Duration>() : Option.some(DateTime.distance(begins, endsAt))
 	const status = statusOf(next, {
 		duration,
 		feederLost,
@@ -189,7 +193,7 @@ function changeBetween(feeder: Step, next: Ride, now: DateTime.Utc) {
 						Option.exists(live.statusCheckedAt, checked => DateTime.isGreaterThanOrEqualTo(checked, endsAt))
 				)
 			) &&
-			(Option.exists(duration, gap => Duration.isLessThanOrEqualTo(gap, Duration.zero)) ||
+			(DateTime.isGreaterThanOrEqualTo(startsAt, endsAt) ||
 				Option.exists(
 					feeder.ride.live,
 					live =>

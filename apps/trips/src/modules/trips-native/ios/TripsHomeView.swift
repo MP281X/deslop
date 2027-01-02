@@ -32,6 +32,12 @@ struct TripsPage: Decodable, Equatable {
   var opened: LineRide? { lines.lazy.flatMap(\.rides).first { $0.open != nil } }
   // The ride that stands beside the lines, where there is room.
   var shown: LineRide? { opened ?? beside }
+  // The ride so many after one on its day.
+  func beside(_ ride: LineRide, _ step: Int) -> LineRide? {
+    lines.lazy.compactMap { line in
+      line.rides.firstIndex { $0.id == ride.id }.flatMap { line.rides.indices.contains($0 + step) ? line.rides[$0 + step] : nil }
+    }.first
+  }
   // Beside a ride the first day says its name as well, though it be today.
   var named: [TripLine] {
     var days = lines
@@ -39,15 +45,25 @@ struct TripsPage: Decodable, Equatable {
     return days
   }
 
+  // A ride with its day's date and the rides it changes from and to.
+  struct Staged {
+    var date: String?
+    var ride: LineRide
+    var before: LineRide?
+    var next: LineRide?
+  }
+
   // The ride shown large above the hinge on a half-open Duo, with its day's date.
-  var staged: (date: String?, ride: LineRide)? {
+  var staged: Staged? {
     var day: String?
-    var first: (date: String?, ride: LineRide)?
+    var first: Staged?
     for line in lines {
       if let d = line.date { day = d }
-      for ride in line.rides {
-        if first == nil { first = (day, ride) }
-        if ride.open != nil { return (day, ride) }
+      for (at, ride) in line.rides.enumerated() where first == nil || ride.open != nil {
+        let found = Staged(
+          date: day, ride: ride, before: at == 0 ? nil : line.rides[at - 1], next: at + 1 < line.rides.count ? line.rides[at + 1] : nil)
+        if ride.open != nil { return found }
+        first = found
       }
     }
     return first
@@ -71,6 +87,8 @@ struct TripsPage: Decodable, Equatable {
 }
 
 final class TripsHomeProps: ExpoSwiftUI.ViewProps {
+  // The signs trains carry, which never change.
+  @Field var marks = ""
   @Field var page = ""
   // The app's tint as `#rrggbb`, from its tokens.
   @Field var accent = ""
@@ -115,6 +133,7 @@ struct TripsHomeView: ExpoSwiftUI.View {
       retry: { props.onReload([:]) }, signIn: { props.onSignIn([:]) }, signOut: { props.onSignOut([:]) }, content: content
     )
     .onChange(of: props.page, initial: true) { _, value in
+      Signs.read(props.marks)
       guard let next = TripsPage(prop: value) else { return }
       if next.shown?.id != page?.shown?.id || next.shown?.open?.codes.isEmpty != false { scanning = false }
       let turns = next.opened?.id != page?.opened?.id || next.past.shown != page?.past.shown
@@ -379,12 +398,11 @@ private struct LinesPage: View {
         let ride = staged.ride
         let codes = ride.open?.shows == true
         let width = codes ? bounds.size.width * 2 / 3 : min(bounds.size.width, 620)
-        let lanes = LineLanes(changes: 0, width: width, large: type.isAccessibilitySize)
         HStack(spacing: 0) {
           ScrollView {
             VStack(alignment: .leading, spacing: 0) {
               if let date = staged.date { dated(date) }
-              stretch(ride, RideStretch(ride: ride, before: nil, last: true, leg: 0, lanes: lanes), width)
+              stretch(ride, RideStretch(ride: ride, before: staged.before, next: staged.next, last: true, staged: true), width)
             }
             .frame(width: width, alignment: .leading)
           }
@@ -448,7 +466,7 @@ private struct LinesPage: View {
         .scrollBounceBehavior(.always)
         .refreshable { await reload() }
         if pose.wide, let ride = page.shown {
-          RideBeside(ride: ride, zoom: zoom, actions: actions).hingeSlide(active: true)
+          RideBeside(ride: ride, before: page.beside(ride, -1), next: page.beside(ride, 1), zoom: zoom, actions: actions).hingeSlide(active: true)
         }
       }
       .scrollIndicators(.hidden)
@@ -518,7 +536,7 @@ private struct LinesPage: View {
   private func dated(_ day: String) -> some View {
     Text(day).font(.title3.weight(.semibold)).foregroundStyle(.secondary)
       .accessibilityAddTraits(.isHeader)
-      .padding(.leading, 24)
+      .padding(.leading, 16)
       .padding(.top, 8)
       .padding(.bottom, 16)
       .frame(maxWidth: .infinity, alignment: .leading)
@@ -547,7 +565,6 @@ private struct LinesPage: View {
     let place = beside == nil ? page.opened?.id : stood
     let day = Self.day(of: place, lines)?.id
     return ForEach(lines) { line in
-      let lanes = LineLanes(changes: line.rides.count - 1, width: width, large: type.isAccessibilitySize, tight: beside != nil)
       let gapAbove: CGFloat = line.id == lines.first?.id ? 0 : 40
       ForEach(Array(line.rides.enumerated()), id: \.element.id) { at, ride in
         let lifted: CGFloat = ride.id == going ? lift : 0
@@ -561,7 +578,9 @@ private struct LinesPage: View {
             .zIndex(1)
             .id(Self.date(line))
         }
-        let drawn = RideStretch(ride: ride, before: at == 0 ? nil : line.rides[at - 1], last: at == line.rides.count - 1, leg: at, lanes: lanes, beside: beside, pressed: ride.id == tapped)
+        let drawn = RideStretch(
+          ride: ride, before: at == 0 ? nil : line.rides[at - 1], next: at + 1 < line.rides.count ? line.rides[at + 1] : nil,
+          last: at == line.rides.count - 1, beside: beside, pressed: ride.id == tapped)
         stretch(ride, drawn, width)
         // Rows that go or come above the ride looked at leave it where it was.
         .onGeometryChange(for: CGRect.self) { holds ? $0.frame(in: .named("lines")) : .zero } action: {
@@ -575,7 +594,7 @@ private struct LinesPage: View {
         .alignmentGuide(ride.id == place ? .openRide : .top) { $0[.top] }
         .alignmentGuide(ride.id == place ? .openFoot : .bottom) { $0[.bottom] }
         .padding(.top, dates ? 0 : lifted)
-        .overlay(alignment: .top) { if at > 0 { between(lanes.x(at), lifted) } }
+        .overlay(alignment: .top) { if at > 0 { between(lifted) } }
         .padding(.top, above)
         .id(ride.id)
       }
@@ -583,7 +602,9 @@ private struct LinesPage: View {
   }
 
   // The line stays whole over a ride held off.
-  private func between(_ x: CGFloat, _ height: CGFloat) -> some View { Track.solid(Ink.track).line(x).frame(height: height) }
+  private func between(_ height: CGFloat) -> some View {
+    Track.solid(Ink.track).line.frame(height: height).padding(.leading, Rail.x - Rail.thick / 2).frame(maxWidth: .infinity, alignment: .leading)
+  }
 
   // From the page's foot at its trailing side to the button's place under the thumb: onto the strip where there is one, on either side, else clear of the edge.
   private func thumb(_ bounds: GeometryProxy) -> CGSize {
@@ -619,6 +640,9 @@ private struct LinesPage: View {
 // The ride lit on the line, and what it is boarded with.
 private struct RideBeside: View {
   let ride: LineRide
+  // The rides it changes from and to.
+  let before: LineRide?
+  let next: LineRide?
   let zoom: Namespace.ID
   let actions: RideActions
 
@@ -626,8 +650,11 @@ private struct RideBeside: View {
     ScrollView {
       VStack(alignment: .leading, spacing: 24) {
         VStack(alignment: .leading, spacing: 6) {
-          if let left = ride.left { TimeLeft(left: left) }
-          RideFacts(ride: ride)
+          if let step = ride.step { StepBlock(ride: ride, step: step, before: before, next: next) }
+          if !ride.aboard {
+            RideName(ride: ride, size: 24).padding(.top, 12)
+            RideFacts(facts: ride.facts)
+          }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(ride.label)
@@ -636,7 +663,7 @@ private struct RideBeside: View {
         if let open = ride.open, open.shows { RideCodes(open: open, across: 2, zoom: zoom, scan: actions.board) }
       }
       .padding(.leading, 24)
-      .padding(.trailing, LineLanes.edge)
+      .padding(.trailing, Rail.edge)
       .padding(.top, 8)
       .frame(maxWidth: .infinity, alignment: .leading)
     }

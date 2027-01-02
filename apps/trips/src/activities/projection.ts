@@ -1,6 +1,6 @@
 import {Array, DateTime, Number, Option, Schema, Struct, pipe} from 'effect'
 
-import {ActivityProps, ActivityPropsJson} from './contract.ts'
+import {ActivityProps, ActivityPropsJson, Berth} from './contract.ts'
 import {PATIENCE} from './policy.ts'
 
 import {dayDoneOf} from '#day/shared.ts'
@@ -19,7 +19,7 @@ import {
 	stillBoarding
 } from '#journey/shared.ts'
 import type {Journey, Step} from '#journey/shared.ts'
-import {cancelledOf, nextGateExpiry, originOf} from '#rides/shared.ts'
+import {alightsExpiry, cancelledOf, firstInstant, nextGateExpiry, originOf} from '#rides/shared.ts'
 
 const encoder = new TextEncoder()
 function size(value: string) {
@@ -80,63 +80,82 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 		const last = slice[Number.decrement(slice.length)] ?? Array.headNonEmpty(built.legs)
 		return ActivityProps.make({
 			done: ending(journey, last, current, {held}),
-			// Only a ride still to board shows where, so only its report can go quiet on the phone.
-			freshUntil: Option.map(
-				nextGateExpiry(
-					pipe(
-						slice,
-						Array.filter(
-							leg =>
-								(!left || leg.id !== current.ride.id) && (Option.isNone(leg.failed) || stillBoardable(leg.ride, now))
+			// Only a ride still to board shows where, and the last one where it gets in, so only their reports can go quiet on the phone.
+			freshUntil: pipe(
+				[
+					nextGateExpiry(
+						pipe(
+							slice,
+							Array.filter(
+								leg =>
+									(!left || leg.id !== current.ride.id) && (Option.isNone(leg.failed) || stillBoardable(leg.ride, now))
+							),
+							Array.map(Struct.get('ride'))
 						),
-						Array.map(Struct.get('ride'))
+						now
 					),
-					now
-				),
-				DateTime.addDuration(PATIENCE)
+					Option.filter(alightsExpiry(last.ride, now), () => Option.isNone(last.onward) && Option.isNone(last.failed))
+				],
+				Array.getSomes,
+				firstInstant,
+				Option.map(DateTime.addDuration(PATIENCE))
 			),
 			held: Option.liftPredicate(0, () => held),
-			legs: Array.map(slice, leg => {
+			legs: Array.map(slice, (leg, index) => {
 				function cut(text: Option.Option<string>) {
 					return Option.map(text, found => brief(found, limit))
+				}
+				function boards(at: {readonly gate: Leg['gate']; readonly post: string; readonly seen: Leg['seen']}) {
+					return Berth.make({
+						label: at.post,
+						last: Option.as(at.seen, true as const),
+						value: cut(
+							pipe(
+								at.gate,
+								Option.map(Struct.get('value')),
+								Option.orElse(() => Option.map(at.seen, Struct.get('value')))
+							)
+						),
+						was: cut(Option.flatMap(at.gate, Struct.get('previous')))
+					})
 				}
 				const goes = goAt(leg.ride)
 				const paces = leg.missed
 					? {going: 'error' as const, waiting: 'error' as const}
 					: {going: paceOf(leg.ride, goes), waiting: paceOf(leg.ride, DateTime.subtractDuration(goes, '1 millis'))}
 				return {
+					alights: Option.map(leg.alights, found =>
+						Berth.make({
+							label: leg.post,
+							last: Option.as(found.seenAt, true as const),
+							value: cut(Option.some(found.value)),
+							was: Option.none()
+						})
+					),
 					arrives: leg.arrives,
 					arrivesAt: leg.arrivesAt,
 					arrivesWas: leg.arrivesWas,
+					changes: Option.as(leg.incoming, true as const),
 					coach: cut(leg.coach),
 					departs: leg.departs,
 					departsAt: leg.departsAt,
 					departsWas: leg.departsWas,
-					from: brief(originOf(leg.ride), limit),
+					// A change between two stations of one city names both.
+					from: brief(Option.exists(leg.incoming, Struct.get('elsewhere')) ? leg.from : originOf(leg.ride), limit),
 					glyph: leg.symbol,
 					goAt: goes,
 					late: Option.liftPredicate(delayOf(leg.ride), minutes => minutes >= 1),
-					onward: Option.map(leg.onward, onward => ({text: onward.shortText, tone: onward.tone})),
+					onward: Option.map(leg.onward, onward => ({
+						post: Option.liftPredicate(boards(onward.next), () => Number.increment(index) === slice.length),
+						text: onward.shortText,
+						tone: onward.tone
+					})),
 					paces,
-					post: Option.liftPredicate(
-						{
-							label: leg.post,
-							last: Option.as(leg.seen, true as const),
-							value: cut(
-								pipe(
-									leg.gate,
-									Option.map(Struct.get('value')),
-									Option.orElse(() => Option.map(leg.seen, Struct.get('value')))
-								)
-							),
-							was: cut(Option.flatMap(leg.gate, Struct.get('previous')))
-						},
-						() => Option.isNone(leg.failed) && !leg.past
-					),
+					post: Option.liftPredicate(boards(leg), () => Option.isNone(leg.failed) && !leg.past),
 					problem: leg.failed,
 					seat: cut(leg.seat),
 					title: brief(leg.number, limit),
-					to: brief(leg.toCity, limit)
+					to: brief(Option.exists(leg.onward, Struct.get('elsewhere')) ? leg.to : leg.toCity, limit)
 				}
 			}),
 			phase: current.phase

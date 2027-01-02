@@ -9,11 +9,15 @@ import {atTick} from '#itinerary/screen.ts'
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/shared.ts'
 import {CHECK_ARRIVAL, CHECK_DEPARTURE} from '#journey/shared.ts'
+import {markOf} from '#marks/shared.ts'
 import {PLACE_WORDS, afterArrival, daysBetween, labelled, samePlace} from '#rides/shared.ts'
 
 const ERROR: Tone = 'error'
 const WARNING: Tone = 'warning'
+const HEALTHY: Tone = 'healthy'
 const ANY_SEAT = 'Any seat'
+// Stands where a platform will.
+const UNKNOWN = '–'
 
 // One service on one day, which two bookings share.
 function serviceOf(leg: Leg) {
@@ -34,8 +38,15 @@ export function noLines(past: {readonly any: boolean; readonly shown: boolean}) 
 
 export const TRIPS_SYMBOL = 'tram.fill'
 
+function spokenPost(post: Omit<Post, 'quiet'>) {
+	return Option.match(post.seenAt, {
+		onNone: () => `${post.label} ${post.value}${Option.isSome(post.tone) ? ' changed' : ''}`,
+		onSome: at => `${post.label} ${post.value} at ${at}`
+	})
+}
+
 // One leg as it is said: where to stand, when it was booked if it runs late, and where to sit.
-function legCard(leg: Leg) {
+function legCard(leg: Leg, options: {readonly aboard: boolean}) {
 	// Where it is boarded: the platform, gate or bay that holds now, or the one last seen and when, dimmed, once nobody can say it still holds.
 	const post = pipe(
 		leg.gate,
@@ -79,12 +90,12 @@ function legCard(leg: Leg) {
 			[
 				leg.number,
 				...Option.toArray(leg.failed),
+				// On board it is behind: where it gets in is said with the change.
 				...Option.toArray(
-					Option.map(post, found =>
-						Option.match(found.seenAt, {
-							onNone: () => `${leg.post} ${found.value}${Option.isSome(found.tone) ? ' changed' : ''}`,
-							onSome: at => `${leg.post} ${found.value} at ${at}`
-						})
+					pipe(
+						post,
+						Option.filter(() => !options.aboard),
+						Option.map(found => spokenPost({...found, label: leg.post}))
 					)
 				),
 				`${leg.from}, ${leg.departs}${Option.isSome(leg.departsWas) ? ' late' : ''}`,
@@ -134,6 +145,97 @@ function plain(label: string) {
 	return (value: string) => ({label, quiet: false, seenAt: Option.none<string>(), tone: Option.none<Tone>(), value})
 }
 
+// Where a ride is boarded or left: dimmed with when it was last seen there, or a dash that keeps its place until it is posted.
+type Post = {
+	readonly label: string
+	readonly quiet: boolean
+	readonly seenAt: Option.Option<string>
+	readonly tone: Option.Option<Tone>
+	readonly value: string
+}
+
+function postedAt(
+	label: string,
+	place: Option.Option<{readonly seenAt: Option.Option<string>; readonly value: string}>
+) {
+	return Option.match(place, {
+		onNone: () => ({...plain(label)(UNKNOWN), quiet: true}) satisfies Post,
+		onSome: found =>
+			({...plain(label)(found.value), quiet: Option.isSome(found.seenAt), seenAt: found.seenAt}) satisfies Post
+	})
+}
+
+// One side of a change: its time, with the booked one it is later than, and where once that is worth telling.
+type Side = {readonly post: Option.Option<Post>; readonly time: string; readonly was: Option.Option<string>}
+
+// What comes next on the open ride, which the page says first: how long, where, and from which platform to which. On board that is the change, or the arrival once nothing follows; before, it is the departure.
+function stepOf(
+	leg: Leg,
+	options: {
+		readonly aboard: boolean
+		readonly left: Option.Option<Said & {readonly spoken: string}>
+		readonly now: DateTime.Utc
+		readonly post: Option.Option<Post>
+	}
+) {
+	const own: Side = {post: options.post, time: leg.departs, was: leg.departsWas}
+	if (!options.aboard) {
+		return {
+			from: pipe(
+				leg.incoming,
+				// Where the ride before it gets in, which stands here alone.
+				Option.filter(change => !change.elsewhere),
+				Option.map(change => ({
+					post: Option.as(change.feeder.alights, postedAt(change.feeder.post, change.feeder.alights)),
+					time: change.feeder.arrives,
+					was: change.feeder.arrivesWas
+				}))
+			),
+			place: leg.from,
+			to: Option.some(own),
+			wait: options.left
+		}
+	}
+	const arrival: Side = {post: Option.some(postedAt(leg.post, leg.alights)), time: leg.arrives, was: leg.arrivesWas}
+	return Option.match(leg.onward, {
+		onNone: () => ({from: Option.some(arrival), place: leg.to, to: Option.none<Side>(), wait: options.left}),
+		onSome: change => {
+			const near = pipe(options.now, DateTime.distance(change.endsAt), Duration.isLessThanOrEqualTo(COUNTED))
+			const posted = pipe(
+				change.next.gate,
+				Option.map(gate => ({...plain(change.next.post)(gate.value), tone: Option.as(gate.previous, WARNING)})),
+				Option.orElse(() =>
+					Option.map(change.next.seen, seen =>
+						postedAt(change.next.post, Option.some({seenAt: Option.some(seen.at), value: seen.value}))
+					)
+				),
+				Option.orElse(() =>
+					Option.liftPredicate(postedAt(change.next.post, Option.none()), () =>
+						Boolean.every([near, change.next.mode !== 'bus', change.status !== 'cancelled', change.status !== 'missed'])
+					)
+				)
+			)
+			return {
+				from: Option.some(arrival),
+				place: change.elsewhere ? `${change.station} → ${change.toStation}` : change.station,
+				to: Option.some<Side>({post: posted, time: change.next.departs, was: change.next.departsWas}),
+				wait: Option.some({
+					spoken: change.text,
+					text: change.shortText,
+					tone: Option.orElse(change.tone, () => Option.some(HEALTHY))
+				})
+			}
+		}
+	})
+}
+
+// How far along a ride under way is, in whole hundredths.
+function riddenOf(leg: Leg, now: DateTime.Utc) {
+	const whole = Duration.toMillis(DateTime.distance(leg.departsAt, leg.arrivesAt))
+	const done = Duration.toMillis(DateTime.distance(leg.departsAt, now))
+	return whole > 0 ? Number.round(Number.clamp(done / whole, {maximum: 1, minimum: 0}) * 100, 0) : 100
+}
+
 // One ride of a day's line, with all it says when it stands open.
 function lineRide(
 	day: TripDay,
@@ -141,10 +243,10 @@ function lineRide(
 	index: number,
 	options: {readonly now: DateTime.Utc; readonly past: boolean; readonly twin: boolean}
 ) {
-	const card = legCard(leg)
 	const over = leg.past || afterArrival(leg.ride, options.now)
 	const runs = !over && Option.isNone(leg.failed)
 	const aboard = runs && (leg.phase === 'airborne' || leg.phase === 'taxiing')
+	const card = legCard(leg, {aboard})
 	const soon = pipe(options.now, DateTime.distance(leg.departsAt), Duration.isLessThanOrEqualTo(COUNTED))
 	// Where to stand, until it leaves.
 	const post = Option.filter(card.post, () => !over && !aboard)
@@ -155,34 +257,33 @@ function lineRide(
 		Option.filter(onward => !over || (!onward.past && onward.elsewhere)),
 		Option.map(onward => ({text: onward.text, tone: onward.tone}))
 	)
-	const ahead = pipe(
-		leg.onward,
-		Option.filter(onward => runs && (aboard || onward.status !== 'ok')),
-		Option.map(onward => ({
-			length: {text: onward.shortText, tone: onward.tone} satisfies Said,
-			next: onward.next.number,
-			post: pipe(
-				onward.next.gate,
-				Option.map(gate => ({
-					label: onward.next.post,
-					quiet: false,
-					seenAt: Option.none<string>(),
-					tone: Option.as(gate.previous, WARNING),
-					value: gate.value
-				})),
-				Option.orElse(() =>
-					Option.map(onward.next.seen, seen => ({
-						label: onward.next.post,
-						quiet: true,
-						seenAt: Option.some(seen.at),
-						tone: Option.none<Tone>(),
-						value: seen.value
-					}))
-				)
-			),
-			station: onward.elsewhere ? `${onward.station} → ${onward.toStation}` : onward.station
-		}))
+	// That it will not run stands in its place.
+	const left = pipe(
+		leg.failed,
+		Option.map(text => ({spoken: text, text, tone: Option.some(ERROR)})),
+		Option.orElse(() => Option.liftPredicate(timeLeft(leg, options.now, {connects: index > 0}), () => !over))
 	)
+	// Not posted yet: its place is kept, so nothing moves when it is.
+	const stands = pipe(
+		post,
+		Option.map(found => ({...plain(leg.post)(found.value), ...found, quiet: Option.isSome(found.seenAt)})),
+		Option.orElse(() =>
+			Option.liftPredicate(postedAt(leg.post, Option.none()), () =>
+				Boolean.every([runs, !aboard, soon, leg.mode !== 'bus'])
+			)
+		)
+	)
+	// What comes next, which an open ride still to come says first.
+	const step = Option.liftPredicate(stepOf(leg, {aboard, left, now: options.now, post: stands}), () => !over)
+	function spoken(side: Option.Option<Side>) {
+		return pipe(
+			side,
+			Option.flatMap(Struct.get('post')),
+			Option.filter(found => aboard && found.value !== UNKNOWN),
+			Option.map(spokenPost),
+			Option.toArray
+		)
+	}
 	// Plain change summary for chat cards: length and station (the next row right below carries its own platform or Check connection).
 	const changeCard: Option.Option<Said> = pipe(
 		leg.onward,
@@ -196,8 +297,6 @@ function lineRide(
 	const departs = DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: leg.ride.from.timeZone})
 	return {
 		aboard,
-		// The coming change shown on the open ride while aboard (or when tight/broken), length and next platform first.
-		ahead,
 		// Heads its menu, for a counter or a call.
 		booking: labelled('Booking', leg.ride.reservation.confirmation),
 		// The time there is to change onto the next ride.
@@ -215,22 +314,6 @@ function lineRide(
 			found => found.to.name !== leg.ride.from.name && !samePlace(found.to, leg.ride.from)
 		),
 		facts: Array.getSomes([
-			pipe(
-				post,
-				Option.map(found => ({
-					label: leg.post,
-					quiet: Option.isSome(found.seenAt),
-					seenAt: found.seenAt,
-					tone: found.tone,
-					value: found.value
-				})),
-				// Not posted yet: its place is kept, so nothing moves when it is.
-				Option.orElse(() =>
-					Option.liftPredicate({...plain(leg.post)('–'), quiet: true}, () =>
-						Boolean.every([runs, !aboard, soon, leg.mode !== 'bus'])
-					)
-				)
-			),
 			Option.map(boards, plain('Boards')),
 			Option.map(leg.coach, plain('Coach')),
 			Option.map(seat, plain('Seat'))
@@ -241,18 +324,24 @@ function lineRide(
 		label: Array.join(
 			[
 				card.label,
+				...spoken(Option.flatMap(step, Struct.get('from'))),
 				...Option.toArray(Option.map(change, Struct.get('text'))),
+				...Option.toArray(
+					pipe(
+						leg.onward,
+						Option.filter(onward => aboard && onward.elsewhere),
+						Option.map(Struct.get('toStation'))
+					)
+				),
+				...spoken(Option.flatMap(step, Struct.get('to'))),
 				...Option.toArray(Option.liftPredicate(CHECK_DEPARTURE, () => leg.still)),
 				...Option.toArray(Option.liftPredicate(CHECK_ARRIVAL, () => leg.arriving))
 			],
 			', '
 		),
-		// That it will not run stands in its place.
-		left: pipe(
-			leg.failed,
-			Option.map(text => ({spoken: text, text, tone: Option.some(ERROR)})),
-			Option.orElse(() => Option.liftPredicate(timeLeft(leg, options.now, {connects: index > 0}), () => !over))
-		),
+		left,
+		// The sign its train carries, which stands in place of the letters before its number.
+		mark: markOf(leg.ride),
 		// What a closed ride says under its number: that it will not run, or where to stand, and the seat that tells two bookings of one service apart.
 		note: pipe(
 			leg.failed,
@@ -287,6 +376,10 @@ function lineRide(
 			Option.liftPredicate(Array.isReadonlyArrayNonEmpty),
 			Option.map(Array.join(', '))
 		),
+		// How far along it is, while on board.
+		ridden: Option.liftPredicate(riddenOf(leg, options.now), () => aboard),
+		step,
+		symbol: leg.symbol,
 		to: {name: leg.to, time: leg.arrives, was: leg.arrivesWas}
 	}
 }

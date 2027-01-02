@@ -167,8 +167,16 @@ it('replays a 10:10 connection whose inbound arrives 10:30 minute by minute: all
 	assert.deepStrictEqual(seenOf(payloadAt10, at('10:30')), seenOf(payloadAt1030, at('10:30')))
 })
 
-function firstAhead(state: ReturnType<typeof fiveSurfaces>) {
-	return Option.getOrThrow(Option.flatMap(Array.head(state.appRides), Struct.get('ahead')))
+function firstStep(state: ReturnType<typeof fiveSurfaces>) {
+	return Option.getOrThrow(Option.flatMap(Array.head(state.appRides), Struct.get('step')))
+}
+
+function postOn(side: ReturnType<typeof firstStep>['to']) {
+	return pipe(
+		side,
+		Option.flatMap(Struct.get('post')),
+		Option.map(post => `${post.label} ${post.value}`)
+	)
 }
 
 function firstChange(state: ReturnType<typeof fiveSurfaces>) {
@@ -211,19 +219,19 @@ it('replays a delay that later recovers: missed flips back to tight then ok acro
 
 	// 09:10: ETA 10:25 -> missed
 	const missed = fiveSurfaces(make(at('09:10'), '10:25'), at('09:10'))
-	assert.strictEqual(firstAhead(missed).length.text, CHECK_CONNECTION)
+	assert.strictEqual(Option.getOrThrow(firstStep(missed).wait).text, CHECK_CONNECTION)
 	assert.strictEqual(firstChange(missed).text, CHECK_CONNECTION)
 	assert.strictEqual(firstOnward(missed).status, 'missed')
 	assert.deepStrictEqual(firstIslandLeg(missed, 1).problem, Option.some(CHECK_CONNECTION))
 
 	// 09:30: ETA recovers to 10:08 -> 7 min tight (amber), Train B reachable again!
 	const tight = fiveSurfaces(make(at('09:30'), '10:08'), at('09:30'))
-	const tightAhead = firstAhead(tight)
+	const tightStep = firstStep(tight)
 	const tightWidget = firstChange(tight)
 	const tightMcp = firstOnward(tight)
 	assert.deepStrictEqual(
-		[tightAhead.length.text, tightAhead.length.tone, Option.map(tightAhead.post, Struct.get('value'))],
-		['7\u00A0min', Option.some('warning'), Option.some('9')]
+		[Option.map(tightStep.wait, wait => [wait.text, wait.tone]), postOn(tightStep.to)],
+		[Option.some(['7\u00A0min', Option.some('warning')]), Option.some('Platform 9')]
 	)
 	assert.deepStrictEqual(
 		[tightWidget.text, tightWidget.tone, Option.map(tightWidget.post, Struct.get('value'))],
@@ -237,10 +245,16 @@ it('replays a delay that later recovers: missed flips back to tight then ok acro
 
 	// 09:45: ETA recovers to 10:00 -> 15 min ok (no warning tone), all 5 surfaces agree!
 	const ok = fiveSurfaces(make(at('09:45'), '10:00'), at('09:45'))
-	assert.deepStrictEqual([firstAhead(ok).length.text, firstAhead(ok).length.tone], ['15\u00A0min', Option.none()])
+	assert.deepStrictEqual(
+		Option.map(firstStep(ok).wait, wait => [wait.text, wait.tone]),
+		Option.some(['15\u00A0min', Option.some('healthy')])
+	)
 	assert.deepStrictEqual([firstChange(ok).text, firstChange(ok).tone], ['15\u00A0min', Option.none()])
 	assert.deepStrictEqual([firstOnward(ok).status, firstOnward(ok).wait], ['ok', '15\u00A0min'])
-	assert.deepStrictEqual(firstIslandLeg(ok).onward, Option.some({text: '15\u00A0min', tone: Option.none()}))
+	assert.deepStrictEqual(
+		firstIslandLeg(ok).onward,
+		Option.some({post: Option.none(), text: '15\u00A0min', tone: Option.none()})
+	)
 })
 
 it('replays a cancellation of the onward leg across all five surfaces', () => {
@@ -266,12 +280,12 @@ it('replays a cancellation of the onward leg across all five surfaces', () => {
 		],
 		now
 	)
-	assert.strictEqual(firstAhead(cancelled).length.text, 'Connection cancelled')
+	assert.strictEqual(Option.getOrThrow(firstStep(cancelled).wait).text, 'Connection cancelled')
 	assert.strictEqual(firstChange(cancelled).text, 'Connection cancelled')
 	assert.strictEqual(firstOnward(cancelled).status, 'cancelled')
 	assert.deepStrictEqual(
 		firstIslandLeg(cancelled).onward,
-		Option.some({text: 'Connection cancelled', tone: Option.some('error')})
+		Option.some({post: Option.none(), text: 'Connection cancelled', tone: Option.some('error')})
 	)
 })
 
@@ -310,7 +324,10 @@ it('replays a diversion with a replacement across all five surfaces', () => {
 	assert.deepStrictEqual(Option.map(replaced.board.next, Struct.get('number')), Option.some('FR 9609'))
 	assert.strictEqual(Option.getOrThrow(Array.head(replaced.widget)).link, `/day/${earlierReplacement.id}`)
 	assert.strictEqual(firstIslandLeg(replaced).title, 'FR 9609')
-	assert.deepStrictEqual(firstIslandLeg(replaced).onward, Option.some({text: '40\u00A0min', tone: Option.none()}))
+	assert.deepStrictEqual(
+		firstIslandLeg(replaced).onward,
+		Option.some({post: Option.none(), text: '40\u00A0min', tone: Option.none()})
+	)
 	assert.deepStrictEqual(firstOnward(replaced), {
 		next: 'FR 3522',
 		platform: Option.some('Platform 6'),
@@ -340,19 +357,29 @@ it('replays a change across midnight and offline across all five surfaces', () =
 	})
 	const midnight = fiveSurfaces([nightA, nightB], at('23:10', 23))
 	assert.deepStrictEqual(
-		[firstAhead(midnight).length.text, Option.map(firstAhead(midnight).post, Struct.get('value'))],
-		['35\u00A0min', Option.some('11')]
+		[Option.getOrThrow(firstStep(midnight).wait).text, postOn(firstStep(midnight).to)],
+		['35\u00A0min', Option.some('Platform 11')]
 	)
 	assert.deepStrictEqual(
 		[firstOnward(midnight).wait, firstOnward(midnight).platform],
 		['35\u00A0min', Option.some('Platform 11')]
 	)
-	assert.deepStrictEqual(firstIslandLeg(midnight).onward, Option.some({text: '35\u00A0min', tone: Option.none()}))
+	assert.deepStrictEqual(
+		firstIslandLeg(midnight).onward,
+		Option.some({post: Option.none(), text: '35\u00A0min', tone: Option.none()})
+	)
 
 	// Offline (current: false): cached platform is last seen (quiet/seenAt), never fresh, while wait stays accurate.
 	const offline = fiveSurfaces([nightA, nightB], at('23:15', 23), {current: false})
 	assert.deepStrictEqual(
-		[firstAhead(offline).length.text, Option.map(firstAhead(offline).post, p => [p.value, p.quiet, p.seenAt])],
+		[
+			Option.getOrThrow(firstStep(offline).wait).text,
+			pipe(
+				firstStep(offline).to,
+				Option.flatMap(Struct.get('post')),
+				Option.map(p => [p.value, p.quiet, p.seenAt])
+			)
+		],
 		['35\u00A0min', Option.some(['11', true, Option.some('23:10')])]
 	)
 })
@@ -385,10 +412,15 @@ it('replays a flight after a train with the 30-minute tight threshold and Gate l
 		],
 		at('10:30')
 	)
-	const ahead = firstAhead(flightAfterTrain)
+	const step = firstStep(flightAfterTrain)
 	assert.deepStrictEqual(
-		[ahead.length.text, ahead.length.tone, Option.map(ahead.post, p => `${p.label} ${p.value}`), ahead.next],
-		['25\u00A0min', Option.some('warning'), Option.some('Gate E38'), 'BA 553']
+		[Option.map(step.wait, wait => [wait.text, wait.tone]), postOn(step.to)],
+		[Option.some(['25\u00A0min', Option.some('warning')]), Option.some('Gate E38')]
+	)
+	// The Island marks the ride that is changed onto, never the first.
+	assert.deepStrictEqual(
+		Array.map([firstIslandLeg(flightAfterTrain, 0), firstIslandLeg(flightAfterTrain, 1)], Struct.get('changes')),
+		[Option.none(), Option.some(true)]
 	)
 	assert.deepStrictEqual(firstOnward(flightAfterTrain), {
 		next: 'BA 553',
@@ -400,7 +432,7 @@ it('replays a flight after a train with the 30-minute tight threshold and Gate l
 	})
 	assert.deepStrictEqual(
 		firstIslandLeg(flightAfterTrain).onward,
-		Option.some({text: '25\u00A0min', tone: Option.some('warning')})
+		Option.some({post: Option.none(), text: '25\u00A0min', tone: Option.some('warning')})
 	)
 })
 
@@ -667,14 +699,7 @@ it('keeps the platform visible when onward is still waiting at the platform, and
 		)
 	)
 	assert.deepStrictEqual(Option.map(appWaitB.left, Struct.get('text')), Option.some('Check departure'))
-	assert.deepStrictEqual(
-		pipe(
-			appWaitB.facts,
-			Array.findFirst(fact => fact.label === 'Platform'),
-			Option.map(Struct.get('value'))
-		),
-		Option.some('4')
-	)
+	assert.deepStrictEqual(postOn(Option.flatMap(appWaitB.step, Struct.get('to'))), Option.some('Platform 4'))
 
 	// Under 30 seconds to change (20s gap): alert says "<1 min to change", never "Check connection".
 	const connAlert = Option.getOrThrow(
@@ -753,14 +778,7 @@ it('preserves an evening return after a morning miss, ignores next-week bookings
 		at('19:50')
 	)
 	const appEvening = Option.getOrThrow(Array.findFirst(evening.appRides, ride => ride.number === 'FR 9660'))
-	assert.deepStrictEqual(
-		pipe(
-			appEvening.facts,
-			Array.findFirst(fact => fact.label === 'Platform'),
-			Option.map(Struct.get('value'))
-		),
-		Option.some('7')
-	)
+	assert.deepStrictEqual(postOn(Option.flatMap(appEvening.step, Struct.get('to'))), Option.some('Platform 7'))
 	assert.isTrue(
 		Array.some(evening.alerts, alert => alert.category === 'gate' && String.includes(alert.title, 'FR 9660'))
 	)
