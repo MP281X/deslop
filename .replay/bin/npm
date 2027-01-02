@@ -1,0 +1,7 @@
+#!/bin/bash
+# Publishing is recorded, never done.
+case $1 in
+  publish) n=$(basename $PWD); if [[ " $REFUSE " == *" $n "* ]]; then echo 'npm error code E500' >&2; exit 1; fi; echo "$n" >> "$PUBLISHED";;
+  view) echo 'npm error code E404' >&2; exit 1;;
+  *) exec $(ls -d $HOME/.vite-plus/js_runtime/node/26*/bin/npm | tail -1) "$@";;
+esac

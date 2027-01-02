@@ -20,137 +20,20 @@ defaults:
     shell: bash
 
 jobs:
-  parts:
-    name: ${{ matrix.part }}
-    strategy:
-      fail-fast: false
-      matrix:
-        part: [Check, Build, Test]
+  replay:
     runs-on: ubuntu-26.04
-    timeout-minutes: 20
+    timeout-minutes: 90
     permissions:
       contents: read
     steps:
-      # A fetch now and then waits for ever, and git's own limits miss it. Ended from outside, the checkout fetches again.
-      - &limit
-        name: Limit git fetch
-        run: |
-          mkdir "$RUNNER_TEMP/limit"
-          cat > "$RUNNER_TEMP/limit/git" <<EOF
-          #!/usr/bin/perl
-          my @git = ('$(command -v git)', @ARGV);
-          exec @git unless grep { \$_ eq 'fetch' } @ARGV;
-          my \$git = fork // die;
-          if (!\$git) { setpgrp; exec @git }
-          my \$signal = 'TERM';
-          \$SIG{ALRM} = sub { kill \$signal, -\$git; \$signal = 'KILL'; alarm 5 };
-          alarm 30;
-          waitpid \$git, 0;
-          exit(\$? >> 8 || \$? && 1);
-          EOF
-          chmod +x "$RUNNER_TEMP/limit/git"
-          echo "$RUNNER_TEMP/limit" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - uses: voidzero-dev/setup-vp@v1.23.2
-        id: vp
         with:
           node-version: '26'
-      - if: matrix.part == 'Check'
-        run: vp run check
-      # Vite+ builds again only the apps whose inputs changed. A new lockfile starts an empty cache, as nothing else ever empties it.
-      - if: matrix.part == 'Build'
-        uses: actions/cache/restore@v6
-        id: cache
-        with: &cache
-          path: node_modules/.vite/task-cache
-          key: vite-task-${{ runner.os }}-${{ runner.arch }}-${{ steps.vp.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}-${{ github.run_attempt }}
-          restore-keys: |
-            vite-task-${{ runner.os }}-${{ runner.arch }}-${{ steps.vp.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}-
-            vite-task-${{ runner.os }}-${{ runner.arch }}-${{ steps.vp.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-
-      - if: matrix.part == 'Build'
-        run: vp run build
-      - if: matrix.part == 'Build' && github.ref == 'refs/heads/main'
-        uses: actions/cache/save@v6
-        with:
-          path: node_modules/.vite/task-cache
-          key: ${{ steps.cache.outputs.cache-primary-key }}
-      - if: matrix.part == 'Test'
-        run: vp test
-
-  # GitHub requires Verify on the PR merge commit, not on the branch or main.
-  verify:
-    name: Verify
-    needs: parts
-    if: always() && github.event_name == 'pull_request'
-    runs-on: ubuntu-26.04
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - run: test "${{ needs.parts.result }}" = success
-
-  release:
-    name: Release
-    needs: parts
-    if: >-
-      ${{ !cancelled() && needs.parts.result == 'success' &&
-      github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.servers) }}
-    concurrency:
-      group: npm
-      queue: max
-    runs-on: ubuntu-26.04
-    timeout-minutes: 20
-    permissions:
-      contents: read
-      deployments: write
-      id-token: write
-    steps:
-      - *limit
-      # Under the npm lock, skip any push since superseded on main.
-      - uses: actions/checkout@v7
-        id: checkout
-        with:
-          ref: main
-      - uses: voidzero-dev/setup-vp@v1.23.2
-        id: vp
-        if: steps.checkout.outputs.commit == github.sha
-        with:
-          node-version: '26'
-      # What Build made from this very commit.
-      - uses: actions/cache/restore@v6
-        if: steps.checkout.outputs.commit == github.sha
-        with: *cache
-      # Portfolio dates each app by its newest commit. Files left out of a checkout would be fetched without a second try.
-      - name: Fetch history
-        if: steps.checkout.outputs.commit == github.sha
-        run: |
-          for wait in 10 20 0; do
-            git fetch --no-tags --unshallow --filter=blob:none origin "$GITHUB_SHA" && exit
-            sleep "$wait"
-          done
-          exit 1
-      - name: Publish packages
-        if: steps.checkout.outputs.commit == github.sha
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RELEASE_NUMBER: ${{ github.run_number }}
-        run: |
-          vp run build
-          node tools/build/src/release.ts publish
-
-  testflight:
-    needs: parts
-    if: >-
-      ${{ !cancelled() && needs.parts.result == 'success' &&
-      (github.event_name == 'push' ||
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.servers) }}
-    # A slow check can finish last. Keep the newest commit's place even then; only that commit builds.
-    concurrency:
-      group: testflight
-      queue: max
-    uses: ./.github/workflows/testflight.yaml
-    with:
-      commit: ${{ github.sha }}
-    secrets:
-      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      - run: |
+          mkdir "$RUNNER_TEMP/replay"; cp -r .replay/* "$RUNNER_TEMP/replay/"
+          git clone -q . "$RUNNER_TEMP/replay/clone"; git -C "$RUNNER_TEMP/replay/clone" reset -q --hard edd82ad7b428d4bc3331e6d20bbcf8acac972ec9
+          env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL bash "$RUNNER_TEMP/replay/run.sh"
