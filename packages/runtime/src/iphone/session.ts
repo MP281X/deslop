@@ -125,10 +125,17 @@ export function iphoneSession(
 		}),
 		sessionHeaders,
 		// The key leaves this iPhone first, so it opens nothing from here on even when Gateway cannot be told.
-		signOut: Effect.fnUntraced(function* (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
+		signOut: Effect.fnUntraced(function* (
+			fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>,
+			clearPictures: Effect.Effect<void>
+		) {
 			const headers = yield* Effect.result(sessionHeaders)
-			const unheard = (yield* Effect.isSuccess(
-				Effect.tapError(clear, error => Effect.logWarning('Could not clear the session', error))
+			// Catch pictures requested between retiring the view and removing its key. Dropping an
+			// expired key on the tailnet, above, is not a departure and keeps the view's pictures.
+			const unheard = (yield* clear.pipe(
+				Effect.ensuring(clearPictures),
+				Effect.tapError(error => Effect.logWarning('Could not clear the session', error)),
+				Effect.isSuccess
 			))
 				? 'Signed out on this iPhone, but Gateway did not hear it. Sign this iPhone out in Gateway too.'
 				: 'Could not sign out: this iPhone kept its session and Gateway did not hear it.'

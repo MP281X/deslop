@@ -9,7 +9,7 @@ import UIKit
   }
 
   private static var running = [Key: PictureLoad]()
-  private static var lastWake = ContinuousClock.now
+  private static var lastWake = 0
   private static var probe: ContinuousClock.Instant?
   private var listeners = [UUID: AsyncStream<Result<Data, Error>>.Continuation]()
   private var work: Task<Void, Never>?
@@ -17,8 +17,8 @@ import UIKit
 
   // A return or a new connection cuts the wait short, never a request already under way.
   public static func wake() {
-    lastWake = .now
-    if probe != nil { probe = lastWake }
+    lastWake += 1
+    if probe != nil { probe = .now }
     for load in running.values { load.pause?.cancel() }
   }
 
@@ -30,20 +30,22 @@ import UIKit
       guard next <= .now else { throw URLError(.userAuthenticationRequired) }
       probe = .now + .seconds(9)
     }
+    let began = lastWake
     let result: (Data, URLResponse)
     do {
       result = try await session.data(for: request)
     } catch {
-      if Task.isCancelled, probe != nil, asked == KeptPictures.cleared { wake() }
+      if Task.isCancelled, began == lastWake, probe != nil, asked == KeptPictures.cleared { wake() }
       throw error
     }
     guard asked == KeptPictures.cleared else { throw CancellationError() }
     let status = (result.1 as? HTTPURLResponse)?.statusCode
     if status == 401 || status == 403 {
-      probe = .now + .seconds(9)
+      // A refusal from before a return or a new session cannot close the gate again.
+      if began == lastWake { probe = .now + .seconds(9) }
       throw URLError(.userAuthenticationRequired)
     }
-    if probe != nil, let status, status < 500 {
+    if began == lastWake, probe != nil, let status, status < 500 {
       probe = nil
       wake()
     }

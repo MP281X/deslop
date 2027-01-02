@@ -17,9 +17,8 @@ final class StashNativeModule: Module, @unchecked Sendable {
 
     Function("writeSession") { (secret: String?) in
       try StashServer(app: .main).writeSecret(secret)
-      if secret != nil { Task { @MainActor in PictureLoad.wake() } }
-      // Again, for a picture asked for between the first clearing and this: from here on Stash sends none.
-      if secret == nil { try? KeptPictures.clear() }
+      // Dropping an expired key on the tailnet restores access without retiring the saved view.
+      Task { @MainActor in PictureLoad.wake() }
     }
 
     AsyncFunction("settleShares") { [pending] in

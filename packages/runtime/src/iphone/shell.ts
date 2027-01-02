@@ -190,16 +190,20 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 				kept(() => device.reloadWidgets()),
 				{log: 'Warn', message: 'The Home Screen widget still shows what it last knew'}
 			)
+			const clearPictures = kept(() => device.clearKeptPictures())
 			const shell = layerShell(layerSocketProtocol(session.layerIPhoneSocket, phoneWakes), {
 				acceptSignIn: Effect.map(session.acceptSignIn, Option.map(Effect.andThen(reload))),
-				endSession: Effect.ensuring(session.signOut(fetch), reload),
+				endSession: Effect.ensuring(
+					session.signOut(fetch, Effect.ignore(clearPictures, {log: 'Warn', message: 'Could not clear pictures'})),
+					reload
+				),
 				leavesForSignIn: false,
 				read: session.readIPhoneAccount(fetch),
 				recordFirstValue: Context.get(telemetry, FirstValueSink),
 				snapshot: {
 					app: options.name,
 					clearFiles: [
-						kept(() => device.clearKeptPictures()),
+						clearPictures,
 						...Option.match(Option.fromUndefinedOr(options.files), {onNone: () => [], onSome: files => [files.clear]})
 					],
 

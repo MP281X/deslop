@@ -41,12 +41,17 @@ it.effect(
 				})
 			)
 		)
+		const cleared = MutableRef.make(false)
 		const ended = Effect.provideService(
-			session.signOut(yield* FetchHttpClient.Fetch),
+			session.signOut(
+				yield* FetchHttpClient.Fetch,
+				Effect.sync(() => MutableRef.set(cleared, true))
+			),
 			HttpClient.HttpClient,
 			Context.get(context, HttpClient.HttpClient)
 		)
 		assert.instanceOf(yield* Effect.flip(ended), AuthError)
+		assert.isTrue(MutableRef.get(cleared))
 		assert.isTrue(Headers.has(yield* session.sessionHeaders, 'cookie'))
 	})
 )
