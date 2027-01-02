@@ -191,9 +191,11 @@ export class Camera {
 			}
 		})
 		this.both += (looks - this.both) * (state.reset ? 1 : share(state.dt, feel.lock.both.rate))
-		if (this.shoulder > 0.01 && Math.hypot(hero.rig.chest.at.x - eye.x, hero.rig.chest.at.z - eye.z) > 0.4) {
-			// Where the two of them only just fit, he stands right at the edge.
-			const edge = (half / feel.lock.both.share) * (Option.isSome(target) ? 0.97 : 0.88)
+		if (this.shoulder > 0.01) {
+			// Where the two of them only just fit, he stands right at the edge. Beside the lens every step would throw it round.
+			const far = Math.hypot(hero.rig.chest.at.x - eye.x, hero.rig.chest.at.z - eye.z)
+			const edge =
+				(half / feel.lock.both.share) * (Option.isSome(target) ? 0.97 : 0.88) + Math.PI * smooth(far, 0.7, 0.3)
 			this.both = clamp(this.both, him - edge, him + edge)
 		}
 	}
