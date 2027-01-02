@@ -43,14 +43,7 @@ const layerDevice = Layer.succeed(Device, {
 	)
 })
 
-// The share extension reads the session this module keeps, so the shell signs in to it, and an app that cannot reach Gateway is still signed out here.
-const layerShell = layerIPhoneShell({
-	name: 'stash',
-	notifications: true,
-	replace: isTileOpen,
-	route: WallRoute,
-	store: StashNative
-})
+const layerShell = layerIPhoneShell({name: 'stash', notifications: true, replace: isTileOpen, route: WallRoute})
 
 registerPhone(
 	elements => StashApp(elements, StashPhone),

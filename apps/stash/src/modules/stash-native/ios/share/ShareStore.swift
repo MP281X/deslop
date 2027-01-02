@@ -38,8 +38,14 @@ struct StashServer: Sendable {
     return request
   }
 
-  func secret() throws -> String? { try session.secret() }
-  func writeSecret(_ secret: String?) throws { try session.write(secret) }
+  func request(_ path: String, method: String, type: String? = nil, secret: String?) -> URLRequest {
+    var request = URLRequest(url: origin.appendingPathComponent(path))
+    request.httpMethod = method
+    request.httpShouldHandleCookies = false
+    request.setValue(type, forHTTPHeaderField: "Content-Type")
+    if let secret { KeychainSession.sign(&request, with: secret) }
+    return request
+  }
 }
 
 struct ShareStore: Sendable {
@@ -47,10 +53,10 @@ struct ShareStore: Sendable {
   private let server: StashServer
 
   init?(app: Bundle) throws {
-    guard let uploads = ShareUploads(app: app, folder: "uploads", answered: { body, data, response, _ in
+    guard let uploads = ShareUploads(app: app, folder: "uploads", answered: { body, owner, data, response, _ in
       let answer = ShareAnswer(data: data, response: response)
-      try? answer.record(for: body)
-      answer.tell(of: body)
+      try? answer.record(owner: owner, for: body)
+      answer.tell(of: body, owner: owner, app: app)
     }) else { return nil }
     self.uploads = uploads
     server = try StashServer(app: app)
@@ -58,13 +64,16 @@ struct ShareStore: Sendable {
 
   var folder: URL { uploads.folder }
 
-  // Only read the session when sending, not while listing shares.
-  func request(for body: URL) -> (() -> URLRequest)? {
+  static func isBody(_ body: URL) -> Bool {
+    UUID(uuidString: ShareUploads.id(body)) != nil && ["json", "jpg"].contains(body.pathExtension)
+  }
+
+  func request(for body: URL, secret: String?) -> URLRequest? {
     let id = ShareUploads.id(body)
     guard UUID(uuidString: id) != nil else { return nil }
     switch body.pathExtension {
-    case "json": return { server.request("api/capture", method: "POST", type: "application/json") }
-    case "jpg": return { server.request("api/files/\(id)", method: "POST", type: "image/jpeg") }
+    case "json": return server.request("api/capture", method: "POST", type: "application/json", secret: secret)
+    case "jpg": return server.request("api/files/\(id)", method: "POST", type: "image/jpeg", secret: secret)
     default: return nil
     }
   }
@@ -75,8 +84,8 @@ struct ShareStore: Sendable {
   }
 }
 
-// The extension or the app's background wake records the answer alongside the body it sent.
-struct ShareAnswer: Codable {
+// The extension or the app's background wake records the answer alongside the body it sent, bound to the same owner.
+struct ShareAnswer: Codable, Sendable {
   let message: String
   let status: Int
 
@@ -85,7 +94,9 @@ struct ShareAnswer: Codable {
     status = (response as? HTTPURLResponse)?.statusCode ?? 0
   }
 
-  func record(for body: URL) throws { try ShareUploads.record(self, at: Self.file(for: body), for: body) }
+  func record(owner: String, for body: URL) throws {
+    try ShareUploads.record(self, owner: owner, at: Self.file(for: body), for: body)
+  }
 
   static func file(for body: URL) -> URL { body.appendingPathExtension("outcome") }
 
@@ -95,12 +106,12 @@ struct ShareAnswer: Codable {
     return reason.isEmpty || reason.contains("<") ? "Stash refused it." : reason
   }
 
-  // Tells of a save that did not land. One that landed says nothing.
-  func tell(of body: URL) {
+  // Tells of a save that did not land, only while the same account is confirmed. One that landed says nothing.
+  func tell(of body: URL, owner: String, app: Bundle) {
     let id = ShareUploads.id(body)
     if accepted { return ShareFailure.settled(id) }
     let reason = final ? refusal : "Stash could not be reached. It is sent again when you open Stash."
-    ShareFailure.tell(id, title: final ? "Not saved" : "Not saved yet", cause: "\(Self.item(of: body)): \(reason)") {
+    ShareFailure.tell(id, owner: owner, app: app, title: final ? "Not saved" : "Not saved yet", cause: "\(Self.item(of: body)): \(reason)") {
       FileManager.default.fileExists(atPath: body.path)
     }
   }

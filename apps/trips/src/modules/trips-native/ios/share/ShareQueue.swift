@@ -3,12 +3,14 @@ import Foundation
   internal import DeslopComponents
 #endif
 
-// The bookings the share sheet queued in the App Group, each a body file named by its id; the app and the extension
-// both read it, so a share sent from the sheet is answered and resent by the app.
+// The bookings the share sheet queued in the App Group, each a body file named by its id and tagged with the Gateway-confirmed account that made it;
+// the app and the extension both read it, so a share sent from the sheet is answered and resent by the app.
 struct ShareQueue: Sendable {
   // The server's limit for one ticket; a larger one is refused before it is queued.
   static let maxBytes = 4_000_000
   static let patience: TimeInterval = 240
+  // How long a sheet has to put its tickets in the queue and hand each to iOS.
+  static let busy: TimeInterval = 2
 
   // Each body's kind by its file extension, as the server's /share route reads it.
   static let types = [
@@ -21,7 +23,6 @@ struct ShareQueue: Sendable {
 
   let uploads: ShareUploads
   private let server: URL
-  private let session: KeychainSession
 
   init?(app: Bundle) throws {
     guard
@@ -31,30 +32,30 @@ struct ShareQueue: Sendable {
       throw CocoaError(.featureUnsupported)
     }
     // Extraction takes up to three and a half minutes, during which the server sends nothing, so the request waits four.
-    guard let uploads = ShareUploads(app: app, folder: "shares", patience: Self.patience, answered: { body, data, response, error in
+    guard let uploads = ShareUploads(app: app, folder: "shares", patience: Self.patience, answered: { body, owner, data, response, error in
       let answer = ShareAnswer(data: data, response: response, error: error)
-      try? answer.record(for: body)
-      answer.tell(of: body)
+      try? answer.record(owner: owner, for: body)
+      answer.tell(of: body, owner: owner, app: app)
     }) else { return nil }
     self.uploads = uploads
     self.server = server
-    session = try KeychainSession(app: app)
   }
 
   var folder: URL { uploads.folder }
 
-  // The tickets of one share, gathered outside the queue until all of them are in.
-  func batch() throws -> URL {
-    let batch = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString.lowercased()).batch")
-    try FileManager.default.createDirectory(at: batch, withIntermediateDirectories: true)
-    return batch
+  static func isBody(_ url: URL) -> Bool {
+    UUID(uuidString: ShareUploads.id(url)) != nil && types[url.pathExtension] != nil
+  }
+
+  // The tickets of one share, gathered in staging under its owner until all of them are in.
+  func batch(owner: String) throws -> URL {
+    try uploads.batch(owner: owner)
   }
 
   // `name` is the one the ticket's file came under.
-  func copy(_ data: Data, kind: String, name: String? = nil, into batch: URL) throws {
-    let body = batch.appendingPathComponent("\(UUID().uuidString.lowercased()).\(kind)")
-    try data.write(to: body, options: .atomic)
-    if let name = name.map({ Array($0.utf8) }) { setxattr(body.path, Self.named, name, name.count, 0, 0) }
+  func copy(_ data: Data, kind: String, name: String? = nil, owner: String, into batch: URL) throws {
+    let attributes = name.map { [Self.named: Data($0.utf8)] } ?? [:]
+    try uploads.copy(data, named: "\(UUID().uuidString.lowercased()).\(kind)", owner: owner, attributes: attributes, into: batch)
   }
 
   // Kept on the body itself, so it moves and goes with it.
@@ -66,7 +67,7 @@ struct ShareQueue: Sendable {
     return count > 0 ? String(decoding: name.prefix(count), as: UTF8.self) : nil
   }
 
-  // What tells one ticket from another: its file's name, or how its words begin.
+  // What tells one ticket from another inside the app: its file's name, or how its words begin.
   static func name(of body: URL) -> String {
     if let file = file(of: body) { return file }
     switch body.pathExtension {
@@ -81,42 +82,22 @@ struct ShareQueue: Sendable {
     }
   }
 
+  // Generic kind only for Lock Screen notifications: never put a booking filename or text there.
+  static func lockScreenKind(of body: URL) -> String {
+    switch body.pathExtension {
+    case "pdf": return "PDF"
+    case "pkpass": return "Wallet pass"
+    case "txt": return "Text"
+    default: return "Picture"
+    }
+  }
+
   // One move brings the whole share into the queue, so a sheet cut short leaves every ticket there or none.
   func add(_ batch: URL) throws -> [URL] {
-    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let queued = folder.appendingPathComponent(batch.lastPathComponent)
-    try FileManager.default.moveItem(at: batch, to: queued)
-    return bodies(from: queued)
+    try uploads.commit(batch)
   }
 
-  // Every ticket that waits, oldest first, with those of a sheet cut short taken apart; one still busy is left to it.
-  func waiting(now: Date) throws -> [(body: URL, queued: Date)] {
-    func dated() throws -> [(body: URL, queued: Date)] {
-      try FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.contentModificationDateKey]).map {
-        ($0, (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast)
-      }
-    }
-    for batch in try dated() where batch.body.pathExtension == "batch" && now.timeIntervalSince(batch.queued) > Self.busy { _ = bodies(from: batch.body) }
-    return try dated().filter { Self.types[$0.body.pathExtension] != nil }.sorted { $0.queued < $1.queued }
-  }
-
-  // How long a sheet has to put its tickets in the queue and hand each to iOS. One slower than this is sent a second time, which adds nothing.
-  static let busy: TimeInterval = 2
-
-  // Each ticket as a body of its own, dated now, since Trips gives one just queued the time to be sent.
-  private func bodies(from batch: URL) -> [URL] {
-    let copies = (try? FileManager.default.contentsOfDirectory(at: batch, includingPropertiesForKeys: nil)) ?? []
-    let bodies = copies.compactMap { copy -> URL? in
-      let body = folder.appendingPathComponent(copy.lastPathComponent)
-      try? FileManager.default.setAttributes([.modificationDate: Date.now], ofItemAtPath: copy.path)
-      return (try? FileManager.default.moveItem(at: copy, to: body)).map { body }
-    }
-    // Goes only once it is empty.
-    rmdir(batch.path)
-    return bodies
-  }
-
-  func request(for body: URL) -> URLRequest? {
+  func request(for body: URL, secret: String?) -> URLRequest? {
     guard let type = Self.types[body.pathExtension] else { return nil }
     var request = URLRequest(url: server.appendingPathComponent("share"))
     request.httpMethod = "POST"
@@ -124,16 +105,16 @@ struct ShareQueue: Sendable {
     request.httpShouldHandleCookies = false
     request.setValue(type, forHTTPHeaderField: "Content-Type")
     request.setValue(ShareUploads.id(body), forHTTPHeaderField: "Idempotency-Key")
-    session.sign(&request)
+    if let secret { KeychainSession.sign(&request, with: secret) }
     return request
   }
 }
 
 // The server's answer to a body, recorded beside it by whichever process heard it. Only what the server said for a
 // person is kept: its JSON or plain-text refusal, else why no answer arrived.
-struct ShareAnswer: Codable {
+struct ShareAnswer: Codable, Sendable {
   // A ride the booking became, as the server names it.
-  struct Ride: Codable, Equatable, Identifiable {
+  struct Ride: Codable, Equatable, Identifiable, Sendable {
     let id, mode, place, title: String
   }
 
@@ -165,16 +146,16 @@ struct ShareAnswer: Codable {
   static func file(for body: URL) -> URL { body.appendingPathExtension("answer") }
 
   // One try may get through where another fails, and that stands.
-  func record(for body: URL) throws {
-    guard accepted || !Self.landed(body) else { return }
-    try ShareUploads.record(self, at: Self.file(for: body), for: body)
+  func record(owner: String, for body: URL) throws {
+    guard accepted || !Self.landed(body, owner: owner) else { return }
+    try ShareUploads.record(self, owner: owner, at: Self.file(for: body), for: body)
     if accepted { ShareFailure.settled(ShareUploads.id(body)) }
   }
 
-  static func landed(_ body: URL) -> Bool { read(for: body)?.accepted == true }
+  static func landed(_ body: URL, owner: String) -> Bool { read(for: body, owner: owner)?.accepted == true }
 
-  static func read(for body: URL) -> ShareAnswer? {
-    try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: file(for: body)))
+  static func read(for body: URL, owner: String) -> ShareAnswer? {
+    ShareUploads.readAnswer(ShareAnswer.self, at: file(for: body), for: body, owner: owner)
   }
 
   var accepted: Bool { (200..<300).contains(status) && rides != nil }
@@ -187,13 +168,13 @@ struct ShareAnswer: Codable {
     return said ?? (passing ? "Trips can’t be reached." : "Trips can’t read it.")
   }
 
-  func tell(of body: URL) {
-    if Self.landed(body) { return }
-    // A booking's own words stay off the Lock Screen.
-    let item = ShareQueue.file(of: body) ?? (body.pathExtension == "txt" ? "Text" : ShareQueue.name(of: body))
+  func tell(of body: URL, owner: String, app: Bundle) {
+    if Self.landed(body, owner: owner) { return }
+    // Neither booking words nor filenames reach the Lock Screen.
+    let item = ShareQueue.lockScreenKind(of: body)
     let reason = passing ? "\(cause) It is sent again when you open Trips." : cause
-    ShareFailure.tell(ShareUploads.id(body), title: "Not in Trips", cause: "\(item): \(reason)") {
-      FileManager.default.fileExists(atPath: body.path) && !Self.landed(body)
+    ShareFailure.tell(ShareUploads.id(body), owner: owner, app: app, title: "Not in Trips", cause: "\(item): \(reason)") {
+      FileManager.default.fileExists(atPath: body.path) && !Self.landed(body, owner: owner)
     }
   }
 

@@ -133,9 +133,9 @@ struct TripsHomeView: ExpoSwiftUI.View {
     .sensoryFeedback(trigger: props.writeCount) { _, _ in props.writeFeedback == "error" ? .error : .success }
     .sensoryFeedback(.success, trigger: bookings.landed)
     .sensoryFeedback(.error, trigger: bookings.failed)
-    // On opening signed in and on each return. With no connection the account is unknown, and the saved lines tell of it.
-    .task(id: signedIn ? returns : nil) {
-      if signedIn { await bookings.watch() }
+    // On opening and on each return; SharePending isolates rows strictly to the Gateway-confirmed owner.
+    .task(id: returns) {
+      await bookings.watch()
     }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in returns += 1 }
     .onReceive(NotificationCenter.default.publisher(for: UIApplication.didEnterBackgroundNotification)) { _ in
@@ -160,8 +160,6 @@ struct TripsHomeView: ExpoSwiftUI.View {
     scanning = false
     if ticket != nil { props.onCloseTicket([:]) }
   }
-
-  private var signedIn: Bool { page.map { $0.account.name != nil || !$0.lines.isEmpty || $0.past.any } ?? false }
 
   // MARK: The page
 

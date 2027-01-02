@@ -71,9 +71,15 @@ public enum ShareFailure {
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
   }
 
-  // `waits` says whether the share still does: one settled while iOS took the alert in has it withdrawn again.
-  public static func tell(_ id: String, title: String, cause: String, waits: @escaping @Sendable () -> Bool) {
-    UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in if !waits() { settled(id) } }
+  // `waits` says whether the share still does: one settled or whose account changed while iOS took the alert in has it withdrawn again.
+  public static func tell(_ id: String, owner: String, app: Bundle, title: String, cause: String, waits: @escaping @Sendable () -> Bool) {
+    guard (try? KeychainSession(app: app).confirmed()?.owner) == owner else {
+      settled(id)
+      return
+    }
+    UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in
+      if (try? KeychainSession(app: app).confirmed()?.owner) != owner || !waits() { settled(id) }
+    }
   }
 
   // iOS takes an alert in within milliseconds, or holds the call itself for good, so it is made aside and the share waits 2 seconds at most.
@@ -93,11 +99,9 @@ public enum ShareFailure {
     UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["share.\(id)"])
   }
 
+  // Generic item kind only: never put a booking or document filename on the Lock Screen.
   static func name(of context: NSExtensionContext) -> String? {
     let attachments = context.inputItems.compactMap { ($0 as? NSExtensionItem)?.attachments }.flatMap { $0 }
-    if let named = attachments.compactMap(\.suggestedName).map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) {
-      return String(named.prefix(60))
-    }
     let ids = attachments.flatMap(\.registeredTypeIdentifiers)
     let types = ids.compactMap(UTType.init)
     if ids.contains("com.apple.pkpass") { return "Wallet pass" }

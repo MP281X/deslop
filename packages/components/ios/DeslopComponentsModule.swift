@@ -23,6 +23,7 @@ import WidgetKit
         let way = ways.first { $0.type != .other } ?? ways.first
         if started, previous != way, way != nil {
           PictureLoad.wake()
+          NotificationCenter.default.post(name: .deslopReconnected, object: nil)
           self.sendEvent("reconnected")
         }
         started = true
@@ -41,6 +42,10 @@ import WidgetKit
     AsyncFunction("readSession") { try KeychainSession(app: .main).secret() }.runOnQueue(Snapshot.queue)
     AsyncFunction("writeSession") { (secret: String?) in
       try KeychainSession(app: .main).write(secret)
+      Task { @MainActor in PictureLoad.wake() }
+    }.runOnQueue(Snapshot.queue)
+    AsyncFunction("confirmSessionOwner") { (owner: String, secret: String?) in
+      try KeychainSession(app: .main).confirm(owner: owner, for: secret)
     }.runOnQueue(Snapshot.queue)
     AsyncFunction("clearKeptPictures") { try KeptPictures.clear() }.runOnQueue(Snapshot.queue)
     AsyncFunction("prepareOfflineFiles") { (folder: String) throws in

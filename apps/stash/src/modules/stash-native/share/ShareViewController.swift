@@ -10,13 +10,16 @@ final class ShareViewController: ShareAndForget {
     guard let app = Bundle.containingApp, let store = try? ShareStore(app: app) else {
       throw shareError("This build of Stash can’t queue shares. Update Stash from TestFlight.")
     }
+    guard let confirmed = try? KeychainSession(app: app).confirmed() else {
+      throw shareError("Sign in to Stash first.")
+    }
     try FileManager.default.createDirectory(at: store.folder, withIntermediateDirectories: true)
     var providers = ShareProviders(context)
     let shared = try await SharedText.read(from: context, providers: &providers)
     let id = UUID().uuidString.lowercased()
     // A shared web page keeps its link even when it also offers an image.
     if !shared.preferText, let jpeg = try await SharedPhoto.jpeg(from: &providers) {
-      return try store.queue(jpeg, named: "\(id).jpg")
+      return try store.queue(jpeg, named: "\(id).jpg", confirmed: confirmed)
     }
     guard !shared.text.isEmpty else {
       if providers.timedOut { throw ProviderFailure.timedOut }
@@ -24,7 +27,7 @@ final class ShareViewController: ShareAndForget {
     }
     // The server keeps a capture of at most 20,000 UTF-16 units, as JavaScript counts a string.
     guard shared.text.utf16.count <= 20_000 else { throw TextTooLong() }
-    try store.queue(JSONEncoder().encode(["id": id, "text": shared.text]), named: "\(id).json")
+    try store.queue(JSONEncoder().encode(["id": id, "text": shared.text]), named: "\(id).json", confirmed: confirmed)
   }
 }
 
@@ -37,12 +40,14 @@ private struct TextTooLong: LocalizedError {
 }
 
 private extension ShareStore {
-  func queue(_ payload: Data, named name: String) throws {
+  func queue(_ payload: Data, named name: String, confirmed: KeychainSession.Confirmed) throws {
     try Task.checkCancellation()
-    let body = folder.appendingPathComponent(name)
-    guard let request = request(for: body) else { throw URLError(.badURL) }
-    try payload.write(to: body, options: .atomic)
-    uploads.send(request(), body: body)
+    let body = try uploads.stage(payload, named: name, owner: confirmed.owner)
+    guard let request = request(for: body, secret: confirmed.secret) else {
+      try? uploads.drop(body, answer: ShareAnswer.file(for: body))
+      throw URLError(.badURL)
+    }
+    uploads.send(request, body: body, owner: confirmed.owner)
   }
 }
 

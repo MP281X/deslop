@@ -100,7 +100,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly reopens?: (route: Routes['Type']) => boolean
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
-	readonly store?: IPhoneSessionStore
 }) {
 	const origins = iphoneOrigins(options.name)
 	// Keep unsent changes in an independent atomic file, never in the bounded view.
@@ -164,7 +163,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
-			const session = iphoneSession(origins, options.store ?? device, openAuthSessionAsync, WebSocket)
+			const session = iphoneSession(origins, device, openAuthSessionAsync, WebSocket)
 			// Where a restart into a newer version, or the person, left off, read once and ahead of the copy, which can be large.
 			const place = yield* storage.read('wipe').pipe(
 				Effect.flatMap(mark => (Option.isSome(mark) ? Effect.succeedNone : storage.read('place'))),
