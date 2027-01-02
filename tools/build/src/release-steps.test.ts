@@ -26,7 +26,6 @@ import {TestClock} from 'effect/testing'
 import {Deployments, ReleaseError, Statuses, holds, publish, publishTarball} from './release-steps.ts'
 
 const TLOG: Reply = {code: 1, stderr: 'npm error code TLOG_CREATE_ENTRY_ERROR', stdout: ''}
-const LIST = 'gh api repos/owner/repo/deployments --method GET -f environment=npm-stash -f per_page=1'
 const NOT_FOUND: Reply = {code: 1, stderr: 'npm error code E404', stdout: ''}
 
 type Reply = {readonly code: number; readonly stderr: string; readonly stdout: string}
@@ -101,15 +100,19 @@ it.layer(
 					Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, gh.spawner),
 					Effect.provideService(FileSystem.FileSystem, FileSystem.makeNoop({writeFileString: () => Effect.void}))
 				)
-				assert.strictEqual(Option.getOrThrow(Array.head(yield* Ref.get(gh.calls))), LIST)
+				assert.strictEqual(
+					Option.getOrThrow(Array.head(yield* Ref.get(gh.calls))),
+					'gh api repos/owner/repo/deployments --method GET -f environment=npm-stash -f per_page=1'
+				)
 				return answer
 			})
 			assert.isTrue(yield* held(yield* recorded('aaa', 9, ['success'])))
-			assert.isTrue(yield* held(yield* recorded('bbb', 11, [])))
+			assert.isTrue(yield* held(yield* recorded('bbb', 11, ['success'])))
 			// Something else went out since, as before a revert.
 			assert.isFalse(yield* held(yield* recorded('bbb', 9, ['success'])))
 			// Cut short, or never released.
 			assert.isFalse(yield* held(yield* recorded('aaa', 9, [])))
+			assert.isFalse(yield* held(yield* recorded('bbb', 11, [])))
 			assert.isFalse(yield* held([ok('[]')]))
 			// GitHub did not answer.
 			assert.isTrue(Exit.isFailure(yield* Effect.exit(held([{code: 1, stderr: 'HTTP 502', stdout: ''}]))))
@@ -135,7 +138,7 @@ it.layer(
 				done,
 				done,
 				packed,
-				...Array.take(yield* recorded('bbb', 9, []), 1),
+				...(yield* recorded('bbb', 9, ['success'])),
 				done,
 				packed,
 				ok('8\n'),
@@ -160,7 +163,7 @@ it.layer(
 			)
 			assert.instanceOf(failure, ReleaseError)
 			assert.deepStrictEqual(Array.takeRight(yield* Ref.get(cli.calls), 6), [
-				LIST,
+				'gh api repos/owner/repo/deployments/7/statuses --method GET -f per_page=1',
 				'npm pkg set version=0.1.10',
 				'vp pm pack --json --out /tmp/pack/package.tgz',
 				'gh api repos/owner/repo/deployments --jq .id -f ref=abc -f environment=npm-stash -F auto_merge=false -F required_contexts[] -f payload[fingerprint]=aaa -F payload[release]=10',
