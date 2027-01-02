@@ -298,6 +298,17 @@
 	}
 }
 
+/* On what covers the page it stands over the actions, which stay where they are. */
+[data-action-bar] > .ui-version {
+	position: absolute;
+	inset: auto 0 100%;
+	justify-content: center;
+	min-height: var(--touch);
+	padding: 8px 16px;
+	border-block-start: 1px solid var(--line);
+	background: var(--panel);
+}
+
 /* Search is its glass alone in the bar until a press or /, or while it holds a query. */
 .ui-bar > .ui-bar-end > .ui-search:not(:focus-within, :has(> input:not(:placeholder-shown))) {
 	justify-content: center;
