@@ -5,7 +5,7 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {route} from '@deslop/runtime/server/auth'
 import {heldOpen} from '@deslop/runtime/server/held-open'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {ACTIVE_SESSIONS_PATH, CHANGES_PATH, SessionIds} from '@deslop/runtime/shared/auth'
+import {ACTIVE_SESSIONS_PATH, CHANGES_PATH, SessionIds, SessionsAsked} from '@deslop/runtime/shared/auth'
 
 import {Sessions} from './server.ts'
 
@@ -25,7 +25,7 @@ export const sessionsHttp = layerHttp(
 					Effect.gen(function* () {
 						const request = yield* HttpServerRequest.HttpServerRequest
 						const app = yield* machine.app(request.headers, 'Only this machine may verify sessions')
-						const requested = yield* HttpServerRequest.schemaBodyJson(SessionIds)
+						const requested = yield* HttpServerRequest.schemaBodyJson(SessionsAsked)
 						return yield* HttpServerResponse.schemaJson(SessionIds)(yield* sessions.active(app, requested))
 					})
 				)

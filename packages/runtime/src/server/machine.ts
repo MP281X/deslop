@@ -1,9 +1,23 @@
 import {networkInterfaces} from 'node:os'
 
-import {Array, Context, Effect, FileSystem, Option, Path, Predicate, Record, Redacted, String, flow} from 'effect'
+import {
+	Array,
+	Context,
+	Effect,
+	FileSystem,
+	Option,
+	Path,
+	Predicate,
+	Record,
+	Redacted,
+	Result,
+	String,
+	flow
+} from 'effect'
 
 import {HttpClient, HttpClientRequest} from 'effect/http'
 import type {Headers} from 'effect/http'
+import {IpNetwork, NetAddress} from 'effect/net'
 
 import {dataRoot} from '#server/store.ts'
 import {CLIENT_HEADER} from '#shared/auth.ts'
@@ -13,6 +27,17 @@ export function isMachine(address: string) {
 	return Array.some(
 		Record.values(networkInterfaces()),
 		entries => Predicate.isNotUndefined(entries) && Array.some(entries, entry => entry.address === address)
+	)
+}
+
+// Tailscale's address ranges.
+const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
+const V6 = IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')
+
+export function isTailnetAddress(address: string) {
+	return Option.exists(
+		Result.getSuccess(NetAddress.ipFromString(address)),
+		ip => IpNetwork.contains(V4, ip) || IpNetwork.contains(V6, ip)
 	)
 }
 

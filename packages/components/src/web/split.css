@@ -280,7 +280,7 @@
 	}
 	/* The first is only shown open beside the list. */
 	.ui-row[data-shown] {
-		background: none;
+		background: var(--panel);
 
 		&:not([data-dimmed]) > .ui-row-end:not([data-tone]) {
 			color: var(--muted);

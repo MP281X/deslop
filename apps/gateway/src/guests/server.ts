@@ -34,22 +34,29 @@ export class Guests extends Context.Service<Guests>()('@deslop/gateway/guests/se
 			execute: () => sql`SELECT secret FROM ${sql(GuestKey.table)}`
 		})()
 		const key = yield* Mac.key(Mac.hmacSha256, yield* pipe(kept.secret, Redacted.value, Hex.decode, Effect.fromResult))
+		// Which browser a cookie is of; none for a cookie Gateway never made.
+		const nameOf = Effect.fn('Guests.nameOf')(function* (cookie: string) {
+			const [name, tag] = String.split(cookie, '.')
+			if (Predicate.isUndefined(tag)) return Option.none()
+			const signed = Result.getSuccess(Base64Url.decode(tag))
+			if (Option.isNone(signed)) return Option.none()
+			if (!(yield* mac.verify(key, signed.value, bytesOf(`cookie:${name}`)))) return Option.none()
+			return Option.some(name)
+		}, asAuthError('Cannot name the guest'))
 		return {
-			// The guest a cookie is in one app; none for a cookie Gateway never made.
+			// The guest a cookie is in one app.
 			idOf: Effect.fn('Guests.idOf')(function* (app: string, cookie: string) {
-				const [name, tag] = String.split(cookie, '.')
-				if (Predicate.isUndefined(tag)) return Option.none()
-				const signed = Result.getSuccess(Base64Url.decode(tag))
-				if (Option.isNone(signed)) return Option.none()
-				if (!(yield* mac.verify(key, signed.value, bytesOf(`cookie:${name}`)))) return Option.none()
-				const id = Hex.encode(yield* mac.sign(key, bytesOf(`guest:${app}:${name}`)))
+				const name = yield* nameOf(cookie)
+				if (Option.isNone(name)) return Option.none()
+				const id = Hex.encode(yield* mac.sign(key, bytesOf(`guest:${app}:${name.value}`)))
 				return Option.some(GuestId.make(String.slice(id, 0, 32)))
 			}, asAuthError('Cannot name the guest')),
 			// A new guest's cookie.
 			invite: Effect.gen(function* () {
 				const name = Base64Url.encode(yield* random.randomBytes(16))
 				return GuestCookie.make(`${name}.${Base64Url.encode(yield* mac.sign(key, bytesOf(`cookie:${name}`)))}`)
-			}).pipe(asAuthError('Cannot make a guest'))
+			}).pipe(asAuthError('Cannot make a guest')),
+			nameOf
 		}
 	})
 }) {

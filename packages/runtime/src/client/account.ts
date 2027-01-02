@@ -26,7 +26,7 @@ import {trackOutage} from '#client/outage.ts'
 import {outsideTailnet} from '#client/sign-out.ts'
 import {deviceSnapshots} from '#client/snapshot.ts'
 import type {SnapshotHostOptions, SnapshotOptions} from '#client/snapshot.ts'
-import {Account, AuthError, isDenied, isWaiting, outageUnlessRefused} from '#shared/auth.ts'
+import {Account, AuthError, isDenied, outageUnlessRefused} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 import {ACCOUNT_PATH} from '#shared/schema.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
@@ -169,8 +169,8 @@ export function accountLifecycle(host: AccountHost, registry: AtomRegistry.AtomR
 			registry.set(currentAtom, AsyncResult.fail(error))
 			registry.set(verifyingAtom, false)
 		})
-		// The phone keeps asking whatever it was refused for, a page only while someone is to decide about its caller.
-		return !browser || isWaiting(error)
+		// The phone keeps asking whatever it was refused for, a page only where the owner may still let its caller in or it was somebody's before.
+		return !browser || error.reason === 'Refused' || Option.isSome(MutableRef.get(holder))
 	})
 	// What a device keeps is one account's. Browser profiles can change accounts while a tab is closed, so what names none there is dropped too; the phone's stays with the sign-in it always had, and a new one leaves an empty name to drop it by.
 	const bind = Effect.fnUntraced(function* (account: Account) {

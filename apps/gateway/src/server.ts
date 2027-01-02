@@ -1,6 +1,6 @@
 import {NodeHttpClient} from '@effect/platform-node'
 
-import {Effect, Function, Layer, Option, Redacted, Schema, Stream} from 'effect'
+import {Effect, Function, Layer, Option, Schema, Stream} from 'effect'
 
 import {FigureScene} from '@deslop/components/widget'
 import {Callers, NOBODY, identifyRequestOf} from '@deslop/runtime/server/callers'
@@ -22,6 +22,7 @@ import {guestsHttp} from '#guests/handlers.ts'
 import {Guests} from '#guests/server.ts'
 import {identityHttp} from '#identity/handlers.ts'
 import {Identity} from '#identity/server.ts'
+import {Impersonations} from '#impersonations/server.ts'
 import {Machine} from '#machine/server.ts'
 import {peopleHttp} from '#people/handlers.ts'
 import {People} from '#people/server.ts'
@@ -35,8 +36,9 @@ import {GatewayWall} from '#wall/server.ts'
 
 // Gateway names every caller, its own included, by cookie session, by Tailscale account or by who on this machine holds the connection.
 const layerIdentity = Identity.layer.pipe(
-	Layer.provideMerge(Layer.mergeAll(Guests.layer, Machine.layer, Tailnet.layer, People.layer)),
-	Layer.provideMerge(Sessions.layer)
+	Layer.provideMerge(People.layer),
+	Layer.provideMerge(Impersonations.layer),
+	Layer.provideMerge(Layer.mergeAll(Guests.layer, Machine.layer, Sessions.layer, Tailnet.layer))
 )
 
 // What the apps ask Gateway over their connection, Gateway's own pages ask here.
@@ -80,15 +82,13 @@ const group = WallRpcs.user
 const handlers = group.toLayer(
 	Effect.map(GatewayWall, wall =>
 		group.of({
-			'wall.act': input => Effect.flatMap(CurrentUser, user => wall.act(user, input)),
+			'wall.act': (input, options) =>
+				Effect.flatMap(CurrentUser, user =>
+					wall.act(user, input, identifyRequestOf('gateway', options.headers, 'use'))
+				),
 			'wall.watch': (_, options) =>
 				Stream.unwrap(
-					Effect.map(CurrentUser, user =>
-						wall.watch(
-							user,
-							Option.map(identifyRequestOf('gateway', options.headers, 'verify').session, Redacted.value)
-						)
-					)
+					Effect.map(CurrentUser, user => wall.watch(user, identifyRequestOf('gateway', options.headers, 'verify')))
 				)
 		})
 	)

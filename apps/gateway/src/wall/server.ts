@@ -23,26 +23,29 @@ import {Reactivity} from 'effect/reactivity'
 import {PASTE, Wall} from '@deslop/components/wall'
 import type {TilePress} from '@deslop/components/wall'
 import {dayBeats, figureWidget} from '@deslop/components/widget'
+import {isTailnetAddress} from '@deslop/runtime/server/machine'
 import {AuthError} from '@deslop/runtime/shared/auth'
-import type {Member, UserId} from '@deslop/runtime/shared/auth'
+import type {IdentifyRequest, Member, UserId} from '@deslop/runtime/shared/auth'
 import {answered} from '@deslop/runtime/shared/spans'
 import {WallError} from '@deslop/runtime/shared/wall'
 
 import {appTiles} from './apps.ts'
 import {deviceTiles} from './devices.ts'
 import {keyTiles} from './keys.ts'
-import {personOf, personTiles} from './people.ts'
+import {GUEST_TILE, SEE_AS, SEE_NO_MORE, personOf, personTiles} from './people.ts'
 import {MONTH_HOURS, inLastDay, spendText} from './shared.ts'
 
 import {UseSum} from '#ai-metering/contract.ts'
 import {AiMetering} from '#ai-metering/server.ts'
 import {AiKeyId, AiKeySecret, AiProvider, PROVIDERS, keyProvider, keyTile, providerKeys} from '#ai-proxy/contract.ts'
 import {AiProxy} from '#ai-proxy/server.ts'
-import {Decision} from '#people/contract.ts'
-import {People, adminOf} from '#people/server.ts'
+import {Impersonations} from '#impersonations/server.ts'
+import {adminOf} from '#people/admin.ts'
+import {Decision, Given} from '#people/contract.ts'
+import {People} from '#people/server.ts'
 import type {CookieSession} from '#sessions/contract.ts'
 import {Sessions} from '#sessions/server.ts'
-import {Tailnet, isTailnetAddress} from '#tailnet/server.ts'
+import {Tailnet} from '#tailnet/server.ts'
 
 function asWallError(message: string) {
 	return Effect.mapError((cause: AuthError) =>
@@ -77,6 +80,7 @@ function live<A>(
 export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway/wall/server/GatewayWall', {
 	make: Effect.gen(function* () {
 		const ai = yield* AiProxy
+		const impersonations = yield* Impersonations
 		const metering = yield* AiMetering
 		const people = yield* People
 		const sessions = yield* Sessions
@@ -106,9 +110,39 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 			)
 		})
 
-		const everyone = Effect.fnUntraced(function* (member: Member) {
-			return personTiles(yield* people.list(yield* adminOf(member)), yield* DateTime.now)
+		const everyone = Effect.fnUntraced(function* (member: Member, request: IdentifyRequest) {
+			const admin = yield* adminOf(member)
+			const shown = yield* Effect.all(
+				{
+					grants: people.roles(admin),
+					people: people.list(admin),
+					seen: impersonations.seenAs(request),
+					times: impersonations.latest(admin)
+				},
+				{concurrency: 1}
+			)
+			return personTiles(shown, yield* DateTime.now)
 		})
+
+		// Decides about somebody, makes them something in an app, or makes this device them or its owner's again.
+		const decide = Effect.fnUntraced(
+			function* (member: Member, tile: string, action: TilePress['action'], request: IdentifyRequest) {
+				const admin = yield* adminOf(member)
+				if (action === SEE_NO_MORE.id) return yield* impersonations.end(admin, request)
+				const person = Option.filter(personOf(tile), () => tile !== GUEST_TILE)
+				if (action === SEE_AS.id) return yield* impersonations.start(admin, person, request)
+				const id = yield* Effect.fromOption(person)
+				const given = Schema.decodeUnknownOption(Given)(action)
+				if (Option.isSome(given)) {
+					const [app, , role] = given.value
+					return yield* people.give(admin, id, app, role === 'nothing' ? Option.none() : Option.some(role))
+				}
+				return yield* people.decide(admin, id, yield* Schema.decodeUnknownEffect(Decision)(action))
+			},
+			Effect.catchTag(['NoSuchElementError', 'SchemaError'], () =>
+				AuthError.make({message: 'Unknown decision', reason: 'Invalid'})
+			)
+		)
 
 		function use(id: UserId) {
 			return Effect.all(
@@ -118,20 +152,24 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 		}
 
 		return {
-			// Saves the key pasted on a provider's tile, deletes the one named, decides about a person, or signs a browser out.
+			// Saves the key pasted on a provider's tile, deletes the one named, decides about a person or opens the apps as them, or signs a browser out.
 			act: Effect.fn('GatewayWall.act')(function* (
 				member: Member,
-				input: {readonly action: TilePress['action']; readonly pasted: TilePress['pasted']; readonly tile: string}
+				input: {readonly action: TilePress['action']; readonly pasted: TilePress['pasted']; readonly tile: string},
+				request: IdentifyRequest
 			) {
-				const person = Option.getOrUndefined(personOf(input.tile))
-				if (Predicate.isNotUndefined(person)) {
-					const admin = yield* pipe(member, adminOf, asWallError('Only the admin decides about people.'))
-					return yield* pipe(
-						input.action,
-						Schema.decodeUnknownEffect(Decision),
-						Effect.catchTag('SchemaError', () => AuthError.make({message: 'Unknown decision', reason: 'Invalid'})),
-						Effect.flatMap(decision => people.decide(admin, person, decision)),
-						asWallError('Nothing was changed. This may already be decided.')
+				if (Option.isSome(personOf(input.tile))) {
+					return yield* Effect.mapError(decide(member, input.tile, input.action, request), cause =>
+						answered(
+							WallError.make({
+								cause: Option.some(cause),
+								message:
+									input.action === SEE_AS.id
+										? 'This device is still yours. They may be gone, or sign out of Gateway here and in again.'
+										: 'Nothing was changed. This may already be decided.'
+							}),
+							Option.some(cause)
+						)
 					)
 				}
 				const provider = Option.getOrUndefined(
@@ -185,17 +223,19 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 				const now = yield* DateTime.now
 				return {keys: providerKeys(keys), tiles: Option.map(calls, hours => keyTiles(keys, hours, now))}
 			}),
-			// `secret` is the asking browser's own session, whose tile says so.
-			watch: (member: Member, secret: Option.Option<string>) =>
+			// `request` is the asking browser's, whose own session's tile says so, as does who it is in the apps.
+			watch: (member: Member, request: IdentifyRequest) =>
 				pipe(
 					live({aiKeys: [member.id], aiUsage: [member.id]}, use(member.id), clockHours),
 					// Apart, as every use of a signed-in browser changes this one and none of the thirty days of calls.
-					Stream.zipLatestWith(live({sessions: []}, devices(member.id, secret)), (found, browsers) => ({
-						browsers,
-						found
-					})),
 					Stream.zipLatestWith(
-						member.kind === 'admin' ? live({people: []}, everyone(member)) : Stream.succeed([]),
+						live({sessions: []}, devices(member.id, Option.map(request.session, Redacted.value))),
+						(found, browsers) => ({browsers, found})
+					),
+					Stream.zipLatestWith(
+						member.kind === 'admin'
+							? live({impersonations: [], people: []}, everyone(member, request))
+							: Stream.succeed([]),
 						(own, asked) =>
 							Wall.make({
 								tiles: [

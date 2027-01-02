@@ -9,23 +9,30 @@ import {
 	Context,
 	Effect,
 	Layer,
+	Number,
 	Option,
 	Predicate,
 	Redacted,
+	Ref,
 	Result,
 	Schema,
+	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
 import {Headers} from 'effect/http'
 import {ChildProcess, ChildProcessSpawner} from 'effect/process'
+import {TestClock} from 'effect/testing'
 
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {
 	AuthError,
 	CLIENT_HEADER,
+	ENDED,
+	GUEST_COOKIE,
 	IdentifyRequest,
 	Member,
 	SESSION_COOKIE,
@@ -36,8 +43,11 @@ import {
 import {Identity} from './server.ts'
 
 import {Guests} from '#guests/server.ts'
+import {browserMark} from '#impersonations/contract.ts'
+import {Impersonations} from '#impersonations/server.ts'
 import {Machine} from '#machine/server.ts'
-import {People, adminOf} from '#people/server.ts'
+import {adminOf} from '#people/admin.ts'
+import {People} from '#people/server.ts'
 import {Sessions} from '#sessions/server.ts'
 import {StatusJson, WhoisJson} from '#tailnet/contract.ts'
 import type {Status} from '#tailnet/contract.ts'
@@ -60,7 +70,9 @@ const DEVICES: Readonly<Record<string, string>> = {
 	'100.64.0.3': `{"Node": {"User": ${OWN}, "Tags": ["tag:server"]}, "UserProfile": ${PROFILES[OWN]}}`,
 	'100.64.0.4': `{"Node": {"User": ${OWN}, "Sharer": ${ELSE}}, "UserProfile": ${PROFILES[OWN]}}`,
 	'100.64.0.5': `{"Node": {"User": ${OWN}, "Hostinfo": {"ShareeNode": true}}, "UserProfile": ${PROFILES[OWN]}}`,
-	'100.64.0.6': `{"Node": {"User": ${OWN}}, "UserProfile": ${PROFILES[ELSE]}}`
+	'100.64.0.6': `{"Node": {"User": ${OWN}}, "UserProfile": ${PROFILES[ELSE]}}`,
+	'100.64.0.7': `{"Node": {"User": ${OWN}, "StableID": "phone", "Hostinfo": {"OS": "iOS"}}, "UserProfile": ${PROFILES[OWN]}}`,
+	'100.64.0.8': `{"Node": {"User": ${OWN}, "StableID": "mac", "Hostinfo": {"OS": "macOS"}}, "UserProfile": ${PROFILES[OWN]}}`
 }
 
 // One database, as the Gateway that lets `admins` in reads it.
@@ -114,7 +126,9 @@ const layerMachine = Layer.effect(Machine, Machine.make(Redacted.make('key'))).p
 
 function layerIdentity(status: Effect.Effect<Status, AuthError>) {
 	return Identity.layer.pipe(
-		Layer.provideMerge(Layer.mergeAll(Guests.layer, layerMachine, People.layer)),
+		Layer.provideMerge(People.layer),
+		Layer.provideMerge(Impersonations.layer),
+		Layer.provideMerge(Layer.mergeAll(Guests.layer, layerMachine)),
 		Layer.provideMerge(layerSessions('1')),
 		Layer.provide(
 			Layer.succeed(Tailnet, {
@@ -131,36 +145,50 @@ function layerIdentity(status: Effect.Effect<Status, AuthError>) {
 
 const store = Layer.merge(layerMemoryStore, NodeCrypto.layer)
 const APP = Headers.fromInput({authorization: 'Bearer key', [CLIENT_HEADER]: '127.0.0.1'})
-const app = Machine.use(machine => machine.app(APP, 'Only this machine'))
-const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login', unclaimed: false, userId: OWNER}
+const proof = Machine.use(machine => machine.app(APP, 'Only this machine'))
+const browser = {
+	address: Option.none(),
+	browser: 'Safari',
+	mark: Option.none(),
+	name: 'owner-login',
+	unclaimed: false,
+	userId: OWNER
+}
 const LENA = UserId.make('github:7')
 
 // The Gateway that let someone else in, on the same database.
 const before = layerSessions('2').pipe(Layer.fresh, Layer.build, Effect.map(Context.get(Sessions)))
 
-// Who an app is told is asking, or why nobody is.
-const named = Effect.fnUntraced(function* (caller: {
+type AskingOptions = {
 	readonly address?: string
+	readonly app?: string
+	readonly guest?: string
 	readonly port?: string
 	readonly session?: string
-}) {
-	return Result.match(
-		yield* Effect.result(
-			(yield* Identity).resolve(
-				yield* app,
-				IdentifyRequest.make({
-					address: Option.fromUndefinedOr(caller.address),
-					app: 'stash',
-					guest: Option.none(),
-					port: Option.fromUndefinedOr(caller.port),
-					purpose: 'use',
-					session: Option.map(Option.fromUndefinedOr(caller.session), Redacted.make<string>)
-				})
+}
+
+function requestOf(caller: AskingOptions) {
+	return IdentifyRequest.make({
+		address: Option.fromUndefinedOr(caller.address),
+		app: caller.app ?? 'stash',
+		guest: Option.map(Option.fromUndefinedOr(caller.guest), Redacted.make<string>),
+		port: Option.fromUndefinedOr(caller.port),
+		purpose: 'use',
+		session: Option.map(Option.fromUndefinedOr(caller.session), Redacted.make<string>)
+	})
+}
+
+// Who an app is told is asking, or why nobody is.
+const named = Effect.fnUntraced(function* (caller: AskingOptions) {
+	return Result.match(yield* Effect.result((yield* Identity).resolve(yield* proof, requestOf(caller))), {
+		onFailure: error => [error.reason, error.message],
+		onSuccess: found => {
+			// Nobody but the owner is ever said to be.
+			assert.strictEqual(
+				found.owner,
+				Option.exists(found.account, account => account.id === OWNER)
 			)
-		),
-		{
-			onFailure: error => [error.reason, error.message],
-			onSuccess: found => [
+			return [
 				found.kind,
 				...Option.match(found.account, {
 					onNone: () => [],
@@ -168,7 +196,7 @@ const named = Effect.fnUntraced(function* (caller: {
 				})
 			]
 		}
-	)
+	})
 })
 
 it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
@@ -244,7 +272,14 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 			const sessions = yield* Sessions
 			const people = yield* People
 			const admin = yield* adminOf(Member.make({id: OWNER, kind: 'admin', name: 'owner-login'}))
-			const lena = {address: Option.none(), browser: 'Safari', name: 'lena', unclaimed: false, userId: LENA}
+			const lena = {
+				address: Option.none(),
+				browser: 'Safari',
+				mark: Option.none(),
+				name: 'lena',
+				unclaimed: false,
+				userId: LENA
+			}
 			// A session of somebody who never asked names nobody.
 			assert.deepStrictEqual(yield* named({session: yield* sessions.create(lena)}), GUEST)
 			yield* people.ask({id: LENA, name: 'lena', networks: ['203.0.113.4']})
@@ -252,7 +287,18 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 			// Not even from the admin's own device: the browser says who it is.
 			assert.deepStrictEqual(yield* named({address: '100.64.0.1', session}), ['waiting', LENA, 'lena', true])
 			yield* people.decide(admin, LENA, 'approve')
+			// Approved, she is nothing yet where the owner gives apps, and only approved in the owner's own, whatever she is elsewhere.
+			assert.deepStrictEqual(yield* named({session}), ['guest', LENA, 'lena', true])
+			yield* people.give(admin, LENA, 'stash', Option.some('use'))
 			assert.deepStrictEqual(yield* named({session}), ['user', LENA, 'lena', true])
+			yield* people.give(admin, LENA, 'stash', Option.some('admin'))
+			assert.deepStrictEqual(yield* named({session}), ['admin', LENA, 'lena', true])
+			assert.deepStrictEqual(yield* named({app: 'trips', session}), ['guest', LENA, 'lena', true])
+			for (const app of ['deploy', 'gateway', 'scope']) {
+				assert.deepStrictEqual(yield* named({app, session}), ['user', LENA, 'lena', true], app)
+			}
+			const cookie = Headers.fromInput({cookie: `${SESSION_COOKIE}=${session}`})
+			assert.strictEqual((yield* (yield* Identity).caller(cookie, 'use')).kind, 'user')
 			yield* people.decide(admin, LENA, 'remove')
 			assert.deepStrictEqual(yield* named({session}), GUEST)
 			yield* people.ask({id: LENA, name: 'lena', networks: ['203.0.113.4']})
@@ -281,6 +327,148 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test => {
 	)
 })
 
+const ADA = UserId.make('github:8')
+const AS_ADA = ['user', ADA, 'ada', true]
+const AS_OWNER = ['admin', OWNER, 'owner-login', true]
+
+it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test =>
+	test.effect(
+		'the owner’s device is somebody else in every app at once, no other device is, and no agent or app of theirs',
+		Effect.fnUntraced(function* () {
+			const people = yield* People
+			const sessions = yield* Sessions
+			const impersonations = yield* Impersonations
+			const invite = (yield* Guests).invite
+			const admin = yield* adminOf(Member.make({id: OWNER, kind: 'admin', name: 'owner-login'}))
+			yield* people.ask({id: ADA, name: 'ada', networks: ['203.0.113.4']})
+			const [cookie, other] = [yield* invite, yield* invite]
+			const markOf = (yield* Guests).nameOf
+			function signIn(from: string) {
+				return Effect.flatMap(markOf(from), mark => sessions.create({...browser, mark: Option.map(mark, browserMark)}))
+			}
+			// A browser, two iPhone apps signed in through it, and another device's browser and app.
+			const safari = {guest: cookie, session: yield* signIn(cookie)}
+			const [stash, trips] = [{session: yield* signIn(cookie)}, {app: 'trips', session: yield* signIn(cookie)}]
+			const [elsewhere, far] = [{guest: other, session: yield* signIn(other)}, {session: yield* signIn(other)}]
+
+			// Nobody is seen as before they are approved.
+			yield* Effect.flip(impersonations.start(admin, Option.some(ADA), requestOf(safari)))
+			assert.deepStrictEqual(yield* named(safari), AS_OWNER)
+			yield* people.decide(admin, ADA, 'approve')
+			yield* people.give(admin, ADA, 'stash', Option.some('use'))
+			yield* impersonations.start(admin, Option.some(ADA), requestOf(safari))
+			assert.deepStrictEqual(yield* named(safari), AS_ADA)
+			assert.deepStrictEqual(yield* named(stash), AS_ADA)
+			// Where she is nothing, so is this device, and the owner's own apps are no exception.
+			assert.deepStrictEqual(yield* named(trips), ['guest', ADA, 'ada', true])
+			assert.strictEqual((yield* named({...safari, app: 'deploy'}))[0], 'user')
+			yield* people.give(admin, ADA, 'stash', Option.some('admin'))
+			assert.strictEqual((yield* named(stash))[0], 'admin')
+			yield* people.give(admin, ADA, 'stash', Option.some('use'))
+			// Gateway itself still has its owner.
+			const own = Headers.fromInput({cookie: `${SESSION_COOKIE}=${safari.session}; ${GUEST_COOKIE}=${cookie}`})
+			assert.deepStrictEqual((yield* (yield* Identity).caller(own, 'use')).kind, 'admin')
+
+			for (const device of [elsewhere, far]) assert.deepStrictEqual(yield* named(device), AS_OWNER)
+			// Agents and commands, here and on a Mac, and an app in its own name.
+			for (const caller of [{address: '127.0.0.1', port: '40001'}, {address: '100.64.0.8'}]) {
+				assert.deepStrictEqual((yield* named(caller))[0], 'admin')
+			}
+			assert.strictEqual((yield* (yield* Identity).caller(APP, 'use')).kind, 'admin')
+
+			// Once its browser is seen on the tailnet, the phone's apps that come in by that alone are her too, and say there is no sign-in to end.
+			assert.strictEqual((yield* named({address: '100.64.0.7'}))[0], 'admin')
+			yield* named({...safari, address: '100.64.0.7'})
+			assert.deepStrictEqual(yield* named({address: '100.64.0.7'}), ['user', ADA, 'ada', false])
+
+			// A guest in her place, then nobody: one tap anywhere on the device ends it everywhere.
+			yield* impersonations.start(admin, Option.none(), requestOf(stash))
+			for (const device of [safari, stash, trips, {address: '100.64.0.7'}]) {
+				assert.deepStrictEqual(yield* named(device), GUEST)
+			}
+			yield* impersonations.end(admin, requestOf({address: '100.64.0.7'}))
+			for (const device of [safari, stash, trips]) assert.deepStrictEqual(yield* named(device), AS_OWNER)
+			assert.deepStrictEqual(
+				Array.map(yield* impersonations.latest(admin), time => [time.person, Option.isSome(time.endedAt)]),
+				[
+					[Option.some(ADA), true],
+					[Option.none(), true]
+				]
+			)
+		})
+	)
+)
+
+it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test =>
+	test.effect(
+		'an hour, a removal and a session that is not the owner’s all leave nobody as somebody else, and apps are told',
+		Effect.fnUntraced(function* () {
+			const people = yield* People
+			const sessions = yield* Sessions
+			const impersonations = yield* Impersonations
+			const admin = yield* adminOf(Member.make({id: OWNER, kind: 'admin', name: 'owner-login'}))
+			for (const person of [
+				{id: ADA, name: 'ada'},
+				{id: LENA, name: 'lena'}
+			]) {
+				yield* people.ask({...person, networks: ['203.0.113.4']})
+				yield* people.decide(admin, person.id, 'approve')
+				yield* people.give(admin, person.id, 'stash', Option.some('use'))
+			}
+			const told = yield* Ref.make(0)
+			yield* sessions.changes(yield* proof).pipe(
+				Stream.filter(said => said === ENDED),
+				Stream.runForEach(() => Ref.update(told, Number.increment)),
+				Effect.forkScoped
+			)
+			yield* TestClock.adjust('1 second')
+			const cookie = yield* (yield* Guests).invite
+			const phone = {guest: cookie, session: yield* sessions.create(browser)}
+			yield* impersonations.start(admin, Option.some(ADA), requestOf(phone))
+			yield* TestClock.adjust('1 second')
+			const begun = yield* Ref.get(told)
+			yield* TestClock.adjust('59 minutes')
+			assert.deepStrictEqual(yield* named(phone), AS_ADA)
+			yield* TestClock.adjust('1 minute')
+			// Nobody asked, and every app is told the moment it is over.
+			assert.strictEqual(yield* Ref.get(told), Number.increment(begun))
+			assert.deepStrictEqual(yield* named(phone), AS_OWNER)
+
+			yield* impersonations.start(admin, Option.some(ADA), requestOf(phone))
+			assert.deepStrictEqual(yield* named(phone), AS_ADA)
+			yield* people.decide(admin, ADA, 'remove')
+			assert.deepStrictEqual(yield* named(phone), AS_OWNER)
+			assert.isTrue(Array.every(yield* impersonations.latest(admin), time => Option.isSome(time.endedAt)))
+
+			// Signed in as somebody else on that very browser, or from the owner's phone, she is only ever herself.
+			yield* impersonations.start(admin, Option.none(), requestOf({...phone, address: '100.64.0.7'}))
+			const hers = yield* sessions.create({...browser, name: 'lena', userId: LENA})
+			for (const from of [{guest: cookie}, {address: '100.64.0.7'}]) {
+				assert.deepStrictEqual(yield* named({...from, session: hers}), ['user', LENA, 'lena', true])
+			}
+			// Nothing tells this device apart, so it stays the owner's.
+			yield* Effect.flip(
+				impersonations.start(admin, Option.none(), requestOf({session: yield* sessions.create(browser)}))
+			)
+
+			// A session that is over says nothing of a device: a command on the Mac stays the owner, and the Mac apart from the phone.
+			yield* impersonations.start(admin, Option.none(), requestOf(phone))
+			const over = yield* sessions.create({
+				...browser,
+				mark: Option.flatMap(yield* sessions.markOf(phone.session), Struct.get('mark')),
+				unclaimed: true
+			})
+			yield* TestClock.adjust('2 minutes')
+			const mac = {address: '100.64.0.8', guest: yield* (yield* Guests).invite}
+			assert.strictEqual((yield* named({address: mac.address, session: over}))[0], 'admin')
+			assert.strictEqual((yield* named(mac))[0], 'admin')
+			yield* impersonations.start(admin, Option.some(LENA), requestOf(mac))
+			assert.strictEqual((yield* named(mac))[1], LENA)
+			assert.strictEqual((yield* named({address: mac.address, session: over}))[0], 'admin')
+		})
+	)
+)
+
 it.layer(Layer.provideMerge(layerIdentity(statusOf(', "Tags": ["tag:server"]')), store))(test =>
 	test.effect(
 		'a tagged machine belongs to nobody, so neither it nor any device is the owner’s',
@@ -299,6 +487,10 @@ it.layer(Layer.provideMerge(layerIdentity(outage), store))(test =>
 			assert.deepStrictEqual(yield* named({address: '127.0.0.1', port: '40001'}), ['admin', OWNER, OWNER, false])
 			assert.strictEqual((yield* Identity.use(identity => identity.caller(APP, 'use'))).kind, 'admin')
 			assert.strictEqual((yield* named({address: '100.64.0.1'}))[0], 'Unavailable')
+			// Nor is it said that a session is the owner's where nothing tells which device it is on.
+			const session = yield* (yield* Sessions).create(browser)
+			assert.strictEqual((yield* named({address: '100.64.0.7', session}))[0], 'Unavailable')
+			assert.strictEqual((yield* named({address: '203.0.113.9', session}))[0], 'admin')
 		})
 	)
 )

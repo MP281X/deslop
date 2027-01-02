@@ -149,11 +149,11 @@ export type RequestRequiresKind = typeof RequestRequiresKind.Type
 export const RequestRequiresKind = Schema.Literals(['Requires', 'GlobalRequires'])
 
 export type AppOptions<A, E, S = never, E2 = never> = {
-	// Whom the app opens to at most: everyone, those the admin approved, or the admin alone. Each of its calls says for itself who may make it. One that opens to users gives each of them a copy of the whole app, and Scope hears of either kind's callers nothing that says who asked.
+	// Whom the app opens to at most: everyone, those the owner let into it, or its admins alone. Each of its calls says for itself who may make it. One that opens to users gives each of them a copy of the whole app, and Scope hears of either kind's callers nothing that says who asked.
 	readonly access: Access
 	// Who names the callers: Gateway for every app, and for Gateway itself.
 	readonly callers?: Layer.Layer<Callers, E2, Ground>
-	// Users share the admin's copy, whose tables say whose each row is. Only Gateway, which names them, is such an app.
+	// Users share the owner's copy, whose tables say whose each row is. Only Gateway, which names them, is such an app.
 	readonly everyone?: true
 	readonly icon: string
 	// The largest RPC message the socket accepts, 1 MiB unless an app's payloads need more.
@@ -165,7 +165,7 @@ export type AppOptions<A, E, S = never, E2 = never> = {
 	// What the app serves beside its icon and its web page.
 	readonly routes?: Routes<A, E, NoInfer<S>>
 	readonly settings?: Record<string, Setting>
-	// What all copies of the app use together, kept in the admin's: the same for everybody, and holding nothing of anyone.
+	// What all copies of the app use together, kept in the owner's: the same for everybody, and holding nothing of anyone.
 	readonly shared?: Layer.Layer<S, E2, Ground>
 	// An app that keeps no data gets its database services from memory, with no file.
 	readonly store?: false

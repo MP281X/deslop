@@ -5,7 +5,7 @@ import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 import {route} from '@deslop/runtime/server/auth'
 import {accessChanges} from '@deslop/runtime/server/callers'
 import {layerHttp} from '@deslop/runtime/server/http'
-import {AI_PERSON_HEADER} from '@deslop/runtime/shared/ai'
+import {AI_APP_HEADER, AI_PERSON_HEADER} from '@deslop/runtime/shared/ai'
 import {AuthError, CurrentUser, UserId, failureOptions, isDenied} from '@deslop/runtime/shared/auth'
 
 import {AiProxy} from './server.ts'
@@ -17,14 +17,17 @@ import {Sessions} from '#sessions/server.ts'
 
 const notApproved = AuthError.make({message: 'The person this call is for has no access', reason: 'Refused'})
 
-// Whose key a call uses: its caller's, or that of the approved person an app on this machine makes it for. Nobody else may name one, and a name that is not approved never falls back to the admin.
+// Whose key a call uses: its caller's, or that of the person an app on this machine makes it for, who may use that app. Nobody else may name one, and any other name never falls back to the owner.
 const payerOf = Effect.fnUntraced(function* (machine: Machine['Service'], people: People['Service']) {
 	const headers = (yield* HttpServerRequest.HttpServerRequest).headers
 	const named = headers[AI_PERSON_HEADER]
 	if (Predicate.isUndefined(named)) return (yield* CurrentUser).id
 	yield* machine.app(headers, 'Only this machine may name who a call is for')
 	const asked = Option.toArray(Schema.decodeOption(UserId)(named))
-	return yield* Effect.fromOption(Array.head(yield* people.approved(asked)), () => notApproved)
+	return yield* Effect.fromOption(
+		Array.head(yield* people.allowed(headers[AI_APP_HEADER] ?? '', asked)),
+		() => notApproved
+	)
 })
 
 const over = HttpServerResponse.jsonUnsafe(

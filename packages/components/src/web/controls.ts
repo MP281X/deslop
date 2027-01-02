@@ -17,11 +17,19 @@ const MORE = 'ui-more-menu'
 export type ButtonVariant = typeof ButtonVariant.Type
 export const ButtonVariant = Schema.Literals(['primary', 'danger'])
 
-export type ButtonOptions = {readonly disabled?: boolean | undefined; readonly variant?: ButtonVariant | undefined}
+// `waits` is for a moment in which there is nothing to press: the button keeps the focus it has, and no press may be wired to it.
+export type PressableOptions = {readonly disabled?: boolean | undefined; readonly waits?: boolean | undefined}
+
+function propsOf(options: PressableOptions) {
+	const waits = options.waits === true
+	return {disabled: options.disabled === true || waits, focusableWhenDisabled: waits}
+}
+
+export type ButtonOptions = PressableOptions & {readonly variant?: ButtonVariant | undefined}
 
 // The one button: 32 px, its label after an optional symbol.
 export function Button<M>(h: Html.H<M>, options: ButtonOptions = {}) {
-	return KitButton(h, {props: {disabled: options.disabled === true}})
+	return KitButton(h, {props: propsOf(options)})
 		.class('ui-button')
 		.attr('data-variant', options.variant)
 }
@@ -36,16 +44,15 @@ export function LinkButton<M>(h: Html.H<M>, options: {readonly external?: boolea
 // A button that is only its symbol; its label names it for VoiceOver and on hover.
 export function IconButton<M>(
 	h: Html.H<M>,
-	options: {
+	options: PressableOptions & {
 		readonly danger?: boolean | undefined
-		readonly disabled?: boolean | undefined
 		readonly label: string
 		// Lit while the page shows what it turned on.
 		readonly lit?: boolean | undefined
 		readonly symbol: SymbolName
 	}
 ) {
-	return KitButton(h, {props: {disabled: options.disabled === true}})
+	return KitButton(h, {props: propsOf(options)})
 		.class('ui-icon-button')
 		.attrs({
 			'aria-label': options.label,
@@ -54,6 +61,11 @@ export function IconButton<M>(
 			title: options.label
 		})
 		.children(Icon(h, options.symbol))
+}
+
+// A small label that changes as it is pressed.
+export function LabelButton<M>(h: Html.H<M>, options: PressableOptions) {
+	return KitButton(h, {props: propsOf(options)}).class('ui-label')
 }
 
 // The search over a list: the field the screen wires, under its glass, with the ✕ that clears it once it holds a query, which a finger reaches too.

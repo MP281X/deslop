@@ -41,6 +41,10 @@ export const SessionId = Schema.String.pipe(Schema.brand('SessionId'))
 // Which of the asked sessions still stand, answered by Gateway to the apps on its machine.
 export const ACTIVE_SESSIONS_PATH = '/api/sessions/active'
 export const SessionIds = Schema.Array(SessionId)
+// Asked from a person's own copy of an app, it names them: only a session of theirs stands there.
+export class SessionsAsked extends Schema.Class<SessionsAsked, {readonly brand: unique symbol}>(
+	'runtime/SessionsAsked'
+)({person: Schema.OptionFromOptionalKey(UserId), sessions: SessionIds}) {}
 
 export class User extends Schema.Class<User, {readonly brand: unique symbol}>('runtime/User')({
 	id: UserId,
@@ -50,7 +54,7 @@ export class User extends Schema.Class<User, {readonly brand: unique symbol}>('r
 // `signOut` is true only for a browser signed in at Gateway; the developer and tailnet callers have nothing to end.
 export class Account extends User.extend<Account>('runtime/Account')({signOut: Schema.Boolean}) {}
 
-// What Gateway says a caller is. Anyone is a guest. Someone who signed in and is not approved yet waits, and may do no more than a guest. The admin approves users.
+// What Gateway says a caller is in the app that asks. Anyone is a guest. Someone who signed in and is not approved yet waits, and may do no more than a guest. The owner approves people and says what each is in each app: nothing, a user or its admin. The owner is the admin of every app.
 export type Kind = typeof Kind.Type
 export const Kind = Schema.Literals(['guest', 'waiting', 'user', 'admin'])
 
@@ -65,11 +69,13 @@ export type MemberAccess = Exclude<Access, 'guest'>
 export type GuestId = typeof GuestId.Type
 export const GuestId = Schema.String.check(Schema.isPattern(/^[\da-f]{32}$/u)).pipe(Schema.brand('GuestId'))
 
-// Gateway's answer. Someone who waits has an account too, so an app reads `kind` first.
+// Gateway's answer. Someone who waits, or whom the owner let into other apps only, has an account too, so an app reads `kind` first.
 export class Caller extends Schema.Class<Caller, {readonly brand: unique symbol}>('runtime/Caller')({
 	account: Schema.OptionFromOptionalKey(Account),
 	guest: Schema.OptionFromOptionalKey(GuestId),
-	kind: Kind
+	kind: Kind,
+	// Whether this is the one owner of every app, whose data is an app's first. An admin of one app is a person like any other, with a copy of their own.
+	owner: Schema.Boolean
 }) {}
 
 // A user or the admin, as whom a call is made.
@@ -175,9 +181,13 @@ export class IdentifyRequest extends Schema.Class<IdentifyRequest, {readonly bra
 export const CHANGES_PATH = `${IDENTIFY_PATH}/changes`
 export const ENDED = 'ended'
 
-// Which of the asked people are still approved, answered by Gateway to the apps on its machine.
+// Which of the asked people may still use the app that asks, answered by Gateway to the apps on its machine.
 export const APPROVED_PATH = '/api/people/approved'
 export const UserIds = Schema.Array(UserId)
+export class PeopleAsked extends Schema.Class<PeopleAsked, {readonly brand: unique symbol}>('runtime/PeopleAsked')({
+	app: Schema.NonEmptyString,
+	people: UserIds
+}) {}
 
 export const DEVELOPER = User.make({id: UserId.make('github:0'), name: 'dev'})
 
@@ -243,8 +253,10 @@ export function isWaiting(error: AuthError) {
 // The account of a caller who may use what asks for `access`, or why they may not.
 export function admit(caller: Caller, access: MemberAccess) {
 	const account = Option.getOrUndefined(caller.account)
-	if (Predicate.isUndefined(account) || caller.kind === 'guest') return Result.fail(signInFirst)
+	if (Predicate.isUndefined(account)) return Result.fail(signInFirst)
 	if (caller.kind === 'waiting') return Result.fail(waiting)
+	// Signing in again would change nothing for someone who may not use this app.
+	if (caller.kind === 'guest') return Result.fail(noAccess)
 	if (access === 'admin' && caller.kind !== 'admin') return Result.fail(noAccess)
 	return Result.succeed({account, member: Member.make({id: account.id, kind: caller.kind, name: account.name})})
 }

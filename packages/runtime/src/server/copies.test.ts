@@ -37,7 +37,8 @@ function named(id: string, kind: Kind) {
 	return Caller.make({
 		account: Option.some(Account.make({id: UserId.make(id), name: 'someone', signOut: true})),
 		guest: Option.none(),
-		kind
+		kind,
+		owner: kind === 'admin'
 	})
 }
 

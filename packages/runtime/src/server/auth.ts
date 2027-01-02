@@ -1,5 +1,4 @@
 import {Array, Context, Effect, Layer, Option, Predicate, Record, Result, Schema, Stream, String, pipe} from 'effect'
-import type {Tracer} from 'effect'
 
 import {Digest} from 'effect/crypto'
 import {Base64Url} from 'effect/encoding'
@@ -7,7 +6,7 @@ import {Headers, HttpBody, HttpMiddleware, HttpRouter, HttpServerRequest, HttpSe
 import {IpNetwork, NetAddress} from 'effect/net'
 import {RpcSchema} from 'effect/rpc'
 
-import {Callers} from '#server/callers.ts'
+import {Callers, mayBeNamed} from '#server/callers.ts'
 import {whileAdmitted} from '#server/changes.ts'
 import {Owner, isAtHome} from '#server/owner.ts'
 import {
@@ -131,15 +130,18 @@ export class Auth extends Context.Service<
 				if (isAtHome(owner, caller)) return admitted
 				return yield* Option.isNone(owner.person) ? unopened : elsewhere
 			})
-			function named(
-				headers: Headers.Headers,
-				access: MemberAccess,
-				purpose: IdentifyPurpose,
-				options: Tracer.SpanOptionsNoTrace = {}
-			) {
+			function named(headers: Headers.Headers, access: MemberAccess, purpose: IdentifyPurpose) {
 				return Effect.suspend(() => callers.identify(headers, purpose)).pipe(
 					Effect.tap(caller => enter(caller, access)),
-					Effect.withSpan('Auth.user', options)
+					Effect.withSpan('Auth.user')
+				)
+			}
+			// Who a caller already let in is now. Only whether that is someone else matters, and it ends what they opened: where they belong is found as they come again.
+			function again(headers: Headers.Headers) {
+				return Effect.withSpan(
+					Effect.suspend(() => callers.identify(headers, 'verify')),
+					'Auth.user',
+					{root: true}
 				)
 			}
 			function member(access: MemberAccess) {
@@ -147,7 +149,7 @@ export class Auth extends Context.Service<
 					whileAdmitted(
 						callers.hearEnded,
 						{
-							again: named(request.headers, access, 'verify', {root: true}),
+							again: again(request.headers),
 							first: named(request.headers, access, purposeOf(request.rpc.successSchema))
 						},
 						caller =>
@@ -170,7 +172,7 @@ export class Auth extends Context.Service<
 							return Effect.catchTag(
 								whileAdmitted(
 									callers.hearEnded,
-									{again: named(headers, access, 'verify', {root: true}), first: named(headers, access, 'verify')},
+									{again: again(headers), first: named(headers, access, 'verify')},
 									() => Effect.never
 								),
 								'AuthError',
@@ -199,8 +201,8 @@ export class Auth extends Context.Service<
 								})
 								return Effect.provideService(effect, CurrentGuest, guest)
 							}
-							// Nothing a mere guest has can end: only someone signed in is asked about again.
-							if (found.kind === 'guest') return yield* opened(found)
+							// Nothing a mere guest has can end, and a crowd of them is never asked about again.
+							if (found.kind === 'guest' && !mayBeNamed(request.headers)) return yield* opened(found)
 							return yield* whileAdmitted(
 								callers.hearEnded,
 								{again: callers.identify(request.headers, 'verify'), first: callers.glimpse(request.headers)},

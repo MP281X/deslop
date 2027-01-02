@@ -26,6 +26,7 @@ import deviceMobileSvg from '@phosphor-icons/core/regular/device-mobile.svg'
 import dotsThreeSvg from '@phosphor-icons/core/regular/dots-three.svg'
 import envelopeSvg from '@phosphor-icons/core/regular/envelope.svg'
 import exportSvg from '@phosphor-icons/core/regular/export.svg'
+import eyeSvg from '@phosphor-icons/core/regular/eye.svg'
 import fileTextSvg from '@phosphor-icons/core/regular/file-text.svg'
 import filmSlateSvg from '@phosphor-icons/core/regular/film-slate.svg'
 import folderSimpleDashedSvg from '@phosphor-icons/core/regular/folder-simple-dashed.svg'
@@ -108,6 +109,7 @@ const images = {
 	ellipsis: dotsThreeSvg,
 	envelope: envelopeSvg,
 	'exclamationmark.triangle': warningSvg,
+	eye: eyeSvg,
 	film: filmSlateSvg,
 	'fork.knife': forkKnifeSvg,
 	gamecontroller: gameControllerSvg,

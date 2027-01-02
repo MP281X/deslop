@@ -5,7 +5,7 @@ import type {Headers} from 'effect/http'
 
 import {hearing, listenToGateway, unheard} from '#server/changes.ts'
 import type {HearEnded} from '#server/changes.ts'
-import {machineClient, isMachine} from '#server/machine.ts'
+import {machineClient, isMachine, isTailnetAddress} from '#server/machine.ts'
 import {Origins} from '#server/origins.ts'
 import {
 	APPROVED_PATH,
@@ -20,6 +20,7 @@ import {
 	IDENTIFY_PATH,
 	IdentifyRequest,
 	PORT_HEADER,
+	PeopleAsked,
 	SESSION_COOKIE,
 	UserIds,
 	outageUnlessRefused
@@ -28,30 +29,44 @@ import type {IdentifyPurpose, UserId} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 
 // What a request carries for Gateway: the address the runtime derived, with the port when that is this machine's, and the shared browser cookies.
-export function identifyRequestOf(app: string, headers: Headers.Headers, purpose: IdentifyPurpose) {
+function carried(headers: Headers.Headers) {
 	const cookies = Cookies.parseHeader(headers['cookie'] ?? '')
-	return IdentifyRequest.make({
+	return {
 		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
-		app,
 		guest: pipe(cookies[GUEST_COOKIE], Schema.decodeUnknownOption(GuestCookie), Option.map(Redacted.make<string>)),
 		port: Option.filter(Option.fromUndefinedOr(headers[PORT_HEADER]), () => isMachine(headers[CLIENT_HEADER] ?? '')),
-		purpose,
 		session: pipe(
 			Option.fromNullishOr(cookies[SESSION_COOKIE]),
 			Option.filter(String.isNonEmpty),
 			Option.map(Redacted.make<string>)
 		)
-	})
+	}
 }
 
-export const NOBODY = Caller.make({account: Option.none(), guest: Option.none(), kind: 'guest'})
+export function identifyRequestOf(app: string, headers: Headers.Headers, purpose: IdentifyPurpose) {
+	return IdentifyRequest.make({...carried(headers), app, purpose})
+}
+
+export const NOBODY = Caller.make({account: Option.none(), guest: Option.none(), kind: 'guest', owner: false})
 
 // On a local install every caller is this trusted developer, its admin.
 export const LOCAL = Caller.make({
 	account: Option.some(Account.make({id: DEVELOPER.id, name: DEVELOPER.name, signOut: false})),
 	guest: Option.none(),
-	kind: 'admin'
+	kind: 'admin',
+	owner: true
 })
+
+// Whether what a request carries may name somebody: a session, or a device or a port of this machine, which the owner may own. It may name them otherwise a moment later, without anything opened anew. Nothing a mere guest carries ever does.
+function namesSomebody(request: ReturnType<typeof carried>) {
+	return (
+		Option.isSome(request.session) || Option.isSome(request.port) || Option.exists(request.address, isTailnetAddress)
+	)
+}
+
+export function mayBeNamed(headers: Headers.Headers) {
+	return namesSomebody(carried(headers))
+}
 
 // Gateway's word on who calls, the only one there is. Verification may reuse an answer; each use of a browser session is recorded.
 export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/callers', {
@@ -91,15 +106,13 @@ export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/
 		const glimpses = yield* Cache.makeWith(briefly, {
 			capacity: 4096,
 			timeToLive: (exit, request) =>
-				Exit.isFailure(exit) || Option.isSome(request.session) || Option.isNone(request.guest)
-					? '30 seconds'
-					: '5 minutes'
+				Exit.isFailure(exit) || namesSomebody(request) || Option.isNone(request.guest) ? '30 seconds' : '5 minutes'
 		})
 		function lookup(options: {readonly refresh: boolean}) {
 			return Effect.fnUntraced(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
 				const request = identifyRequestOf(app, headers, purpose)
 				// A port may be somebody else's a moment later, so an answer about one is never reused.
-				if (Option.isSome(request.port) || (purpose === 'use' && Option.isSome(request.session))) {
+				if (Option.isSome(request.port) || (purpose === 'use' && namesSomebody(request))) {
 					return yield* ask(request)
 				}
 				if (options.refresh) yield* Cache.invalidate(answers, request)
@@ -107,12 +120,12 @@ export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/
 			})
 		}
 		return {
-			// Which of these people are still approved.
+			// Which of these people may still use this app.
 			approved: Effect.fn('Callers.approved')(
 				function* (people: readonly UserId[]) {
-					const request = yield* HttpClientRequest.schemaBodyJson(UserIds)(
+					const request = yield* HttpClientRequest.schemaBodyJson(PeopleAsked)(
 						HttpClientRequest.post(new URL(APPROVED_PATH, issuer).href),
-						people
+						PeopleAsked.make({app, people})
 					)
 					return yield* fetchDecoded(request, okJson(UserIds), '10 seconds')
 				},

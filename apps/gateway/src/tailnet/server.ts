@@ -1,26 +1,15 @@
-import {Cache, Context, Effect, Exit, Function, Layer, Option, Result, Schema, String} from 'effect'
+import {Cache, Context, Effect, Exit, Function, Layer, Option, Schema, String} from 'effect'
 
-import {IpNetwork, NetAddress} from 'effect/net'
 import {ChildProcessSpawner} from 'effect/process'
 
+import {isTailnetAddress} from '@deslop/runtime/server/machine'
 import {executeProcess} from '@deslop/runtime/server/process'
-import {AuthError, outageUnlessRefused} from '@deslop/runtime/shared/auth'
+import {AuthError, isDenied, outageUnlessRefused} from '@deslop/runtime/shared/auth'
 
-import {StatusJson, WhoisJson} from './contract.ts'
+import {StatusJson, WhoisJson, isOwn} from './contract.ts'
 
 // What Tailscale says of an address it does not know.
 const STRANGER = 'peer not found'
-
-// Tailscale's address ranges.
-const V4 = IpNetwork.fromStringUnsafe('100.64.0.0/10')
-const V6 = IpNetwork.fromStringUnsafe('fd7a:115c:a1e0::/48')
-
-export function isTailnetAddress(address: string) {
-	return Option.exists(
-		Result.getSuccess(NetAddress.ipFromString(address)),
-		ip => IpNetwork.contains(V4, ip) || IpNetwork.contains(V6, ip)
-	)
-}
 
 export class Tailnet extends Context.Service<Tailnet>()('@deslop/gateway/tailnet/server/Tailnet', {
 	make: Effect.gen(function* () {
@@ -66,3 +55,13 @@ export class Tailnet extends Context.Service<Tailnet>()('@deslop/gateway/tailnet
 }) {
 	static readonly layer = Layer.effect(this, this.make)
 }
+
+// The device of this machine's owner at an address; none for any other, or one Tailscale does not know.
+export const ownDevice = Effect.fn('Tailnet.ownDevice')(
+	function* (tailnet: Tailnet['Service'], address: string) {
+		if (!isTailnetAddress(address)) return Option.none()
+		const own = yield* tailnet.status
+		return Option.liftPredicate(yield* tailnet.whois(address), device => isOwn(own.Self, device))
+	},
+	Effect.catchIf(isDenied, () => Effect.succeedNone)
+)

@@ -3,12 +3,12 @@ import {Array, DateTime, Duration, Function, Number, Option, Order, String, Stru
 import {SIGN_OUT} from '@deslop/components/components'
 import {agoOf, nounOf, withUnit} from '@deslop/components/format'
 import {HOURS, Hour, Tile, TileActionId, TileId, TileMark, TileRemoval} from '@deslop/components/wall'
+import {isTailnetAddress} from '@deslop/runtime/server/machine'
 
 import {hoursSince} from './shared.ts'
 
 import type {CookieSession} from '#sessions/contract.ts'
 import {browserOf, deviceOf} from '#sessions/shared.ts'
-import {isTailnetAddress} from '#tailnet/server.ts'
 
 // How long ago as a figure and its words, such as `2` and `hours ago`.
 function sinceOf(at: DateTime.Utc, now: DateTime.Utc) {

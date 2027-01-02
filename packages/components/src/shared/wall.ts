@@ -181,6 +181,20 @@ export class TileAct extends Schema.Class<TileAct, {readonly brand: unique symbo
 	symbol: SymbolName
 }) {}
 
+// One of the small labels on a tile's row, such as what somebody is in an app: off is dim, on plain, and lead on the accent.
+export class TileLabel extends Schema.Class<TileLabel, {readonly brand: unique symbol}>('components/TileLabel')({
+	// What a press on it does at once; without one it is only read.
+	id: Schema.OptionFromOptionalKey(TileActionId).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	look: Schema.Literals(['lead', 'off', 'on']),
+	name: Schema.String,
+	// How it stands in a word, which its colour says to whoever sees it.
+	value: Schema.String
+}) {
+	static spoken(label: TileLabel, tile: {readonly name: string}) {
+		return `${tile.name}, ${label.name}: ${label.value}`
+	}
+}
+
 // What ends for good once its question is answered: a delete, a sign-out, or somebody's access.
 export class TileRemoval extends Schema.Class<TileRemoval, {readonly brand: unique symbol}>('components/TileRemoval')({
 	id: TileActionId,
@@ -257,6 +271,8 @@ export class Tile extends Schema.Class<Tile, {readonly brand: unique symbol}>('c
 	id: TileId,
 	// What it is where a wall holds more than one kind, such as a key: the web draws a brighter line between two, and the iPhone may stand one kind small.
 	kind: Schema.OptionFromOptionalKey(Schema.String).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
+	// Under its name on its row, which then shows no figure while it is fine.
+	labels: Schema.Array(TileLabel).pipe(Schema.withConstructorDefault(Effect.succeed([]))),
 	mark: Schema.OptionFromOptionalKey(TileMark).pipe(Schema.withConstructorDefault(Effect.succeedNone)),
 	// Its further numbers, each drawn under the first with its own 24 hours. One named as what the tile counts has the tile's own hours, so they are drawn there alone.
 	measures: Schema.Array(
@@ -497,7 +513,8 @@ export class Wall extends Schema.Class<Wall, {readonly brand: unique symbol}>('c
 				Tile.make({
 					...Struct.omit(tile, ['acts', 'removal', 'takes', 'url']),
 					cause: Option.as(tile.cause, ''),
-					facts: []
+					facts: [],
+					labels: Array.map(tile.labels, label => TileLabel.make(Struct.omit(label, ['id'])))
 				})
 			)
 		})

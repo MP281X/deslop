@@ -23,7 +23,7 @@ import {sessionIdOf} from '@deslop/runtime/server/auth'
 import {hearing} from '@deslop/runtime/server/changes'
 import {everySoOften} from '@deslop/runtime/server/rounds'
 import {AuthError, ENDED, IDLE_DAYS, SessionId, asAuthError} from '@deslop/runtime/shared/auth'
-import type {IdentifyPurpose, UserId} from '@deslop/runtime/shared/auth'
+import type {IdentifyPurpose, SessionsAsked, UserId} from '@deslop/runtime/shared/auth'
 import {answered} from '@deslop/runtime/shared/spans'
 
 import {CookieSession, FoundSession} from './contract.ts'
@@ -70,6 +70,12 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 			Request: CookieSession.insert,
 			execute: row => sql`INSERT INTO ${table} ${sql.insert(row)}`
 		})
+		const findMark = SqlSchema.findOneOption({
+			Request: Schema.Struct({id: SessionId, now: Schema.Int}),
+			Result: Schema.Struct({mark: Schema.OptionFromNullOr(Schema.String)}),
+			execute: asked =>
+				sql`SELECT mark FROM ${table} WHERE id = ${asked.id} AND userId = ${owner} AND expiresAt > ${asked.now}`
+		})
 		// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows.
 		yield* everySoOften(
 			'Sessions.sweep',
@@ -80,15 +86,16 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 			)
 		)
 		return {
-			// Which sessions are still live, answered only to an app on this machine.
-			active: Effect.fn('Sessions.active')(function* (_app: AppCall, ids: readonly SessionId[]) {
+			// Which sessions are still live, answered only to an app on this machine: from a person's copy of it, only theirs, whoever its phone was when it registered there.
+			active: Effect.fn('Sessions.active')(function* (_app: AppCall, asked: SessionsAsked) {
 				const now = yield* Clock.currentTimeMillis
-
+				const theirs = Option.match(asked.person, {onNone: () => sql`1`, onSome: id => sql`userId = ${id}`})
 				return Array.map(
 					yield* SqlSchema.findAll({
 						Request: Schema.Void,
 						Result: Schema.Struct({id: SessionId}),
-						execute: () => sql`SELECT id FROM ${table} WHERE id IN ${sql.in(ids)} AND ${isLetIn} AND expiresAt > ${now}`
+						execute: () =>
+							sql`SELECT id FROM ${table} WHERE id IN ${sql.in(asked.sessions)} AND ${theirs} AND ${isLetIn} AND expiresAt > ${now}`
 					})(),
 					Struct.get('id')
 				)
@@ -110,6 +117,7 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 				function* (signed: {
 					readonly address: Option.Option<string>
 					readonly browser: string
+					readonly mark: Option.Option<string>
 					readonly name: string
 					// Handed over in an address, so it lasts a minute unless the app it was made for uses it.
 					readonly unclaimed: boolean
@@ -195,6 +203,15 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 					session => ({current: Option.contains(own, session.id), session})
 				)
 			}, asAuthError('Cannot list sessions')),
+			// Says which device a session is on.
+			mark: Effect.fn('Sessions.mark')(function* (secret: string, mark: string) {
+				yield* sql`UPDATE ${table} SET mark = ${mark} WHERE id = ${yield* sessionIdOf(digest, secret)}`
+			}, asAuthError('Cannot mark the session')),
+			// What was said so, where it is the owner's and still stands.
+			markOf: Effect.fn('Sessions.markOf')(function* (secret: string) {
+				const id = yield* sessionIdOf(digest, secret)
+				return yield* findMark({id, now: yield* Clock.currentTimeMillis})
+			}, asAuthError('Cannot read the session')),
 			// Ends a session of somebody's, and fails when they have no such one.
 			remove: Effect.fn('Sessions.remove')(
 				function* (person: UserId, id: string) {

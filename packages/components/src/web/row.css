@@ -47,6 +47,10 @@
 	> .ui-graph {
 		margin-block: calc((1lh - 16px) / 2);
 	}
+	/* Its labels take the room below. */
+	&[data-labelled] {
+		align-content: start;
+	}
 }
 
 i.ui-row-name,
@@ -57,7 +61,13 @@ i.ui-row-end {
 	width: 4rem;
 }
 
-.ui-row:has(+ .ui-row[data-apart], + .ui-row-acts + .ui-row[data-apart], > .ui-squares-week) {
+.ui-row:has(
+	+ .ui-row[data-apart],
+	+ .ui-row-acts + .ui-row[data-apart],
+	+ .ui-row-labels + .ui-row[data-apart],
+	+ .ui-row-labels + .ui-row-acts + .ui-row[data-apart],
+	> .ui-squares-week
+) {
 	border-bottom-color: var(--line);
 }
 
@@ -87,6 +97,92 @@ i.ui-row-end {
 	text-align: end;
 	color: var(--muted);
 	font-variant-numeric: tabular-nums;
+}
+
+/* Small labels under an item's name, over its link. The row is as high as its name, written again unseen, and they are together. */
+.ui-row-labels {
+	display: flex;
+	flex-wrap: wrap;
+	grid-column: name / -1;
+	gap: 4px;
+	/* Clear of the button at the row's end. */
+	padding: 8px calc(32px + 8px + var(--gutter)) 8px 0;
+	pointer-events: none;
+
+	&::before {
+		flex: 0 0 100%;
+		font: 500 0.875rem/1.25rem var(--font);
+		overflow-wrap: anywhere;
+		visibility: hidden;
+		content: attr(data-name);
+	}
+}
+/* One line of text with what it is now and as wide as its labels, so both wrap as the unseen words do. */
+.ui-row[data-labelled] > .ui-row-name {
+	display: block;
+	grid-column: name / -1;
+	padding-inline-end: calc(32px + 8px);
+
+	> [data-tone] {
+		color: var(--warning-text);
+		font: inherit;
+	}
+}
+/* Who this device is stays in sight however long the list is, over what scrolls under it. */
+.ui-row[data-labelled]:has([data-tone]) {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+
+	&:not([aria-current='true'], [data-shown], :hover, :focus-visible) {
+		background: var(--panel);
+	}
+	&:hover:not([aria-current='true']) {
+		--fill: color-mix(in srgb, var(--ink) 5%, var(--panel));
+	}
+
+	+ .ui-row-labels,
+	+ .ui-row-labels + .ui-row-acts {
+		position: sticky;
+		z-index: 2;
+		top: 0;
+	}
+	+ .ui-row-labels + .ui-row-acts {
+		align-items: center;
+		align-self: stretch;
+	}
+}
+.ui-label {
+	position: relative;
+	padding: 4px 8px;
+	border: 0;
+	background: var(--press);
+	color: var(--fg);
+	font: 500 0.6875rem/1rem var(--font);
+	white-space: nowrap;
+
+	&[data-look='off'] {
+		background: var(--fill);
+		color: var(--faint);
+	}
+	&[data-look='lead'] {
+		background: var(--warning);
+		color: var(--panel);
+	}
+}
+button.ui-label {
+	pointer-events: auto;
+	cursor: pointer;
+
+	/* A finger reaches it from the gaps around it too. */
+	&::after {
+		position: absolute;
+		inset: -4px -2px;
+		content: '';
+	}
+	&:active {
+		opacity: 0.7;
+	}
 }
 
 /* What decides about an item stands where its row ends. */

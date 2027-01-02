@@ -26,15 +26,17 @@ import {TestClock} from 'effect/testing'
 
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerDataStore} from '@deslop/runtime/server/store'
-import {CLIENT_HEADER, ENDED, Member, UserId} from '@deslop/runtime/shared/auth'
+import {CLIENT_HEADER, ENDED, Member, SessionsAsked, UserId} from '@deslop/runtime/shared/auth'
 import type {IdentifyPurpose} from '@deslop/runtime/shared/auth'
 
 import {CookieSession} from './contract.ts'
 import {Sessions} from './server.ts'
 
+import {Impersonations} from '#impersonations/server.ts'
 import {Machine} from '#machine/server.ts'
 import type {AppCall} from '#machine/server.ts'
-import {People, adminOf} from '#people/server.ts'
+import {adminOf} from '#people/admin.ts'
+import {People} from '#people/server.ts'
 
 const OWNER = UserId.make('github:1')
 const LENA = UserId.make('github:7')
@@ -70,7 +72,14 @@ function order(rows: Effect.Success<typeof list>) {
 
 // A browser of the owner's, by the name it goes by.
 function browser(name: string) {
-	return {address: Option.none(), browser: name, name: 'owner-login', unclaimed: false, userId: OWNER}
+	return {
+		address: Option.none(),
+		browser: name,
+		mark: Option.none(),
+		name: 'owner-login',
+		unclaimed: false,
+		userId: OWNER
+	}
 }
 
 const layer = Layer.merge(Sessions.layer, layerMachine).pipe(
@@ -105,9 +114,19 @@ it.layer(layer)(test =>
 			yield* sessions.remove(OWNER, first.id)
 			const app = yield* called({})
 			yield* TestClock.setTime(daysAgo(1))
-			assert.deepStrictEqual(yield* sessions.active(app, ids), [second.id])
+			// In the copy of somebody else the owner's phone is never told anything.
+			assert.deepStrictEqual(
+				yield* sessions.active(app, SessionsAsked.make({person: Option.some(LENA), sessions: ids})),
+				[]
+			)
+			assert.deepStrictEqual(yield* sessions.active(app, SessionsAsked.make({person: Option.none(), sessions: ids})), [
+				second.id
+			])
 			yield* TestClock.setTime(0)
-			assert.deepStrictEqual(yield* sessions.active(app, ids), [])
+			assert.deepStrictEqual(
+				yield* sessions.active(app, SessionsAsked.make({person: Option.none(), sessions: ids})),
+				[]
+			)
 		})
 	)
 )
@@ -248,7 +267,9 @@ it.layer(layer)(test =>
 	)
 )
 
-it.layer(Layer.provideMerge(People.layer, layer))(test =>
+it.layer(
+	Layer.provideMerge(Layer.provide(People.layer, Layer.mock(Impersonations, {endAs: () => Effect.void})), layer)
+)(test =>
 	test.effect(
 		'someone else’s browser lasts a month while they wait and as the admin’s once approved, and they have twenty at most',
 		Effect.fnUntraced(function* () {
