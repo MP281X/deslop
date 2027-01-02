@@ -31,7 +31,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x51_c3_7e_2d, 0x77_ac_39_30] as const
+const RULES = [0x51_c3_7e_2d, 0x77_ac_39_31] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3

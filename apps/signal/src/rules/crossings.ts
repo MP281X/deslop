@@ -134,7 +134,8 @@ function anchor(land: Watershed, line: Line, way: {readonly from: Vec; readonly 
 		stand: false,
 		x,
 		y0: y - 1.6,
-		y1: y + 1.96,
+		// The same lip must be high enough to bite from the uphill bank.
+		y1: larger(y + 1.96, way.from.y + 1.5),
 		z
 	})
 	const out = new Vec(way.sign * line.cos, 0, way.sign * line.sin)

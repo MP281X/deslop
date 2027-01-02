@@ -59,7 +59,11 @@ def grain(wood, path, sides, tag=6, phase=0, split=0, far=0, close=False):
                 fold += 0.16 * cos(a * (sides // 3) + phase - 0.23 * j) + 0.06 * sin(a * 2 + phase)
             direction = cross * cos(roll) + across * sin(roll)
             v = centre + direction * knot[3] * (1 + fold)
-            if v.y < 0 or (j == 0 and centre.y == 0):
+            # Follow the five underground collision roots rather than cutting
+            # every toe off on the plane through the centre of the tree.
+            if j == 0 and centre.y == 0 and wood.name.startswith('giant'):
+                v.y = -3
+            elif v.y < 0 or (j == 0 and centre.y == 0):
                 v.y = 0
             if j == len(points) - 1:
                 v += axis * split * (0.32 + 0.6 * sin(2.4 * i) + 0.29 * cos(a))
@@ -243,7 +247,7 @@ def arch(wood):
     # crosses the path, its western spring almost lost in a woody fold.
     for s in (-1, 1):
         x = s * 2.6
-        for y, h, w, depth in [(1.37, 2.74, 1.03, 1.1), (2.87, 0.33, 1.36, 1.36), (0.31, 0.62, 1.38, 1.52)]:
+        for y, h, w, depth in [(1.37, 2.74, 1.03, 1.1), (2.87, 0.33, 1.36, 1.36), (-1.19, 3.62, 1.38, 1.52)]:
             plain_box(wood, x, y, -4.46, w, h, depth, 3 if h > 1 else 2)
 
     def cut(i, r, z):

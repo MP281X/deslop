@@ -27,9 +27,9 @@ mast            1.4 x 11 x 1.4    torn signal flag    Ymax 1021
 cistern         4.2 x 5 x 4.2     iron-bound tank
 bent_pine_wood  4 x 9 x 4         bowed, broken tip   X[-498,304] Ymax 1014 Z[-354,322]
 bent_pine_leaf  4 x 9 x 4         flagged plates      X[-195,495] Y[192,898] Z[-434,381]
-giant           16 x 34 x 16      oak-cedar           X[-916,880] Ymax 948 Z[-831,849]
+giant           16 x 34 x 16      oak-cedar           X[-916,880] Y[-90,948] Z[-831,849]
 giant_crown     16 x 34 x 16      19 clouds, moss     X[-1043,1109] Y[342,1007] Z[-980,961]
-giant_b         16 x 34 x 16      fork and arch       X[-877,917] Ymax 1055 Z[-786,744]
+giant_b         16 x 34 x 16      fork and arch       X[-877,917] Y[-90,1055] Z[-786,744]
 giant_b_crown   16 x 34 x 16      20 clouds, moss     X[-1031,1120] Y[437,1117] Z[-1003,946]
 root_arch       9 x 4.6 x 2.4     root crossing       Z[-495,508]
 root_step       3 x 1.7 x 3.2     ten risers
@@ -582,6 +582,7 @@ for i in range(12):
 
 for part in parts:
     w, h, d = part.norm_scale
+    bottom = -3 if part.name in ('giant', 'giant_b') else 0
     if part.name.startswith('giant'):
         assert len(part.verts) <= (6000 if part.alpha else 5000), part.name
         w, h, d = 36, 38, 34
@@ -592,7 +593,7 @@ for part in parts:
         assert len(part.verts) <= 3000, part.name
     for x, b, y in part.verts:
         assert (
-            abs(x) <= w / 2 + 0.0001 and -0.0001 <= y <= h + 0.0001 and -d / 2 - 0.0001 <= -b <= d / 2 + 0.18
+            abs(x) <= w / 2 + 0.0001 and bottom - 0.0001 <= y <= h + 0.0001 and -d / 2 - 0.0001 <= -b <= d / 2 + 0.18
         ), (part.name, x, y, -b)
 
 pack('wilds', parts)
