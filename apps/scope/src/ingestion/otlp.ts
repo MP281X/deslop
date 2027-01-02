@@ -29,7 +29,7 @@ const DROPPED = /^Socket(?:CloseError(?!: 4408)|ReadError)/u
 function storedText(text: string) {
 	// oxlint-disable-next-line effecttsgo/prefer-effect-string -- Only a replacer callback can distinguish an IP from a timestamp.
 	return publicText(text).replaceAll(
-		/\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![\da-f:])(?:[\da-f]{0,4}:){2,7}[\da-f]{0,4}(?![\da-f:])/giu,
+		/\b(?:\d{1,3}\.){3}\d{1,3}\b|(?<![\da-f:])(?:[\da-f]{0,4}:){2,7}(?:(?:\d{1,3}\.){3}\d{1,3}|[\da-f]{0,4})(?![\da-f:])/giu,
 		address => (isIP(address) === 0 ? address : '[private]')
 	)
 }

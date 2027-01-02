@@ -118,6 +118,7 @@ export function plainAddress(text: string) {
 	return pipe(
 		text,
 		String.replaceAll(/(?<=\/[^\s?#]*)[?#]\S*/gu, ''),
+		String.replaceAll(/\?[^\s?#=]+=\S*/gu, ''),
 		String.replaceAll(/(?<=:\/\/)[^\s/@]*@/gu, ''),
 		String.replaceAll(/(?<=\/users\/)[^\s/]+/gu, ':user')
 	)

@@ -95,7 +95,8 @@ function ended(...messages: readonly string[]) {
 }
 
 it('keeps only the diagnosis in span and log attributes, exceptions and text', () => {
-	const message = 'retry https://example.test/next?key=hidden 203.0.113.8 [2001:db8::1]'
+	const message =
+		'retry https://example.test/next?key=hidden 203.0.113.8 [2001:db8::1] ::ffff:203.0.113.8 next?key=hidden'
 	const fields = [
 		{key: 'client.address', value: {stringValue: 'hidden'}},
 		{key: 'user_agent.original', value: {stringValue: 'hidden'}},
@@ -114,7 +115,7 @@ it('keeps only the diagnosis in span and log attributes, exceptions and text', (
 		}),
 		RECEIVED
 	)
-	const safe = 'retry https://example.test/next [private] [[private]]'
+	const safe = 'retry https://example.test/next [private] [[private]] [private] next'
 	assert.deepStrictEqual(row?.error, Option.some(safe))
 	assert.deepStrictEqual(row?.exception, Option.some(safe))
 	assert.strictEqual(log?.message, `message ${safe}`)
