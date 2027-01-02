@@ -18,6 +18,8 @@ udid=$(xcrun simctl create Duo com.apple.CoreSimulator.SimDeviceType.iPhone-Duo)
 xcrun simctl bootstatus "$udid" -b > /dev/null; xcrun simctl install "$udid" "$app"; xcrun simctl get_app_container "$udid" $id groups
 npm i --prefix "$RUNNER_TEMP/ad" agent-device@0.22.0 > /dev/null 2>&1
 d() { echo "\$ $*"; "$RUNNER_TEMP/ad/node_modules/.bin/agent-device" "$@" --platform ios --udid "$udid" --session proof 2>&1 | cut -c1-240 | head -${LINES_MAX:-60}; }
+# The runner's Simulator answers late now and then.
+r() { local i; for i in 1 2 3 4; do d "$@" > "$RUNNER_TEMP/last"; grep -q "^Error" "$RUNNER_TEMP/last" || break; sleep 6; done; cat "$RUNNER_TEMP/last"; }
 shot() { d screenshot "$out/$1.png" > /dev/null; }
 d settings appearance dark; time d prepare ios-runner
 curl -s -o /dev/null -w 'bundle %{http_code} %{size_download}\n' "http://127.0.0.1:$metro/src/iphone/main.bundle?platform=ios&dev=true" ; curl -s "http://127.0.0.1:$metro/status"; curl -s -o /dev/null -w ' server %{http_code}\n' "http://127.0.0.1:$port/"
