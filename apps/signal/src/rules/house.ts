@@ -164,6 +164,12 @@ function exitBay(home: House, bays: number) {
 	return handAt(home, larger(0, Number.decrement(home.exit))) === 0 ? Number.decrement(bays) : 0
 }
 
+// Where along the street behind it a house lets out, if it does.
+export function backDoor(home: House) {
+	const bays = larger(2, Number.round(home.width / BAY, 0))
+	return home.exit < 0 ? Option.none() : Option.some(home.u + ((exitBay(home, bays) + 0.5) * home.width) / bays)
+}
+
 type Bay = {readonly k: number; readonly side: Side; readonly storey: number}
 function glazing(m: Mason, home: House, look: Look, bay: Bay) {
 	const lit = (bay.k + bay.storey) % 2 === 0 || m.roll() < (bay.side.facing === Facing.Up ? 0.72 : 0.48)

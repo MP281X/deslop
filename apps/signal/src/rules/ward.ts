@@ -6,7 +6,7 @@ import {edgeOf} from './edges.ts'
 import type {RimMode} from './edges.ts'
 import {Errand} from './errand.ts'
 import {exactSin} from './exact.ts'
-import {RISE, STOREY, raise} from './house.ts'
+import {RISE, STOREY, backDoor, raise} from './house.ts'
 import type {House, Top} from './house.ts'
 import {Facing, Frame, Mason, Style} from './mason.ts'
 import {clamp, forRange, larger, lerp, smaller, smooth} from './math.ts'
@@ -1142,18 +1142,36 @@ function pine(m: Mason, options: WardOptions, way: Lot, row: number) {
 	m.solid({u0: u - 0.35, u1: u + 0.35, v0: v - 0.35, v1: v + 0.35, y0: y + 0.5, y1: y + 3.4}, 'column')
 }
 
-function contourRow(m: Mason, options: WardOptions, lines: readonly Line[], row: number) {
+function contourRow(
+	m: Mason,
+	options: WardOptions,
+	town: {readonly houses: readonly House[]; readonly lines: readonly Line[]},
+	row: number
+) {
 	const y = options.y + row * options.rise * STOREY
 	const inset = heldBy(options, row)
 	const vMid = rowAt(row) + STREET / 2 + inset / 2
 	const clearW = STREET - inset
-	const list = lines[row]?.list ?? []
-	const beside = Array.filter([...list, ...(lines[Number.decrement(row)]?.list ?? [])], lot => lot.kind === 'alley')
+	const list = town.lines[row]?.list ?? []
+	const beside = Array.filter(
+		[...list, ...(town.lines[Number.decrement(row)]?.list ?? [])],
+		lot => lot.kind === 'alley'
+	)
 	const leftEnd = Array.reduce(beside, options.length, (least, lot) => smaller(least, lot.u))
 	const rightEnd = Array.reduce(beside, 0, (most, lot) => larger(most, lot.u + lot.width))
-	// Where two houses of this street share a wall, clear of every door.
+	// Where two houses of this street share a wall, clear of their doors and of those the houses below let out by.
+	const doors = pipe(
+		town.houses,
+		Array.filter(home => home.v > rowAt(row) - ROW && home.v < rowAt(row)),
+		Array.map(backDoor),
+		Array.getSomes
+	)
 	const joints = Array.flatMap(list, (lot, i) =>
-		lot.kind === 'house' && list[Number.decrement(i)]?.kind === 'house' ? [lot.u] : []
+		lot.kind === 'house' &&
+		list[Number.decrement(i)]?.kind === 'house' &&
+		Array.every(doors, door => Math.abs(door - lot.u) > 2.2)
+			? [lot.u]
+			: []
 	)
 	contourWing(m, options, {clearW, end: leftEnd - 1.5, joints, row, start: 1.5, vMid, y})
 	contourWing(m, options, {clearW, end: options.length - 1.5, joints, row, start: rightEnd + 1.5, vMid, y})
@@ -1196,7 +1214,7 @@ export function* ward(options: WardOptions) {
 			pine(m, options, way, row)
 		}
 	})
-	forRange(0, Number.increment(options.rows), row => contourRow(m, options, lines, row))
+	forRange(0, Number.increment(options.rows), row => contourRow(m, options, {houses: town.houses, lines}, row))
 	if (options.landmark) {
 		const keep = summitKeep(m, options, head, town.houses)
 		town.houses = Array.append(town.houses, keep)

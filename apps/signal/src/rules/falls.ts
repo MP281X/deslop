@@ -178,9 +178,9 @@ export function clearing(falls: Falls, x: number, z: number) {
 	return at.u > -22 && at.u < WARD.u && at.v > -60 && at.v < 24
 }
 
-function bridge(m: Mason, top: number) {
+function bridge(m: Mason, top: number, bank: Bank) {
 	// Its gate stands on the bank of the town: the goal at the end of the top street, and a frame for the far bank.
-	const gate = {u: BRIDGE.half + 0.9, v: BRIDGE.v, y: top}
+	const gate = {u: bank * (BRIDGE.half + 0.9), v: BRIDGE.v, y: top}
 	arch(m, gate, Facing.On, [6.4, 8])
 	turret(m, {...gate, y: top + 8}, 9, 3.6)
 	m.put('pier', {...gate, y: top - 5}, Facing.Down, [1.8, 5, 6.4])
@@ -234,7 +234,7 @@ export function settleFalls(i: number, j: number, seed: number) {
 	})
 	const works = new Mason(turned.frame, [i, j, seed + 6000])
 	const top = base + ROWS * STOREY
-	bridge(works, top)
+	bridge(works, top, fall.bank)
 	return {
 		arena: {
 			anchors: Array.map(
