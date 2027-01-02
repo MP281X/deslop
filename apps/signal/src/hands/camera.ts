@@ -360,8 +360,12 @@ export class Camera {
 	// than round him, and back once there is room again.
 	private lean(way: Posed, dt: number, state: {readonly reset: boolean}) {
 		const ways: typeof feel.camera.bend = feel.camera.bend
+		// Under the open sky his lock goes round him instead.
+		const rounds = Option.isSome(this.track.lock) && this.roofed < feel.camera.inside.from
 		const to =
-			this.room.flies || this.strain(way, {pitch: 0, yaw: 0}) <= ways.better ? {pitch: 0, yaw: 0} : this.leans(way)
+			this.room.flies || rounds || this.strain(way, {pitch: 0, yaw: 0}) <= ways.better
+				? {pitch: 0, yaw: 0}
+				: this.leans(way)
 		const part = state.reset ? 1 : share(dt, ways.rate)
 		const most = state.reset ? 9 : dt * ways.most
 		this.bend.toPitch = to.pitch
