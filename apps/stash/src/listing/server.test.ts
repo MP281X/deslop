@@ -341,3 +341,25 @@ it.layer(fixture)(test =>
 		})
 	)
 )
+
+it.layer(fixture)(test =>
+	test.effect(
+		'prefers a focused save over scattered mentions when one detail is wrong',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqliteClient.SqliteClient
+			const listing = yield* Listing
+			yield* sql`INSERT INTO notes (id, createdAt, source, status, title, summary, note) VALUES
+				(${FIRST}, 1, 'Note', 'ready', 'Packing light', 'Travel with a folding bicycle on the train.', ''),
+				(${SECOND}, 2, 'Note', 'ready', 'Folding bicycle maps', 'Train schedules for the airport.', ${String.repeat('Route information. ', 500)})`
+			yield* indexNotes(sql, sql`1`)
+			const order = Effect.fnUntraced(function* (query: string) {
+				return Array.map(
+					(yield* listing.list({limit: 2, offset: 0, query, status: Option.none()})).items,
+					Struct.get('id')
+				)
+			})
+			assert.deepStrictEqual(yield* order('folding bicycle airport train'), [FIRST, SECOND])
+			assert.deepStrictEqual(yield* order('bicycle'), [SECOND, FIRST])
+		})
+	)
+)

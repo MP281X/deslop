@@ -39,13 +39,13 @@ function near(terms: readonly string[]) {
 	return `NEAR(${Array.join(terms, ' ')}, 12)`
 }
 
-// Each field votes once per word. Neither post length nor changing corpus frequencies reorder existing hits.
+// Only the matching note contributes to its score, so another save can't reorder existing hits.
 export function ranking(sql: SqlClient.SqlClient) {
 	function field(words: string, points: number) {
-		return sql`SELECT rowid AS hit, ${points} AS points FROM note_search WHERE note_search MATCH ${words}`
+		return sql`SELECT rowid AS hit, ${points} AS points, 0 AS clue FROM note_search WHERE note_search MATCH ${words}`
 	}
 	function post(words: string, points: number) {
-		return sql`SELECT rowid AS hit, ${points} AS points FROM note_posts WHERE note_posts MATCH ${words}`
+		return sql`SELECT rowid AS hit, ${points} AS points, 0 AS clue FROM note_posts WHERE note_posts MATCH ${words}`
 	}
 	const variants = SqlSchema.findAll({
 		Request: Schema.fromJsonString(Schema.Array(Schema.String)),
@@ -64,8 +64,8 @@ export function ranking(sql: SqlClient.SqlClient) {
 			const phrases = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(exact)
 			return union([
 				...fallback,
-				sql`SELECT note_posts.rowid AS hit, 1 AS points FROM json_each(${phrases}) CROSS JOIN note_posts WHERE note_posts MATCH value
-					UNION ALL SELECT note_search.rowid AS hit, 2 AS points FROM json_each(${phrases}) CROSS JOIN note_search WHERE note_search MATCH value`
+				sql`SELECT note_posts.rowid AS hit, 1 AS points, 0 AS clue FROM json_each(${phrases}) CROSS JOIN note_posts WHERE note_posts MATCH value
+					UNION ALL SELECT note_search.rowid AS hit, 2 AS points, 0 AS clue FROM json_each(${phrases}) CROSS JOIN note_search WHERE note_search MATCH value`
 			])
 		}
 		const last = Option.getOrElse(Array.last(input), Function.constant(''))
@@ -109,7 +109,7 @@ export function ranking(sql: SqlClient.SqlClient) {
 			const other = String.endsWith(term, 's') ? String.slice(term, 0, -1) : `${term}s`
 			const forms = Option.isSome(String.match(term, /^[a-z]{3,24}$/u)) ? `(${spelled} OR ${quoted(other)})` : spelled
 			return [
-				post(spelled, 4),
+				sql`SELECT rowid AS hit, 4 AS points, 1 AS clue FROM note_posts WHERE note_posts MATCH ${spelled}`,
 				field(forms, 4),
 				field(word, 1),
 				field(`{title byline}: ${forms}`, 4),
@@ -119,13 +119,32 @@ export function ranking(sql: SqlClient.SqlClient) {
 		const alternate = Array.flatten(others)
 		const raw = Array.isReadonlyArrayEmpty(alternate)
 			? []
-			: [sql`SELECT DISTINCT hit, 1 AS points FROM note_words WHERE word IN ${sql.in(alternate)}`]
+			: [sql`SELECT DISTINCT hit, 1 AS points, 0 AS clue FROM note_words WHERE word IN ${sql.in(alternate)}`]
 		const prefix =
 			completing && Option.isSome(String.match(last, /^[a-zа-яё]{3,24}$/u))
-				? [sql`SELECT DISTINCT hit, 1 AS points FROM note_words WHERE word > ${last} AND word < ${`${last}\uFFFF`}`]
+				? [
+						sql`SELECT DISTINCT hit, 1 AS points, 0 AS clue FROM note_words WHERE word > ${last} AND word < ${`${last}\uFFFF`}`
+					]
 				: []
-		const hits = [...fallback, ...parts, ...raw, ...prefix]
+		// Remembered fragments survive a wrong or missing word elsewhere in a question.
+		const phrases = Array.zipWith(exact, Array.drop(exact, 1), (a, b) => field(`${a} + ${b}`, 8))
+		const hits = [...fallback, ...parts, ...raw, ...prefix, ...phrases]
 		if (!Number.between(terms.length, {maximum: 5, minimum: 2})) return union(hits)
+		// One vote for each close pair and a larger one for the entire cluster.
+		// For two clues, one FTS lookup covers both.
+		const windows =
+			exact.length === 2
+				? [post(near(exact), 22)]
+				: [
+						post(near(exact), 18),
+						...Array.flatMap(exact, (a, i) =>
+							pipe(
+								exact,
+								Array.drop(Number.increment(i)),
+								Array.map(b => post(near([a, b]), 4))
+							)
+						)
+					]
 		// Check one correction at a time rather than every combination of spellings.
 		const corrected = Array.flatMap(others, (more, i) =>
 			pipe(
@@ -152,7 +171,7 @@ export function ranking(sql: SqlClient.SqlClient) {
 				: []
 		return union([
 			...hits,
-			post(near(exact), 18),
+			...windows,
 			field(nearAny, 10),
 			field(Array.join(any, ' AND '), 4),
 			field(Array.join(exact, ' AND '), 5),
