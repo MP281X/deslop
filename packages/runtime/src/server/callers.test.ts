@@ -26,7 +26,7 @@ import {Headers, HttpClient, HttpClientResponse, HttpServerResponse} from 'effec
 import {TestClock} from 'effect/testing'
 
 import {networksOf} from './auth.ts'
-import {Callers, NOBODY} from './callers.ts'
+import {Callers, NOBODY, mayBeNamed} from './callers.ts'
 import {Origins, originsOn} from './origins.ts'
 
 import {
@@ -49,6 +49,14 @@ function named(answer: Effect.Effect<Caller, AuthError>) {
 		onSuccess: caller => Option.match(caller.account, {onNone: () => caller.kind, onSome: Struct.get('id')})
 	})
 }
+
+it('a mere guest is never asked about again, and whoever holds a session or a device of the tailnet may be', () => {
+	assert.isFalse(mayBeNamed(Headers.fromInput({})))
+	assert.isFalse(mayBeNamed(Headers.fromInput({[CLIENT_HEADER]: '203.0.113.9', cookie: `${GUEST_COOKIE}=a`})))
+	assert.isTrue(mayBeNamed(Headers.fromInput({[CLIENT_HEADER]: '203.0.113.9', cookie: `${SESSION_COOKIE}=a`})))
+	assert.isTrue(mayBeNamed(Headers.fromInput({[CLIENT_HEADER]: '100.64.0.7'})))
+	assert.isTrue(mayBeNamed(Headers.fromInput({[CLIENT_HEADER]: '127.0.0.1', [PORT_HEADER]: '5000'})))
+})
 
 // Gateway as an app asks it: who each session or address is, an outage or a refusal, and the line that says a session ended.
 const gateway = Effect.gen(function* () {

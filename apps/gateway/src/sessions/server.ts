@@ -71,9 +71,10 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 			execute: row => sql`INSERT INTO ${table} ${sql.insert(row)}`
 		})
 		const findMark = SqlSchema.findOneOption({
-			Request: SessionId,
+			Request: Schema.Struct({id: SessionId, now: Schema.Int}),
 			Result: Schema.Struct({mark: Schema.OptionFromNullOr(Schema.String)}),
-			execute: id => sql`SELECT mark FROM ${table} WHERE id = ${id}`
+			execute: asked =>
+				sql`SELECT mark FROM ${table} WHERE id = ${asked.id} AND userId = ${owner} AND expiresAt > ${asked.now}`
 		})
 		// Expired sessions already disappear at their cutoff; the sweep only reclaims their rows.
 		yield* everySoOften(
@@ -206,9 +207,10 @@ export class Sessions extends Context.Service<Sessions>()('@deslop/gateway/sessi
 			mark: Effect.fn('Sessions.mark')(function* (secret: string, mark: string) {
 				yield* sql`UPDATE ${table} SET mark = ${mark} WHERE id = ${yield* sessionIdOf(digest, secret)}`
 			}, asAuthError('Cannot mark the session')),
-			// What was said so.
+			// What was said so, where it is the owner's and still stands.
 			markOf: Effect.fn('Sessions.markOf')(function* (secret: string) {
-				return Option.flatMap(yield* findMark(yield* sessionIdOf(digest, secret)), Struct.get('mark'))
+				const id = yield* sessionIdOf(digest, secret)
+				return yield* findMark({id, now: yield* Clock.currentTimeMillis})
 			}, asAuthError('Cannot read the session')),
 			// Ends a session of somebody's, and fails when they have no such one.
 			remove: Effect.fn('Sessions.remove')(

@@ -216,8 +216,8 @@ function tileRow<M>(h: Html.H<M>, tile: Tile) {
 				h.span.attr('data-tone', TONES[tile.health]).children(` ${standing(tile)}`)
 		),
 		Array.isReadonlyArrayNonEmpty(steps) && Graph(h, steps),
-		// What decides about it says as much.
-		Array.isReadonlyArrayEmpty(tile.acts) &&
+		// What decides about it says as much, and so do its labels.
+		tile.acts.length + tile.labels.length === 0 &&
 			h.span.class('ui-row-end').attr('data-tone', TONES[tile.health]).children(endOf(tile))
 	]
 }
@@ -258,9 +258,11 @@ function pressAct<M>(
 	tile: Tile,
 	screen: WallScreenOptions
 ) {
-	return screen
-		.act(button, 'click', () => Option.some(TilePress.make({action: act.id})), Option.some(tile.id))
-		.key(act.id)
+	return (
+		screen.running
+			? button
+			: screen.act(button, 'click', () => Option.some(TilePress.make({action: act.id})), Option.some(tile.id))
+	).key(act.id)
 }
 
 type WallView = {
@@ -283,30 +285,6 @@ function besides<M>(
 	options: {readonly line: {readonly gridRow: string}; readonly screen: WallScreenOptions}
 ) {
 	return [
-		...Array.match(tile.acts, {
-			onEmpty: Function.constant([]),
-			onNonEmpty: acts => [
-				h.div
-					.key(`${tile.id} acts`)
-					.class('ui-row-acts')
-					.style(options.line)
-					.children(
-						...Array.map(acts, act =>
-							pressAct(
-								IconButton(h, {
-									disabled: options.screen.running,
-									label: `${act.label} ${tile.name}`,
-									lit: act.leads,
-									symbol: act.symbol
-								}),
-								act,
-								tile,
-								options.screen
-							)
-						)
-					)
-			]
-		}),
 		Array.isReadonlyArrayNonEmpty(tile.labels) &&
 			h.div
 				.key(`${tile.id} labels`)
@@ -319,12 +297,36 @@ function besides<M>(
 						return Option.match(label.id, {
 							onNone: () => h.span.class('ui-label').attrs({...attrs, role: 'img'}),
 							onSome: id =>
-								pressAct(LabelButton(h, {disabled: options.screen.running}), {id}, tile, options.screen).attrs(attrs)
+								pressAct(LabelButton(h, {waits: options.screen.running}), {id}, tile, options.screen).attrs(attrs)
 						})
 							.key(label.name)
 							.children(label.name)
 					})
-				)
+				),
+		...Array.match(tile.acts, {
+			onEmpty: Function.constant([]),
+			onNonEmpty: acts => [
+				h.div
+					.key(`${tile.id} acts`)
+					.class('ui-row-acts')
+					.style(options.line)
+					.children(
+						...Array.map(acts, act =>
+							pressAct(
+								IconButton(h, {
+									label: `${act.label} ${tile.name}`,
+									lit: act.leads,
+									symbol: act.symbol,
+									waits: options.screen.running
+								}),
+								act,
+								tile,
+								options.screen
+							)
+						)
+					)
+			]
+		})
 	]
 }
 
@@ -423,7 +425,7 @@ function openedActs<M>(h: Html.H<M>, tile: Tile, screen: WallScreenOptions) {
 	const acts = [
 		...Array.map(tile.acts, act =>
 			pressAct(
-				Button(h, {disabled: screen.running, variant: act.leads ? 'primary' : undefined}).children(
+				Button(h, {variant: act.leads ? 'primary' : undefined, waits: screen.running}).children(
 					Icon(h, act.symbol),
 					act.label
 				),

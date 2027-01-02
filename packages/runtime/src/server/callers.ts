@@ -29,20 +29,22 @@ import type {IdentifyPurpose, UserId} from '#shared/auth.ts'
 import {fetchDecoded, okJson} from '#shared/fetch.ts'
 
 // What a request carries for Gateway: the address the runtime derived, with the port when that is this machine's, and the shared browser cookies.
-export function identifyRequestOf(app: string, headers: Headers.Headers, purpose: IdentifyPurpose) {
+function carried(headers: Headers.Headers) {
 	const cookies = Cookies.parseHeader(headers['cookie'] ?? '')
-	return IdentifyRequest.make({
+	return {
 		address: Option.fromNullishOr(headers[CLIENT_HEADER]),
-		app,
 		guest: pipe(cookies[GUEST_COOKIE], Schema.decodeUnknownOption(GuestCookie), Option.map(Redacted.make<string>)),
 		port: Option.filter(Option.fromUndefinedOr(headers[PORT_HEADER]), () => isMachine(headers[CLIENT_HEADER] ?? '')),
-		purpose,
 		session: pipe(
 			Option.fromNullishOr(cookies[SESSION_COOKIE]),
 			Option.filter(String.isNonEmpty),
 			Option.map(Redacted.make<string>)
 		)
-	})
+	}
+}
+
+export function identifyRequestOf(app: string, headers: Headers.Headers, purpose: IdentifyPurpose) {
+	return IdentifyRequest.make({...carried(headers), app, purpose})
 }
 
 export const NOBODY = Caller.make({account: Option.none(), guest: Option.none(), kind: 'guest', owner: false})
@@ -55,12 +57,15 @@ export const LOCAL = Caller.make({
 	owner: true
 })
 
-// Whether a caller who is a guest now may be named otherwise a moment later, without opening anything anew: one with a session, or on a device or this machine, which the owner may own. Nothing a mere guest carries ever changes who they are.
-export function mayBeNamed(headers: Headers.Headers) {
-	const request = identifyRequestOf('', headers, 'verify')
+// Whether what a request carries may name somebody: a session, or a device or a port of this machine, which the owner may own. It may name them otherwise a moment later, without anything opened anew. Nothing a mere guest carries ever does.
+function namesSomebody(request: ReturnType<typeof carried>) {
 	return (
 		Option.isSome(request.session) || Option.isSome(request.port) || Option.exists(request.address, isTailnetAddress)
 	)
+}
+
+export function mayBeNamed(headers: Headers.Headers) {
+	return namesSomebody(carried(headers))
 }
 
 // Gateway's word on who calls, the only one there is. Verification may reuse an answer; each use of a browser session is recorded.
@@ -101,15 +106,13 @@ export class Callers extends Context.Service<Callers>()('@deslop/runtime/server/
 		const glimpses = yield* Cache.makeWith(briefly, {
 			capacity: 4096,
 			timeToLive: (exit, request) =>
-				Exit.isFailure(exit) || Option.isSome(request.session) || Option.isNone(request.guest)
-					? '30 seconds'
-					: '5 minutes'
+				Exit.isFailure(exit) || namesSomebody(request) || Option.isNone(request.guest) ? '30 seconds' : '5 minutes'
 		})
 		function lookup(options: {readonly refresh: boolean}) {
 			return Effect.fnUntraced(function* (headers: Headers.Headers, purpose: IdentifyPurpose) {
 				const request = identifyRequestOf(app, headers, purpose)
 				// A port may be somebody else's a moment later, so an answer about one is never reused.
-				if (Option.isSome(request.port) || (purpose === 'use' && Option.isSome(request.session))) {
+				if (Option.isSome(request.port) || (purpose === 'use' && namesSomebody(request))) {
 					return yield* ask(request)
 				}
 				if (options.refresh) yield* Cache.invalidate(answers, request)

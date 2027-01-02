@@ -165,7 +165,7 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 								cause: Option.some(cause),
 								message:
 									input.action === SEE_AS.id
-										? 'This device is still yours. Sign out of Gateway on it and in again, then try once more.'
+										? 'This device is still yours. They may be gone, or sign out of Gateway here and in again.'
 										: 'Nothing was changed. This may already be decided.'
 							}),
 							Option.some(cause)

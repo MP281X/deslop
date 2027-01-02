@@ -18,6 +18,7 @@ import {
 	Schema,
 	Stream,
 	String,
+	Struct,
 	pipe
 } from 'effect'
 
@@ -428,7 +429,7 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test =>
 			const begun = yield* Ref.get(told)
 			yield* TestClock.adjust('59 minutes')
 			assert.deepStrictEqual(yield* named(phone), AS_ADA)
-			yield* TestClock.adjust('59 seconds')
+			yield* TestClock.adjust('1 minute')
 			// Nobody asked, and every app is told the moment it is over.
 			assert.strictEqual(yield* Ref.get(told), Number.increment(begun))
 			assert.deepStrictEqual(yield* named(phone), AS_OWNER)
@@ -449,6 +450,21 @@ it.layer(Layer.provideMerge(layerIdentity(statusOf('')), store))(test =>
 			yield* Effect.flip(
 				impersonations.start(admin, Option.none(), requestOf({session: yield* sessions.create(browser)}))
 			)
+
+			// A session that is over says nothing of a device: a command on the Mac stays the owner, and the Mac apart from the phone.
+			yield* impersonations.start(admin, Option.none(), requestOf(phone))
+			const over = yield* sessions.create({
+				...browser,
+				mark: Option.flatMap(yield* sessions.markOf(phone.session), Struct.get('mark')),
+				unclaimed: true
+			})
+			yield* TestClock.adjust('2 minutes')
+			const mac = {address: '100.64.0.8', guest: yield* (yield* Guests).invite}
+			assert.strictEqual((yield* named({address: mac.address, session: over}))[0], 'admin')
+			assert.strictEqual((yield* named(mac))[0], 'admin')
+			yield* impersonations.start(admin, Option.some(LENA), requestOf(mac))
+			assert.strictEqual((yield* named(mac))[1], LENA)
+			assert.strictEqual((yield* named({address: mac.address, session: over}))[0], 'admin')
 		})
 	)
 )
@@ -471,6 +487,10 @@ it.layer(Layer.provideMerge(layerIdentity(outage), store))(test =>
 			assert.deepStrictEqual(yield* named({address: '127.0.0.1', port: '40001'}), ['admin', OWNER, OWNER, false])
 			assert.strictEqual((yield* Identity.use(identity => identity.caller(APP, 'use'))).kind, 'admin')
 			assert.strictEqual((yield* named({address: '100.64.0.1'}))[0], 'Unavailable')
+			// Nor is it said that a session is the owner's where nothing tells which device it is on.
+			const session = yield* (yield* Sessions).create(browser)
+			assert.strictEqual((yield* named({address: '100.64.0.7', session}))[0], 'Unavailable')
+			assert.strictEqual((yield* named({address: '203.0.113.9', session}))[0], 'admin')
 		})
 	)
 )

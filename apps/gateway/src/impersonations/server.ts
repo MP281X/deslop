@@ -81,27 +81,30 @@ export class Impersonations extends Context.Service<Impersonations>()(
 
 			// What tells the owner's device apart in a request already known to be theirs. Without a session or a browser's cookie only an iPhone counts: whatever else calls from a device of theirs is an agent or a command, which is always the owner.
 			const marksOf = Effect.fnUntraced(function* (request: IdentifyRequest) {
-				const secret = Option.map(request.session, Redacted.value)
-				const signedIn = yield* Option.match(secret, {onNone: () => Effect.succeedNone, onSome: sessions.markOf})
+				const session = yield* Option.match(request.session, {
+					onNone: () => Effect.succeedNone,
+					onSome: secret => sessions.markOf(Redacted.value(secret))
+				})
+				const signedIn = Option.flatMap(session, Struct.get('mark'))
 				const browser = yield* Option.match(request.guest, {
 					onNone: () => Effect.succeedNone,
 					onSome: cookie => guests.nameOf(Redacted.value(cookie))
 				})
-				// A device that Tailscale cannot name now still has its session or its cookie.
-				const device = yield* pipe(
-					request.address,
+				const asked = request.address.pipe(
 					Option.map(address => ownDevice(tailnet, address)),
 					Effect.transposeOption,
-					Effect.option,
-					Effect.map(Option.flatten),
 					Effect.map(Option.flatten)
 				)
+				// A device that Tailscale cannot name now still has its session's mark or its cookie. With neither, who it is stays unsaid.
+				const device = yield* Option.isSome(signedIn) || Option.isSome(browser)
+					? Effect.map(Effect.option(asked), Option.flatten)
+					: asked
 				const system = pipe(
 					device,
 					Option.flatMap(found => found.Node.Hostinfo),
 					Option.flatMap(Struct.get('OS'))
 				)
-				if (Option.isNone(secret) && Option.isNone(browser) && !Option.contains(system, 'iOS')) return []
+				if (Option.isNone(session) && Option.isNone(browser) && !Option.contains(system, 'iOS')) return []
 				const marks = Array.dedupe(
 					Array.getSomes([
 						signedIn,
@@ -114,8 +117,10 @@ export class Impersonations extends Context.Service<Impersonations>()(
 					])
 				)
 				// A session from before devices were told apart takes the mark it is first seen with.
-				if (Option.isSome(secret) && Option.isNone(signedIn) && Array.isReadonlyArrayNonEmpty(marks)) {
-					yield* sessions.mark(secret.value, Array.headNonEmpty(marks))
+				if (Option.isSome(session) && Option.isNone(signedIn) && Array.isReadonlyArrayNonEmpty(marks)) {
+					yield* Effect.transposeOption(
+						Option.map(request.session, secret => sessions.mark(Redacted.value(secret), Array.headNonEmpty(marks)))
+					)
 				}
 				return marks
 			})
@@ -154,7 +159,10 @@ export class Impersonations extends Context.Service<Impersonations>()(
 							onNone: () => Stream.empty,
 							onSome: at =>
 								Stream.fromEffect(
-									Effect.flatMap(Clock.currentTimeMillis, now => Effect.sleep(Duration.millis(Number.max(0, at - now))))
+									// A timer may fire a moment early, and then nothing would be over yet.
+									Effect.flatMap(Clock.currentTimeMillis, now =>
+										Effect.sleep(Duration.millis(Number.increment(Number.max(0, at - now))))
+									)
 								)
 						})
 					),

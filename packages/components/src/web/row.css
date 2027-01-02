@@ -64,7 +64,8 @@ i.ui-row-end {
 .ui-row:has(
 	+ .ui-row[data-apart],
 	+ .ui-row-acts + .ui-row[data-apart],
-	+ .ui-row-acts + .ui-row-labels + .ui-row[data-apart],
+	+ .ui-row-labels + .ui-row[data-apart],
+	+ .ui-row-labels + .ui-row-acts + .ui-row[data-apart],
 	> .ui-squares-week
 ) {
 	border-bottom-color: var(--line);
@@ -125,6 +126,30 @@ i.ui-row-end {
 	> [data-tone] {
 		color: var(--warning-text);
 		font: inherit;
+	}
+}
+/* Who this device is stays in sight however long the list is, over what scrolls under it. */
+.ui-row[data-labelled]:has([data-tone]) {
+	position: sticky;
+	z-index: 1;
+	top: 0;
+
+	&:not([aria-current='true'], [data-shown], :hover, :focus-visible) {
+		background: var(--panel);
+	}
+	&:hover:not([aria-current='true']) {
+		--fill: color-mix(in srgb, var(--ink) 5%, var(--panel));
+	}
+
+	+ .ui-row-labels,
+	+ .ui-row-labels + .ui-row-acts {
+		position: sticky;
+		z-index: 2;
+		top: 0;
+	}
+	+ .ui-row-labels + .ui-row-acts {
+		align-items: center;
+		align-self: stretch;
 	}
 }
 .ui-label {

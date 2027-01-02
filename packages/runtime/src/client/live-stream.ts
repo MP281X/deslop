@@ -44,6 +44,12 @@ export function isDropped(error: unknown) {
 	return Schema.is(RpcClientError.RpcClientError)(error) && !Schema.is(RpcClientError.RpcClientDefect)(error.reason)
 }
 
+// Whether the server only ended what was open because its caller is somebody else now, who is let in anew: a page guests may use is asked nothing in between.
+// oxlint-disable-next-line @deslop/lint/no-unknown-parameter -- as above.
+function isMoved(error: unknown) {
+	return Schema.is(AuthError)(error) && Option.isSome(error.readmit)
+}
+
 // Whether a failure is an outage and nothing else.
 export function isOutage(cause: Cause.Cause<unknown>) {
 	return Array.every(cause.reasons, reason => Cause.isFailReason(reason) && isDropped(reason.error))
@@ -148,7 +154,9 @@ export function liveStream(peek: Effect.Effect<AsyncResult.AsyncResult<unknown, 
 					Stream.retry($ =>
 						pipe(
 							$(Schedule.spaced('1 second')),
-							Schedule.while(metadata => isDropped(metadata.input) && !MutableRef.get(prolonged)),
+							Schedule.while(
+								metadata => (isDropped(metadata.input) || isMoved(metadata.input)) && !MutableRef.get(prolonged)
+							),
 							Schedule.modifyDelay(step => {
 								MutableRef.set(waits, Duration.toNanosUnsafe(step.duration))
 								return MutableRef.get(reopened).pipe(Effect.timeoutOption(step.duration), Effect.as(Duration.zero))

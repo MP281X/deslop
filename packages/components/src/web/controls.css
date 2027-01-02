@@ -51,7 +51,7 @@
 }
 
 .ui-icon-button[data-lit],
-.ui-icon-button[data-lit]:is(:hover, :active):not(:disabled) {
+.ui-icon-button[data-lit]:is(:hover, :active):not(:disabled, [data-disabled]) {
 	--lit: 24%;
 
 	background: color-mix(in srgb, var(--accent) var(--lit), transparent);
@@ -59,45 +59,45 @@
 }
 
 @media (hover: hover) {
-	.ui-button:hover:not(:disabled) {
+	.ui-button:hover:not(:disabled, [data-disabled]) {
 		background: color-mix(in srgb, var(--ink) 14%, transparent);
 	}
-	.ui-button[data-variant='primary']:hover:not(:disabled) {
+	.ui-button[data-variant='primary']:hover:not(:disabled, [data-disabled]) {
 		background: color-mix(in srgb, var(--accent) 92%, transparent);
 	}
-	.ui-icon-button:hover:not(:disabled) {
+	.ui-icon-button:hover:not(:disabled, [data-disabled]) {
 		background: var(--fill);
 		color: var(--fg);
 	}
-	.ui-icon-button[data-lit]:hover:not(:disabled) {
+	.ui-icon-button[data-lit]:hover:not(:disabled, [data-disabled]) {
 		--lit: 32%;
 	}
 }
 
 /* Pressed: one step past hover, on touch as well, where no hover comes first. */
-.ui-button:active:not(:disabled) {
+.ui-button:active:not(:disabled, [data-disabled]) {
 	background: color-mix(in srgb, var(--ink) 18%, transparent);
 }
-.ui-button[data-variant='primary']:active:not(:disabled) {
+.ui-button[data-variant='primary']:active:not(:disabled, [data-disabled]) {
 	background: color-mix(in srgb, var(--accent) 66%, transparent);
 }
-.ui-icon-button:active:not(:disabled) {
+.ui-icon-button:active:not(:disabled, [data-disabled]) {
 	background: var(--press);
 	color: var(--fg);
 }
-.ui-icon-button[data-lit]:active:not(:disabled) {
+.ui-icon-button[data-lit]:active:not(:disabled, [data-disabled]) {
 	--lit: 40%;
 }
 
-.ui-button:disabled,
-.ui-icon-button:disabled {
+.ui-button:is(:disabled, [data-disabled]),
+.ui-icon-button:is(:disabled, [data-disabled]) {
 	border-color: var(--line);
 	background: var(--fill);
 	color: var(--faint);
 	cursor: default;
 }
 
-.ui-icon-button:disabled {
+.ui-icon-button:is(:disabled, [data-disabled]) {
 	background: none;
 }
 
