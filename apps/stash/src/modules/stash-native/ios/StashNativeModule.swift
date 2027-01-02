@@ -7,35 +7,49 @@ import ImageIO
 
 // Expo’s Module superclass is not Sendable. What changes here does so as JavaScript starts and stops listening, one after the other.
 final class StashNativeModule: Module, @unchecked Sendable {
-  private let pending = PendingShares()
-  private var watched: (any DispatchSourceFileSystemObject)?
+  private let pending = SharePending(policy: StashSharePolicy())
+  private var watchTask: Task<Void, Never>?
 
   func definition() -> ModuleDefinition {
     Name("StashNative")
 
-    Function("readSession") { try StashServer(app: .main).secret() }
-
-    Function("writeSession") { (secret: String?) in
-      try StashServer(app: .main).writeSecret(secret)
-      // Dropping an expired key on the tailnet restores access without retiring the saved view.
-      Task { @MainActor in PictureLoad.wake() }
-    }
-
     AsyncFunction("settleShares") { [pending] in
-      ShareFailure.ask()
-      return try await pending.settle()
+      for _ in 0..<3 {
+        do {
+          let snapshot = try await pending.settle()
+          if snapshot.owner != nil { ShareFailure.ask() }
+          return snapshot.items
+        } catch is CancellationError {
+          continue
+        }
+      }
+      return []
     }
 
     AsyncFunction("discardShare") { [pending] (id: String) in
-      try await pending.discard(id: id)
+      try await pending.discard(id)
     }
 
-    // The queue changed: a share came, was answered or went.
+    // The queue changed: a share came, was answered, its account changed or its next retry deadline arrived.
     Events("shares")
     OnStartObserving("shares") { [weak self] in
-      self?.watched = try? ShareStore(app: .main)?.uploads.watch { [weak self] in self?.sendEvent("shares") }
+      guard let self else { return }
+      self.watchTask?.cancel()
+      self.watchTask = Task { [weak self, pending] in
+        for await _ in await pending.watch() {
+          guard !Task.isCancelled else { return }
+          self?.sendEvent("shares")
+        }
+      }
     }
-    OnStopObserving("shares") { [weak self] in self?.watched?.cancel() }
+    OnStopObserving("shares") { [weak self] in
+      self?.watchTask?.cancel()
+      self?.watchTask = nil
+    }
+    OnDestroy { [weak self] in
+      self?.watchTask?.cancel()
+      self?.watchTask = nil
+    }
 
     ExpoUIView(SavesView.self)
     ExpoUIView(NotePartView.self)
@@ -93,75 +107,53 @@ enum Thumbnails {
   }
 }
 
-private actor PendingShares {
-  // Those being sent again now, each on its own, so one that hangs delays no other.
-  private var sending: [String: Task<Void, Never>] = [:]
+private struct StashSharePolicy: SharePolicy {
+  typealias Answer = ShareAnswer
+  typealias Item = [String: String]
 
-  // How long a share without an answer is left to its background upload. iOS can lose that upload when the extension
-  // is killed, so past this it is sent again here; the server keys each save by its id, so a second send is harmless.
-  private static let backgroundGrace: TimeInterval = 300
+  let patience: TimeInterval = 60
+  // Leave a fresh upload to iOS's background session for five minutes before retrying in the foreground.
+  let handoffGrace: TimeInterval = 300
+  let retryPause: TimeInterval = 60
+  let checkBackgroundUpload = false
+  let minimumAttempt: Duration = .zero
+  let newestFirst = false
+  let dropOnAccept = true
+  let recordTransientFailure = false
 
-  // What waits, at once. No answer yet means iOS may still be sending, and it is listed as sending. Accepted shares are
-  // let go; a final refusal is listed with the server's reason until the person deletes it; any other is listed as
-  // waiting and sent again, the oldest first.
-  func settle() throws -> [[String: String]] {
-    let manager = FileManager.default
-    guard let store = try ShareStore(app: .main), manager.fileExists(atPath: store.folder.path) else { return [] }
-    let now = Date()
-    let files = try manager.contentsOfDirectory(at: store.folder, includingPropertiesForKeys: [.contentModificationDateKey])
-      .map { (file: $0, written: (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now) }
-      .sorted { $0.written < $1.written }
-    let names = Set(files.map(\.file.lastPathComponent))
-    var shares: [[String: String]] = []
-    for (body, queued) in files {
-      let isLate = now.timeIntervalSince(queued) > Self.backgroundGrace
-      guard let request = store.request(for: body) else {
-        // An answer whose body was already let go.
-        if body.pathExtension == "outcome", !names.contains(body.deletingPathExtension().lastPathComponent), isLate {
-          try? manager.removeItem(at: body)
-        }
-        continue
-      }
-      let answer = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: ShareAnswer.file(for: body)))
-      if answer?.accepted == true {
-        try? store.uploads.drop(body, answer: ShareAnswer.file(for: body))
-        continue
-      }
-      let id = ShareUploads.id(body)
-      let text = body.pathExtension == "json" ? ShareStore.text(body) ?? "Shared text" : "Photo"
-      var share = ["id": id, "queuedAt": queued.ISO8601Format(), "text": text]
-      if let answer, answer.final {
-        share["refusal"] = answer.refusal
-      } else if answer == nil, !isLate {
-        share["sending"] = "true"
-      } else if sending[id] == nil {
-        sending[id] = Task { await send(body, request: request(), uploads: store.uploads) }
-      }
-      shares.append(share)
-    }
-    return shares
+  func uploads() throws -> ShareUploads? { try ShareStore(app: .main)?.uploads }
+  func isBody(_ url: URL) -> Bool { ShareStore.isBody(url) }
+  func isAnswer(_ url: URL) -> Bool { url.pathExtension == "outcome" }
+  func answerFile(for body: URL) -> URL { ShareAnswer.file(for: body) }
+
+  func request(for body: URL, confirmed: KeychainSession.Confirmed) -> URLRequest? {
+    try? ShareStore(app: .main)?.request(for: body, confirmed: confirmed)
   }
 
-  // Only an answer that settles it changes the queue. Any other leaves the share as it was, for the next look.
-  private func send(_ body: URL, request: URLRequest, uploads: ShareUploads) async {
-    defer { sending[ShareUploads.id(body)] = nil }
-    guard let (data, response) = try? await StashServer.foreground.upload(for: request, fromFile: body) else { return }
-    let answer = ShareAnswer(data: data, response: response)
-    if answer.accepted {
-      try? uploads.drop(body, answer: ShareAnswer.file(for: body))
-    } else if answer.final {
-      try? answer.record(for: body)
-    }
+  func makeAnswer(data: Data, response: URLResponse?, error: Error?) -> ShareAnswer {
+    ShareAnswer(data: data, response: response)
   }
 
-  // A share the person deleted is never sent again, whatever its answer so far; a file already gone is deleted.
-  func discard(id: String) throws {
-    guard UUID(uuidString: id) != nil else { throw URLError(.badURL) }
-    guard let store = try ShareStore(app: .main) else { return }
-    sending[id]?.cancel()
-    for kind in ["json", "jpg"] {
-      let body = store.folder.appendingPathComponent(id).appendingPathExtension(kind)
-      if FileManager.default.fileExists(atPath: body.path) { try store.uploads.drop(body, answer: ShareAnswer.file(for: body)) }
-    }
+  func isAccepted(_ answer: ShareAnswer) -> Bool { answer.accepted }
+  func isFinal(_ answer: ShareAnswer) -> Bool { answer.final }
+
+  func record(_ answer: ShareAnswer, owner: String, for body: URL) throws {
+    try answer.record(owner: owner, for: body)
   }
+
+  func item(for body: URL, queued: Date, state: SharePendingState<ShareAnswer>) -> [String: String]? {
+    let text = body.pathExtension == "json" ? ShareStore.text(body) ?? "Shared text" : "Photo"
+    var share = ["id": ShareUploads.id(body), "queuedAt": queued.ISO8601Format(), "text": text]
+    switch state {
+    case .refused(let answer):
+      share["refusal"] = answer.refusal
+    case .handoff, .uploading:
+      share["sending"] = "true"
+    case .retrying, .waiting, .accepted:
+      break
+    }
+    return share
+  }
+
+  func shouldDropDuplicate(item: [String: String], existing: [[String: String]]) -> Bool { false }
 }

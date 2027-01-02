@@ -9,6 +9,7 @@ final class ShareSubscriber: ExpoAppDelegateSubscriber {
     _ application: UIApplication, handleEventsForBackgroundURLSession identifier: String,
     completionHandler: @escaping () -> Void
   ) {
+    Task { await PendingShares.shared.start() }
     guard let queue = try? ShareQueue(app: .main), let id = queue.uploads.id(ofSession: identifier) else {
       completionHandler()
       return
@@ -17,86 +18,65 @@ final class ShareSubscriber: ExpoAppDelegateSubscriber {
   }
 }
 
-// What the queue holds: each share on its way, waiting with its cause to be sent again, refused, or in Trips until that was seen. One that only failed to arrive is sent again by itself first: Trips takes each id once, so a second send adds nothing.
-actor PendingShares {
-  static let shared = PendingShares()
-  private static let foreground = RedirectGuard.foreground(patience: ShareQueue.patience)
-  // The shares being sent again now, which a look reports as on their way whatever their age.
-  private var retrying = Set<String>()
-  // When each was last sent again, by itself or on request.
-  private var resent: [String: Date] = [:]
-  static let pause: TimeInterval = 300
+struct TripsSharePolicy: SharePolicy {
+  typealias Answer = ShareAnswer
+  typealias Item = SharedBookings.Share
 
-  // Whoever opens Trips finds those that wait sent again at once.
-  func opened() { resent = [:] }
+  let patience: TimeInterval = ShareQueue.patience
+  let handoffGrace: TimeInterval = ShareQueue.busy
+  let retryPause: TimeInterval = 300
+  let checkBackgroundUpload = true
+  // One that fails at once is still seen to have been tried.
+  let minimumAttempt: Duration = .milliseconds(600)
+  let newestFirst = true
+  let dropOnAccept = false
+  let recordTransientFailure = true
 
-  // The newest first, where it is seen to arrive.
-  func look() async throws -> [SharedBookings.Share] {
-    guard let queue = try ShareQueue(app: .main) else { return [] }
-    var shares: [SharedBookings.Share] = []
-    let now = Date()
-    for (body, queued) in try queue.waiting(now: now).reversed() {
-      let state = await state(of: body, queued: queued, in: queue, now: now)
-      // It may have been let go meanwhile.
-      guard FileManager.default.fileExists(atPath: body.path) else { continue }
-      // Its rides are deleted again, so there is nothing to lead to; or it was shared twice, and one row says so.
-      if state == .landed([]) || shares.contains(where: { $0.rides != nil && $0.state == state }) {
-        try drop(ShareUploads.id(body))
-        continue
-      }
-      shares.append(.init(id: ShareUploads.id(body), kind: body.pathExtension, name: ShareQueue.name(of: body), state: state))
+  func uploads() throws -> ShareUploads? { try ShareQueue(app: .main)?.uploads }
+  func isBody(_ url: URL) -> Bool { ShareQueue.isBody(url) }
+  func isAnswer(_ url: URL) -> Bool { url.pathExtension == "answer" }
+  func answerFile(for body: URL) -> URL { ShareAnswer.file(for: body) }
+
+  func request(for body: URL, confirmed: KeychainSession.Confirmed) -> URLRequest? {
+    try? ShareQueue(app: .main)?.request(for: body, confirmed: confirmed)
+  }
+
+  func makeAnswer(data: Data, response: URLResponse?, error: Error?) -> ShareAnswer {
+    ShareAnswer(data: data, response: response, error: error)
+  }
+
+  func isAccepted(_ answer: ShareAnswer) -> Bool { answer.accepted }
+  func isFinal(_ answer: ShareAnswer) -> Bool { !answer.passing }
+
+  func record(_ answer: ShareAnswer, owner: String, for body: URL) throws {
+    try answer.record(owner: owner, for: body)
+  }
+
+  func item(for body: URL, queued: Date, state: SharePendingState<ShareAnswer>) -> SharedBookings.Share? {
+    let mapped: SharedBookings.Share.State
+    switch state {
+    case .handoff, .uploading, .retrying:
+      mapped = .sending
+    case .accepted(let answer):
+      guard let rides = answer.rides else { return nil }
+      mapped = .landed(rides)
+    case .refused(let answer):
+      mapped = .refused(answer.cause)
+    case .waiting(let answer):
+      mapped = .waiting(answer?.cause ?? "The upload was cut off.")
     }
-    return shares
+    return SharedBookings.Share(
+      id: ShareUploads.id(body), kind: body.pathExtension, name: ShareQueue.name(of: body), state: mapped)
   }
 
-  private func state(of body: URL, queued: Date, in queue: ShareQueue, now: Date) async -> SharedBookings.Share.State {
-    let id = ShareUploads.id(body)
-    // A crash between writing a body and handing it to iOS leaves no upload.
-    if ShareAnswer.read(for: body) == nil, now.timeIntervalSince(queued) < ShareQueue.busy { return .sending }
-    let uploading = ShareAnswer.read(for: body) == nil ? await ShareSessions.shared.hasUpload(id, uploads: queue.uploads) : false
-    let answer = ShareAnswer.read(for: body)
-    if retrying.contains(id) || (uploading && answer == nil) { return .sending }
-    if let answer, answer.accepted, let rides = answer.rides { return .landed(rides) }
-    if let answer, !answer.passing { return .refused(answer.cause) }
-    if now.timeIntervalSince(resent[id] ?? .distantPast) > Self.pause {
-      Task { try? await send(id) }
-      // Held from here, so a second look at once sees it on its way.
-      retrying.insert(id)
-      return .sending
-    }
-    return .waiting(answer?.cause ?? "The upload was cut off.")
+  // Its rides are deleted again, so there is nothing to lead to; or it was shared twice, and one row says so.
+  func shouldDropDuplicate(item: SharedBookings.Share, existing: [SharedBookings.Share]) -> Bool {
+    item.state == .landed([]) || existing.contains(where: { $0.rides != nil && $0.state == item.state })
   }
+}
 
-  func retry(_ id: String) async throws {
-    if retrying.insert(id).inserted { try await send(id) }
-  }
-
-  // Sends the body again now, in the foreground, and records the answer as the background session would.
-  private func send(_ id: String) async throws {
-    resent[id] = Date()
-    defer { retrying.remove(id) }
-    guard let queue = try ShareQueue(app: .main), let body = try Self.body(id, in: queue), let request = queue.request(for: body) else { return }
-    // One that fails at once is still seen to have been tried.
-    async let seen: ()? = try? Task.sleep(for: .milliseconds(600))
-    let answer: ShareAnswer
-    do {
-      let (data, response) = try await Self.foreground.upload(for: request, fromFile: body)
-      answer = ShareAnswer(data: data, response: response, error: nil)
-    } catch {
-      answer = ShareAnswer(data: Data(), response: nil, error: error)
-    }
-    _ = await seen
-    try answer.record(for: body)
-  }
-
-  func drop(_ id: String) throws {
-    guard let queue = try ShareQueue(app: .main), let body = try Self.body(id, in: queue) else { return }
-    try queue.uploads.drop(body, answer: ShareAnswer.file(for: body))
-  }
-
-  private static func body(_ id: String, in queue: ShareQueue) throws -> URL? {
-    try queue.waiting(now: .now).map(\.body).first { ShareUploads.id($0) == id }
-  }
+enum PendingShares {
+  static let shared = SharePending(policy: TripsSharePolicy())
 }
 
 // The bookings shared from other apps, each a row at the foot of the page until it was seen in Trips or let go.
@@ -139,42 +119,40 @@ final class SharedBookings {
   var seen = Set<String>()
   // The ride a row led to last, for the line to go to.
   private(set) var sought: Sought?
+  private var displayedOwner: String?
+  private var hasLoaded = false
 
-  // Looks at once, whenever the queue changes, such as a booking shared from beside Trips or an answer that came, every few seconds while one is on its way, and when one that waits is to be sent again.
+  // Wakes on queue changes, account changes, background session finishes, foreground return and the next real deadline.
   func watch() async {
-    ShareFailure.ask()
-    guard let uploads = try? ShareQueue(app: .main)?.uploads else { return }
     await PendingShares.shared.opened()
-    let (changes, change) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-    let watched = uploads.watch { change.yield() }
-    var again: Task<Void, Error>?
-    defer {
-      watched?.cancel()
-      again?.cancel()
-    }
-    change.yield()
-    for await _ in changes {
+    for await _ in await PendingShares.shared.watch() {
+      guard !Task.isCancelled else { return }
       await look()
-      again?.cancel()
-      let sending = shares.contains { $0.state == .sending }
-      guard sending || shares.contains(where: { $0.rides == nil && !$0.refused }) else { continue }
-      again = Task {
-        try await Task.sleep(for: .seconds(sending ? ShareQueue.busy : PendingShares.pause))
-        change.yield()
-      }
     }
   }
 
   private func look() async {
-    // A look that fails says nothing new.
-    guard let next = try? await PendingShares.shared.look(), next != shares else { return }
+    // A look that fails or was superseded by an account/key rotation says nothing new.
+    guard let snapshot = try? await PendingShares.shared.settle() else { return }
+    if snapshot.owner != nil { ShareFailure.ask() }
+    if hasLoaded, snapshot.owner != displayedOwner {
+      displayedOwner = snapshot.owner
+      seen = []
+      sought = nil
+      show(snapshot.items, moves: false)
+      return
+    }
+    hasLoaded = true
+    displayedOwner = snapshot.owner
+    let next = snapshot.items
+    guard next != shares else { return }
     let known = Dictionary(uniqueKeysWithValues: shares.map { ($0.id, $0) })
     if next.contains(where: { $0.rides != nil && known[$0.id]?.rides == nil }) {
       landed += 1
     } else if next.contains(where: { $0.cause != nil && known[$0.id]?.cause == nil }) {
       failed += 1
     }
-    show(next, moves: false)
+    show(next)
   }
 
   private func show(_ next: [Share], moves: Bool = true) {
@@ -189,7 +167,7 @@ final class SharedBookings {
 
   func drop(_ share: Share) async {
     show(shares.filter { $0.id != share.id })
-    try? await PendingShares.shared.drop(share.id)
+    try? await PendingShares.shared.discard(share.id)
   }
 
   func lead(to ride: ShareAnswer.Ride, of share: Share) async {
@@ -199,6 +177,10 @@ final class SharedBookings {
 
   // Whoever leaves has seen what landed.
   func left() async {
-    for share in shares where share.rides != nil && seen.contains(share.id) { await drop(share) }
+    let owner = displayedOwner
+    for share in shares where share.rides != nil && seen.contains(share.id) {
+      guard displayedOwner == owner else { return }
+      await drop(share)
+    }
   }
 }

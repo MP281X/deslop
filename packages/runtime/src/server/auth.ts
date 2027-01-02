@@ -21,6 +21,7 @@ import {
 	RpcAdmin,
 	RpcGuest,
 	RpcUser,
+	SHARE_OWNER_HEADER,
 	STATED_PORT_HEADER,
 	SessionId,
 	WIDGET_HEADER,
@@ -226,6 +227,16 @@ export type Refusal = (error: AuthError) => HttpServerResponse.HttpServerRespons
 export function refusedText(error: AuthError) {
 	return HttpServerResponse.text(error.message, failureOptions(error))
 }
+
+// A queued iPhone share must name the account that made it; refuse missing or mismatched owners with 401 so neither a pre-update upload nor a tailnet fallback can file it under the admin.
+export function shareOwnerRefusal(headers: Headers.Headers, user: Member) {
+	if (headers[SHARE_OWNER_HEADER] === user.id) return Option.none<HttpServerResponse.HttpServerResponse>()
+	return Option.some(HttpServerResponse.text('Sign in again to upload this share.', {status: 401}))
+}
+
+export const checkShareOwner = Effect.gen(function* () {
+	return shareOwnerRefusal((yield* HttpServerRequest.HttpServerRequest).headers, yield* CurrentUser)
+})
 
 // The one gate every member surface shares: Gateway names the caller before the handler runs, and a refusal or an outage answers instead. An answer that stays open ends with the caller's access.
 // oxlint-disable-next-line @deslop/lint/service-method-span -- Auth.user times the check; a span here would take what a handler says of its request.

@@ -1,5 +1,5 @@
 import type {Context, Record} from 'effect'
-import {Equal, Number, Effect, Layer, Option, Predicate, Schema, String} from 'effect'
+import {Equal, MutableRef, Number, Effect, Layer, Option, Predicate, Schema, Semaphore, String} from 'effect'
 
 import {FetchHttpClient, Headers, HttpClientRequest} from 'effect/http'
 import {Socket} from 'effect/socket'
@@ -11,8 +11,9 @@ import {RPC_PATH} from '#shared/schema.ts'
 
 export const Session = Schema.String.check(Schema.isPattern(/^[\w-]{43}$/u))
 
-// Where an iPhone keeps the session, in this app's Keychain or its native module's; writing none removes it.
+// Where an iPhone keeps the session and its confirmed owner, in this app's Keychain; writing none removes both.
 export declare type IPhoneSessionStore = {
+	readonly confirmSessionOwner: (owner: string, secret?: string) => PromiseLike<void> | void
 	readonly readSession: () => PromiseLike<string | null> | string | null
 	readonly writeSession: (secret?: string) => PromiseLike<void> | void
 }
@@ -56,6 +57,8 @@ export function iphoneSession(
 	openAuthSession: OpenAuthSession,
 	WebSocket: IPhoneWebSocket
 ) {
+	const epochs = MutableRef.make(0)
+	const writes = Semaphore.makeUnsafe(1)
 	const storedSession = Effect.map(
 		answerOf(failure('Could not read the session'), () => store.readSession()),
 		Schema.decodeUnknownOption(Session)
@@ -63,15 +66,12 @@ export function iphoneSession(
 	const clear = answerOf(failure('Could not clear the session'), () => store.writeSession())
 
 	// Local HTTP previews send no credentials, so they must not depend on access to the release Keychain.
-	const sessionHeaders = String.startsWith(origins.appOrigin, 'https://')
-		? Effect.map(
-				storedSession,
-				Option.match({
-					onNone: () => Headers.empty,
-					onSome: secret => Headers.fromInput({cookie: `${SESSION_COOKIE}=${secret}`})
-				})
-			)
-		: Effect.succeed(Headers.empty)
+	const currentSecret = String.startsWith(origins.appOrigin, 'https://') ? storedSession : Effect.succeedNone
+	const headersOf = Option.match({
+		onNone: () => Headers.empty,
+		onSome: (secret: string) => Headers.fromInput({cookie: `${SESSION_COOKIE}=${secret}`})
+	})
+	const sessionHeaders = Effect.map(currentSecret, headersOf)
 
 	const socketUrl = `${String.replace(origins.appOrigin, /^http/u, 'ws')}${RPC_PATH}`
 	const layerIPhoneSocket = Layer.effect(
@@ -108,19 +108,46 @@ export function iphoneSession(
 			}
 			const secret = query.get('session')
 			if (!Schema.is(Session)(secret)) return yield* signInFailure('Gateway did not return a session')
-			return Option.some(answerOf(signInFailure, () => store.writeSession(secret)))
+			return Option.some(
+				Effect.andThen(
+					Effect.sync(() => MutableRef.increment(epochs)),
+					Semaphore.withPermit(
+						writes,
+						answerOf(signInFailure, () => store.writeSession(secret))
+					)
+				)
+			)
 		}),
 		layerIPhoneSocket,
 		readIPhoneAccount: Effect.fnUntraced(function* (fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>) {
-			const headers = yield* sessionHeaders
+			const epoch = MutableRef.get(epochs)
+			const secret = yield* currentSecret
+			const headers = headersOf(secret)
 			const account = yield* readAccount(origins.appOrigin, headers).pipe(
 				Effect.provideService(FetchHttpClient.Fetch, fetch),
 				Effect.provideService(FetchHttpClient.RequestInit, {credentials: 'omit', redirect: 'error'})
 			)
-			// Let in by the tailnet, over a session that has ended: its key would only have the widget refused outside.
-			if (!account.signOut && Headers.has(headers, 'cookie') && Equal.equals(yield* sessionHeaders, headers)) {
-				yield* Effect.ignore(clear, {log: 'Warn', message: 'The key of an ended session is still here'})
-			}
+			yield* Semaphore.withPermit(
+				writes,
+				Effect.gen(function* () {
+					if (MutableRef.get(epochs) !== epoch) return
+					// Let in by the tailnet, over a session that has ended: its key must leave before the admin is admitted so the previous confirmed owner never stays active.
+					if (!account.signOut && Option.isSome(secret) && Equal.equals(yield* currentSecret, secret)) {
+						if (MutableRef.get(epochs) !== epoch) return
+						yield* clear
+					}
+					// Bind the confirmed account to the exact credential Gateway just checked, unless sign-in or sign-out raced it.
+					if (MutableRef.get(epochs) === epoch) {
+						const confirmed = account.signOut ? Option.getOrUndefined(secret) : undefined
+						yield* Effect.ignore(
+							answerOf(failure('Could not record the confirmed account'), () =>
+								store.confirmSessionOwner(account.id, confirmed)
+							),
+							{log: 'Warn', message: 'The confirmed account could not be saved for shares'}
+						)
+					}
+				})
+			)
 			return account
 		}),
 		sessionHeaders,
@@ -129,10 +156,11 @@ export function iphoneSession(
 			fetch: Context.Service.Shape<typeof FetchHttpClient.Fetch>,
 			clearPictures: Effect.Effect<void>
 		) {
+			MutableRef.increment(epochs)
 			const headers = yield* Effect.result(sessionHeaders)
 			// Catch pictures requested between retiring the view and removing its key. Dropping an
 			// expired key on the tailnet, above, is not a departure and keeps the view's pictures.
-			const unheard = (yield* clear.pipe(
+			const unheard = (yield* Semaphore.withPermit(writes, clear).pipe(
 				Effect.ensuring(clearPictures),
 				Effect.tapError(error => Effect.logWarning('Could not clear the session', error)),
 				Effect.isSuccess

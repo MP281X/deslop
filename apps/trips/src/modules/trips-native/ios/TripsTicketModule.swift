@@ -7,6 +7,7 @@ import SwiftUI
 final class TripsTicketModule: Module {
     func definition() -> ModuleDefinition {
         Name("TripsTicket")
+        OnCreate { Task { await PendingShares.shared.start() } }
         View(TripsHomeView.self)
         AsyncFunction("codes") { (uri: String) -> [[String: String]] in
             guard let url = URL(string: uri), url.isFileURL else { return [] }

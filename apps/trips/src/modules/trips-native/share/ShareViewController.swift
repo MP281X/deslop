@@ -13,14 +13,15 @@ final class ShareViewController: ShareAndForget {
 }
 
 private enum SharedTicket {
-  static func failure(_ text: String) -> NSError {
-    NSError(domain: "Trips", code: 0, userInfo: [NSLocalizedDescriptionKey: text])
+  static func failure(_ text: String) -> ShareMessageError {
+    ShareMessageError(text)
   }
 
   // Some senders attach a preview to the booking text. Keep the text when the preview is the only image.
   @MainActor static func queue(_ providers: [NSItemProvider], content: [String]) async throws {
     let app = Bundle.containingApp
     guard let app, let queue = try? ShareQueue(app: app) else { throw failure("This build of Trips can’t queue shares. Update Trips from TestFlight.") }
+    guard let confirmed = try? KeychainSession(app: app).confirmed() else { throw failure("Sign in to Trips first.") }
     let attachments = providers.filter {
       $0.hasItemConformingToTypeIdentifier("com.apple.pkpass")
         || $0.hasItemConformingToTypeIdentifier(UTType.pdf.identifier)
@@ -35,7 +36,7 @@ private enum SharedTicket {
         && [UTType.calendarEvent, .fileURL].contains { provider.hasItemConformingToTypeIdentifier($0.identifier) }
     }
     // Every ticket is read before any is queued, so a share that fails here leaves none behind.
-    let batch = try queue.batch()
+    let batch = try queue.batch(owner: confirmed.owner)
     let bodies: [URL]
     do {
       var written: [String] = []
@@ -54,7 +55,7 @@ private enum SharedTicket {
       if !captioned {
         for text in written {
           guard text.utf16.count <= 60_000 else { throw failure("Share up to 60,000 characters.") }
-          try queue.copy(Data(text.utf8), kind: "txt", into: batch)
+          try queue.copy(Data(text.utf8), kind: "txt", owner: confirmed.owner, into: batch)
         }
       }
       for provider in attachments {
@@ -65,7 +66,7 @@ private enum SharedTicket {
           caption = ([words] + written).filter { !$0.isEmpty }.joined(separator: "\n")
         }
         let (data, kind, name) = try await read(provider, caption: caption)
-        try queue.copy(data, kind: kind, name: name, into: batch)
+        try queue.copy(data, kind: kind, name: name, owner: confirmed.owner, into: batch)
       }
       try Task.checkCancellation()
       bodies = try queue.add(batch)
@@ -73,7 +74,11 @@ private enum SharedTicket {
       try? FileManager.default.removeItem(at: batch)
       throw error
     }
-    for body in bodies { if let request = queue.request(for: body) { queue.uploads.send(request, body: body) } }
+    for body in bodies {
+      if let request = queue.request(for: body, confirmed: confirmed) {
+        queue.uploads.send(request, body: body, confirmed: confirmed, app: app)
+      }
+    }
   }
 
   // What it holds, its kind in the queue, and its file's name; a picture's own, such as IMG_0042, says nothing.

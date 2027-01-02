@@ -211,16 +211,6 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 					Stream.drop(1),
 					Stream.map(() => Message.Wake())
 				)
-			),
-		// Shares Stash has not taken, or whose first upload may be lost, are looked at each minute until it does; one it refused for good waits to be deleted.
-		Array.some($.model.refused, share => Option.isNone(share.refusal)) &&
-			Subscription.make(
-				'resend',
-				pipe(
-					Stream.tick('1 minute'),
-					Stream.drop(1),
-					Stream.map(() => Message.Wake())
-				)
 			)
 	],
 	update: {

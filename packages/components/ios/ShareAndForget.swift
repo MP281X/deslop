@@ -4,6 +4,16 @@ import UIKit
 import UniformTypeIdentifiers
 import UserNotifications
 
+// Only errors conforming to this marker may show their message on the Lock Screen; raw system errors can include private filenames.
+public protocol SafeShareError: LocalizedError {}
+
+public struct ShareMessageError: SafeShareError {
+  public let message: String
+
+  public init(_ message: String) { self.message = message }
+  public var errorDescription: String? { message }
+}
+
 // An action extension with no view: iOS closes the share menu once this has copied the share out of the host app and handed its upload to a background session. Only a failure speaks up, in a notification.
 // It cannot be a share extension, which has its icon in colour among the apps: iOS puts a sheet up for each of those as its view loads, or after 3 seconds without one. One that ends sooner leaves the host app deaf to taps until then, and one that ends later shows the sheet empty.
 @MainActor class ShareAndForget: NSObject, NSExtensionRequestHandling {
@@ -17,13 +27,20 @@ import UserNotifications
     // NSExtensionRequestHandling cannot take a sending context. Hand it once to the main actor.
     nonisolated(unsafe) let context = context
     Task { @MainActor in
+      let currentOwner: () -> String? = {
+        Bundle.containingApp.flatMap { try? KeychainSession(app: $0).confirmed()?.owner }
+      }
+      let initialOwner = currentOwner()
       var ended = false
       @MainActor func finish(_ error: Error?) async {
         guard !ended else { return }
         ended = true
-        if let error {
-          let body = [ShareFailure.name(of: context), error.localizedDescription].compactMap(\.self).joined(separator: ": ")
-          await ShareFailure.post(UUID().uuidString.lowercased(), title: self.failure, cause: body)
+        if let error, currentOwner() == initialOwner {
+          let alertId = UUID().uuidString.lowercased()
+          let reason = (error as? any SafeShareError)?.errorDescription ?? "Could not share this item. Try again."
+          let body = [ShareFailure.name(of: context), reason].compactMap(\.self).joined(separator: ": ")
+          await ShareFailure.post(alertId, title: self.failure, cause: body)
+          if currentOwner() != initialOwner { ShareFailure.settled(alertId) }
         }
         // A failed share completes too, as its alert has said why.
         context.completeRequest(returningItems: nil)
@@ -48,7 +65,7 @@ import UserNotifications
   }
 }
 
-private struct NotHandedOver: LocalizedError {
+private struct NotHandedOver: SafeShareError {
   var errorDescription: String? { "The app you shared from did not hand it over. Try again." }
 }
 
@@ -71,9 +88,15 @@ public enum ShareFailure {
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound]) { _, _ in }
   }
 
-  // `waits` says whether the share still does: one settled while iOS took the alert in has it withdrawn again.
-  public static func tell(_ id: String, title: String, cause: String, waits: @escaping @Sendable () -> Bool) {
-    UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in if !waits() { settled(id) } }
+  // `waits` says whether the share still does: one settled or whose account changed while iOS took the alert in has it withdrawn again.
+  public static func tell(_ id: String, owner: String, app: Bundle, title: String, cause: String, waits: @escaping @Sendable () -> Bool) {
+    guard (try? KeychainSession(app: app).confirmed()?.owner) == owner else {
+      settled(id)
+      return
+    }
+    UNUserNotificationCenter.current().add(request(id, title: title, cause: cause)) { _ in
+      if (try? KeychainSession(app: app).confirmed()?.owner) != owner || !waits() { settled(id) }
+    }
   }
 
   // iOS takes an alert in within milliseconds, or holds the call itself for good, so it is made aside and the share waits 2 seconds at most.
@@ -93,11 +116,21 @@ public enum ShareFailure {
     UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ["share.\(id)"])
   }
 
+  // Withdraws every share alert (queued upload or share-sheet failure) when the account leaves or changes.
+  public static func clearAll() {
+    UNUserNotificationCenter.current().getPendingNotificationRequests { requests in
+      let ids = requests.map(\.identifier).filter { $0.hasPrefix("share.") }
+      if !ids.isEmpty { UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: ids) }
+    }
+    UNUserNotificationCenter.current().getDeliveredNotifications { notifications in
+      let ids = notifications.map(\.request.identifier).filter { $0.hasPrefix("share.") }
+      if !ids.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: ids) }
+    }
+  }
+
+  // Generic item kind only: never put a booking or document filename on the Lock Screen.
   static func name(of context: NSExtensionContext) -> String? {
     let attachments = context.inputItems.compactMap { ($0 as? NSExtensionItem)?.attachments }.flatMap { $0 }
-    if let named = attachments.compactMap(\.suggestedName).map({ $0.trimmingCharacters(in: .whitespacesAndNewlines) }).first(where: { !$0.isEmpty }) {
-      return String(named.prefix(60))
-    }
     let ids = attachments.flatMap(\.registeredTypeIdentifiers)
     let types = ids.compactMap(UTType.init)
     if ids.contains("com.apple.pkpass") { return "Wallet pass" }
@@ -114,7 +147,7 @@ public enum ShareFailure {
   }
 }
 
-enum ProviderFailure: LocalizedError {
+enum ProviderFailure: SafeShareError {
   case timedOut
 
   var errorDescription: String? { "The app did not finish sharing the item within 20 seconds." }
