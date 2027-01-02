@@ -471,9 +471,9 @@ const USUAL = {
 		// most. Faster than `vaults` he goes over it in one.
 		tops: {behind: [0.9, 1.4, 0.5, 0.25], fast: 6, high: 5.9, over: 1.05, steps: [0, 1.2], vaults: 7, wide: 4.6},
 		// Drawn along by what lies no higher than `under` over the floor, or than that share of the rope, and where he stands
-		// by what is nearer than `short` or steeper over him: how strong, how fast, how he leaves the ground, how near it lets
-		// him go, and after how long also if he comes no nearer.
-		tows: {arm: 300, fast: 22, flat: 0.3, hops: 4, near: 3.2, short: 9, steep: 1.05, turns: 0.6, under: 3.4},
+		// by what is nearer than `short` or steeper over him: how strong, how short it gets, how fast, how he leaves the
+		// ground, how near it lets him go, and after how long also if he comes no nearer.
+		tows: {arm: 300, ends: 1, fast: 22, flat: 0.3, hops: 4, near: 3.2, short: 9, steep: 1.05, turns: 0.6, under: 3.4},
 		// The share of the speed a wall takes that his boots turn up it.
 		treads: 0.5,
 		// At most so much more of his speed is turned in one step, along the ground or along the swing.

@@ -6,6 +6,7 @@ import {feel} from './feel.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
 import {biteOn, codeOf, floorBite, isBiteable} from '#rules/holds.ts'
+import {BODY_RADIUS} from '#rules/land.ts'
 import type {Land} from '#rules/land.ts'
 import {clamp, larger, wrap} from '#rules/math.ts'
 import {Passage, ROPE, shoulderOf} from '#rules/passage.ts'
@@ -111,16 +112,20 @@ export class Aim {
 		this.feet.put(this.me.place.x, this.me.place.y + this.me.alt, this.me.place.z)
 		shoulderOf(this.feet, this.shoulder)
 		this.passage.around(this.feet, ROPE.hold + feel.hook.beyond)
+		const before = this.freest([
+			...pipe(this.faces(), Array.sort(cheapest), Array.take(feel.hook.tries)),
+			...this.fronts(feel.hook.feelers.aside),
+			...this.floors(feel.hook.floor.aside)
+		])
+		// Shut in on that side he gets out on another.
+		const round = Option.isSome(before.goes)
+			? before
+			: this.freest([...this.fronts(feel.hook.feelers.round), ...this.floors(feel.hook.feelers.round)])
 		return pipe(
-			this.freest([
-				...pipe(this.faces(), Array.sort(cheapest), Array.take(feel.hook.tries)),
-				...this.fronts(feel.hook.feelers.aside),
-				...this.floors(feel.hook.floor.aside)
-			]),
-			// Shut in on that side he gets out on another.
-			Option.orElse(() =>
-				this.freest([...this.fronts(feel.hook.feelers.round), ...this.floors(feel.hook.feelers.round)])
-			),
+			before.goes,
+			Option.orElse(() => round.goes),
+			Option.orElse(() => before.holds),
+			Option.orElse(() => round.holds),
 			Option.map(
 				one =>
 					({at: one.at, code: codeOf(one.at), comes: false, eye: false, lifts: one.lifts, who: LAND}) satisfies Aimed
@@ -128,8 +133,8 @@ export class Aim {
 		)
 	}
 
-	// The cheapest the rope gets to that takes him on past it, else one that takes him to it, else any it gets to. What has
-	// no room under it to swing draws him, and costs as much.
+	// The cheapest the rope gets to that takes him on past it or some way to it, and any it gets to. What has no room under
+	// it to swing draws him, and costs as much.
 	private freest(ones: readonly Candidate[]) {
 		const shut = Array.empty<Candidate>()
 		const [high, low] = Array.partition(
@@ -148,22 +153,30 @@ export class Aim {
 				return false
 			})
 		)
+		// What he comes to without going on from there, and what he only holds on to.
 		const before = {goes: Option.none<Candidate>(), holds: Option.none<Candidate>()}
-		return pipe(
-			[...low, ...shut],
-			Array.filter(one => one.cost < Option.match(swing, {onNone: () => Infinity, onSome: best => best.cost})),
-			Array.sort(cheapest),
-			Array.findFirst(one => {
-				if (!this.reaches(one)) return false
-				before.holds = Option.orElse(before.holds, () => Option.some(one))
-				if (!this.drawsFree(one.at)) return false
-				before.goes = Option.orElse(before.goes, () => Option.some(one))
-				return this.goesOn(one.at)
-			}),
-			Option.orElse(() => swing),
-			Option.orElse(() => before.goes),
-			Option.orElse(() => before.holds)
-		)
+		const ways = Array.getSomes([
+			pipe(
+				[...low, ...shut],
+				Array.sort(cheapest),
+				Array.findFirst(one => {
+					if (!this.reaches(one)) return false
+					before.holds = Option.orElse(before.holds, () => Option.some(one))
+					if (!this.drawsFree(one.at)) return false
+					if (this.goesOn(one.at)) return true
+					if (one.at.distance(this.shoulder) > feel.hook.short) {
+						before.goes = Option.orElse(before.goes, () => Option.some({...one, cost: one.cost + feel.hook.shy.stops}))
+					}
+					return false
+				})
+			),
+			swing,
+			before.goes
+		])
+		return {
+			goes: Array.isReadonlyArrayNonEmpty(ways) ? Option.some(Array.min(ways, cheapest)) : Option.none<Candidate>(),
+			holds: before.holds
+		}
 	}
 
 	// The wire gets there, and what the rules make of its place is in reach as well.
@@ -173,18 +186,18 @@ export class Aim {
 		)
 	}
 
-	// Drawn to it, his knees come past all that lies between.
+	// Drawn to it, he comes past all that lies between.
 	private drawsFree(at: Vec) {
 		this.low.put(this.feet.x, this.feet.y + 0.7, this.feet.z)
-		return this.passage.clear(this.low, this.out.put(at.x, at.y + 0.4, at.z))
+		return this.passage.clear(this.low, this.out.put(at.x, at.y + 0.3, at.z), BODY_RADIUS)
 	}
 
-	// Sprung off there he comes on.
+	// Sprung off there he comes on, and not into the sea.
 	private goesOn(at: Vec) {
 		this.low.put(at.x, at.y + 1.2, at.z)
-		this.out.put(this.ahead.x, 0, this.ahead.z).scale(feel.hook.beyond).add(this.low)
-		this.out.y += 1.3
-		return this.passage.clear(this.low, this.out)
+		const to = this.out.put(this.ahead.x, 0, this.ahead.z).scale(feel.hook.beyond).add(this.low)
+		to.y += 1.3
+		return this.passage.clear(this.low, to) && Option.isSome(floorBite(this.land, to.x, to.z, to.y))
 	}
 
 	private along(at: Vec) {
@@ -282,13 +295,15 @@ export class Aim {
 		const aside = Math.abs(x * this.ahead.z - z * this.ahead.x)
 		const flat = Math.hypot(x, z)
 		const far = Math.hypot(flat, up)
-		if (!Number.between(far, {maximum: ROPE.hold, minimum: ROPE.least})) return Infinity
-		if (ahead < 0.1) return shy.behind + far * shy.metre
+		// Never back the way he comes from.
+		if (ahead < 0.1 || !Number.between(far, {maximum: ROPE.hold, minimum: feel.hook.least})) return Infinity
 		const view = larger(0, Math.abs(wrap(Math.atan2(x, z) - this.looks)) - shy.view.from) * shy.view.each
 		const kept = Option.exists(this.was, was => was.who === LAND && was.at.distance(at) < 1.5) ? feel.hook.keep : 0
 		const turn = Math.atan2(aside, ahead)
 		const off = turn * shy.aside + larger(0, turn - shy.wide.from) * shy.wide.each + view - kept
-		if (!how.lifts) return off + shy.low + Math.abs(ahead - feel.hook.drawn) * shy.metre
+		// A floor right before him would draw him nowhere.
+		if (!how.lifts && up < 0 && flat < feel.hook.short) return Infinity
+		if (!how.lifts) return off + shy.low + Math.abs(flat - feel.hook.drawn) * shy.metre
 		const room = at.y - this.me.place.y - 1.9
 		return (
 			off +

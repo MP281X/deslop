@@ -259,7 +259,7 @@ export class Rope {
 	private winds(far: number, dt: number) {
 		const short = this.round ? this.feel.shortRound : this.feel.short
 		const clear = this.round ? far * 0.86 : this.at.y - this.low - 1.45 - this.feel.clears
-		const goal = larger(short, this.tows ? short : clear)
+		const goal = this.tows ? this.feel.tows.ends : larger(short, clear)
 		if (this.length > goal) {
 			this.reels = smaller(this.tows ? this.feel.tows.fast : this.feel.takes, this.reels + this.feel.hauls * dt)
 			this.length = larger(goal, this.length - this.reels * dt)
@@ -330,12 +330,17 @@ export class Rope {
 		const x = this.at.x - this.fighter.place.x
 		const z = this.at.z - this.fighter.place.z
 		const nears = x * v.x + z * v.z
+		if (this.tows) return this.drawn({far: exactHypot(x, z), nears})
 		const circles = this.flat > this.feel.circles && Number.between(Math.abs(this.turns), {maximum: 2.2, minimum: 1.3})
-		if (!this.tows) return nears < 0 && (this.skid > this.feel.skids || circles)
+		return nears < 0 && (this.skid > this.feel.skids || circles)
+	}
+
+	private drawn(how: {readonly far: number; readonly nears: number}) {
 		const up = larger(0, this.at.y - this.high - 1.9)
-		const far = exactHypot(x, z, up)
-		if (far < this.feel.tows.near) return true
-		return this.hung > this.feel.tows.turns && (this.fast < 3 || nears + up * this.fighter.vy < 0.4 * far * this.fast)
+		const far = exactHypot(how.far, up)
+		if (far < this.feel.tows.near && up < 1) return true
+		const comes = how.nears + up * this.fighter.vy
+		return this.hung > this.feel.tows.turns && (this.fast < 3 || comes < 0.4 * far * this.fast)
 	}
 
 	// He has come up to an edge the stick points over: drawn to it, or at the end of his climb.

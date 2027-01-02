@@ -90,30 +90,33 @@ export const feel = {
 		// Metres ahead of him that it takes hold of a floor to draw him along.
 		drawn: 18,
 		// Where it feels for the face of something: radians aside and up, and round him when there is nothing before him.
-		feelers: {aside: [0, -0.35, 0.35, -0.8, 0.8], round: [-1.3, 1.3, -1.9, 1.9, 3.14], up: [0.2, 0.5, 0.85, 1.3, 1.47]},
+		feelers: {aside: [0, -0.35, 0.35, -0.8, 0.8], round: [-1, 1, -1.25, 1.25], up: [0.2, 0.5, 0.85, 1.3, 1.47]},
 		// A thumb that leaves the rope with a flick, as anywhere: points, in so many milliseconds.
 		flick: {far: 24, within: 90},
 		// Metres a second in the air from which the way he flies is the way he wants to go.
 		flies: 4,
 		// Where it looks for a floor: metres ahead, and radians aside.
-		floor: {ahead: [6, 9, 12, 15, 18, 21, 24], aside: [0, -0.3, 0.3, -0.75, 0.75]},
+		floor: {ahead: [0.5, 1, 1.5, 2.5, 4, 6, 9, 12, 15, 18, 21, 24], aside: [0, -0.3, 0.3, -0.75, 0.75]},
 		// Milliseconds a touch is held to throw it from its button, and on a hold or an enemy.
 		held: {button: 65, target: 180},
 		// How much better another hold has to be.
 		keep: 0.15,
+		// Metres that a hold has to be off: the edge of a wall he stands at is one.
+		least: 1.5,
 		// Milliseconds from one look for a hold to the next.
 		looks: 45,
 		// Metres over his boots that something has to be high for the rope to take its side.
 		over: 2,
 		// The rope that suits his speed: metres standing, for each metre a second, and at most.
 		rides: {each: 0.55, least: 9, most: 19},
+		// Metres that a hold no higher than his shoulder has to be off, and any other that leads no further.
+		short: 5,
 		// What speaks against a hold, in radians: each of them aside, more so one that turns him, and out of his sight, off the slant of a good swing, the
 		// share it is too long or short, each metre it lacks to swing under and to lie before him, a wall across his way, the floor, one too low to
-		// swing on, and each metre that lies from where it draws best. Past the most it is none.
+		// swing on, one he cannot go on from, and each metre that lies from where it draws best. Past the most it is none.
 		shy: {
 			across: 0.8,
 			aside: 0.9,
-			behind: 7,
 			floor: 0.25,
 			long: 0.35,
 			low: 1.7,
@@ -122,6 +125,7 @@ export const feel = {
 			room: {each: 0.15, under: 5},
 			short: {each: 0.12, under: 6},
 			slant: 0.6,
+			stops: 0.6,
 			view: {each: 0.4, from: 0.6},
 			wide: {each: 2.5, from: 0.7}
 		},

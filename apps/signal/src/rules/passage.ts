@@ -2,6 +2,7 @@
 import {Array, Number, Option} from 'effect'
 
 import {exactHypot} from './exact.ts'
+import {BODY_RADIUS} from './land.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
 import type {Flat} from './math.ts'
@@ -34,14 +35,14 @@ const BENDS = [
 ] as const
 
 // Most things lie nowhere near a line.
-function isBetween(solid: Solid, from: Vec, to: Vec) {
+function isBetween(solid: Solid, from: Vec, to: Vec, wide = GROWN) {
 	return (
-		solid.x0 <= larger(from.x, to.x) + GROWN &&
-		solid.x1 >= smaller(from.x, to.x) - GROWN &&
-		solid.z0 <= larger(from.z, to.z) + GROWN &&
-		solid.z1 >= smaller(from.z, to.z) - GROWN &&
-		solid.y0 <= larger(from.y, to.y) + GROWN &&
-		solid.y1 >= smaller(from.y, to.y) - GROWN
+		solid.x0 <= larger(from.x, to.x) + wide &&
+		solid.x1 >= smaller(from.x, to.x) - wide &&
+		solid.z0 <= larger(from.z, to.z) + wide &&
+		solid.z1 >= smaller(from.z, to.z) - wide &&
+		solid.y0 <= larger(from.y, to.y) + wide &&
+		solid.y1 >= smaller(from.y, to.y) - wide
 	)
 }
 
@@ -105,13 +106,21 @@ export class Passage {
 		return first.share < 1 ? Option.some(new Vec().between(from, to, first.share).add(normal, 0.03)) : Option.none()
 	}
 
-	clear(from: Vec, at: Vec) {
-		if (Option.exists(this.before, solid => this.cut.through(solid, from, at, GROWN))) return false
-		this.before = Array.findFirst(
-			this.close,
-			solid => isBetween(solid, from, at) && this.cut.through(solid, from, at, GROWN)
-		)
+	// Nothing stands so near to that line. What he leans on already or is drawn to only bars it if the line itself runs into
+	// it.
+	clear(from: Vec, at: Vec, wide = GROWN) {
+		if (Option.exists(this.before, solid => this.bars(solid, from, at, wide))) return false
+		this.before = Array.findFirst(this.close, solid => this.bars(solid, from, at, wide))
 		return Option.isNone(this.before) && !Option.exists(this.land.country, country => !country.map.clears(from, at, 0))
+	}
+
+	private bars(solid: Solid, from: Vec, at: Vec, wide: number) {
+		if (!isBetween(solid, from, at, wide) || !this.cut.through(solid, from, at, wide)) return false
+		return (
+			wide === GROWN ||
+			(this.cut.from > 0 && solid.gap(at.x, at.y, at.z, this.out).d >= BODY_RADIUS) ||
+			this.cut.through(solid, from, at, GROWN)
+		)
 	}
 
 	// Whether he who goes that way swings under a hold and up again behind it, so high over the floor he leaves.
@@ -124,7 +133,7 @@ export class Passage {
 			.scale(deep * 0.5)
 			.add(this.low)
 		this.past.y += deep * 0.14
-		return this.clear(from, this.low) && this.clear(this.low, this.past)
+		return this.clear(from, this.low, BODY_RADIUS) && this.clear(this.low, this.past, BODY_RADIUS)
 	}
 
 	// The first bend that gets a body there.
