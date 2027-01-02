@@ -4,8 +4,16 @@ import {clockIn, spanOf} from '@deslop/components/format'
 
 import type {AlertCategory} from './contract.ts'
 
-import {feederOf} from '#connections/shared.ts'
-import {boardsAt, changeOf, delayOf, divertedOf, landingDelayOf, stillBoardable} from '#journey/shared.ts'
+import {stepIn} from '#connections/shared.ts'
+import {
+	CHECK_CONNECTION,
+	boardsAt,
+	delayOf,
+	divertedOf,
+	landingDelayOf,
+	stillBoardable,
+	timelineOf
+} from '#journey/shared.ts'
 import type {Ride, RideList} from '#rides/contract.ts'
 import {
 	afterArrival,
@@ -31,7 +39,7 @@ export type AlertContext = {rides: RideList}
 // A departure delay is told in five-minute steps from three hours before leaving; a train that left tells its arrival in fifteen-minute steps, and boarding is called again only on those, so a drifting estimate stays quiet.
 const DELAY = {from: Duration.hours(3), late: 15, step: 5} as const
 
-function stepOf(delay: number, step: number) {
+function delayBandOf(delay: number, step: number) {
 	return Math.floor(delay / step) * step
 }
 
@@ -40,7 +48,7 @@ function delayDue(ride: Ride, now: DateTime.Utc, options: {readonly left: boolea
 	return ride.mode === 'train' && !divertedOf(ride) && !landed(ride) && DateTime.isLessThan(now, arrivalOf(ride))
 }
 
-// The news worth a notification, each under a key sent once: disruptions, boarding, the gate or platform, the departure delay of any leg and a moving train's arrival delay, as the provider reports them; a cancellation is the only news a cancelled leg gets.
+// The news worth a notification, each under a key sent once: disruptions, boarding, the gate or platform, the departure delay of any leg, a moving train's arrival delay, and tight or missed connections from the shared journey timeline; a cancellation is the only news a cancelled leg gets.
 export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 	if (!isBooked(ride.reservation) || afterArrival(ride, now)) return Array.empty<Alert>()
 	const title = titleOf(ride)
@@ -53,12 +61,15 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 			value: Option.some(DateTime.formatIso(ride.departs))
 		})
 	}
+	const step = Option.getOrElse(stepIn(ride, context.rides, now), () => timelineOf([ride], now).active)
+	const missed = step.phase === 'missed'
 	const fresh = reported(ride, now)
+	const gate = gateAt(ride, now)
 	const left = !stillBoardable(ride, now) && Option.exists(ride.live, report => report.state !== 'scheduled')
 	// Once it left, the departure's delay is history. The landing's steps are told apart from the departure's.
 	const delay = left ? landingDelayOf(ride) : delayOf(ride)
-	const step = left ? DELAY.late : DELAY.step
-	const delayBand = stepOf(delay, step)
+	const bandStep = left ? DELAY.late : DELAY.step
+	const delayBand = delayBandOf(delay, bandStep)
 	const told = delayDue(ride, now, {left})
 
 	return [
@@ -73,31 +84,28 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 				() => divertedOf(ride)
 			),
 			pipe(
-				fresh,
-				Option.filter(() => !left),
-				Option.flatMap(report =>
-					Option.map(
-						report.departureGate,
-						gate =>
-							({
-								body: line([
-									Option.some(`Departs ${clockIn(departureOf(ride), ride.from.timeZone)}`),
-									labelled('Terminal', report.departureTerminal)
-								]),
-								category: 'gate',
-								// A change names the gate or platform it moved from: "Platform 7 → 12".
-								title: `${titleOf(ride)} · ${postOf(ride)} ${Option.match(report.previousGate, {
-									onNone: () => gate,
-									onSome: previous => `${previous} → ${gate}`
-								})}`,
-								value: Option.some(gate)
-							}) satisfies Alert
-					)
+				gate.current,
+				Option.filter(() => !left && !missed && ride.mode !== 'bus'),
+				Option.map(
+					platform =>
+						({
+							body: line([
+								Option.some(`Departs ${clockIn(departureOf(ride), ride.from.timeZone)}`),
+								labelled('Terminal', Option.flatMap(fresh, Struct.get('departureTerminal')))
+							]),
+							category: 'gate',
+							// A change names the gate or platform it moved from: "Platform 7 → 12".
+							title: `${titleOf(ride)} · ${postOf(ride)} ${Option.match(gate.previous, {
+								onNone: () => platform,
+								onSome: previous => `${previous} → ${platform}`
+							})}`,
+							value: Option.some(platform)
+						}) satisfies Alert
 				)
 			),
 			pipe(
 				fresh,
-				Option.filter(() => told && delay >= step),
+				Option.filter(() => !missed && told && delay >= bandStep),
 				Option.map(
 					() =>
 						({
@@ -116,7 +124,7 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 			pipe(
 				// Boarding moves with the delay and never comes before the time the pass printed; it is called again when the delay crosses a step, replacing the earlier call.
 				ride.boardingAt,
-				Option.filter(() => !left),
+				Option.filter(() => !left && !missed),
 				Option.map(() => boardsAt(ride)),
 				Option.filter(
 					at =>
@@ -128,51 +136,49 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 						({
 							body: line([
 								Option.orElseSome(
-									labelled(postOf(ride), Option.flatMap(fresh, Struct.get('departureGate'))),
+									labelled(postOf(ride), gate.current),
 									() => `Check the ${String.toLowerCase(postOf(ride))}`
 								),
 								labelled('group', ride.reservation.boardingGroup)
 							]),
 							category: 'boarding',
 							title: `${titleOf(ride)} boards at ${clockIn(at, ride.from.timeZone)}`,
-							value: Option.some(`${Number.max(0, stepOf(delayOf(ride), DELAY.late))}`)
+							value: Option.some(`${Number.max(0, delayBandOf(delayOf(ride), DELAY.late))}`)
 						}) satisfies Alert
 				)
 			)
 		]),
 		...Option.toArray(
 			pipe(
-				feederOf(ride, context.rides),
+				step.incoming,
 				Option.filter(
-					// A diverted flight lands elsewhere, so it gives no time to change; one that arrived leaves nothing to warn of.
-					feeder =>
-						(Option.isSome(feeder.live) || Option.isSome(ride.live)) &&
-						DateTime.isLessThan(now, departureOf(ride)) &&
-						!landed(feeder)
+					// A diverted flight already fired its own alert. A tight connection only warns before landing and departure; a missed connection warns until arrival.
+					change =>
+						!divertedOf(change.feeder) &&
+						(Option.isSome(change.feeder.live) || Option.isSome(ride.live)) &&
+						(change.status === 'missed'
+							? DateTime.isLessThan(now, arrivalOf(ride))
+							: change.status === 'tight' && DateTime.isLessThan(now, departureOf(ride)) && !landed(change.feeder))
 				),
-				Option.flatMap(feeder =>
-					Option.flatMap(changeOf(feeder, ride), time => {
-						const verb = feeder.mode === 'flight' ? 'lands' : 'arrives'
-						const change = Number.round(Duration.toMinutes(time.now), 0)
-						return Option.liftPredicate<Alert>(
-							{
-								body: line([
-									Option.some(`${titleOf(feeder)} ${verb} ${arrivalClockOf(feeder)}`),
-									Option.some(`${titleOf(ride)} departs ${clockIn(departureOf(ride), ride.from.timeZone)}`),
-									labelled(postOf(ride), gateAt(ride, now).current)
-								]),
-								category: 'connection',
-								title:
-									change > 0
-										? `${spanOf(Duration.minutes(change))} to change for ${titleOf(ride)}`
-										: `${titleOf(ride)} may leave before ${titleOf(feeder)} ${verb}`,
-								// A missed connection is news even after a warning for the same quarter hour.
-								value: Option.some(change > 0 ? `${Math.floor(change / 15) * 15}` : 'missed')
-							},
-							() => time.tight
-						)
-					})
-				)
+				Option.map(change => {
+					const verb = change.feeder.mode === 'flight' ? 'lands' : 'arrives'
+					const isMissed = change.status === 'missed'
+					const gap = Option.getOrElse(change.duration, () => Duration.zero)
+					const minutes = Math.floor(Duration.toMinutes(gap))
+					return {
+						body: line([
+							Option.some(`${titleOf(change.feeder)} ${verb} ${arrivalClockOf(change.feeder)}`),
+							Option.some(`${titleOf(ride)} departs ${clockIn(departureOf(ride), ride.from.timeZone)}`),
+							labelled(postOf(ride), gate.current)
+						]),
+						category: 'connection',
+						title: isMissed
+							? `${CHECK_CONNECTION} for ${titleOf(ride)}`
+							: `${spanOf(gap)} to change for ${titleOf(ride)}`,
+						// A missed connection is news even after a warning for the same quarter hour.
+						value: Option.some(isMissed ? 'missed' : `${Math.floor(Number.max(0, minutes) / 15) * 15}`)
+					} satisfies Alert
+				})
 			)
 		)
 	]

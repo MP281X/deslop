@@ -215,9 +215,11 @@ export function trenitaliaTracking(run: TrenitaliaRun, train: Ride, now: DateTim
 				departureActual: departed,
 				departureEstimated: Option.filter(due, () => Option.isNone(departed)),
 				departureGate,
+				gateCheckedAt: Option.as(departureGate, now),
 				// Only what the timetable printed: a move seen between two reports is told from both.
 				previousGate: Option.filter(platform(leg.board.plannedPlatform), old => !Option.contains(departureGate, old)),
-				state: trenitaliaState(run, {...leg, left: Option.isSome(departed)})
+				state: trenitaliaState(run, {...leg, left: Option.isSome(departed)}),
+				statusCheckedAt: Option.some(now)
 			})
 		})
 	)
@@ -332,10 +334,12 @@ export function italoTracking(answer: Italo, train: Ride, now: DateTime.Utc) {
 						Option.liftPredicate(() => Option.isSome(board) && Option.isNone(departed))
 					),
 					departureGate,
+					gateCheckedAt: Option.as(departureGate, now),
 					state: stateOf({
 						left: Array.some([departed, ...reached], Option.isSome),
 						over: Array.some(ended, Option.isSome)
-					})
+					}),
+					statusCheckedAt: Option.some(now)
 				})
 			)
 		})

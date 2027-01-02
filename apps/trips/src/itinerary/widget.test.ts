@@ -81,7 +81,15 @@ it('leaves out a cancelled ride another took the place of, and says until when a
 	})
 	const taken = Ride.make({
 		...BOOKED,
-		live: Option.some(Schema.decodeSync(RideTracking)({checkedAt, departureGate: '6', state: 'scheduled'}))
+		live: Option.some(
+			Schema.decodeSync(RideTracking)({
+				checkedAt,
+				departureGate: '6',
+				gateCheckedAt: checkedAt,
+				state: 'scheduled',
+				statusCheckedAt: checkedAt
+			})
+		)
 	})
 	const rides = tripsWidget([taken, cancelled], DateTime.makeUnsafe('2026-11-23T08:40:00Z')).scene.rides
 	assert.deepStrictEqual(

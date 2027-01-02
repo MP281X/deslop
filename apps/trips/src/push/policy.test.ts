@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Redacted, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Predicate, Redacted, Schema, String, Struct, pipe} from 'effect'
 
 import {Registered} from '@deslop/runtime/server/notifications'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
@@ -11,8 +11,8 @@ import type {Alert, AlertContext} from './policy.ts'
 
 import {Activity, ActivityProps, ChannelId} from '#activities/contract.ts'
 import {expiredActivities, holds, leavesIsland, noticeOf, ridingOf, showPlan} from '#activities/policy.ts'
-import {feederOf} from '#connections/shared.ts'
-import {changeWords} from '#itinerary/shared.ts'
+import {stepIn} from '#connections/shared.ts'
+import {dayTimeline} from '#itinerary/shared.ts'
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
 
 const NO_CONTEXT: AlertContext = {rides: []}
@@ -81,16 +81,19 @@ function owes(told: readonly Alert[], alert: Alert) {
 }
 
 it('announces a platform change and a twenty-minute delay of a train once each', () => {
+	const checked = DateTime.toEpochMillis(DateTime.subtractDuration(DEPARTS, Duration.hours(1)))
 	const alerts = alertsOf(
 		Ride.make({
 			...RIDE,
 			live: Option.some(
 				Schema.decodeSync(RideTracking)({
-					checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(DEPARTS, Duration.hours(1))),
+					checkedAt: checked,
 					departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(DEPARTS, Duration.minutes(20))),
 					departureGate: 'B12',
+					gateCheckedAt: checked,
 					previousGate: 'A3',
-					state: 'scheduled'
+					state: 'scheduled',
+					statusCheckedAt: checked
 				})
 			),
 			mode: 'train'
@@ -202,7 +205,9 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 	const live = {
 		checkedAt: DateTime.toEpochMillis(now),
 		departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(DEPARTS, Duration.minutes(30))),
-		departureGate: 'A3'
+		departureGate: 'A3',
+		gateCheckedAt: DateTime.toEpochMillis(now),
+		statusCheckedAt: DateTime.toEpochMillis(now)
 	}
 	const boarding = {...RIDE, boardingAt: Option.some(DateTime.subtractDuration(DEPARTS, Duration.minutes(30)))}
 	assert.deepStrictEqual(
@@ -245,7 +250,8 @@ it('measures a train that left by its arrival against the booked one, told apart
 					arrivalEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(60 + landsLate))),
 					checkedAt: DateTime.toEpochMillis(now),
 					departureActual: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(leftLate))),
-					state: 'departed'
+					state: 'departed',
+					statusCheckedAt: DateTime.toEpochMillis(now)
 				})
 			),
 			mode: 'train'
@@ -285,7 +291,8 @@ it('measures a train that left by its arrival against the booked one, told apart
 				arrivalActual: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
 				checkedAt: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
 				departureActual: DateTime.toEpochMillis(departs),
-				state: 'arrived'
+				state: 'arrived',
+				statusCheckedAt: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90)))
 			})
 		),
 		mode: 'train'
@@ -332,12 +339,15 @@ function dueAt(ride: Ride, before: Duration.Duration, category: AlertCategory) {
 }
 
 function liveFor(ride: typeof RYANAIR, live: Partial<typeof RideTracking.Encoded>) {
+	const checked = live.checkedAt ?? DateTime.toEpochMillis(DateTime.subtractDuration(ride.departs, Duration.hours(2)))
 	return Ride.make({
 		...ride,
 		live: Option.some(
 			Schema.decodeSync(RideTracking)({
-				checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(ride.departs, Duration.hours(2))),
+				checkedAt: checked,
+				...(Predicate.isNotUndefined(live.departureGate) && {gateCheckedAt: checked}),
 				state: 'scheduled',
+				statusCheckedAt: checked,
 				...live
 			})
 		)
@@ -400,19 +410,25 @@ it('warns of a change between flights only under half an hour, with what it was 
 	assert.deepStrictEqual(
 		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T11:45:00Z', '2026-11-24T11:55:00Z'], lands => {
 			const feeder = liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))})
+			const now = DateTime.makeUnsafe('2026-11-24T10:00:00Z')
 			return [
-				changeWords(feeder, onward),
-				Option.map(
-					alertAt(onward, DateTime.makeUnsafe('2026-11-24T10:00:00Z'), {rides: [feeder, onward]}, 'connection'),
-					alert => [Option.getOrUndefined(alert.value), alert.title, alert.body]
-				)
+				Struct.pick(Option.getOrThrow(dayTimeline([feeder, onward], now, {}).legs[0].onward), [
+					'status',
+					'text',
+					'was'
+				]),
+				Option.map(alertAt(onward, now, {rides: [feeder, onward]}, 'connection'), alert => [
+					Option.getOrUndefined(alert.value),
+					alert.title,
+					alert.body
+				])
 			]
 		}),
 		[
-			[{label: '45\u00A0min to change', tight: false, was: Option.none()}, Option.none()],
-			[{label: '35\u00A0min to change', tight: false, was: Option.none()}, Option.none()],
+			[{status: 'ok', text: '45\u00A0min to change', was: Option.none()}, Option.none()],
+			[{status: 'ok', text: '35\u00A0min to change', was: Option.none()}, Option.none()],
 			[
-				{label: '25\u00A0min to change', tight: true, was: Option.some('was 45\u00A0min')},
+				{status: 'tight', text: '25\u00A0min to change', was: Option.some('was 45\u00A0min')},
 				Option.some(['15', '25\u00A0min to change for FR 206', 'FR 1234 lands 11:55 · FR 206 departs 12:20'])
 			]
 		]
@@ -444,7 +460,9 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 	}
 	assert.deepStrictEqual(
 		[
-			feederOf(onward, [airborne, onward]),
+			Option.flatMap(stepIn(onward, [airborne, onward], DateTime.makeUnsafe('2026-11-24T11:05:00Z')), step =>
+				Option.map(step.incoming, Struct.get('feeder'))
+			),
 			categories(airborne, '2026-11-23T21:00:00Z'),
 			categories(airborne, '2026-11-24T11:05:00Z'),
 			categories(diverted, '2026-11-24T11:05:00Z'),

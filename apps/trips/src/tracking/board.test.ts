@@ -275,3 +275,52 @@ it('tells the platform a train had before the operator took it back', () => {
 		[['FR 9505 · Platform 4'], [], ['FR 9505 · Platform 4 → 6']]
 	)
 })
+
+it('dates platform and operator status separately so one source never refreshes an older fact from the other', () => {
+	const t0 = DateTime.makeUnsafe('2026-12-31T22:40:00Z')
+	const t1 = DateTime.makeUnsafe('2026-12-31T22:50:00Z')
+	// At t0, RFI board posts platform 8 while operator is silent.
+	const boardOnly = train(
+		'Trenitalia',
+		trainReport(train('Trenitalia'), t0, {board: Option.some('8'), operator: Option.none()})
+	)
+	assert.deepStrictEqual(
+		Option.map(boardOnly.live, live => [live.departureGate, live.gateCheckedAt, live.statusCheckedAt]),
+		Option.some([Option.some('8'), Option.some(t0), Option.none()])
+	)
+	// Platform 8 alerts immediately from the board alone (#1656).
+	assert.deepStrictEqual(Array.map(alertsOf(boardOnly, t0, {rides: []}), Struct.get('title')), ['FR 9505 · Platform 8'])
+	// At t1 (10 min later), operator answers +15 min delay without platform while the board is down.
+	const operatorOnly = train(
+		'Trenitalia',
+		trainReport(boardOnly, t1, {
+			board: Option.none(),
+			operator: Option.some(
+				RideTracking.make({
+					checkedAt: t1,
+					departureEstimated: Option.some(DateTime.addDuration(DEPARTS, Duration.minutes(15))),
+					state: 'scheduled',
+					statusCheckedAt: Option.some(t1)
+				})
+			)
+		})
+	)
+	// Status is fresh at t1, while the carried-over platform stays dated at t0 (now stale: no fresh gate alert).
+	assert.deepStrictEqual(
+		Option.map(operatorOnly.live, live => [live.departureGate, live.gateCheckedAt, live.statusCheckedAt]),
+		Option.some([Option.some('8'), Option.some(t0), Option.some(t1)])
+	)
+	assert.deepStrictEqual(Array.map(alertsOf(operatorOnly, t1, {rides: []}), Struct.get('category')), ['delay'])
+	// Conversely, at t2 (10 min after t1), the board returns with platform 8 while operator is down:
+	// platform is fresh at t2, while status remains dated at t1 (stale: no fresh delay alert).
+	const t2 = DateTime.makeUnsafe('2026-12-31T23:00:00Z')
+	const boardBack = train(
+		'Trenitalia',
+		trainReport(operatorOnly, t2, {board: Option.some('8'), operator: Option.none()})
+	)
+	assert.deepStrictEqual(
+		Option.map(boardBack.live, live => [live.departureGate, live.gateCheckedAt, live.statusCheckedAt]),
+		Option.some([Option.some('8'), Option.some(t2), Option.some(t1)])
+	)
+	assert.deepStrictEqual(Array.map(alertsOf(boardBack, t2, {rides: []}), Struct.get('category')), ['gate'])
+})

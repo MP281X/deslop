@@ -79,7 +79,9 @@ const gated = Effect.map(DateTime.now, now => [
 			Schema.decodeSync(RideTracking)({
 				checkedAt: DateTime.toEpochMillis(now),
 				departureGate: 'B12',
-				state: 'scheduled'
+				gateCheckedAt: DateTime.toEpochMillis(now),
+				state: 'scheduled',
+				statusCheckedAt: DateTime.toEpochMillis(now)
 			})
 		)
 	})
@@ -91,7 +93,8 @@ const delayed = Effect.map(DateTime.now, now => [
 			Schema.decodeSync(RideTracking)({
 				checkedAt: DateTime.toEpochMillis(now),
 				departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(now, Duration.minutes(150))),
-				state: 'scheduled'
+				state: 'scheduled',
+				statusCheckedAt: DateTime.toEpochMillis(now)
 			})
 		)
 	})

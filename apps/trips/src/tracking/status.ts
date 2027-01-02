@@ -136,6 +136,7 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 		departureEstimated: answer.estimatedOut,
 		departureGate: answer.gate,
 		departureTerminal: answer.terminal,
+		gateCheckedAt: Option.as(answer.gate, checkedAt),
 		previousGate: Option.flatMap(answer.gate, current =>
 			pipe(
 				Option.flatMap(last, Struct.get('departureGate')),
@@ -150,7 +151,8 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 			)
 		),
 		providerId: Option.some(answer.id),
-		state
+		state,
+		statusCheckedAt: Option.some(checkedAt)
 	})
 }
 

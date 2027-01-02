@@ -4,8 +4,9 @@ import {Notice, NoticeId, Registered, Step} from '@deslop/runtime/server/notific
 import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
 import type {Activity, ActivityProps, ActivityLeg} from '#activities/contract.ts'
+import {gaveWay} from '#connections/shared.ts'
 import {dayEndOf} from '#day/shared.ts'
-import {autoStartOf, gaveWay, stepOf, stillArriving, stillBoarding} from '#journey/shared.ts'
+import {autoStartOf, stepOf, stillArriving, stillBoarding} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {Alert} from '#push/policy.ts'
 import type {Ride, RideId, RideList} from '#rides/contract.ts'
@@ -102,7 +103,13 @@ export function activeWindow(journey: Journey, now: DateTime.Utc, activities: re
 	const end = pipe(
 		current.ride.live,
 		Option.filter(live => live.state === 'cancelled'),
-		Option.map(live => pipe(live.checkedAt, DateTime.addDuration(HOUR), DateTime.min(landed))),
+		Option.map(live =>
+			pipe(
+				Option.getOrElse(live.statusCheckedAt, () => live.checkedAt),
+				DateTime.addDuration(HOUR),
+				DateTime.min(landed)
+			)
+		),
 		Option.getOrElse(() =>
 			stillBoarding(current) || stillArriving(current, now)
 				? DateTime.max(landed, DateTime.addDuration(now, Duration.minutes(15)))
@@ -151,16 +158,18 @@ export function activeWindow(journey: Journey, now: DateTime.Utc, activities: re
 	)
 }
 
-// Whether a day's cancelled ride gave way and its own running activity said it was cancelled, so the next day's takes the Island.
+// Whether a day's cancelled, diverted or missed ride gave way and its own running activity already said so, so the replacement or next day's takes the Island.
 export function leavesIsland(journey: Journey, rides: RideList, now: DateTime.Utc, activities: readonly Activity[]) {
 	const step = stepOf(journey, now)
-	if (step.phase !== 'cancelled' || !gaveWay(step.ride, rides, now)) return false
+	if (!Array.contains(['cancelled', 'diverted', 'missed'] as const, step.phase) || !gaveWay(step.ride, rides, now)) {
+		return false
+	}
 	return !Array.some(
 		activities,
 		item =>
 			item.rideId === journey[0].id &&
 			Option.isNone(item.endedAt) &&
-			Option.exists(item.props, props => props.phase !== 'cancelled')
+			Option.exists(item.props, props => props.phase !== step.phase)
 	)
 }
 

@@ -2,6 +2,7 @@ import {
 	Array,
 	DateTime,
 	Duration,
+	Equal,
 	Function,
 	HashMap,
 	HashSet,
@@ -255,12 +256,13 @@ function platformFrom(
 	}
 }
 
-// What the operator reports of a train with the platform its station posts. Italo knows nothing of a train until it sets out, so there the board alone says it is coming.
+// What the operator reports of a train with the platform its station posts. Italo knows nothing of a train until it sets out, so there the board alone says it is coming. Each fact keeps its own check time so one source never certifies an older answer from the other.
 export function trainReport(
 	train: Ride,
 	now: DateTime.Utc,
 	said: {readonly board: Option.Option<string>; readonly operator: Option.Option<RideTracking>}
 ) {
+	const operatorGate = Option.flatMap(said.operator, Struct.get('departureGate'))
 	return pipe(
 		said.operator,
 		Option.orElse(() =>
@@ -275,7 +277,16 @@ export function trainReport(
 			)
 		),
 		Option.map(report => {
-			const gates = platformFrom(train.live, {board: said.board, operator: report.departureGate})
+			const gates = platformFrom(train.live, {board: said.board, operator: operatorGate})
+			const gateConfirmed =
+				Option.isSome(gates.departureGate) &&
+				(Equal.equals(said.board, gates.departureGate) || Equal.equals(operatorGate, gates.departureGate))
+			const gateCheckedAt = Option.flatMap(gates.departureGate, () =>
+				gateConfirmed ? Option.some(now) : Option.flatMap(train.live, Struct.get('gateCheckedAt'))
+			)
+			const statusCheckedAt = Option.isSome(said.operator)
+				? Option.some(now)
+				: Option.flatMap(train.live, Struct.get('statusCheckedAt'))
 			const seen = [
 				platform(Option.flatMap(train.live, Struct.get('departureGate'))),
 				platform(Option.flatMap(train.live, Struct.get('previousGate')))
@@ -283,12 +294,14 @@ export function trainReport(
 			return RideTracking.make(
 				Struct.assign(report, {
 					...gates,
+					gateCheckedAt,
 					// An observed move comes before the timetable's platform, and is still told on later reports that agree. While no platform is named, the last one waits here for the next.
 					previousGate: Option.match(gates.departureGate, {
 						onNone: () => Option.firstSomeOf(seen),
 						onSome: gate =>
 							pipe([...seen, report.previousGate], Array.map(Option.filter(old => old !== gate)), Option.firstSomeOf)
-					})
+					}),
+					statusCheckedAt
 				})
 			)
 		})

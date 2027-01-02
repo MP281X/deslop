@@ -1,9 +1,11 @@
-import {Array, DateTime, Function, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Function, Option, Record, Schema, String, Struct, pipe} from 'effect'
 
 import {dayOf, isSameDay, noneOf} from '@deslop/components/format'
+import {Tone} from '@deslop/components/tokens'
 import {widgetOf} from '@deslop/runtime/server/widget'
 
 import {itinerary} from './screen.ts'
+import type {GateInfo, Leg, SeenGate} from './shared.ts'
 
 import type {Place, RideList} from '#rides/contract.ts'
 import {afterArrival, nextGateExpiry} from '#rides/shared.ts'
@@ -19,16 +21,34 @@ class Fact extends Schema.Class<Fact, {readonly brand: unique symbol}>('trips/Fa
 	value: Schema.String
 }) {}
 
+// The coming change right after a leg: its length (or Check connection / Connection cancelled) and the next platform once known.
+class WidgetChange extends Schema.Class<WidgetChange, {readonly brand: unique symbol}>('trips/WidgetChange')({
+	post: Schema.OptionFromOptionalKey(Fact),
+	postUntil: Schema.OptionFromOptionalKey(Schema.DateTimeUtcFromMillis),
+	text: Schema.String,
+	tone: Schema.OptionFromOptionalKey(Tone)
+}) {}
+
 // The rides to come, the next one first: a larger size draws more of them.
 export const TripsWidget = widgetOf(
 	Schema.Struct({
 		rides: Schema.Array(
 			Schema.Struct({
+				// Under way now; flips offline once `departsAt` passes on a non-held ride.
+				aboard: Schema.OptionFromOptionalKey(Schema.Literal(true)),
+				// When this ride ends, so an offline widget moves on to the next one at its arrival.
+				arrivesAt: Schema.DateTimeUtcFromMillis,
+				// The coming change onto the next ride, from the journey timeline.
+				change: Schema.OptionFromOptionalKey(WidgetChange),
 				// The day it leaves, where that isn't today.
 				day: Schema.OptionFromOptionalKey(Schema.String),
+				// When this ride leaves, so an offline widget switches from platform/seat to the coming change on boarding.
+				departsAt: Schema.DateTimeUtcFromMillis,
 				// Why it won't run, or can't be reached.
 				failed: Schema.OptionFromOptionalKey(Schema.String),
 				from: Stop,
+				// Overdue past departure or arrival with a fresh report: wait for news before advancing offline.
+				held: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 				link: Schema.String,
 				// Where to stand, as far as it is known.
 				post: Schema.OptionFromOptionalKey(Fact),
@@ -50,8 +70,20 @@ function stopOf(place: Place, time: string, was: Option.Option<string>) {
 	return Stop.make({late: Option.isSome(was), place: Option.getOrElse(place.city, () => place.name), time})
 }
 
+function postFact(post: string, gate: Option.Option<GateInfo>, seen: Option.Option<SeenGate>) {
+	return Option.firstSomeOf([
+		Option.map(gate, found => Fact.make({label: post, value: found.value})),
+		Option.map(seen, found => Fact.make({label: `Last ${String.toLowerCase(post)}`, value: found.value}))
+	])
+}
+
+function gateExpiry(leg: Option.Option<Leg>, gate: Option.Option<GateInfo>, now: DateTime.Utc) {
+	return Option.flatMap(gate, () => Option.flatMap(leg, found => nextGateExpiry([found.ride], now)))
+}
+
 export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWidget.Type {
 	const board = itinerary(rides, now)
+	const byId = pipe(board.ahead, Array.flatMap(Struct.get('legs')), Record.fromIterableBy(Struct.get('id')))
 	const coming = pipe(
 		board.standing,
 		// From the ride Trips opens on.
@@ -62,15 +94,27 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 			// The day at the station it leaves from, as its time is.
 			const departs = DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: leg.ride.from.timeZone})
 			return {
+				aboard: Option.liftPredicate(
+					true as const,
+					() => Option.isNone(leg.failed) && (leg.phase === 'airborne' || leg.phase === 'taxiing')
+				),
+				arrivesAt: leg.arrivesAt,
+				change: Option.map(leg.onward, onward =>
+					WidgetChange.make({
+						post: postFact(onward.next.post, onward.next.gate, onward.next.seen),
+						postUntil: gateExpiry(Record.get(byId, onward.next.id), onward.next.gate, now),
+						text: onward.shortText,
+						tone: onward.tone
+					})
+				),
 				day: Option.liftPredicate(dayOf(departs, now), () => !isSameDay(departs, now)),
+				departsAt: leg.departsAt,
 				failed: leg.failed,
 				from: stopOf(leg.ride.from, leg.departs, leg.departsWas),
+				held: Option.liftPredicate(true as const, () => leg.still || leg.arriving),
 				link: `/day/${leg.id}`,
-				post: Option.firstSomeOf([
-					Option.map(leg.gate, gate => Fact.make({label: leg.post, value: gate.value})),
-					Option.map(leg.seen, seen => Fact.make({label: `Last ${String.toLowerCase(leg.post)}`, value: seen.value}))
-				]),
-				postUntil: Option.flatMap(leg.gate, () => nextGateExpiry([leg.ride], now)),
+				post: postFact(leg.post, leg.gate, leg.seen),
+				postUntil: gateExpiry(Option.some(leg), leg.gate, now),
 				seat: Array.getSomes([
 					Option.map(leg.coach, value => Fact.make({label: 'Coach', value})),
 					Option.map(leg.seat, value => Fact.make({label: 'Seat', value}))
@@ -86,7 +130,10 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 		spoken: Option.match(Array.head(coming), {
 			onNone: () => noneOf('trips'),
 			onSome: ride =>
-				`${ride.from.place} ${ride.from.time} to ${ride.to.place} ${ride.to.time}${Option.match(ride.day, {onNone: Function.constant(''), onSome: on => `, ${on}`})}`
+				`${ride.from.place} ${ride.from.time} to ${ride.to.place} ${ride.to.time}${Option.match(ride.day, {onNone: Function.constant(''), onSome: on => `, ${on}`})}${Option.match(
+					ride.failed,
+					{onNone: Function.constant(''), onSome: failed => `, ${failed}`}
+				)}`
 		})
 	}
 }

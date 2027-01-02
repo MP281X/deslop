@@ -29,7 +29,6 @@ import {afterArrival, byDeparture, placeAndDay, titleOf} from '#rides/shared.ts'
 // How many tickets are read ahead: a few screens of rides.
 const LIKELY = 20
 
-const isHome = TripsRoute.isAnyOf(['Home'])
 const isPast = TripsRoute.isAnyOf(['Past'])
 
 const Screen = definition.make({
@@ -49,7 +48,6 @@ const Screen = definition.make({
 		behind: [],
 		board: AsyncResult.initial(),
 		document: Option.none(),
-		forceAhead: false,
 		held: Option.none(),
 		left: Option.none(),
 		returned: Option.none(),
@@ -75,13 +73,9 @@ const Screen = definition.make({
 				Array.findFirst(found => Option.contains(ride, found.leg.id))
 			)
 		}
-		// Home follows the board, not a redirect to /past: the first booking ahead takes the lead immediately.
+		// Home stays on upcoming trips (or a calm empty state when none are ahead), while past trips stay one tap away.
 		const anyPast = Option.exists(board, days => Array.isReadonlyArrayNonEmpty(days.behind))
-		const onlyPast = anyPast && Option.exists(board, days => Array.isReadonlyArrayEmpty(days.ahead))
-		const past =
-			isPast(model.route) ||
-			(onlyPast && isHome(model.route) && !model.forceAhead) ||
-			Option.exists(find(id), chosen => !chosen.day.coming)
+		const past = isPast(model.route) || Option.exists(find(id), chosen => !chosen.day.coming)
 		// The ride on show: the one chosen, here or before looking at the trips travelled, else the one held while the clock runs, until the last one of its trip is over.
 		const wanted = isPast(model.route)
 			? pipe(
@@ -212,7 +206,7 @@ const Screen = definition.make({
 			open: hear(p, (ride: RideId) => Option.some(Message.OpenedRide({id: ride}))),
 			opened,
 			// The page of the trips travelled, whether there is one, and the way there and back.
-			past: {any: anyPast, look: press(p, Message.Looked({onlyPast, past: !past})), shown: past},
+			past: {any: anyPast, look: press(p, Message.Looked({past: !past})), shown: past},
 			// The tickets read for the ride on show, and ahead of it.
 			reading: {
 				current: state.current,

@@ -175,9 +175,16 @@ function airbornePace(ride: Ride, now: DateTime.Utc) {
 	return Duration.minutes(15)
 }
 
-// A flight it never reported landing is let go two hours after it was due.
+const TRAIN_HOLD = Duration.minutes(30)
+
+const FLIGHT_HOLD = Duration.hours(2)
+
+// A ride never reported arriving is let go once tracking stops: half an hour after a train was due, two hours after a flight.
 function trackingEnded(ride: Ride, now: DateTime.Utc) {
-	return DateTime.isGreaterThan(now, DateTime.addDuration(arrivalOf(ride), Duration.hours(2)))
+	return DateTime.isGreaterThan(
+		now,
+		DateTime.addDuration(arrivalOf(ride), ride.mode === 'train' ? TRAIN_HOLD : FLIGHT_HOLD)
+	)
 }
 
 // Whether nothing more is to be heard of a ride. A train that drops a stop still runs, and the stop may come back.
@@ -215,10 +222,7 @@ export function checkEvery(ride: Ride, now: DateTime.Utc) {
 	}
 	if (ride.mode === 'train') {
 		return Option.liftPredicate(TRAIN_PACE, () =>
-			DateTime.between(now, {
-				maximum: DateTime.addDuration(arrivalOf(ride), Duration.minutes(30)),
-				minimum: DateTime.subtractDuration(ride.departs, CHECK_CUTS.near)
-			})
+			DateTime.isGreaterThanOrEqualTo(now, DateTime.subtractDuration(ride.departs, CHECK_CUTS.near))
 		)
 	}
 	// Half an hour past its departure time with no word of takeoff, a flight is paced as if in the air.
@@ -243,67 +247,79 @@ function firstInstant(times: readonly DateTime.Utc[]) {
 	})
 }
 
-// When a report stops describing its ride: two of the checks due after it were missed, at the pace of its reading or a quicker one since. The first missed cutoff is final, even if the pace later slows; an arrival never expires.
-function expiryOf(ride: Ride) {
-	return Option.flatMap(ride.live, live => {
-		const departure = departureOf(ride)
-		return pipe(
-			[
-				live.checkedAt,
-				DateTime.subtractDuration(ride.departs, TRACKED),
-				...Array.map(Record.values(CHECK_CUTS), before => DateTime.subtractDuration(departure, before)),
-				DateTime.addDuration(departure, AFTER_DEPARTURE),
-				pipe(arrivalOf(ride), DateTime.subtractDuration(BEFORE_LANDING), DateTime.addDuration('1 millis'))
-			],
-			Array.filter(DateTime.isGreaterThanOrEqualTo(live.checkedAt)),
-			Array.map(start =>
-				Option.map(checkEvery(ride, start), pace =>
-					DateTime.max(
-						start,
-						DateTime.addDuration(
-							live.checkedAt,
-							pipe(pace, Duration.times(2), Duration.sum(Duration.minutes(2)), Duration.sum(Duration.millis(1)))
-						)
+// When a fact read at `at` stops describing its ride: two of the checks due after it were missed, at the pace of its reading or a quicker one since. The first missed cutoff is final, even if the pace later slows; an arrival never expires.
+function expiryAt(ride: Ride, at: DateTime.Utc) {
+	const departure = departureOf(ride)
+	return pipe(
+		[
+			at,
+			DateTime.subtractDuration(ride.departs, TRACKED),
+			...Array.map(Record.values(CHECK_CUTS), before => DateTime.subtractDuration(departure, before)),
+			DateTime.addDuration(departure, AFTER_DEPARTURE),
+			pipe(arrivalOf(ride), DateTime.subtractDuration(BEFORE_LANDING), DateTime.addDuration('1 millis'))
+		],
+		Array.filter(DateTime.isGreaterThanOrEqualTo(at)),
+		Array.map(start =>
+			Option.map(checkEvery(ride, start), pace =>
+				DateTime.max(
+					start,
+					DateTime.addDuration(
+						at,
+						pipe(pace, Duration.times(2), Duration.sum(Duration.minutes(2)), Duration.sum(Duration.millis(1)))
 					)
 				)
-			),
-			Array.getSomes,
-			firstInstant
-		)
-	})
+			)
+		),
+		Array.getSomes,
+		firstInstant
+	)
 }
 
-function staleAt(ride: Ride, now: DateTime.Utc) {
-	return Option.exists(expiryOf(ride), DateTime.isLessThanOrEqualTo(now))
+function gateExpiryOf(ride: Ride) {
+	return Option.flatMap(ride.live, live => Option.flatMap(live.gateCheckedAt, at => expiryAt(ride, at)))
 }
 
-// What FlightAware last said while its reports keep coming; once stale, the clock speaks for it.
+function statusStaleAt(ride: Ride, now: DateTime.Utc) {
+	return pipe(
+		ride.live,
+		Option.flatMap(live => Option.flatMap(live.statusCheckedAt, at => expiryAt(ride, at))),
+		Option.exists(DateTime.isLessThanOrEqualTo(now))
+	)
+}
+
+// What the operator last said while its reports keep coming; once stale or never reported, the clock speaks for it.
 export function reported(ride: Ride, now: DateTime.Utc) {
-	return Option.filter(ride.live, () => !staleAt(ride, now))
+	return Option.filter(ride.live, live => Option.isSome(live.statusCheckedAt) && !statusStaleAt(ride, now))
 }
 
 export function nextGateExpiry(rides: RideList, now: DateTime.Utc) {
 	return pipe(
 		rides,
 		Array.filter(ride => Option.exists(ride.live, live => Option.isSome(live.departureGate))),
-		Array.map(expiryOf),
+		Array.map(gateExpiryOf),
 		Array.getSomes,
 		Array.filter(at => DateTime.isGreaterThan(at, now)),
 		firstInstant
 	)
 }
 
-// Only a fresh check can advertise a gate. The last-known value stays separate from it.
+// Only a fresh check of the platform can advertise it, and only a fresh operator check certifies status and delay.
 export function gateAt(ride: Ride, now: DateTime.Utc) {
-	const stale = staleAt(ride, now)
+	const checkedAt = Option.flatMap(ride.live, Struct.get('gateCheckedAt'))
+	const stale = Option.exists(gateExpiryOf(ride), DateTime.isLessThanOrEqualTo(now))
+	const statusCheckedAt = Option.flatMap(ride.live, Struct.get('statusCheckedAt'))
+	const statusStale = statusStaleAt(ride, now)
 	const lastKnown = Option.flatMap(ride.live, Struct.get('departureGate'))
-	const current = ride.mode === 'bus' ? ride.from.bay : Option.filter(lastKnown, () => !stale)
+	const current =
+		ride.mode === 'bus' ? ride.from.bay : Option.filter(lastKnown, () => Option.isSome(checkedAt) && !stale)
 	return {
-		checkedAt: Option.map(ride.live, Struct.get('checkedAt')),
+		checkedAt,
 		current,
 		lastKnown,
 		previous: Option.flatMap(current, () => Option.flatMap(ride.live, Struct.get('previousGate'))),
-		stale
+		stale,
+		statusCheckedAt,
+		statusStale
 	}
 }
 

@@ -109,10 +109,13 @@ export class RideTracking extends Schema.Class<RideTracking, {readonly brand: un
 	departureEstimated: absent(DateTimeUtcFromFiniteMillis),
 	departureGate: absent(Schema.String),
 	departureTerminal: absent(Schema.String),
+	// When the shown platform and the operator's status were each last confirmed, so one source never certifies an older fact from the other.
+	gateCheckedAt: absent(DateTimeUtcFromFiniteMillis),
 	operatorGate: absent(Schema.String),
 	previousGate: absent(Schema.String),
 	providerId: absent(ProviderFlightId),
-	state: TrackingState
+	state: TrackingState,
+	statusCheckedAt: absent(DateTimeUtcFromFiniteMillis)
 }) {}
 
 // The traveller's place on a flight, train or bus, a train's coach apart from its seat, either printed alone; with its code, whether it stands and whether a boarding pass was read.
@@ -166,9 +169,18 @@ export class RideDocumentLink extends Model.Class<RideDocumentLink>('RideDocumen
 	static readonly table = 'ride_documents'
 }
 
-// Where the day stands: at the gate, boarding, away from the gate before takeoff, in the air, and landed at its end.
+// Where the day stands: at the gate, boarding, away from the gate before takeoff, in the air, landed, missed, cancelled or diverted.
 export type RidePhase = typeof RidePhase.Type
-export const RidePhase = Schema.Literals(['gate', 'boarding', 'taxiing', 'airborne', 'landed', 'cancelled', 'diverted'])
+export const RidePhase = Schema.Literals([
+	'gate',
+	'boarding',
+	'taxiing',
+	'airborne',
+	'landed',
+	'missed',
+	'cancelled',
+	'diverted'
+])
 
 export type RideList = readonly Ride[]
 

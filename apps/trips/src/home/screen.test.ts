@@ -62,7 +62,9 @@ const ON_BOARD = train('1', {
 		checkedAt: DateTime.toEpochMillis(NOW),
 		departureActual: DateTime.toEpochMillis(at('06:16')),
 		departureGate: '6',
-		state: 'departed'
+		gateCheckedAt: DateTime.toEpochMillis(NOW),
+		state: 'departed',
+		statusCheckedAt: DateTime.toEpochMillis(NOW)
 	}),
 	number: '9713',
 	reservation: seated(Option.some('8'), Option.some('7B'))
@@ -90,17 +92,20 @@ it('says lateness in whole minutes, or on time', () => {
 // Today's trip with a change: FR 9737 at 22:10, twelve minutes late and moved from platform 7 to 9, then RV 3522 from Verona.
 const VERONA = Schema.decodeSync(Place)({city: 'Verona', name: 'Verona Porta Nuova', timeZone: 'UTC'})
 function first(live: Partial<typeof RideTracking.Encoded> = {}) {
+	const checked = live.checkedAt ?? DateTime.toEpochMillis(at('22:05'))
 	return train('3', {
 		arrives: at('23:22'),
 		departs: at('22:10'),
 		from: MILANO,
 		live: Schema.decodeSync(RideTracking)({
 			arrivalEstimated: DateTime.toEpochMillis(at('23:34')),
-			checkedAt: DateTime.toEpochMillis(at('22:05')),
+			checkedAt: checked,
 			departureEstimated: DateTime.toEpochMillis(at('22:22')),
 			departureGate: '9',
+			gateCheckedAt: checked,
 			previousGate: '7',
 			state: 'scheduled',
+			statusCheckedAt: checked,
 			...live
 		}),
 		number: '9737',
@@ -110,11 +115,12 @@ function first(live: Partial<typeof RideTracking.Encoded> = {}) {
 }
 
 function second(state: RideTracking['state'] = 'scheduled') {
+	const checked = DateTime.toEpochMillis(at('22:05'))
 	return train('4', {
 		arrives: at('01:40', 24),
 		departs: at('23:42'),
 		from: VERONA,
-		live: Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(at('22:05')), state}),
+		live: Schema.decodeSync(RideTracking)({checkedAt: checked, state, statusCheckedAt: checked}),
 		number: '3522',
 		reservation: seated(Option.some('8'), Option.some('7B')),
 		to: UDINE
@@ -145,25 +151,33 @@ function written(...rides: readonly string[]) {
 	)
 }
 
-// Every ride that leads and the minute it starts to, from eight to one, the same for the widget and the first ride of the chat that runs, or the first where none does.
+// Every ride that leads and the minute it starts to, from eight to one, the same for the widget and the first ride of the chat that runs, or empty once every ride is over.
 function leadsOver(rides: readonly Ride[]) {
 	return pipe(
 		Array.range(0, 300),
 		Array.map(minute => {
 			const now = DateTime.addDuration(at('08:00'), Duration.minutes(minute))
-			const leg = Option.getOrThrow(itinerary(rides, now).next)
-			const chat = Option.exists(
-				nextRides(itinerary(rides, now), now),
-				card =>
-					Array.some(card, ride => ride.id === leg.id) &&
-					!Array.some(card, ride => Option.isSome(ride.failed) && ride.over)
-			)
+			const board = itinerary(rides, now)
 			const link = tripsWidget(rides, now).link
+			const chat = Option.match(board.next, {
+				onNone: () => Option.isSome(nextRides(board, now)),
+				onSome: leg =>
+					Option.exists(
+						nextRides(board, now),
+						card =>
+							Array.some(card, ride => ride.id === leg.id) &&
+							!Array.some(card, ride => Option.isSome(ride.failed) && ride.over)
+					)
+			})
 			assert.deepStrictEqual(
 				[chat, link],
-				leg.past || afterArrival(leg.ride, now) ? [false, '/'] : [true, `/day/${leg.id}`]
+				Option.match(board.next, {
+					onNone: () => [false, '/'],
+					onSome: leg => (leg.past || afterArrival(leg.ride, now) ? [false, '/'] : [true, `/day/${leg.id}`])
+				})
 			)
-			return `${inZone(DateTime.makeZonedUnsafe(now, {timeZone: 'UTC'}), 'minute')} ${leg.ride.number}`
+			const tag = Option.match(board.next, {onNone: Function.constant('–'), onSome: leg => leg.ride.number})
+			return `${inZone(DateTime.makeZonedUnsafe(now, {timeZone: 'UTC'}), 'minute')} ${tag}`
 		}),
 		Array.dedupeAdjacentWith((before, after) => String.slice(before, -2) === String.slice(after, -2))
 	)
@@ -192,10 +206,10 @@ it('leads minute by minute with a cancelled ride until it would have arrived or 
 			['08:00 A', '10:15 B'],
 			['08:00 Z', '08:50 A', '10:15 B'],
 			['08:00 Z', '09:45 A', '10:10 B'],
-			['08:00 Z', '08:50 A'],
+			['08:00 Z', '08:50 A', '10:15 –'],
 			['08:00 A', '10:15 B'],
 			['08:00 A', '10:15 C', '10:30 B'],
-			['08:00 A', '10:15 B'],
+			['08:00 A', '10:15 B', '12:00 –'],
 			['08:00 R', '09:50 B'],
 			['08:00 R', '10:05 B'],
 			['08:00 B']
@@ -203,15 +217,23 @@ it('leads minute by minute with a cancelled ride until it would have arrived or 
 	)
 })
 
-it('opens a flight nobody saw land when it is all there is', () => {
+it('leaves no ride selected once every trip is past, while keeping a just-ended ride for its hour', () => {
 	const silent = train('8', {
 		arrives: at('09:00'),
 		departs: at('07:00'),
-		live: Schema.decodeSync(RideTracking)({checkedAt: DateTime.toEpochMillis(at('07:30')), state: 'airborne'}),
+		live: Schema.decodeSync(RideTracking)({
+			checkedAt: DateTime.toEpochMillis(at('07:30')),
+			state: 'airborne',
+			statusCheckedAt: DateTime.toEpochMillis(at('07:30'))
+		}),
 		number: '1'
 	})
-	assert.deepStrictEqual(leads([silent], at('21:00')), Option.some(silent.id))
-	assert.deepStrictEqual(leads([GONE, silent], at('21:00')), Option.some(silent.id))
+	// Still held within a train's 30-minute hold and within the hour after arrival.
+	assert.deepStrictEqual(leads([silent], at('09:20')), Option.some(silent.id))
+	assert.deepStrictEqual(leads([silent], at('09:50')), Option.some(silent.id))
+	// Once past, Trips opens empty rather than selecting an old ride by default.
+	assert.deepStrictEqual(leads([silent], at('21:00')), Option.none())
+	assert.deepStrictEqual(leads([GONE, silent], at('21:00')), Option.none())
 	assert.deepStrictEqual(leads([silent, LATER], at('21:00')), Option.some(LATER.id))
 })
 
@@ -412,13 +434,15 @@ it('counts nobody on board while a report made since the departure has the train
 
 it('says Check arrival in amber while a train is still moving past its arrival, never a green zero', () => {
 	function moving(checked: string, state: RideTracking['state'] = 'airborne') {
+		const stamp = DateTime.toEpochMillis(at(checked))
 		return train('10', {
 			arrives: at('10:00'),
 			departs: at('08:00'),
 			live: Schema.decodeSync(RideTracking)({
-				checkedAt: DateTime.toEpochMillis(at(checked)),
+				checkedAt: stamp,
 				departureActual: DateTime.toEpochMillis(at('08:00')),
-				state
+				state,
+				statusCheckedAt: stamp
 			}),
 			number: '9715'
 		})

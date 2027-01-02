@@ -19,7 +19,7 @@ import {appIcon} from '@deslop/components/web/wall'
 
 import type {TripsScreen} from '#app.ts'
 
-import {TRIPS_SYMBOL, TRIPS_WORDS, boarding, dayLines, noLines} from './screen.ts'
+import {TRIPS_SYMBOL, boarding, dayLines, noLines} from './screen.ts'
 import type {LineRide, TripLine, nextRides} from './screen.ts'
 
 import {TripsRoute, dayRoute, home} from '#itinerary/contract.ts'
@@ -417,7 +417,8 @@ function changeRow<M>(
 			stopRow(h, found.ride.to, {
 				above: track(h, {ink: found.open ? 'ink' : 'rest'}),
 				below: track(h, options.below),
-				change: found.ride.change,
+				// Avoid repeating the coming change right beneath an open ride that already shows it.
+				change: found.open && Option.isSome(found.ride.ahead) ? Option.none() : found.ride.change,
 				lit: found.open,
 				walks: options.walks
 			})
@@ -537,7 +538,45 @@ function openStretch<M>(
 									)
 								)
 						)
+					),
+				Option.getOrUndefined(
+					Option.map(ride.ahead, ahead =>
+						h.div.class('app-ahead').children(
+							h.dl.class('app-ride-facts').children(
+								h.div
+									.key('change')
+									.attr('data-tone', Option.getOrUndefined(ahead.length.tone))
+									.children(
+										h.dt.attrs(textStyle('secondary')).children('Change'),
+										h.dd.attrs(textStyle('value')).children(ahead.length.text)
+									),
+								Option.getOrUndefined(
+									Option.map(ahead.post, post =>
+										h.div
+											.key(post.label)
+											.attrs({
+												'data-emphasis': post.quiet ? 'quiet' : undefined,
+												'data-tone': Option.getOrUndefined(post.tone)
+											})
+											.children(
+												h.dt.attrs(textStyle('secondary')).children(post.label),
+												h.dd
+													.attrs(textStyle('value'))
+													.children(
+														post.value,
+														Option.isSome(post.tone) && Hidden(h).children(' changed'),
+														Option.getOrUndefined(
+															Option.map(post.seenAt, at => h.small.attrs(textStyle('row')).children(`at ${at}`))
+														)
+													)
+											)
+									)
+								)
+							),
+							h.small.attrs(textStyle('secondary')).children(`${ahead.station} · ${ahead.next}`)
+						)
 					)
+				)
 			]
 		})
 	]
@@ -800,12 +839,18 @@ function saidOf(said: LineRide['note']) {
 }
 
 // The answer to "when is my train" in a chat: every ride of its day, its times and where to board it, and in colour what changed or will not run.
-export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
+export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>, options: {readonly anyPast?: boolean} = {}) {
 	return Option.match(next, {
 		onNone: () =>
 			Answer(h, {
 				form: 'rows',
-				items: [{key: 'none', lead: Mark(h, appIcon('trips')), title: TRIPS_WORDS.noTrips.title}]
+				items: [
+					{
+						key: 'none',
+						lead: Mark(h, appIcon('trips')),
+						title: noLines({any: options.anyPast === true, shown: false}).title
+					}
+				]
 			}),
 		onSome: rides =>
 			Answer(h, {
@@ -814,8 +859,8 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 					end: saidOf(ride.note),
 					key: ride.id,
 					label: Array.join([...Option.toArray(ride.date), ride.label], ', '),
-					// The time there is to change, where that is short.
-					line: saidOf(Option.filter(ride.change, change => Option.isSome(change.tone))),
+					// The wait onto the next ride, length and next platform first.
+					line: saidOf(ride.changeCard),
 					note: `${Array.join([...Option.toArray(ride.date), Array.join([...Option.toArray(ride.from.was), ride.from.time], ' → ')], ' ')} – ${ride.to.time}`,
 					title: ride.number
 				}))

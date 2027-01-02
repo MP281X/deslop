@@ -36,8 +36,6 @@ export const Model = Schema.Struct({
 	arrived: Schema.Array(RideId),
 	board: BoardRead,
 	document: Schema.Option(DocumentId),
-	// The clock can still show the empty upcoming list until the next visit or booking.
-	forceAhead: Schema.Boolean,
 	// The next ride, or the one the Live Activity's link is at, as it was when the person last came to the screen: it stays large while the clock runs, so nothing moves under the finger.
 	held: Schema.Option(RideId),
 	// When the person left the screen, until they are back.
@@ -62,7 +60,7 @@ export const Message = UiSchema.TaggedEnum({
 	ClosedTicket: {},
 	Left: {},
 	// Shows the trips travelled, or the ones to come again.
-	Looked: {onlyPast: Schema.Boolean, past: Schema.Boolean},
+	Looked: {past: Schema.Boolean},
 	OpenDocument: {id: DocumentId},
 	// Opens a ride where it stands.
 	OpenedRide: {id: RideId},
@@ -118,9 +116,8 @@ function backTo($: Step, page: TripsRoute) {
 
 // What the ride at the address goes back to: home, where the next ride stands open, or the trips travelled for one of them.
 function listOf(model: Model, now: DateTime.Utc) {
-	return Option.exists(
-		Option.all({board: itineraryOf(model, now), id: targetOf(model.route)}),
-		found => Array.isReadonlyArrayNonEmpty(found.board.ahead) && travelled(found.board, found.id)
+	return Option.exists(Option.all({board: itineraryOf(model, now), id: targetOf(model.route)}), found =>
+		travelled(found.board, found.id)
 	)
 		? past
 		: home
@@ -172,7 +169,6 @@ function changed($: Step, now: DateTime.Utc, model: Partial<Model>, options: {re
 			? Array.filter(next.arrived, id => !Option.contains(held, id))
 			: next.arrived,
 		document: linkedTicket(next, held),
-		forceAhead: next.forceAhead && !options.anew,
 		held
 	})
 }
@@ -276,12 +272,10 @@ export const update = {
 	DismissQuestion: $ => $.evolve({asking: Option.none()}),
 	Left: $ => $.evolve({left: Option.some(DateTime.nowUnsafe())}),
 	// Back to the trips to come as they were left, with the ride that stood open.
-	Looked: ($, message) => {
-		if (message.onlyPast) return backTo($.evolve({forceAhead: !message.past}), home)
-		return message.past
+	Looked: ($, message) =>
+		message.past
 			? $.run(Command.asNoop(Router.push(TripsRoute, past)))
-			: $.evolve({behind: []}).run(goBack($.model.behind, page => !Equal.equals(page, past), home))
-	},
+			: $.evolve({behind: []}).run(goBack($.model.behind, page => !Equal.equals(page, past), home)),
 	OpenDocument: ($, message) =>
 		$.evolve({failure: Option.none()}).run(
 			Command.map(OpenDocument.make({id: message.id}), failure => Message.WalletAnswered({failure}))

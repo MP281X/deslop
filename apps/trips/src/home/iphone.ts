@@ -22,6 +22,15 @@ import {activityCodes} from '#tickets/shared.ts'
 // Words, in the ink of what needs a look.
 const Said = Schema.OptionFromOptionalKey(Schema.Struct({text: Schema.String, tone: Ink}))
 
+// One key/value fact of a ride or its coming change.
+const FactWire = Schema.Struct({
+	label: Schema.String,
+	quiet: Schema.Boolean,
+	seenAt: Told,
+	tone: Ink,
+	value: Schema.String
+})
+
 // A station and its time, with the booked one it is later than.
 const StopWire = Schema.Struct({name: Schema.String, time: Schema.String, was: Told})
 
@@ -29,11 +38,17 @@ type LineRideWire = typeof LineRideWire.Type
 // A ride on its day's line, closed or open.
 const LineRideWire = Schema.Struct({
 	aboard: Schema.Boolean,
+	ahead: Schema.OptionFromOptionalKey(
+		Schema.Struct({
+			length: Schema.Struct({text: Schema.String, tone: Ink}),
+			next: Schema.String,
+			post: Schema.OptionFromOptionalKey(FactWire),
+			station: Schema.String
+		})
+	),
 	change: Said,
 	elsewhere: Schema.Boolean,
-	facts: Schema.Array(
-		Schema.Struct({label: Schema.String, quiet: Schema.Boolean, seenAt: Told, tone: Ink, value: Schema.String})
-	),
+	facts: Schema.Array(FactWire),
 	from: StopWire,
 	id: RideId,
 	label: Schema.String,
