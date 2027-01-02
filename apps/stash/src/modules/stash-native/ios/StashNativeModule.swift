@@ -6,8 +6,10 @@ import Foundation
 import ImageIO
 import Synchronization
 
-final class StashNativeModule: Module {
+// Expo’s Module superclass is not Sendable. What changes here does so as JavaScript starts and stops listening, one after the other.
+final class StashNativeModule: Module, @unchecked Sendable {
   private let pending = PendingShares()
+  private var watched: (any DispatchSourceFileSystemObject)?
 
   func definition() -> ModuleDefinition {
     Name("StashNative")
@@ -31,6 +33,13 @@ final class StashNativeModule: Module {
     AsyncFunction("discardShare") { [pending] (id: String) in
       try await pending.discard(id: id)
     }
+
+    // The queue changed: a share came, was answered or went.
+    Events("shares")
+    OnStartObserving("shares") { [weak self] in
+      self?.watched = try? ShareStore(app: .main)?.uploads.watch { [weak self] in self?.sendEvent("shares") }
+    }
+    OnStopObserving("shares") { [weak self] in self?.watched?.cancel() }
 
     ExpoUIView(SavesView.self)
     ExpoUIView(NotePartView.self)
@@ -103,103 +112,74 @@ enum Thumbnails {
 }
 
 private actor PendingShares {
-  private var current: Task<[[String: String]], Error>?
-
-  // A settle that overlaps one in flight, as a foreground during a timed resend, waits for its answer rather than
-  // reporting an empty queue.
-  func settle() async throws -> [[String: String]] {
-    if let current { return try await current.value }
-    let task = Task { try await self.scan() }
-    current = task
-    defer { current = nil }
-    return try await task.value
-  }
+  // Those being sent again now, each on its own, so one that hangs delays no other.
+  private var sending: [String: Task<Void, Never>] = [:]
 
   // How long a share without an answer is left to its background upload. iOS can lose that upload when the extension
   // is killed, so past this it is sent again here; the server keys each save by its id, so a second send is harmless.
   private static let backgroundGrace: TimeInterval = 300
 
-  // No answer yet means iOS may still be sending, and it is listed as sending. Accepted shares are let go; a final
-  // refusal is listed with the server's reason until the person deletes it; any other failure is sent again, and is
-  // listed as waiting while it still fails.
-  private func scan() async throws -> [[String: String]] {
+  // What waits, at once. No answer yet means iOS may still be sending, and it is listed as sending. Accepted shares are
+  // let go; a final refusal is listed with the server's reason until the person deletes it; any other is listed as
+  // waiting and sent again, the oldest first.
+  func settle() throws -> [[String: String]] {
     let manager = FileManager.default
     guard let store = try ShareStore(app: .main), manager.fileExists(atPath: store.folder.path) else { return [] }
     let now = Date()
-    let bodies = try manager.contentsOfDirectory(at: store.folder, includingPropertiesForKeys: [.contentModificationDateKey])
-    let names = Set(bodies.map(\.lastPathComponent))
-    var refused: [[String: String]] = []
-    for body in bodies {
+    let files = try manager.contentsOfDirectory(at: store.folder, includingPropertiesForKeys: [.contentModificationDateKey])
+      .map { (file: $0, written: (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now) }
+      .sorted { $0.written < $1.written }
+    let names = Set(files.map(\.file.lastPathComponent))
+    var shares: [[String: String]] = []
+    for (body, queued) in files {
+      let isLate = now.timeIntervalSince(queued) > Self.backgroundGrace
       guard let request = store.request(for: body) else {
         // An answer whose body was already let go.
-        let written = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
-        if body.pathExtension == "outcome", !names.contains(body.deletingPathExtension().lastPathComponent),
-          now.timeIntervalSince(written) > Self.backgroundGrace
-        {
+        if body.pathExtension == "outcome", !names.contains(body.deletingPathExtension().lastPathComponent), isLate {
           try? manager.removeItem(at: body)
         }
         continue
       }
-      let recorded = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: ShareAnswer.file(for: body)))
-      let answer: ShareAnswer?
-      if let recorded, recorded.accepted || recorded.final {
-        answer = recorded
-      } else {
-        let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? now
-        if recorded == nil, now.timeIntervalSince(queued) < Self.backgroundGrace {
-          refused.append(Self.waiting(body, sending: true))
-          continue
-        }
-        answer = try? await Self.send(body, request: request())
-      }
+      let answer = try? JSONDecoder().decode(ShareAnswer.self, from: Data(contentsOf: ShareAnswer.file(for: body)))
       if answer?.accepted == true {
-        Self.remove(body)
-      } else {
-        refused.append(Self.waiting(body, refusal: answer.flatMap { $0.final ? $0.refusal : nil }))
+        try? store.uploads.drop(body, answer: ShareAnswer.file(for: body))
+        continue
       }
+      let id = ShareUploads.id(body)
+      let text = body.pathExtension == "json" ? ShareStore.text(body) ?? "Shared text" : "Photo"
+      var share = ["id": id, "queuedAt": queued.ISO8601Format(), "text": text]
+      if let answer, answer.final {
+        share["refusal"] = answer.refusal
+      } else if answer == nil, !isLate {
+        share["sending"] = "true"
+      } else if sending[id] == nil {
+        sending[id] = Task { await send(body, request: request(), uploads: store.uploads) }
+      }
+      shares.append(share)
     }
-    // One the person deleted while another was being sent is not listed again.
-    let left = Set(try manager.contentsOfDirectory(atPath: store.folder.path))
-    return refused.filter { share in ["json", "jpg"].contains { left.contains("\(share["id"] ?? "").\($0)") } }
+    return shares
   }
 
-  private static func send(_ body: URL, request: URLRequest) async throws -> ShareAnswer {
-    let (data, response) = try await StashServer.foreground.upload(for: request, fromFile: body)
+  // Only an answer that settles it changes the queue. Any other leaves the share as it was, for the next look.
+  private func send(_ body: URL, request: URLRequest, uploads: ShareUploads) async {
+    defer { sending[ShareUploads.id(body)] = nil }
+    guard let (data, response) = try? await StashServer.foreground.upload(for: request, fromFile: body) else { return }
     let answer = ShareAnswer(data: data, response: response)
-    try? answer.record(for: body)
-    return answer
+    if answer.accepted {
+      try? uploads.drop(body, answer: ShareAnswer.file(for: body))
+    } else if answer.final {
+      try? answer.record(for: body)
+    }
   }
 
   // A share the person deleted is never sent again, whatever its answer so far; a file already gone is deleted.
   func discard(id: String) throws {
     guard UUID(uuidString: id) != nil else { throw URLError(.badURL) }
     guard let store = try ShareStore(app: .main) else { return }
-    defer { ShareFailure.settled(id) }
+    sending[id]?.cancel()
     for kind in ["json", "jpg"] {
       let body = store.folder.appendingPathComponent(id).appendingPathExtension(kind)
-      try Self.delete(body)
-      try Self.delete(ShareAnswer.file(for: body))
+      if FileManager.default.fileExists(atPath: body.path) { try store.uploads.drop(body, answer: ShareAnswer.file(for: body)) }
     }
-  }
-
-  private static func delete(_ file: URL) throws {
-    do {
-      try FileManager.default.removeItem(at: file)
-    } catch CocoaError.fileNoSuchFile {}
-  }
-
-  private static func remove(_ body: URL) {
-    try? FileManager.default.removeItem(at: body)
-    try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
-    ShareFailure.settled(body.deletingPathExtension().lastPathComponent)
-  }
-
-  private static func waiting(_ body: URL, refusal: String? = nil, sending: Bool = false) -> [String: String] {
-    let text = body.pathExtension == "json" ? ShareStore.text(body) ?? "Shared text" : "Photo"
-    let queued = (try? body.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? Date()
-    var share = ["id": body.deletingPathExtension().lastPathComponent, "queuedAt": queued.ISO8601Format(), "text": text]
-    if sending { share["sending"] = "true" }
-    share["refusal"] = refusal
-    return share
   }
 }

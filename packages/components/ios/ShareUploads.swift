@@ -45,7 +45,19 @@ public struct ShareUploads: Sendable {
     session.finishTasksAndInvalidate()
   }
 
-  // The background session of one body. iOS keeps trying while the iPhone is offline.
+  // Tells whenever either process queues, answers or lets go of a share, until cancelled.
+  public func watch(_ changed: @escaping @Sendable () -> Void) -> (any DispatchSourceFileSystemObject)? {
+    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let handle = open(folder.path, O_EVTONLY)
+    guard handle >= 0 else { return nil }
+    let watched = DispatchSource.makeFileSystemObjectSource(fileDescriptor: handle, eventMask: .write)
+    watched.setEventHandler(handler: changed)
+    watched.setCancelHandler { @Sendable in close(handle) }
+    watched.resume()
+    return watched
+  }
+
+  // The background session of one body. iOS keeps trying for a week while the iPhone is offline.
   fileprivate func session(_ id: String, finished: (@MainActor @Sendable (URLSession) -> Void)? = nil) -> URLSession {
     let configuration = URLSessionConfiguration.background(withIdentifier: "\(group).share.\(id)")
     configuration.sharedContainerIdentifier = group
@@ -53,7 +65,6 @@ public struct ShareUploads: Sendable {
     configuration.httpShouldSetCookies = false
     configuration.isDiscretionary = false
     configuration.timeoutIntervalForRequest = patience
-    configuration.timeoutIntervalForResource = 86_400
     return URLSession(
       configuration: configuration, delegate: RedirectGuard(folder: folder, answered: answered, finished: finished), delegateQueue: nil)
   }
@@ -84,6 +95,14 @@ public final class ShareSessions {
       sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
     }
     return false
+  }
+
+  // Ends the upload of a share let go, whichever process began it.
+  public func cancel(_ id: String, uploads: ShareUploads) async {
+    guard await hasUpload(id, uploads: uploads), let session = sessions.removeValue(forKey: id) else { return }
+    for task in await session.allTasks { task.cancel() }
+    session.finishTasksAndInvalidate()
+    for done in completions.removeValue(forKey: id) ?? [] { done() }
   }
 
   public func attach(_ id: String, uploads: ShareUploads, finished: (() -> Void)? = nil) {
@@ -141,13 +160,13 @@ public final class RedirectGuard: NSObject, URLSessionDataDelegate {
   private let finished: (@MainActor @Sendable (URLSession) -> Void)?
   private let answers = Mutex<[Int: Data]>([:])
 
-  public static func foreground(patience: TimeInterval = 60, resource: TimeInterval? = nil) -> URLSession {
+  // Only silence ends a request, for `patience` long: a big upload on a slow line takes the time it needs.
+  public static func foreground(patience: TimeInterval = 60) -> URLSession {
     let configuration = URLSessionConfiguration.ephemeral
     configuration.httpCookieStorage = nil
     configuration.httpShouldSetCookies = false
     configuration.urlCache = nil
     configuration.timeoutIntervalForRequest = patience
-    if let resource { configuration.timeoutIntervalForResource = resource }
     return URLSession(configuration: configuration, delegate: RedirectGuard(), delegateQueue: nil)
   }
 

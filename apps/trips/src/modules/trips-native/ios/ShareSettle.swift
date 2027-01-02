@@ -27,6 +27,9 @@ actor PendingShares {
   private var resent: [String: Date] = [:]
   private static let pause: TimeInterval = 300
 
+  // Whoever opens Trips finds those that wait sent again at once.
+  func opened() { resent = [:] }
+
   // The newest first, where it is seen to arrive.
   func look() async throws -> [SharedBookings.Share] {
     guard let queue = try ShareQueue(app: .main) else { return [] }
@@ -88,9 +91,7 @@ actor PendingShares {
 
   func drop(_ id: String) throws {
     guard let queue = try ShareQueue(app: .main), let body = try Self.body(id, in: queue) else { return }
-    try FileManager.default.removeItem(at: body)
-    try? FileManager.default.removeItem(at: ShareAnswer.file(for: body))
-    ShareFailure.settled(id)
+    try queue.uploads.drop(body, answer: ShareAnswer.file(for: body))
   }
 
   private static func body(_ id: String, in queue: ShareQueue) throws -> URL? {
@@ -139,28 +140,23 @@ final class SharedBookings {
   // The ride a row led to last, for the line to go to.
   private(set) var sought: Sought?
 
-  // Looks at once, whenever the queue changes, such as a booking shared from beside Trips or an answer that came, and every few seconds while one is on its way.
+  // Looks at once, whenever the queue changes, such as a booking shared from beside Trips or an answer that came, and every few seconds while one is on its way or waits to be sent again.
   func watch() async {
     ShareFailure.ask()
-    guard let folder = try? ShareQueue(app: .main)?.folder else { return }
-    try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    guard let uploads = try? ShareQueue(app: .main)?.uploads else { return }
+    await PendingShares.shared.opened()
     let (changes, change) = AsyncStream.makeStream(of: Void.self, bufferingPolicy: .bufferingNewest(1))
-    let handle = open(folder.path, O_EVTONLY)
-    guard handle >= 0 else { return await look() }
-    let watched = DispatchSource.makeFileSystemObjectSource(fileDescriptor: handle, eventMask: .write)
-    watched.setEventHandler { @Sendable in change.yield() }
-    watched.setCancelHandler { @Sendable in close(handle) }
-    watched.resume()
+    let watched = uploads.watch { change.yield() }
     var again: Task<Void, Error>?
     defer {
-      watched.cancel()
+      watched?.cancel()
       again?.cancel()
     }
     change.yield()
     for await _ in changes {
       await look()
       again?.cancel()
-      guard shares.contains(where: { $0.state == .sending }) else { continue }
+      guard shares.contains(where: { $0.rides == nil && !$0.refused }) else { continue }
       again = Task {
         try await Task.sleep(for: .seconds(ShareQueue.busy))
         change.yield()
