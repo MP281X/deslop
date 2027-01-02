@@ -49,6 +49,8 @@ export class Cord {
 	held = -1
 	// 1 while it is out, then down to 0.
 	live = 0
+	// He hangs on it.
+	private hung = false
 	readonly seed: number
 
 	constructor(seed: number) {
@@ -63,23 +65,29 @@ export class Cord {
 		else this.reel(dt)
 	}
 
+	// Thrown again before the last one was back, or while he still hung on it.
+	private isAnother(body: Fighter) {
+		return this.held >= 0 && (body.hook.flying || (this.hung && !body.hook.swings))
+	}
+
 	private cast(body: Fighter, dt: number, prey: Option.Option<Held>) {
-		// Thrown again before the last one was back.
-		if (this.live < 1) {
+		if (this.live < 1 || this.isAnother(body)) {
 			this.age = 0
 			this.held = -1
 			this.grip = 0
 			this.live = 1
 		}
+		this.hung = body.hook.swings
 		this.age += dt
-		const held = body.hook.fixed ? Option.none<Held>() : prey
+		const held = body.hook.vaults ? Option.none<Held>() : prey
 		const at = Option.match(held, {onNone: () => body.hook.at, onSome: one => one.at})
 		this.end.difference(this.hand, at)
 		const far = this.end.length()
 		const deep = Option.match(held, {onNone: Function.constant(0), onSome: one => smaller(one.deep, far * 0.5)})
 		this.end.scale(deep / larger(far, 1e-6)).add(at)
-		this.end.between(this.hand, this.end, larger(ease(this.age / body.feel.hook.out), 0.2))
-		if (this.age < body.feel.hook.out) return
+		const flight: number = body.hook.flight
+		this.end.between(this.hand, this.end, this.held < 0 ? larger(ease(this.age / flight), 0.2) : 1)
+		if (this.held < 0 && (this.age < flight || body.hook.flying)) return
 		if (this.held < 0) this.into.difference(this.end, this.hand).unit()
 		this.held = larger(0, this.held) + dt
 		this.bite.set(this.end)

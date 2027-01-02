@@ -136,6 +136,58 @@ export class Room {
 	private high = 0
 	private passed = 0
 	shortest = 0
+	// He flies past things: what is narrow goes by beside the lens instead of pushing it in.
+	flies = false
+	private slip = 0
+	private raised = 0
+
+	private passes(wall: Solid) {
+		return this.flies && larger(wall.x1 - wall.x0, wall.z1 - wall.z0) < feel.camera.rope.slips.narrow
+	}
+
+	// On a slope the earth would push the lens into his back: while he flies the whole arm goes up over it instead.
+	climbs(delta: Vec, next: Vec, dt: number) {
+		const over: typeof feel.camera.rope.over = feel.camera.rope.over
+		this.at.y = larger(this.at.y, this.land.ground(this.at.x, this.at.z) + over.least)
+		const want = this.flies ? smaller(over.most, larger(this.under(this.at, delta), this.under(next, delta))) : 0
+		this.raised += (want - this.raised) * (1 - Math.exp(-dt * (want > this.raised ? over.up : over.down)))
+		delta.put(delta.x, delta.y + this.raised, delta.z)
+	}
+
+	// How much higher the far end has to be for all of the arm to clear the earth.
+	private under(from: Vec, delta: Vec) {
+		return Array.reduce(SAMPLES, 0, (most, i) => {
+			const t = i / 14
+			const earth = this.land.ground(from.x + delta.x * t, from.z + delta.z * t)
+			return larger(most, (earth + feel.camera.rope.over.clears * smooth(t, 0, 0.15) - from.y - delta.y * t) / t)
+		})
+	}
+
+	// Steps aside from what he has just flown past, so that it neither hides him nor stops the lens.
+	beside(eye: Vec, delta: Vec, dt: number) {
+		const slips: typeof feel.camera.rope.slips = feel.camera.rope.slips
+		const flat = larger(1e-6, Math.hypot(delta.x, delta.z))
+		const [dx, dz] = [delta.x / flat, delta.z / flat]
+		const want = Array.reduce(this.close, 0, (most, wall) => {
+			if (!this.passes(wall) || !(large(wall) || isTrunk(wall)) || wall.y1 < eye.y - 0.4 || wall.y0 > eye.y + 0.4) {
+				return most
+			}
+			const x = (wall.x0 + wall.x1) / 2 - eye.x
+			const z = (wall.z0 + wall.z1) / 2 - eye.z
+			const along = x * dx + z * dz
+			const across = x * dz - z * dx
+			const wide = larger(wall.x1 - wall.x0, wall.z1 - wall.z0) / 2 + slips.beside
+			const near = smooth(along, wide + slips.behind, wide * 0.5) * smooth(along, -slips.before, -slips.before * 0.4)
+			const by = larger(0, wide - Math.abs(across)) * near * (across > 0 ? -1 : 1)
+			return Math.abs(by) > Math.abs(most) ? by : most
+		})
+		const to = this.sample.put(eye.x + want * dz, eye.y, eye.z - want * dx)
+		const shut = Array.some(this.close, wall => !this.passes(wall) && large(wall) && CUT.through(wall, this.at, to))
+		this.slip += ((shut ? 0 : want) - this.slip) * (1 - Math.exp(-dt * slips.rate))
+		eye.put(eye.x + this.slip * dz, eye.y, eye.z - this.slip * dx)
+		// Radians to turn so that he stays where he was in the picture.
+		return Math.atan2(this.slip, larger(1, Math.hypot(this.at.x - eye.x, this.at.z - eye.z)))
+	}
 
 	// The arm brushes past a corner before its centre line meets it. Probe
 	// outward along the arm, so sideways movement takes up the slack too.
@@ -214,6 +266,7 @@ export class Room {
 	private tops(wall: Solid, eye: Vec) {
 		// A roof it was above, before he went under it, is none of these, nor the floor he came down through.
 		return (
+			!this.passes(wall) &&
 			wall.y0 < this.at.y &&
 			wall.y1 < smaller(this.high, eye.y + feel.camera.lens.high) &&
 			large(wall) &&
@@ -292,7 +345,7 @@ export class Room {
 		const limit = {value: this.dips(from, end)}
 		this.groundLimit = this.stop
 		for (const wall of this.close) {
-			if (this.ray.touches(wall) && (large(wall) || isTrunk(wall))) {
+			if (!this.passes(wall) && this.ray.touches(wall) && (large(wall) || isTrunk(wall))) {
 				limit.value = smaller(limit.value, this.brush(wall, delta, limit.value))
 			}
 		}

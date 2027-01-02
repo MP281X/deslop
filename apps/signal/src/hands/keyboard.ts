@@ -61,7 +61,7 @@ export class Keyboard {
 			KEYS,
 			HashMap.get(event.code),
 			Option.map(press => {
-				this.controls.change({at: event.timeStamp, hold: pressed ? 'pressed' : 'released', press})
+				this.controls.change({at: event.timeStamp, flick: Option.none(), hold: pressed ? 'pressed' : 'released', press})
 			})
 		)
 	}

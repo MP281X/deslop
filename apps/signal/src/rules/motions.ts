@@ -1269,6 +1269,7 @@ export const HERO_MOTIONS = moves({
 	rebound: REBOUND,
 	rise: RISE,
 	slip: SLIP,
+	swing: HANGING,
 	thud: THUD,
 	tow: HANGING,
 	// He draws somebody to him: the left shoulder goes to the rope, then all his weight goes back from it.

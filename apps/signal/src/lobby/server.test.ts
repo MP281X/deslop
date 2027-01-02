@@ -559,7 +559,7 @@ function measureHookPull(rttMs: number) {
 				if (shown?.on !== true || Predicate.isUndefined(live)) return
 				const sp =
 					live.act.flies || live.hook.towed
-						? HERO_KIND.handling.hook.speedMost
+						? Number.max(HERO_KIND.handling.hook.speed, HERO_KIND.handling.rope.most)
 						: Math.hypot(live.velocity.x, live.vy + live.ground.rise, live.velocity.z)
 				trackOvershoot(selfTrack, shown.path.at, sp)
 			})
@@ -1032,6 +1032,20 @@ describe('one lobby', () => {
 		assert.isFalse(lobby.holds(back))
 		const reopened = Option.getOrThrow(lobby.connect('opening', silent))
 		assert.strictEqual(lobby.game.v[reopened]?.z, 55)
+	})
+
+	it('brings back who left in the air to where he last stood', () => {
+		const lobby = newLobby(0)
+		const slot = Option.getOrThrow(lobby.connect('flying', silent))
+		lobby.game.m.relocate(slot, {x: 1, y: lobby.game.land.floor(1, 55, 10), yaw: 0, z: 55})
+		const me = Option.getOrThrow(lobby.game.m.fighter(slot))
+		me.ground.safe.set(me.place)
+		me.place.z = 70
+		me.alt = 6
+		lobby.game.read()
+		lobby.disconnect(slot, silent, {lost: false})
+		const back = Option.getOrThrow(lobby.connect('flying', silent))
+		assert.strictEqual(lobby.game.v[back]?.z, 55)
 	})
 
 	it('reserves seats for players, not for unused connections', () => {

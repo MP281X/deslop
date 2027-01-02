@@ -374,7 +374,8 @@ export class Ground {
 			this.body.vy = Math.sqrt(left)
 			this.body.alt = 0.001
 		} else if (this.body.alt <= 0) {
-			this.ride += this.body.alt
+			// A rope that draws him up a slope sets him down on it at every step.
+			this.ride = larger(this.body.hook.swings ? -0.1 : -0.45, this.ride + this.body.alt)
 			this.body.touchdown()
 			this.mean = this.glide()
 		} else if (this.body.alt > 8 && this.body.vy < -15 && !this.lands) {
@@ -599,11 +600,6 @@ export class Ground {
 		} else {
 			this.sink(dt, sea)
 		}
-	}
-
-	// A rope let him go over a place he can stand on: from here on it is that one he comes back to.
-	reach(at: Vec) {
-		if (this.stable(at.x, at.y, at.z)) this.safe.set(at)
 	}
 
 	// Where he stands well, to come back to.

@@ -3,19 +3,20 @@ import {assert, it} from '@effect/vitest'
 import {Array, Function, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {Country} from './country.ts'
-import {Errand} from './errand.ts'
 import type {Field} from './field.ts'
 import {Game} from './game.ts'
 import {STEP_HEIGHT} from './land.ts'
 import type {Land} from './land.ts'
 import {forRange} from './math.ts'
-import {Passage, RING_SEARCH} from './passage.ts'
-import {Shelf, squares} from './shelf.ts'
+import {Passage, ROPE} from './passage.ts'
+import {Shelf} from './shelf.ts'
 import {Way} from './solid.ts'
 import {FIELD} from './survey.ts'
-import {ActorInput, RINGS, RUN, Word} from './wire.ts'
+import {Vec} from './vector.ts'
+import {ActorInput, RUN} from './wire.ts'
 
 import {createTestLand} from '#test/land.ts'
+import {holdBy} from '#test/rope.ts'
 
 it.each([1655, 42_046, 777])('finds distinct supported, clear starts across watersheds: %i', seed => {
 	const land = new Country(Function.constant(1), seed).land(createTestLand())
@@ -125,9 +126,10 @@ it('builds continuous dry crossings and reserves both flights and dry landings, 
 				assert.isFalse(Array.some(field.features, f => f.solid.name === 'timber'))
 				// The hoops of a tower lead up, not from one to the other.
 				if (!isGap(field)) return
-				assert.lengthOf(field.holds, 2)
-				Array.forEach(field.holds, (target, k) => {
-					const start = field.holds[1 - k]
+				const rings = Array.getSomes(Array.map(field.features, Struct.get('ring')))
+				assert.lengthOf(rings, 2)
+				Array.forEach(rings, (target, k) => {
+					const start = rings[1 - k]
 					assert.isDefined(start)
 					passage.gather(start.to, target.to)
 					assert.isTrue(passage.sees(start.to, target.at))
@@ -151,39 +153,25 @@ it('builds continuous dry crossings and reserves both flights and dry landings, 
 	assert.isAbove(counts.rims, 0)
 })
 
-it('lands on the same bank after decoding a throw and regenerating the field', () => {
+it('bites the pier on the far bank of a river from the near one', () => {
 	const country = new Country(Function.constant(1))
-	const game = new Game(country.land(createTestLand()))
-	const gap = Option.getOrThrow(
-		Array.findFirst(Array.range(0, 624), k => {
-			const a = (k % 25) - 12
-			const b = Math.floor(k / 25) - 12
-			const field = country.field(a, b)
-			const [near, far] = field.holds
-			return isGap(field) && Predicate.isNotUndefined(near) && Predicate.isNotUndefined(far)
-				? Option.some({i: a, j: b, left: near, right: far})
-				: Option.none()
-		})
+	const land = country.land(createTestLand())
+	const pairs = pipe(
+		Array.range(0, 624),
+		Array.map(k => country.field((k % 25) - 12, Math.floor(k / 25) - 12)),
+		Array.filter(isGap),
+		Array.map(field => Array.getSomes(Array.map(field.features, Struct.get('ring')))),
+		Array.filter(rings => (rings[0]?.to.distance(rings[1]?.at ?? rings[0].to) ?? Infinity) < 15)
 	)
-	assert.isTrue(game.join(0, Option.some({x: gap.left.to.x, y: gap.left.to.y, yaw: 0, z: gap.left.to.z})))
-	const found = Option.getOrThrow(
-		Array.findFirst(country.ringsNear(gap.left.to.x, gap.left.to.z), entry => entry.ring === gap.right)
-	)
-	const throwAt = new ActorInput()
-	throwAt.word = Word.Hook
-	throwAt.who = RINGS + found.nth
-	const decoded = new ActorInput()
-	decoded.ask(throwAt.gesture)
-	country.field(gap.i + 1024, gap.j)
-	game.step([decoded])
-	const me = Option.getOrThrow(game.m.fighter(0))
-	assert.isTrue(me.hook.fixed)
-	decoded.clear()
-	forRange(0, 240, () => {
-		if (me.hook.fixed) game.step([decoded])
-	})
-	assert.isFalse(me.hook.fixed)
-	assert.isBelow(me.place.distance(gap.right.to), 0.04)
+	assert.isNotEmpty(pairs)
+	for (const rings of pairs) {
+		const [near, far] = rings
+		assert.isDefined(near)
+		assert.isDefined(far)
+		const game = new Game(land)
+		assert.isTrue(game.join(0, Option.some({x: near.to.x, y: near.to.y, yaw: 0, z: near.to.z})))
+		assert.isTrue(Option.isSome(holdBy(game, 0, far.at)))
+	}
 })
 
 it('pins each lip between wet pools and keeps the neighbouring banks out of the fall', () => {
@@ -214,45 +202,22 @@ it('pins each lip between wet pools and keeps the neighbouring banks out of the 
 	assert.isAbove(count.drops, 10)
 })
 
-it.each(['cliff', 'cantilever', 'birch', 'roof'])('crosses fields on a distant %s hold without placing iron', kind => {
-	const country = new Country(Function.constant(1))
-	const land = country.land(createTestLand())
-	const input = new ActorInput()
-	// From one start after the other, the first such hold that a rope reaches.
-	const flight = Option.getOrThrow(
-		Array.findFirst(Array.range(0, 24), start => {
-			const at = Option.getOrThrow(new Errand(country.start(start, Function.constTrue)).value)
-			for (const near of squares(at, RING_SEARCH, FIELD)) country.field(near[0], near[1])
-			const local = country.ringsNear(at.x, at.z)
-			assert.lengthOf(Array.dedupe(Array.map(local, Struct.get('nth'))), local.length)
-			return Array.findFirst(local, item => {
-				const fresh = new Game(land)
-				fresh.join(0, Option.some(at))
-				const who = Option.getOrThrow(fresh.m.fighter(0))
-				// What it is fixed to: a wall of that name, or the bare rock.
-				const walls = Array.map(land.near(item.ring.at.x, item.ring.at.z, 0.1), Struct.get('name'))
-				const isRock =
-					Array.isReadonlyArrayEmpty(walls) &&
-					Math.abs(item.ring.at.y - land.ground(item.ring.at.x, item.ring.at.z) - 0.03) < 1e-6
-				if (who.place.distance(item.ring.at) < 75 || !(kind === 'cliff' ? isRock : Array.contains(walls, kind))) {
-					return Option.none()
-				}
-				input.word = Word.Hook
-				input.who = RINGS + item.nth
-				input.ask(input.gesture)
-				fresh.step([input])
-				input.clear()
-				return who.hook.fixed ? Option.some({game: fresh, hero: who, hold: item.ring}) : Option.none()
-			})
-		})
+it('has something for the rope within reach of nearly every dry place', () => {
+	const land = new Country(Function.constant(1)).land(createTestLand())
+	const game = new Game(land)
+	assert.isTrue(game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0})))
+	const me = Option.getOrThrow(game.m.fighter(0))
+	const dry = pipe(
+		Array.range(0, 99),
+		Array.map(k => new Vec(900 + (k % 10) * 31, 0, -1300 + Math.floor(k / 10) * 31)),
+		Array.map(at => at.put(at.x, land.floor(at.x, at.z, Infinity), at.z)),
+		Array.filter(at => Math.abs(at.y) < 500 && land.water(at.x, at.z) < at.y)
 	)
-	forRange(0, 480, () => {
-		if (flight.hero.hook.fixed) flight.game.step([input])
+	const caught = Array.countBy(dry, at => {
+		me.place.set(at)
+		return Option.isSome(holdBy(game, 0, at, ROPE.hold))
 	})
-	assert.isFalse(flight.hero.hook.fixed)
-	assert.isBelow(Math.hypot(flight.hero.place.x - flight.hold.to.x, flight.hero.place.z - flight.hold.to.z), 0.05)
-	if (kind === 'birch') assert.strictEqual(flight.hero.act.name, 'leap')
-	else assert.closeTo(flight.hero.place.y, flight.hold.to.y, 0.05)
+	assert.isAbove(caught / dry.length, 0.9)
 })
 
 it('stops a body at a rail however much of the land round it is asked for, even one wholly in the next field', () => {
@@ -287,13 +252,4 @@ it('posts nobody inside the pier of a bridge', () => {
 			)
 		)
 	}
-})
-
-it('surveys nothing for whoever only looks for holds', () => {
-	const country = new Country(Function.constant(1), 1655)
-	assert.isEmpty(country.ringsNear(-4776, 8897))
-	forRange(-122, -116, i => {
-		country.field(i, 222)
-	})
-	assert.isNotEmpty(country.ringsNear(-4776, 8897))
 })

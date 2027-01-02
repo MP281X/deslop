@@ -31,7 +31,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x51_c3_7e_2d, 0x08_b6_f4_98] as const
+const RULES = [0x51_c3_7e_2d, 0x08_b6_f4_99] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -818,7 +818,11 @@ export class Game {
 		const before: number = this.m.events.head
 		Array.forEach(inputs, (input, slot) => {
 			if (this.m.on[slot] !== 1) return
-			if (input.word === clamp(input.word, Word.Cut, Word.Heavy) || input.word === Word.Hook) {
+			if (
+				input.word === clamp(input.word, Word.Cut, Word.Heavy) ||
+				input.word === Word.Hook ||
+				input.word === Word.Bite
+			) {
 				this.friends[slot]?.hinder()
 			}
 			this.m.hear(slot, input)

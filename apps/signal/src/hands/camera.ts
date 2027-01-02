@@ -137,12 +137,15 @@ export class Camera {
 		const pitch = this.aim(hero, dt, {reset})
 		const state = {dt, reset}
 		this.foresee(hero)
+		this.room.flies = hero.alt > 0 && Math.hypot(hero.velocity.x, hero.velocity.z) > feel.camera.rope.from
+		this.room.climbs(this.delta, this.next, reset ? 9 : dt)
 		this.reach(hero, dt, {reset})
 		this.arm = this.room.settle(this.view.eye, this.delta, this.arm, this.whole)
+		const turns = this.room.beside(this.view.eye, this.delta, reset ? 9 : dt)
 		// Both of them stand round the middle of the picture. What he asks still goes by the line between them.
 		const down = pitch + this.close * feel.camera.arm.tilt * RAD
 		this.under(hero, {down, most: this.lowest(target)}, state)
-		const yaw = this.track.yaw + this.shoulder * side(this.track.aside) * feel.lock.shoulder.turns * RAD
+		const yaw = this.track.yaw + turns + this.shoulder * side(this.track.aside) * feel.lock.shoulder.turns * RAD
 		this.pair(hero, target, {dt, reset, yaw})
 		this.view.look(bearing(yaw + this.both), -down - this.after)
 		this.protect(hero, dt, {reset})
@@ -408,13 +411,17 @@ export class Camera {
 			this.arm -= smaller(limit, larger(brake, contact))
 		} else {
 			this.clear += dt
-			// It has gone round him for more room, and takes it.
-			const aside = Math.abs(this.track.aside) > 0.1
-			if (aside || this.clear > feel.camera.clear.wait) {
-				const out = aside ? feel.lock.round.out : feel.camera.clear.out
-				this.arm += smaller(limit, (reach - this.arm) * share(dt, out))
-			}
+			this.arm += smaller(limit, (reach - this.arm) * share(dt, this.opens))
 		}
+	}
+
+	// How fast it goes out again.
+	private get opens() {
+		// It has gone round him for more room, and takes it.
+		if (Math.abs(this.track.aside) > 0.1) return feel.lock.round.out
+		// What he swings past is behind him at once.
+		if (this.room.flies) return feel.camera.rope.out
+		return this.clear > feel.camera.clear.wait ? feel.camera.clear.out : 0
 	}
 
 	// While the spring is still coming in, only show ink if even the

@@ -73,10 +73,14 @@ export class Swing {
 	private widen(hero: Framed, speed: number, dt: number, motion: number) {
 		const runs = smooth(speed, feel.camera.speed.from, feel.camera.speed.to)
 		const dash = hero.act.def.dash && hero.act.t < 0.22 ? feel.camera.fov.dash * RAD : 0
-		const flight = hero.act.flies ? feel.camera.fov.flies * RAD : 0
+		const hangs = hero.act.name === 'swing'
+		// On a rope it opens with his speed, so that the bottom of the swing is the widest.
+		const rush = hangs ? smooth(speed, feel.camera.rope.from, feel.camera.rope.to) : 1
+		const flight = hero.act.flies ? feel.camera.fov.flies * RAD * rush : 0
 		const fov = larger(feel.camera.fov.runs * RAD * runs, larger(dash, flight)) * motion
 		this.fov += (fov - this.fov) * share(dt, fov > this.fov ? feel.camera.fov.in : feel.camera.fov.out)
-		const back = larger(feel.camera.pull.runs * runs, hero.act.flies ? feel.camera.pull.flies : 0) * motion
+		const far = hangs ? feel.camera.rope.pull : feel.camera.pull.flies
+		const back = larger(feel.camera.pull.runs * runs, hero.act.flies ? far : 0) * motion
 		this.back += (back - this.back) * share(dt, feel.camera.pull.rate)
 	}
 
@@ -102,8 +106,12 @@ export class Swing {
 		const pitch = -grade * (grade >= 0 ? feel.camera.slope.up : feel.camera.slope.down) * RAD * smooth(speed, 1.5, 5.5)
 		// In a long fall it looks for the ground he comes down on.
 		const falls = smooth(-hero.vy, feel.camera.slope.falls.from, feel.camera.slope.falls.to)
-		const down = hero.alt > 0 ? falls * feel.camera.slope.falls.most * RAD : pitch
-		this.pitch += (down - this.pitch) * share(dt, feel.camera.slope.rate)
+		const swings = hero.act.name === 'swing'
+		// With the rope it nods: down into the swing, up out of it, where the next hold is.
+		const nods = clamp(-hero.vy / feel.camera.rope.to, -1, 1) * feel.camera.rope.nods * RAD
+		const air = swings ? nods : falls * feel.camera.slope.falls.most * RAD
+		const down = hero.alt > 0 ? air : pitch
+		this.pitch += (down - this.pitch) * share(dt, swings ? feel.camera.rope.rate : feel.camera.slope.rate)
 		const lift = clamp(grade * speed * feel.camera.height.climbs, 0, 0.45)
 		this.lift += (lift - this.lift) * share(dt, feel.camera.slope.rate)
 	}

@@ -283,7 +283,13 @@ export class Lobby {
 	private remember(slot: number, seat: Seat) {
 		const view = this.game.v[slot]
 		if (view?.on !== true) return
-		const spot: SpawnPoint = {x: view.x, y: view.y, yaw: view.yaw, z: view.z}
+		// Who leaves in the air comes back to where he last stood: under him there may be water or a wall.
+		const stood = pipe(
+			this.game.m.fighter(slot),
+			Option.filter(one => one.alt > 0),
+			Option.match({onNone: () => view, onSome: one => one.ground.safe})
+		)
+		const spot: SpawnPoint = {x: stood.x, y: stood.y, yaw: view.yaw, z: stood.z}
 		const friend = this.game.friends[slot]
 		const calm = friend?.calm ?? spot
 		this.remembered = pipe(

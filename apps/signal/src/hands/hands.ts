@@ -34,7 +34,7 @@ import type {GlassPassInfo} from '#render/engine.ts'
 import type {Fighter} from '#rules/fighter.ts'
 import type {Land} from '#rules/land.ts'
 import {Vec} from '#rules/vector.ts'
-import {ACTORS, ActorInput, FRIENDS, Word} from '#rules/wire.ts'
+import {ACTORS, ActorInput, FRIENDS, LAND, Word} from '#rules/wire.ts'
 
 type LockTarget = {
 	readonly ax: number
@@ -203,12 +203,21 @@ export class Hands {
 		if (this.asks.press(change)) return
 		if (change.press === Press.Hook) {
 			if (change.hold === 'pressed') this.throw(this.grab.press())
-			else this.grab.leave()
+			else this.lets(change)
 		} else if (change.press === Press.Dodge && change.hold === 'pressed') {
 			const stick: Dot = this.input.controls.stick
 			const relative = Math.hypot(stick.x, stick.y) > 0.1 ? Math.atan2(stick.x, stick.y) : Math.PI
 			this.asks.say(Word.Dodge, {way: this.viewYaw - relative})
 		}
+	}
+
+	// The thumb leaves the rope: it lets go, or jumps or dashes off it if it flicks.
+	private lets(change: Change) {
+		Option.map(change.flick, way => {
+			if (Math.abs(way) < feel.fight.up) this.asks.say(Word.Jump)
+			else this.asks.say(Word.Dodge, {way: this.viewYaw - way})
+		})
+		if (this.grab.lifts({asks: change.hold === 'released' && Option.isNone(change.flick)})) this.asks.say(Word.Loose)
 	}
 
 	// Once a picture, before the steps of it. Resolve dodge headings at gesture recognition before camera turn.
@@ -239,6 +248,7 @@ export class Hands {
 		this.asked.x = s * stick.y - c * stick.x
 		this.asked.z = c * stick.y + s * stick.x
 		this.asked.lock = view.lock
+		if (this.grab.dangles && this.asks.idle) this.asks.say(Word.Loose)
 		this.asks.next(this.asked)
 		return this.asked
 	}
@@ -248,9 +258,11 @@ export class Hands {
 		this.grab.dry = false
 		return dry
 	}
-	private throw(at: Option.Option<number>) {
-		Option.map(at, who => {
-			this.asks.say(Word.Hook, {who})
+	private throw(at: ReturnType<Grab['retry']>) {
+		Option.map(at, one => {
+			if (one.mark.who === LAND) this.asks.say(Word.Bite, {who: one.mark.code})
+			else this.asks.say(Word.Hook, {who: one.mark.who})
+			if (one.tapped) this.asks.say(Word.Loose)
 		})
 	}
 

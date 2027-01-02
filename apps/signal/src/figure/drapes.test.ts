@@ -10,9 +10,11 @@ import {Game} from '#rules/game.ts'
 import {ENEMY_KINDS} from '#rules/kinds.ts'
 import {STEP_HEIGHT} from '#rules/land.ts'
 import {f32, forRange} from '#rules/math.ts'
+import {makePost} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
-import {ActorInput, FRIENDS, HZ, RINGS, RUN, Word} from '#rules/wire.ts'
-import {createTestLand, ironRing} from '#test/land.ts'
+import {ActorInput, FRIENDS, HZ, RUN, Word} from '#rules/wire.ts'
+import {createTestLand} from '#test/land.ts'
+import {holdBy, standing} from '#test/rope.ts'
 
 it('pins each seam to its drawn piece even when the solver skips a picture', () => {
 	const game = new Game(createTestLand())
@@ -72,10 +74,8 @@ function checkLinks(points: Float32Array, i: number) {
 it('bounds each drawn link at sprint and hook speeds, even with skipped cloth steps', () => {
 	const game = new Game({
 		...createTestLand(),
-		floor: Function.constant(0),
 		ground: Function.constant(0),
-		near: () => [],
-		rings: [ironRing([0, 1.45, 37], [0, 0, 38])]
+		...standing([makePost({name: 'oak', r: 0.3, x: 2, y0: 0, y1: 9, z: 22})])
 	})
 	game.join(0, Option.some({x: 0, y: 0, yaw: 0, z: 0}))
 	const hero = Option.getOrThrow(game.m.fighter(0))
@@ -86,8 +86,11 @@ it('bounds each drawn link at sprint and hook speeds, even with skipped cloth st
 	const peak = {speed: 0}
 	forRange(0, 240, tick => {
 		input.word = tick === 55 ? Word.Jump : Word.None
-		if (tick === 90) input.word = Word.Hook
-		input.who = RINGS
+		if (tick === 140) input.word = Word.Loose
+		if (tick === 70) {
+			input.word = Word.Bite
+			input.who = Option.getOrThrow(holdBy(game, 0, new Vec(2, 7.5, 22), 3))
+		}
 		game.step([input])
 		peak.speed = Number.max(peak.speed, hero.velocity.length())
 		drapes.advance(1 / HZ, 1 / HZ, {far: true, pressure: 1, time: hero.time})
@@ -105,7 +108,7 @@ it('bounds each drawn link at sprint and hook speeds, even with skipped cloth st
 		}
 		Array.forEach(pose.bands, checkLinks)
 	})
-	assert.isAbove(peak.speed, 27)
+	assert.isAbove(peak.speed, 12)
 })
 
 function hill(x: number, z: number) {

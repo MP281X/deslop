@@ -90,6 +90,15 @@ export class Steering extends Walls {
 	readonly round = new Vec()
 	private soft = false
 
+	// He is set down somewhere else: nothing of what he touched is there.
+	leaves() {
+		this.touches = []
+		this.leans = []
+		this.avoid = 0
+		this.barred = 0
+		this.press = 0
+	}
+
 	// It stands firm there.
 	lean(x: number, z: number) {
 		this.touches = [...this.touches, new Lean(x, z, 0, Infinity)]

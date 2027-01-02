@@ -7,10 +7,9 @@ import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from './glb.ts'
 import {openSaddle, outside} from './saddle.ts'
 
 import type {Land} from '#rules/land.ts'
-import {gripOn, STEP_HEIGHT} from '#rules/land.ts'
+import {STEP_HEIGHT} from '#rules/land.ts'
 import {clamp, larger, smaller} from '#rules/math.ts'
 import {makeBox, makePost} from '#rules/solid.ts'
-import {Vec} from '#rules/vector.ts'
 
 // The stone arch over the start, which the chart leaves out: round bodies side by side, their middle, foot, top and radius.
 const ARCH = [
@@ -167,14 +166,6 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		near: (x, z, r) => Array.filter(solids, s => s.x0 < x + r && s.x1 > x - r && s.z0 < z + r && s.z1 > z - r),
 		places,
 		rain: Function.constant(0),
-		// The tall posts of the bridge, held on their outer side. Land on the deck.
-		rings: Array.flatMap(solids, post => {
-			const x: number = post.centre.x
-			const z: number = post.centre.z
-			if (post.radius === 0 || Math.abs(z) > 1.5 || Math.abs(x + 1.85) >= 1.1 || post.y1 <= 3) return []
-			const out = new Vec(x + 1.85, 0, 0).unit()
-			return [{at: gripOn(post, out), out, to: new Vec(-1.85, floor(-1.85, z, Infinity), z)}]
-		}),
 		roof: Function.constant(Infinity),
 		start: {foe: boss, hero: cove},
 		surface: Function.constant('stone'),

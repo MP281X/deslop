@@ -9,7 +9,7 @@ import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import {HERO_MOTIONS} from './motions.ts'
 import {ROPE} from './passage.ts'
 import type {Tape} from './tape.ts'
-import {ActorInput, DT, HZ, MS, Word} from './wire.ts'
+import {ActorInput, DT, HZ, MS, Word, lateOf} from './wire.ts'
 
 // The cuts that follow one another, by name.
 const ROW = pipe(
@@ -95,6 +95,8 @@ export class Pilot {
 		else if (word === Word.Let) this.letGo()
 		else if (word === Word.Charge) this.charging = true
 		else if (word === Word.Hook) this.throw(this.input.who)
+		else if (word === Word.Bite) this.grabs(this.input.who)
+		else if (word === Word.Loose) this.me.hook.letsGo(lateOf(this.input.held))
 		else this.press(this.meant(word), press)
 	}
 
@@ -120,10 +122,6 @@ export class Pilot {
 		this.me.holdingJump = word === Word.Jump
 		this.up = word === Word.Parry
 		if (landing) this.taps += 1
-		if (word === Word.Jump && this.me.hook.fixed) {
-			this.me.hook.queueLaunch()
-			this.defend = Word.None
-		}
 		// A dash he still waits for ends what he loads when it comes.
 		if (word !== Word.Dodge || this.me.pause === 0) this.drop()
 	}
@@ -151,12 +149,26 @@ export class Pilot {
 
 	private throw(who: number) {
 		if (!this.me.hook.available || !this.me.hook.reaches(who, ROPE.slack)) return
+		this.readies()
+		this.me.hook.fire(who)
+		if (this.me.hook.closing) this.cutAt = 0
+	}
+
+	// At the land itself, where the sign stood.
+	private grabs(code: number) {
+		if (!this.me.hook.available) return
+		Option.map(this.me.hook.finds(code), at => {
+			this.readies()
+			this.me.hook.bite(at)
+		})
+	}
+
+	private readies() {
+		this.me.hook.keeps()
 		this.drop()
 		this.attack = Word.None
 		this.defend = Word.None
 		this.me.airdash = false
-		this.me.hook.fire(who)
-		if (this.me.hook.closing) this.cutAt = 0
 	}
 
 	private drop() {
@@ -200,7 +212,8 @@ export class Pilot {
 		if (word === Word.None || (word === Word.Dodge && this.me.pause > 0)) return false
 		// A dash gets him off a friend's rope, however he hangs on it.
 		if (this.me.hook.towed) return word === Word.Dodge
-		if (this.me.hook.fixed) return false
+		if (this.me.hook.vaults) return false
+		if (this.me.hook.swings) return word === Word.Dodge || word === Word.Jump
 		if (this.me.alt > 0) return this.canDefendAir(word)
 		return !this.me.act.on || this.canBreak(word)
 	}
@@ -225,7 +238,7 @@ export class Pilot {
 		}
 		this.me.rollBuffered = this.rolls
 		// Asked for on the rope, a cut comes when he stands.
-		if (this.me.act.flies || this.hauling || this.strikes(now)) return
+		if ((this.me.act.flies && !this.me.hook.swings) || this.hauling || this.strikes(now)) return
 		if (this.charging && !this.me.act.def.heavy && this.canAttack()) this.load()
 	}
 
@@ -246,21 +259,12 @@ export class Pilot {
 	}
 
 	private guard(word: number, now: number) {
+		this.me.hook.keeps()
 		this.defend = Word.None
 		this.me.rollBuffered = false
 		if (this.me.alt <= 0) this.me.airdash = false
 		if (word === Word.Jump) {
-			if (this.me.locked) this.me.faceTo(this.me.toward)
-			else this.me.faces = false
-			Option.match(this.me.kicks, {
-				onNone: () => {
-					this.me.jump(this.input.x, this.input.z, this.flows)
-					this.taps = 0
-				},
-				onSome: wall => {
-					this.me.kick(wall)
-				}
-			})
+			this.jump()
 		} else if (word === Word.Dodge) {
 			this.dodge(now)
 		} else {
@@ -277,8 +281,27 @@ export class Pilot {
 		}
 	}
 
+	private jump() {
+		if (this.me.hook.swings) {
+			this.me.hook.leaps(this.input)
+			return
+		}
+		if (this.me.locked) this.me.faceTo(this.me.toward)
+		else this.me.faces = false
+		Option.match(this.me.kicks, {
+			onNone: () => {
+				this.me.jump(this.input.x, this.input.z, this.flows)
+				this.taps = 0
+			},
+			onSome: wall => {
+				this.me.kick(wall)
+			}
+		})
+	}
+
 	private dodge(now: number) {
 		this.drop()
+		if (this.me.hook.swings) this.me.hook.loose()
 		this.me.airdash = this.me.alt > 0
 		this.me.pause = this.me.feel.dash.pause * HZ
 		this.me.stood.put(this.me.place.x, this.me.place.y + this.me.alt, this.me.place.z)
@@ -295,6 +318,8 @@ export class Pilot {
 		if (heavy && act.winds) {
 			this.me.loose(clamp(act.held / this.me.feel.load.full))
 		} else if (this.me.alt > this.me.feel.cut.falls && !heavy && act.def.falls === 0) {
+			// Off a rope the blade goes the way he flew.
+			if (this.me.hook.swings) this.me.hook.loose()
 			this.me.strike('fallcut')
 		} else if (this.canAttack() && (heavy || now >= this.cutAt)) {
 			this.begin(now, held / 1000)
@@ -302,6 +327,7 @@ export class Pilot {
 			return false
 		}
 		this.attack = Word.None
+		this.me.hook.keeps()
 		return true
 	}
 
@@ -322,6 +348,7 @@ export class Pilot {
 	// A loaded blow belongs to one enemy, chosen at the press: whom he is locked on, else the nearest on any side, unless
 	// the stick is held clearly another way. Nobody there: where he looks. After that the stick moves only the feet.
 	private load() {
+		this.me.hook.keeps()
 		const other =
 			this.long > this.me.feel.stick.walks && Math.abs(wrap(this.me.toward - this.to)) > this.me.feel.load.off
 		const near = !this.me.foe.dead && this.me.foe.firm && this.me.range < this.me.feel.load.reach
@@ -350,7 +377,7 @@ export class Pilot {
 		const runs = long > this.me.feel.stick.runs && (this.me.foe.dead || this.me.range > run.alone)
 		if (runs && !this.me.act.on) {
 			this.me.sprint = smaller(run.longMost, this.me.sprint + DT)
-		} else if (!runs || !(this.me.act.name === 'leap' || this.me.hook.fixed)) {
+		} else if (!runs || !(this.me.act.name === 'leap' || this.me.hook.hangs)) {
 			this.me.sprint = larger(0, this.me.sprint - DT * run.longFades)
 		}
 	}
@@ -370,7 +397,7 @@ export class Pilot {
 		const runs = long > this.me.feel.stick.sprints
 		// A lifted thumb stops moving immediately, but doesn't have to earn sprint all over again.
 		this.regrip = runs ? run.regrips : larger(0, this.regrip - DT)
-		if (act.on && !act.def.dash && act.name !== 'leap' && !this.me.hook.fixed) {
+		if (act.on && !act.def.dash && act.name !== 'leap' && !this.me.hook.hangs) {
 			this.me.hurry = 0
 		} else if (runs) {
 			this.hurryUp(act)

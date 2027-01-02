@@ -7,12 +7,10 @@ import {Lie, leanOf, windOf} from './blackcomb.ts'
 import type {Heading} from './blackcomb.ts'
 import {climateAt} from './climate.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
-import {gripOn} from './land.ts'
-import type {IronRing} from './land.ts'
 import {forRange, larger, smaller, smooth} from './math.ts'
 import type {Two} from './math.ts'
-import {Cut, Solid, Way} from './solid.ts'
-import {STRUCTURES, structureOf} from './structures.ts'
+import {Solid, Way} from './solid.ts'
+import {STRUCTURES} from './structures.ts'
 import type {Feature} from './structures.ts'
 import {FIELD, noise, PITCH, scatter} from './survey.ts'
 import {UP, Vec} from './vector.ts'
@@ -319,40 +317,4 @@ export function escarpment(land: Watershed, plot: Plot, isFree: Free) {
 		}
 	})
 	return pieces
-}
-
-// The hook takes the stone face itself, below the lip. Only offer a
-// landing when there is headroom above the corresponding walkable top.
-export function cliffRing(land: Watershed, pieces: readonly Feature[], walls: readonly Solid[]) {
-	const way = new Way()
-	const cut = new Cut()
-	return Array.findFirst(pieces, item => {
-		if (structureOf(item.solid).hook !== 'lip' || item.solid.half.z < 1.6) return Option.none<IronRing>()
-		const out = item.solid.axes[2]
-		const to = new Vec().sum(item.solid.centre, out, 0.37 * item.solid.half.z)
-		to.y = item.solid.y1
-		const at = gripOn(item.solid, out)
-		const approach = new Vec().sum(at, out, 3.8)
-		if (land.read(approach.x, approach.z, 'bed') >= at.y || !land.clears(at, approach, 0)) return Option.none()
-		if (
-			item.solid.away(to.x, to.z, way).d > -0.55 ||
-			land.read(to.x, to.z, 'bed') > to.y - 0.2 ||
-			land.read(at.x, at.z, 'bed') >= at.y ||
-			!land.clears(to, at, 0)
-		) {
-			return Option.none()
-		}
-		if (
-			Array.some(
-				walls,
-				wall =>
-					wall.y1 > to.y + 0.01 &&
-					wall.y0 < to.y + 2.2 &&
-					(wall.beside(to.x, to.z, 0.55) || wall.beside(at.x, at.z, 0.45) || cut.through(wall, at, approach, 0.22))
-			)
-		) {
-			return Option.none()
-		}
-		return Option.some({at, out, to})
-	})
 }

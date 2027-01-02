@@ -1,14 +1,17 @@
 // The rules made visible: what stops a body, how wide everybody is, and the blade where it bites.
-import {Array, Number, Option, Predicate} from 'effect'
+import {Array, Number, Predicate} from 'effect'
 
 import type {Edges} from '#hands/glass.ts'
 import type {Lens, Seen} from '#hands/lens.ts'
 import type {Standing} from '#hands/subject.ts'
 import {INK, WEIGHT, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
+import {holdsNear} from '#rules/holds.ts'
 import type {Land} from '#rules/land.ts'
 import {BODY_RADIUS} from '#rules/land.ts'
 import {f32, forRange, larger} from '#rules/math.ts'
+import type {Spot} from '#rules/math.ts'
+import {ROPE} from '#rules/passage.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 import type {Friends} from '#stage/friends.ts'
@@ -127,12 +130,11 @@ export class Shapes {
 		}
 	}
 
-	draw(session: Friends, land: Land, at: {readonly x: number; readonly z: number}, lens: Lens) {
+	draw(session: Friends, land: Land, at: Spot, lens: Lens) {
 		this.fit(lens)
 		this.solids(lens, land.near(at.x, at.z, 12))
-		const local = Option.getOrUndefined(land.country)?.ringsNear(at.x, at.z) ?? []
-		for (const ring of [...land.rings, ...Array.map(local, entry => entry.ring)]) {
-			const p = lens.project(ring.at)
+		for (const hold of holdsNear(land, new Vec(at.x, at.y, at.z), ROPE.hold)) {
+			const p = lens.project(hold.at)
 			if (Number.between(p.far, {maximum: 30, minimum: 0.1})) this.anchor(p)
 		}
 		Array.forEach(session.standing(), one => {

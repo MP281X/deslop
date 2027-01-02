@@ -41,6 +41,19 @@ export const feel = {
 		// Metres from his head to a roof that is near, and how fast the eye gets used to a tight place, to a wall it would be
 		// in, and to the open.
 		roof: {in: 3, out: 1.2, room: 2.8, wall: 12},
+		// On a rope: degrees it nods with him up and down, how fast it is back after what he passed, metres it falls back,
+		// the speeds between which it opens, and how it steps aside from what is narrower than so many metres.
+		rope: {
+			from: 9,
+			nods: 9,
+			out: 9,
+			// Metres the arm goes up over a slope behind him, how far it clears it, and how fast it comes and goes.
+			over: {clears: 0.8, down: 4, least: 0.9, most: 3, up: 16},
+			pull: 1.3,
+			rate: 5,
+			slips: {before: 5, behind: 2.5, beside: 0.6, narrow: 3.4, rate: 8},
+			to: 17
+		},
 		// Degrees it looks along a slope, and down in a fall between two speeds.
 		slope: {down: 6.5, falls: {from: 9, most: 18, to: 16}, rate: 3.5, up: 5.5},
 		// Speeds between which he counts as running.
@@ -72,19 +85,28 @@ export const feel = {
 	// Which part of the glass does what: points from its bottom and sides, and at most this share of it.
 	glass: {left: {far: 200, share: 0.45}, low: {far: 340, share: 0.46}, right: {far: 200, share: 0.5}},
 	hook: {
-		// Milliseconds a touch is held to throw it from its button, and on a ring or an enemy.
+		// A thumb that leaves the rope with a flick, as anywhere: points, in so many milliseconds.
+		flick: {far: 24, within: 90},
+		// Milliseconds a touch is held to throw it from its button, and on a hold or an enemy.
 		held: {button: 90, target: 180},
 		// How many radians nearer to the middle another one has to be.
-		keep: 0.05,
+		keep: 0.12,
+		// Metres over his boots from which a hold swings him clear of the ground; a lower one is drawn thin.
+		lifts: 4,
 		// Radians his look goes over his head: he stands in the lower half of the picture.
 		over: 0.14,
+		// Metres from which a hold shows, pale, before the rope reaches it.
+		sees: 27,
+		// What speaks against a hold, in radians beside the middle: that the rope does not reach it, and each metre more; that
+		// it is nothing but ground; each metre it is too close or too low to swing on; and how little looking up at it counts.
+		shy: {bare: 0.45, close: {each: 0.12, within: 5}, far: 0.5, low: {each: 0.13, under: 6}, metre: 0.04, over: 0.3},
 		// Points a tap may move, and from its middle within which a sign is touched.
 		slop: 10,
 		touch: 64,
 		// Milliseconds a press waits for the throw to become possible again.
 		waits: 1200,
-		// Radians beside the middle of the picture at most, and for a ring, which nobody should see without its sign.
-		wide: {one: 0.42, ring: 0.75}
+		// Radians beside the middle of the picture at most, for a hold of the land and for somebody.
+		wide: {hold: 1, one: 0.42}
 	},
 	lock: {
 		// Metres within which he can lock on to a boss, and stays so: with his back to a rock at the edge of its ground he would

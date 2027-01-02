@@ -10,9 +10,10 @@ import {forRange} from './math.ts'
 import type {ArenaName} from './posts.ts'
 import {Way} from './solid.ts'
 import {Vec} from './vector.ts'
-import {ACTORS, ENEMIES, FRIENDS, HZ, RINGS, Word, makeInputs} from './wire.ts'
+import {ACTORS, ENEMIES, FRIENDS, HZ, Word, makeInputs} from './wire.ts'
 
 import {createTestLand, testEncounter} from '#test/land.ts'
+import {holdBy} from '#test/rope.ts'
 
 const KEEPERS = ['sentinel', 'stalker'] as const
 
@@ -101,32 +102,30 @@ describe('the ground a boss is met on', () => {
 		}
 	})
 
-	it('gives the Sentinel two pillars the rope takes anybody to from the floor', () => {
+	it('gives the Sentinel two pillars the rope bites from the floor, high enough to swing from', () => {
 		const dev = met('sentinel')
-		const own = Array.filter(
-			dev.country.ringsNear(dev.fight.at.x, dev.fight.at.z),
-			one => exactHypot(one.ring.to.x - dev.fight.at.x, one.ring.to.z - dev.fight.at.z) < 16
-		)
-		assert.strictEqual(own.length, 2)
-		const [left, right] = own
-		assert.isDefined(left)
-		assert.isDefined(right)
-		const apart = exactHypot(left.ring.at.x - right.ring.at.x, left.ring.at.z - right.ring.at.z)
-		assert.isTrue(Number.between(apart, {maximum: 22, minimum: 14}))
-		for (const one of own) {
-			assert.isTrue(Number.between(one.ring.at.y - one.ring.to.y, {maximum: 8, minimum: 5}))
-			dev.game.leave(FRIENDS)
-			dev.game.m.relocate(0, {...dev.fight.at, yaw: 0})
+		assert.lengthOf(dev.arena.fins, 2)
+		dev.game.leave(FRIENDS)
+		for (const fin of dev.arena.fins) {
+			const off = exactHypot(dev.fight.at.x - fin.x, dev.fight.at.z - fin.z) / 12
+			const [x, z] = [fin.x + (dev.fight.at.x - fin.x) / off, fin.z + (dev.fight.at.z - fin.z) / off]
+			dev.game.m.relocate(0, {x, y: dev.game.land.floor(x, z, Infinity), yaw: 0, z})
+			const top = Array.reduce(dev.game.land.near(fin.x, fin.z, 0.5), fin.y, (high, solid) =>
+				solid.covers(fin.x, fin.z) ? Number.max(high, solid.y1) : high
+			)
+			const code = Option.getOrThrow(holdBy(dev.game, 0, new Vec(fin.x, top, fin.z), 2.5))
+			assert.isAbove(Option.getOrThrow(body(dev.game, 0).hook.finds(code)).y, dev.fight.at.y + 5)
 			const asked = makeInputs()
 			const input = Option.getOrThrow(Array.head(asked))
-			input.word = Word.Hook
-			input.who = RINGS + one.nth
+			input.word = Word.Bite
+			input.who = code
 			dev.game.step(asked)
 			input.clear()
-			forRange(0, 200, () => {
-				dev.game.step(asked)
-			})
-			assert.isBelow(body(dev.game, 0).place.distance(new Vec(one.ring.to.x, one.ring.to.y, one.ring.to.z)), 0.8)
+			wait(dev.game, HZ / 4)
+			assert.isTrue(body(dev.game, 0).hook.swings)
+			input.word = Word.Loose
+			dev.game.step(asked)
+			wait(dev.game, 2 * HZ)
 		}
 	})
 

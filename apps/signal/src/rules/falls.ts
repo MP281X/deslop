@@ -5,16 +5,11 @@ import {Array, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 import {climateAt} from './climate.ts'
 import {exactHypot} from './exact.ts'
 import {STOREY} from './house.ts'
-import {gripOn} from './land.ts'
-import type {IronRing} from './land.ts'
 import {Facing, Frame, Mason} from './mason.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
-import type {Solid} from './solid.ts'
 import {EATEN, TREAD, streamAt} from './splitwater.ts'
 import {noise, REALM, survey} from './survey.ts'
-import {Vec} from './vector.ts'
 import {Site} from './ward.ts'
-import type {Watershed} from './watershed.ts'
 
 const MARGIN = 36
 const ROWS = 3
@@ -24,8 +19,6 @@ const FIRST = 0.55
 const WARD = {length: 46, u: 25, v: -41}
 const BRIDGE = {half: 8.4, v: 8}
 const FLOOR_AT = {r: 17.5, u: 7, v: -25}
-// Metres from the middle of a stump to where the rope lets go.
-const FOOT = 4.8
 
 export type Bank = typeof Bank.Type
 export const Bank = Schema.Literals([1, -1])
@@ -265,27 +258,6 @@ export function settleFalls(i: number, j: number, seed: number) {
 	}
 }
 export type Falls = NonNullable<ReturnType<typeof settleFalls>>
-
-// The hook on each stump of the bowl that stands among these walls: whoever throws there lands at its foot, still on the
-// floor with the Sentinel and with the view back over it clear.
-export function mooringsOf(falls: Falls, walls: readonly Solid[], land: Watershed) {
-	return Array.flatMap(falls.arena.anchors, one => {
-		const x = falls.turned.frame.east(one.u, one.v)
-		const z = falls.turned.frame.south(one.u, one.v)
-		return pipe(
-			walls,
-			Array.filter(wall => wall.name === 'stump' && wall.covers(x, z)),
-			Array.sortWith(wall => -wall.y1, Number.Order),
-			Array.take(1),
-			Array.map(wall => {
-				const out = new Vec(falls.arena.at.x - x, 0, falls.arena.at.z - z).unit()
-				const to = new Vec(x, 0, z).add(out, FOOT)
-				to.y = land.read(to.x, to.z, 'bed')
-				return {at: gripOn(wall, out), out, to} satisfies IronRing
-			})
-		)
-	})
-}
 
 export type Ground = {readonly bed: number; readonly water: number}
 // Takes the ground as it lay before, and how far it is from the middle of the river.

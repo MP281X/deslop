@@ -4,6 +4,7 @@ import {Array, Number, Option} from 'effect'
 import {exactHypot} from './exact.ts'
 import type {Land} from './land.ts'
 import {clamp, larger, smaller} from './math.ts'
+import type {Flat} from './math.ts'
 import {Cut, Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Vec} from './vector.ts'
@@ -11,9 +12,10 @@ import {Vec} from './vector.ts'
 // How wide and how high a body is on its way.
 const WIDE = 0.345
 const TALL = 1.85
-// Include throw latency and the bank behind a ring in the terrain and wall search.
-export const ROPE = {friend: 30, least: 3, prey: 100, ring: 135, slack: 1.5} as const
-export const RING_SEARCH = ROPE.ring + ROPE.slack
+// How near a rope may pass by something.
+const GROWN = 0.02
+// How far a rope gets, in metres: to a friend, a hold of the land and an enemy, and what it may lose until it bites.
+export const ROPE = {friend: 30, hold: 18, least: 3, prey: 12, slack: 1.5} as const
 
 // What bends the way, one after the other: at which share of it, from its lower end, how far over its upper one, and how
 // far aside for every metre of it. A low arch, a little round what stands before him, or steeply up first and over the
@@ -44,6 +46,8 @@ export class Passage {
 	private readonly cut = new Cut()
 	private readonly out = new Way()
 	private close: readonly Solid[] = []
+	// What stood before the last one that was hidden: mostly it hides the next one too.
+	private before = Option.none<Solid>()
 
 	constructor(land: Land) {
 		this.land = land
@@ -52,8 +56,13 @@ export class Passage {
 	gather(at: Vec, to = at) {
 		// All bends lie within 0.6 lengths of the midpoint. Include the
 		// landing offset without sweeping an entire 280 m square per aim.
-		const radius = 0.6 * at.distance(to) + 6
-		this.close = this.land.near((at.x + to.x) / 2, (at.z + to.z) / 2, radius)
+		this.around({x: (at.x + to.x) / 2, z: (at.z + to.z) / 2}, 0.6 * at.distance(to) + 6)
+	}
+
+	// For many ropes from one place.
+	around(at: Flat, radius: number) {
+		this.close = this.land.near(at.x, at.z, radius)
+		this.before = Option.none()
 	}
 
 	// Nothing stands between his shoulder and what he throws at.
@@ -63,10 +72,26 @@ export class Passage {
 	}
 
 	clear(from: Vec, at: Vec) {
-		return (
-			!Array.some(this.close, solid => this.cut.through(solid, from, at, 0.02)) &&
-			!Option.exists(this.land.country, country => !country.map.clears(from, at, 0))
+		if (Option.exists(this.before, solid => this.cut.through(solid, from, at, GROWN))) return false
+		const x0 = smaller(from.x, at.x) - GROWN
+		const x1 = larger(from.x, at.x) + GROWN
+		const y0 = smaller(from.y, at.y) - GROWN
+		const y1 = larger(from.y, at.y) + GROWN
+		const z0 = smaller(from.z, at.z) - GROWN
+		const z1 = larger(from.z, at.z) + GROWN
+		// Most of them lie nowhere near it.
+		this.before = Array.findFirst(
+			this.close,
+			solid =>
+				solid.x0 <= x1 &&
+				solid.x1 >= x0 &&
+				solid.z0 <= z1 &&
+				solid.z1 >= z0 &&
+				solid.y0 <= y1 &&
+				solid.y1 >= y0 &&
+				this.cut.through(solid, from, at, GROWN)
 		)
+		return Option.isNone(this.before) && !Option.exists(this.land.country, country => !country.map.clears(from, at, 0))
 	}
 
 	// The first bend that gets a body there.

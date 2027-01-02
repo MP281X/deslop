@@ -69,11 +69,16 @@ describe('touch regrip sprint, keyboard shortcut safety and camera elasticity', 
 				game.step([input])
 			})
 		}
-		asks.press({at: clock.current, hold: 'pressed', press: one.press})
+		asks.press({at: clock.current, flick: Option.none(), hold: 'pressed', press: one.press})
 		hold(HZ)
 		assert.isTrue(me.act.winds)
 		// Over the map the button is let go as ever; the menu takes it.
-		asks.press({at: clock.current, hold: one.over === 'menu' ? 'taken' : 'released', press: one.press})
+		asks.press({
+			at: clock.current,
+			flick: Option.none(),
+			hold: one.over === 'menu' ? 'taken' : 'released',
+			press: one.press
+		})
 		asks.leave()
 		hold(2)
 		assert.isFalse(me.act.on)

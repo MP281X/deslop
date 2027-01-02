@@ -25,8 +25,8 @@ export const WAIT = 30
 export const LANES = 4
 
 export const ACTORS = FRIENDS + ENEMIES
-// From here on the last byte of a hook is an iron ring, below it somebody's slot.
-export const RINGS = 64
+// Whom a hook holds when that is nobody: the land itself.
+export const LAND = 64
 // A gesture is the lock, the word, the way and how long it was held, from the highest bits to the lowest.
 const FLAGS = TURN * BYTE
 const LOCK = FLAGS * 16
@@ -35,6 +35,7 @@ const LOCK = FLAGS * 16
 export const RUN = 1.25
 
 export const Word = {
+	Bite: 12,
 	Charge: 3,
 	Cut: 2,
 	Dodge: 6,
@@ -44,6 +45,7 @@ export const Word = {
 	Hook: 10,
 	Jump: 9,
 	Let: 7,
+	Loose: 13,
 	None: 0,
 	Parry: 5,
 	Touch: 1
@@ -69,9 +71,19 @@ export function lockOfGesture(gesture: number) {
 	return Math.floor(gesture / LOCK)
 }
 
-// What a hook is thrown at, in its last byte.
+// Whom a hook is thrown at, in its last byte.
 function targetOf(gesture: number) {
 	return gesture % BYTE
+}
+
+// A rope let go of is heard late by so many steps: they take the room of how long a press was held.
+export function lateBy(gesture: number, steps: number) {
+	return wordOfGesture(gesture) === Word.Loose
+		? gesture - (gesture % BYTE) + clamp(steps, 0, Number.decrement(BYTE))
+		: gesture
+}
+export function lateOf(held: number) {
+	return held / 4
 }
 
 // Somebody could have asked for it.
@@ -79,8 +91,8 @@ export function isGesture(gesture: number) {
 	const target = targetOf(gesture)
 	return (
 		lockOfGesture(gesture) <= ENEMIES &&
-		wordOfGesture(gesture) <= Word.Guard &&
-		(wordOfGesture(gesture) !== Word.Hook || target < ACTORS || target >= RINGS)
+		wordOfGesture(gesture) <= Word.Loose &&
+		(wordOfGesture(gesture) !== Word.Hook || target < ACTORS)
 	)
 }
 
@@ -94,7 +106,7 @@ export class ActorInput {
 	held = 0
 	lock = -1
 	way = 0
-	// Whom or which ring a hook is thrown at.
+	// Whom a hook is thrown at, or which hold of the land.
 	who = -1
 	word = 0
 	x = 0
@@ -138,11 +150,16 @@ export class ActorInput {
 	}
 
 	get gesture() {
-		return this.locked * LOCK + (this.word % 16) * FLAGS + (this.word === Word.Hook ? this.who : this.press)
+		return this.locked * LOCK + (this.word % 16) * FLAGS + this.rest
 	}
 
 	private get locked() {
 		return this.lock === clamp(this.lock, FRIENDS, Number.decrement(ACTORS)) ? Number.increment(this.lock - FRIENDS) : 0
+	}
+
+	// A hold of the land takes all the room there is: where it is travels, not a number.
+	private get rest() {
+		return this.word === Word.Hook || this.word === Word.Bite ? this.who : this.press
 	}
 
 	private get press() {
@@ -166,8 +183,9 @@ export class ActorInput {
 		const lock = lockOfGesture(gesture)
 		const word = wordOfGesture(gesture)
 		this.lock = lock > 0 ? Number.decrement(FRIENDS) + lock : -1
-		this.word = word <= Word.Guard ? word : 0
-		this.who = word === Word.Hook ? targetOf(gesture) : -1
+		this.word = word <= Word.Loose ? word : 0
+		const slot = word === Word.Hook ? targetOf(gesture) : -1
+		this.who = word === Word.Bite ? gesture % FLAGS : slot
 		this.way = (signed(Math.floor(gesture / BYTE) % TURN, TURN) * Math.PI) / 16_383
 		this.held = (gesture % BYTE) * 4
 	}

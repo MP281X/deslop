@@ -160,6 +160,7 @@ function reelBody(of: Fighter, reel: Reel) {
 	reel.picks(body.hook, 'who')
 	body.yaw = reel.angle(body.yaw)
 	body.act.let = reel.flag({on: body.act.let})
+	body.hook.flying = reel.flag({on: body.hook.flying})
 	body.hook.pulls = reel.flag({on: body.hook.pulls})
 	for (const bone of body.rig.bones) {
 		reel.vec(bone.at)
@@ -177,7 +178,7 @@ function rulesSpeed(body: Fighter, options: {readonly towed: boolean}) {
 	const climb = body.alt <= 0 && Math.abs(body.ground.ride) >= 0.44 ? ground.follows + ground.followsRun * horiz : 0
 	const vy = larger(Math.abs(body.vy + body.ground.rise), climb)
 	const v = exactHypot(body.velocity.x, vy, body.velocity.z)
-	if (body.act.flies || options.towed) return larger(v, body.feel.hook.speedMost)
+	if (body.act.flies || options.towed) return larger(v, body.feel.rope.most)
 	return body.act.def.dash ? larger(v, DASH_SPEED) : v
 }
 

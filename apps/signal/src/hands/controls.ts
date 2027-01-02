@@ -1,5 +1,5 @@
 // What all devices come to: the presses that are down, where he is to walk and whether he runs, and how the view turns.
-import {MutableHashSet, Schema} from 'effect'
+import {MutableHashSet, Option, Schema} from 'effect'
 
 import {feel} from './feel.ts'
 import {Press} from './presses.ts'
@@ -68,7 +68,7 @@ export class Controls {
 
 	// With Shift: that it is held is told by every event, so it is never kept as a press that is down.
 	dash(at: number) {
-		this.on({at, hold: 'pressed', press: Press.Dodge})
+		this.on({at, flick: Option.none(), hold: 'pressed', press: Press.Dodge})
 	}
 
 	pick(slot: number) {
@@ -143,7 +143,7 @@ export class Controls {
 		this.pad = REST
 		this.shift = false
 		this.runsOn = false
-		for (const press of this.down) this.on({at, hold: 'taken', press})
+		for (const press of this.down) this.on({at, flick: Option.none(), hold: 'taken', press})
 		MutableHashSet.clear(this.down)
 	}
 }
