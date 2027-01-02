@@ -483,7 +483,7 @@ const makeReads = Effect.fnUntraced(function* () {
 	})
 	yield* pipe(
 		Atom.toStream(wantedAtom),
-		Stream.changesWith((before, after) => {
+		Stream.changesWith((after, before) => {
 			if (
 				before.isLive !== after.isLive ||
 				!Equal.equals(before.opened, after.opened) ||
