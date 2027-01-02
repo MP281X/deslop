@@ -54,7 +54,6 @@ function incident(from: number, until: number, more: Partial<Incident> = {}) {
 		runtime: 'server',
 		sender: ServiceName.make('@deslop/stash-server'),
 		service: ServiceName.make('@deslop/stash-server'),
-		side: 'server',
 		state: 'failing',
 		trace: Option.some(TraceId.make('00000000000000000000000000000001')),
 		updated: false,

@@ -1,20 +1,18 @@
-import {Array, DateTime, Duration, Function, HashMap, Number, Option, Record, String, Struct, Tuple, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, Number, Option, Record, String, Struct, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
-import {capacityOf, countOf, memoryOf, momentOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
+import {capacityOf, memoryOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
-import {ActiveFaults, ActiveServiceFault} from '@deslop/runtime/shared/faults'
+import {ActiveFault, ActiveFaults} from '@deslop/runtime/shared/faults'
 
-import type {Release, Verdict} from '#health/trouble.ts'
+import type {Release} from '#health/trouble.ts'
 import {MACHINE} from '#inventory/contract.ts'
-import type {AppStarts, ItemId} from '#inventory/contract.ts'
-import {CADDY_UNIT, OUT_OF_MEMORY, STOPPED_CLEAN, workloadTitle} from '#inventory/shared.ts'
+import type {AppStarts} from '#inventory/contract.ts'
+import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
 import type {Disk, MachineSample, Sample} from '#metrics/contract.ts'
 
 const LOOP = {steady: Duration.minutes(30), window: Duration.minutes(10)} as const
-// A broken public address gets the same one-minute grace as a restart before alerting.
-const ADDRESS_GRACE = Duration.minutes(1)
 // RAM above this share for this long, or a disk that fills within a day, is the machine running out.
 export const PRESSURE = {disk: Duration.hours(24), ram: 90, sustained: Duration.minutes(10)} as const
 
@@ -89,20 +87,12 @@ export function crashesOf(starts: AppStarts, now: DateTime.Utc, releases: Readon
 							: before
 					)
 				)
-				const since = pipe(
-					crashes,
-					Array.filter(crash => DateTime.isLessThanOrEqualTo(crash.at, stop.at)),
-					Array.reduce(stop.at, (earliest, crash) =>
-						pipe(crash.at, DateTime.distance(earliest), Duration.isLessThan(LOOP.steady)) ? crash.at : earliest
-					)
-				)
 				return {
 					app: app.app,
-					at: pipe(crashes, Array.head, Option.map(Struct.get('at')), Option.getOrElse(Function.constant(stop.at))),
 					memory: Option.flatMap(Array.head(crashes), Struct.get('memory')),
 					reason: Option.map(Array.head(crashes), Struct.get('reason')),
 					restarts: app.at.length,
-					since,
+					since: stop.at,
 					steady:
 						pipe(last, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(LOOP.steady)) &&
 						!pipe(
@@ -116,8 +106,6 @@ export function crashesOf(starts: AppStarts, now: DateTime.Utc, releases: Readon
 	})
 }
 
-export type CrashLoop = Array.ReadonlyArray.Infer<ReturnType<typeof crashesOf>>
-
 // When a disk with this much time left is full, in words.
 export function fullIn(left: Duration.Duration) {
 	return `Full in about ${windowOf(Duration.max(left, Duration.hours(1)))}`
@@ -127,292 +115,88 @@ function gigabytes(bytes: number) {
 	return capacityOf(bytes / 1e9)
 }
 
-// A missing reading keeps the same receipt without opening or withdrawing a warning; a cleared one replaces an open warning in place.
-function machineNotice(
-	resource: string,
-	copy: {
-		readonly body: Option.Option<string>
-		readonly clearedBody: string
-		readonly clearedTitle: string
-		readonly title: string
-	},
-	state: {readonly read: boolean}
-) {
-	const shared = {
-		id: NoticeId.make(`machine:${resource}`),
-		path: Option.some(Tile.address(MACHINE)),
-		reopen: Option.some(Duration.days(1)),
-		thread: 'machine'
-	}
-	if (!state.read) {
-		return Notice.make({...shared, body: '', replaces: true, title: copy.title})
-	}
-	return Option.match(copy.body, {
-		onNone: () =>
-			Notice.make({...shared, body: copy.clearedBody, level: 'passive', replaces: true, title: copy.clearedTitle}),
-		onSome: text => Notice.make({...shared, body: text, title: copy.title})
-	})
-}
-
-function downTitle(title: string, reason: string) {
-	if (reason === 'Keeps restarting') return `${title} keeps restarting`
-	if (reason === STOPPED_CLEAN) return `${title} is down`
-	return `${title} is down: ${reason}`
-}
-
-function crashDetail(crash: CrashLoop, options: {readonly isOom: boolean; readonly plain: Option.Option<string>}) {
-	if (options.isOom) return Option.map(crash.memory, bytes => `killed at ${memoryOf(bytes / 1e6)}`)
-	if (Option.isSome(options.plain)) return Option.none<string>()
-	return Option.map(crash.reason, String.uncapitalize)
-}
-
-// Tracks when each exposure address first started failing so transient reloads do not alert and `since` never drifts.
-export function addressSinceOf(
-	rows: readonly Verdict[],
-	previous: HashMap.HashMap<ItemId, DateTime.Utc>,
-	now: DateTime.Utc
-) {
-	return pipe(
-		rows,
-		Array.filter(row => !row.stale && Option.isSome(row.address)),
-		Array.map(row =>
-			Tuple.make(row.item.id, pipe(previous, HashMap.get(row.item.id), Option.getOrElse(Function.constant(now))))
-		),
-		HashMap.fromIterable
+// A missing reading keeps the same receipt without opening or withdrawing a warning.
+function machineNotice(resource: string, title: string, state: {readonly read: boolean}, body: Option.Option<string>) {
+	return Array.map(Option.toArray(state.read ? body : Option.some('')), text =>
+		Notice.make({
+			body: text,
+			id: NoticeId.make(`machine:${resource}`),
+			path: Option.some(Tile.address(MACHINE)),
+			reopen: Option.some(Duration.days(1)),
+			replaces: !state.read,
+			thread: 'machine',
+			title
+		})
 	)
 }
 
-// The alerts Deploy owes now and the active faults it exposes to Scope, computed once so the two never disagree: one per app or proxy (covering crash loops, downtime and broken addresses) replaced in place when it recovers, and one per resource running out.
+// The alerts Deploy owes now and the active faults it shares with Scope: one per crashing app (replaced passively once steady), and one per resource running out.
 export function deployAlerts(state: {
-	readonly addressSince?: HashMap.HashMap<ItemId, DateTime.Utc>
-	readonly causes?: Readonly<Record<ItemId, string>>
-	readonly crashes: readonly CrashLoop[]
+	readonly crashes: ReturnType<typeof crashesOf>
 	readonly disk: ReturnType<typeof diskOutlook>
 	// False until the disks were read once since Deploy started.
 	readonly disksRead: boolean
-	readonly now?: DateTime.Utc
 	readonly ram: ReturnType<typeof ramShortage>
 	readonly ramRead?: boolean
-	readonly rows?: readonly Verdict[]
 }) {
-	const causes = state.causes ?? {}
-	const now = state.now ?? DateTime.makeUnsafe(0)
-	const sinceMap = state.addressSince ?? HashMap.empty<ItemId, DateTime.Utc>()
-	const rows = state.rows ?? []
-	// An exposure failure shared by multiple apps (or named as Caddy's own refusal) is one Proxy fault, never one per app.
-	const lastingAddresses = pipe(
-		rows,
-		Array.map(row =>
-			pipe(
-				row.address,
-				Option.filter(() => !row.stale && Option.isSome(row.item.app)),
-				Option.flatMap(reason => {
-					const since = pipe(sinceMap, HashMap.get(row.item.id), Option.getOrElse(Function.constant(now)))
-					return pipe(since, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(ADDRESS_GRACE))
-						? Option.some({id: row.item.id, reason, since})
-						: Option.none()
-				})
-			)
-		),
-		Array.getSomes
-	)
-	const reasonCounts = pipe(
-		lastingAddresses,
-		Array.groupBy(Struct.get('reason')),
-		Record.map(found => found.length)
-	)
-	const proxyAddress = Array.findFirst(
-		lastingAddresses,
-		found =>
-			String.startsWith(found.reason, 'Caddy ') ||
-			pipe(
-				reasonCounts,
-				Record.get(found.reason),
-				Option.exists(n => n >= 2)
-			)
-	)
-	const appAddresses = pipe(
-		lastingAddresses,
-		Array.filter(found => !Option.exists(proxyAddress, shared => shared.reason === found.reason)),
-		Record.fromIterableBy(Struct.get('id'))
-	)
-
-	const crashByApp = Record.fromIterableBy(state.crashes, Struct.get('app'))
-	const managed = pipe(
-		rows,
-		Array.map(row =>
-			pipe(
-				row.item.app,
-				Option.orElse(() => (row.item.name === CADDY_UNIT ? Option.some('proxy') : Option.none<string>())),
-				Option.map(key => ({
-					crash: Record.get(crashByApp, key),
-					key,
-					path: Option.some(Tile.address(Option.isSome(row.item.app) ? key : row.item.id)),
-					row: Option.some(row),
-					title: workloadTitle(row.item)
-				}))
-			)
-		),
-		Array.getSomes
-	)
-	const seen = Record.fromIterableBy(managed, Struct.get('key'))
-	const extraCrashes = pipe(
-		state.crashes,
-		Array.filter(crash => !Record.has(seen, crash.app)),
-		Array.map(crash => ({
-			crash: Option.some(crash),
-			key: crash.app,
-			path: Option.some(Tile.address(crash.app)),
-			row: Option.none<Verdict>(),
-			title: appTitle(crash.app)
-		}))
-	)
-	const extraProxy =
-		Option.isSome(proxyAddress) && !Record.has(seen, 'proxy')
-			? [
-					{
-						crash: Option.none<CrashLoop>(),
-						key: 'proxy',
-						path: Option.some(Tile.address(MACHINE)),
-						row: Option.none<Verdict>(),
-						title: 'Proxy'
-					}
-				]
-			: []
-	const services = Array.map([...managed, ...extraCrashes, ...extraProxy], entry => {
-		const shared = {id: NoticeId.make(`service:${entry.key}`), path: entry.path, thread: 'crashes'}
-		const version = Option.flatMap(entry.row, row => Option.map(row.release, Struct.get('version')))
-		const logCause = Option.flatMap(entry.row, row => Record.get(causes, row.item.id))
-
-		const crashResult = pipe(
-			entry.crash,
-			Option.filter(crash => !crash.steady),
-			Option.map(crash => {
-				const isOom = Option.contains(crash.reason, OUT_OF_MEMORY)
-				const plain = isOom ? Option.some('Out of memory') : logCause
-				const detail = crashDetail(crash, {isOom, plain})
-				const reason = Option.getOrElse(plain, () =>
-					Option.getOrElse(crash.reason, Function.constant('Keeps restarting'))
-				)
-				return {
-					fault: Option.some(
-						ActiveServiceFault.make({app: entry.key, at: crash.at, kind: 'crash', reason, since: crash.since, version})
-					),
-					notice: Notice.make({
-						...shared,
-						body: Array.join(
-							[`${String.capitalize(timesOf(crash.restarts))} this hour`, ...Option.toArray(detail)],
-							', '
-						),
-						level: 'time-sensitive',
-						title: Option.match(plain, {
-							onNone: () => `${entry.title} keeps restarting`,
-							onSome: cause => `${entry.title}: ${cause}`
-						})
-					})
-				}
-			})
-		)
-
-		const troubleResult = pipe(
-			entry.row,
-			Option.flatMap(row => (row.stale ? Option.none() : row.trouble)),
-			Option.map(found => {
-				const reason = Option.getOrElse(logCause, Function.constant(found.reason))
-				const since = momentOf(found.since, now)
-				const body =
-					reason === STOPPED_CLEAN
-						? `Stopped since ${since}`
-						: Option.match(found.restarts, {
-								onNone: () => `Since ${since}`,
-								onSome: restarts => `${countOf(restarts, 'restart', 'restarts')} this hour · since ${since}`
-							})
-				return {
-					fault: Option.some(
-						ActiveServiceFault.make({app: entry.key, at: now, kind: 'down', reason, since: found.since, version})
-					),
-					notice: Notice.make({...shared, body, level: 'time-sensitive', title: downTitle(entry.title, reason)})
-				}
-			})
-		)
-
-		const addressResult = Option.map(
-			entry.key === 'proxy' ? proxyAddress : Option.flatMap(entry.row, row => Record.get(appAddresses, row.item.id)),
-			found => ({
-				fault: Option.some(
-					ActiveServiceFault.make({
-						app: entry.key,
-						at: now,
-						kind: 'address',
-						reason: found.reason,
-						since: found.since,
-						version
-					})
-				),
-				notice: Notice.make({
-					...shared,
-					body: found.reason,
-					level: 'time-sensitive',
-					title: entry.key === 'proxy' ? 'Proxy could not load exposures' : `${entry.title} is unreachable`
-				})
-			})
-		)
-
-		const steady = Option.exists(entry.crash, Struct.get('steady'))
-		return pipe(
-			crashResult,
-			Option.orElse(() => troubleResult),
-			Option.orElse(() => addressResult),
-			Option.getOrElse(() => ({
-				fault: Option.none<ActiveServiceFault>(),
-				notice: Notice.make({
-					...shared,
-					body: steady ? `No restart for ${spanOf(LOOP.steady)}.` : 'Running normally.',
-					level: 'passive',
-					replaces: true,
-					title: steady ? `${entry.title} is stable again` : `${entry.title} is back`
-				})
-			}))
-		)
-	})
 	return {
 		faults: ActiveFaults.make({
-			apps: pipe(services, Array.map(Struct.get('fault')), Array.getSomes),
-			disk: state.disksRead && Option.isSome(state.disk),
-			ram: state.ramRead !== false && Option.isSome(state.ram)
+			apps: Array.flatMap(state.crashes, crash =>
+				crash.steady ? [] : [ActiveFault.make({app: crash.app, since: crash.since})]
+			),
+			disk: Option.isSome(state.disk)
 		}),
 		notices: [
-			...Array.map(services, Struct.get('notice')),
-			machineNotice(
+			...Array.map(state.crashes, crash => {
+				const id = NoticeId.make(`crash:${crash.app}`)
+				const path = Option.some(Tile.address(crash.app))
+				if (crash.steady) {
+					return Notice.make({
+						body: `No restart for ${spanOf(LOOP.steady)}.`,
+						id,
+						level: 'passive',
+						path,
+						replaces: true,
+						thread: 'crashes',
+						title: `${appTitle(crash.app)} is stable again`
+					})
+				}
+				// Out of memory, how much it held says more than the reason.
+				const stopped = pipe(
+					Option.filter(crash.memory, () => Option.contains(crash.reason, OUT_OF_MEMORY)),
+					Option.map(bytes => `killed at ${memoryOf(bytes / 1e6)}`),
+					Option.orElse(() => Option.map(crash.reason, String.uncapitalize))
+				)
+				return Notice.make({
+					body: Array.join(
+						[`${String.capitalize(timesOf(crash.restarts))} this hour`, ...Option.toArray(stopped)],
+						', '
+					),
+					id,
+					level: 'time-sensitive',
+					path,
+					thread: 'crashes',
+					title: `${appTitle(crash.app)} keeps restarting`
+				})
+			}),
+			...machineNotice(
 				'ram',
-				{
-					body: Option.map(
-						state.ram,
-						ram => `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`
-					),
-					clearedBody: `Below ${percentOf(PRESSURE.ram)} again.`,
-					clearedTitle: 'RAM is back to normal',
-					title: `RAM above ${percentOf(PRESSURE.ram)}`
-				},
-				{read: state.ramRead !== false}
+				`RAM above ${percentOf(PRESSURE.ram)}`,
+				{read: state.ramRead !== false},
+				Option.map(
+					state.ram,
+					ram => `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`
+				)
 			),
-			machineNotice(
+			...machineNotice(
 				'disk',
-				{
-					body: Option.map(
-						state.disk,
-						disk => `${fullIn(disk.left)} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`
-					),
-					clearedBody: 'No longer filling within a day.',
-					clearedTitle: 'Disk has room again',
-					title: 'Disk filling up'
-				},
-				{read: state.disksRead}
+				'Disk filling up',
+				{read: state.disksRead},
+				Option.map(
+					state.disk,
+					disk => `${fullIn(disk.left)} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`
+				)
 			)
 		]
 	}
-}
-
-export function deployNotices(state: Parameters<typeof deployAlerts>[0]) {
-	return deployAlerts(state).notices
 }

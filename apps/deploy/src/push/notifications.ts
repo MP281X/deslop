@@ -11,7 +11,14 @@ import {Origins} from '@deslop/runtime/server/origins'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 import {ActiveFaults, DEPLOY_FAULTS_PATH} from '@deslop/runtime/shared/faults'
 
+import {deployAlerts} from './policy.ts'
+
 import {MachineHealth} from '#health/server.ts'
+
+const readAlerts = Effect.fnUntraced(function* (health: MachineHealth['Service']) {
+	const [pressure, found] = yield* Effect.all([health.pressure, health.current], {concurrency: 'unbounded'})
+	return deployAlerts({...pressure, crashes: yield* Effect.fromResult(found.loops)})
+})
 
 // Machine-only active-faults read for Scope; open locally when no domain is configured.
 export const faultsHttp = layerHttp(
@@ -25,28 +32,24 @@ export const faultsHttp = layerHttp(
 				DEPLOY_FAULTS_PATH,
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					// Direct loopback requests have no CLIENT_HEADER (stripped by clientAddress); proxied requests from this machine pass isApp.
-					const localApp = Option.exists(
-						yield* key,
-						found =>
-							isApp(request.headers, found) ||
-							(Predicate.isUndefined(request.headers[CLIENT_HEADER]) &&
-								request.headers['authorization'] === `Bearer ${Redacted.value(found)}`)
-					)
-					if (Option.isSome(origins.domain) && !localApp) {
+					if (
+						Option.isSome(origins.domain) &&
+						!Option.exists(
+							yield* key,
+							found =>
+								isApp(request.headers, found) ||
+								(Predicate.isUndefined(request.headers[CLIENT_HEADER]) &&
+									request.headers['authorization'] === `Bearer ${Redacted.value(found)}`)
+						)
+					) {
 						return HttpServerResponse.empty({status: 403})
 					}
-					return yield* Effect.matchEffect(health.alerts, {
+					return yield* Effect.matchEffect(readAlerts(health), {
 						onFailure: () => Effect.succeed(HttpServerResponse.empty({status: 503})),
 						onSuccess: found =>
 							HttpServerResponse.schemaJson(ActiveFaults)(found.faults).pipe(
 								Effect.map(HttpServerResponse.setHeader('cache-control', 'no-store')),
-								Effect.catchTag('HttpBodyError', () =>
-									Effect.as(
-										Effect.logWarning('Active faults could not be encoded'),
-										HttpServerResponse.empty({status: 503})
-									)
-								)
+								Effect.catchTag('HttpBodyError', () => Effect.succeed(HttpServerResponse.empty({status: 503})))
 							)
 					})
 				})
@@ -55,7 +58,7 @@ export const faultsHttp = layerHttp(
 	})
 )
 
-// Crash loops, down or unreachable apps, and RAM/disk pressure, plus the machine-only active-faults read for Scope.
+// Crash loops, down apps and RAM/disk pressure, plus the machine-only active-faults read for Scope.
 export const deployNotifications = Layer.mergeAll(
 	Layer.unwrap(
 		Effect.map(MachineHealth, health =>
@@ -63,7 +66,7 @@ export const deployNotifications = Layer.mergeAll(
 				access: 'admin',
 				cooldown: '30 minutes',
 				every: '30 seconds',
-				read: Effect.map(health.alerts, Struct.get('notices'))
+				read: Effect.map(readAlerts(health), Struct.get('notices'))
 			})
 		)
 	),

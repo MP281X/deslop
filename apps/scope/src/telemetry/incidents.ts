@@ -52,7 +52,7 @@ export function routeId(route: {readonly name: string; readonly runtime: Runtime
 
 // One step that failed in one incident, and what ran of it since.
 export class StepFailures extends Schema.Class<StepFailures, {readonly brand: unique symbol}>('scope/StepFailures')({
-	...Struct.pick(FailedStep.fields, ['name', 'runtime', 'sender', 'service', 'side']),
+	...Struct.pick(FailedStep.fields, ['name', 'runtime', 'sender', 'service']),
 	// Its runs that passed after it last failed.
 	again: Schema.Int,
 	// The newest it failed in.
@@ -110,7 +110,6 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 		'runtime',
 		'sender',
 		'service',
-		'side',
 		'trace',
 		'updated',
 		'version'
@@ -128,25 +127,7 @@ function stepCauseKey(step: StepFailures) {
 	return HashSet.has(GATEWAY_STEPS, span) ? 'shared:sign-in' : causeOf({error: step.error, span})
 }
 
-// Splits a route chain when two or more distinct causes each independently reached the failure threshold, so unrelated faults on one route never collapse into one alert or flip its id.
-function splitIndependentCauses(
-	chain: Array.NonEmptyReadonlyArray<StepFailures>,
-	earliestOrder: Order.Order<StepFailures>
-) {
-	const qualifying = Array.filter(chain, step => step.failures >= RULES.failures)
-	if (!Array.isReadonlyArrayNonEmpty(qualifying)) return [chain]
-	const byCause = Array.groupBy(qualifying, stepCauseKey)
-	if (Record.keys(byCause).length <= 1) return [chain]
-	const fallback = stepCauseKey(Array.min(qualifying, earliestOrder))
-	return Record.values(
-		Array.groupBy(chain, step => {
-			const key = stepCauseKey(step)
-			return Record.has(byCause, key) ? key : fallback
-		})
-	)
-}
-
-// The incidents these steps failed in, as they stand now.
+// The incidents these steps failed in, as they stand now. Chains with two or more distinct causes that each met the threshold split by cause so unrelated faults on one route never collapse or flip alert ids.
 export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 	const quiet = DateTime.subtractDuration(now, RULES.quiet)
 	const earliestOrder = Order.mapInput(Order.Tuple([DateTime.Order, Order.Number]), (step: StepFailures) =>
@@ -156,7 +137,16 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 		steps,
 		Array.groupBy(step => `${routeId(step)}:${step.chain}`),
 		Record.values,
-		Array.flatMap(chain => splitIndependentCauses(chain, earliestOrder)),
+		Array.flatMap(chain => {
+			const qualifying = Array.filter(chain, step => step.failures >= RULES.failures)
+			if (!Array.isReadonlyArrayNonEmpty(qualifying)) return [chain]
+			const byCause = Array.groupBy(qualifying, stepCauseKey)
+			if (Record.keys(byCause).length <= 1) return [chain]
+			const fallback = stepCauseKey(Array.min(qualifying, earliestOrder))
+			return Record.values(
+				Array.groupBy(chain, step => (Record.has(byCause, stepCauseKey(step)) ? stepCauseKey(step) : fallback))
+			)
+		}),
 		Array.map(chain => {
 			const stands = Array.groupBy(chain, step => stateOf(step, quiet))
 			const worst = stands.failing ?? stands.unproven ?? chain
@@ -175,7 +165,6 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 					'runtime',
 					'sender',
 					'service',
-					'side',
 					'trace',
 					'version'
 				]),
@@ -265,7 +254,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 						) FROM ${passes} WHERE step = failed.step AND at >= failed.since
 					) AS passed FROM failed
 				)
-				SELECT ${route}, steps.sender, steps.side, counted.build, counted.chain, counted.step, counted.failures,
+				SELECT ${route}, steps.sender, counted.build, counted.chain, counted.step, counted.failures,
 					steps.noted, counted.since, CAST(counted.chainStart AS INTEGER) AS chainStart, CAST(counted.chainEnd AS INTEGER) AS chainEnd,
 					CAST(counted.failedAt AS INTEGER) AS failedAt, steps.step AS failingSpan, last.error, last.version,
 					(SELECT lower(hex(traceId)) FROM traces WHERE traceId = last.trace) AS trace,

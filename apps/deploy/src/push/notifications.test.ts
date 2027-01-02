@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Cause, Effect, FileSystem, Layer, MutableRef, Path, Struct} from 'effect'
+import {Cause, Effect, FileSystem, Layer, MutableRef, Option, Path, Result, Struct} from 'effect'
 
 // oxlint-disable-next-line @deslop/lint/test-boundaries -- machine-key access is enforced on the route itself before reading health.
 import {HttpRouter, HttpServerRequest} from 'effect/http'
@@ -8,7 +8,7 @@ import {HttpRouter, HttpServerRequest} from 'effect/http'
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {AppRouter, layerAppRouter} from '@deslop/runtime/server/router'
 import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
-import {ActiveFaults, DEPLOY_FAULTS_PATH} from '@deslop/runtime/shared/faults'
+import {DEPLOY_FAULTS_PATH} from '@deslop/runtime/shared/faults'
 
 import {faultsHttp} from './notifications.ts'
 
@@ -27,11 +27,15 @@ const layer = faultsHttp.pipe(
 	]),
 	Layer.provide(
 		Layer.mock(MachineHealth, {
-			alerts: Effect.suspend(() =>
-				MutableRef.get(broken)
-					? Effect.fail(DeployError.make({message: 'Journal unreadable'}))
-					: Effect.succeed({faults: ActiveFaults.make({apps: [], disk: true, ram: false}), notices: []})
-			)
+			current: Effect.sync(() => ({
+				loops: MutableRef.get(broken)
+					? Result.fail(DeployError.make({message: 'Journal unreadable'}))
+					: Result.succeed([]),
+				rows: [],
+				snapshot: {errors: [], exposures: [], healed: false, host: 'worker', items: []},
+				starts: []
+			})),
+			pressure: Effect.succeed({disk: Option.none(), disksRead: true, errors: [], ram: Option.none(), ramRead: true})
 		})
 	)
 )

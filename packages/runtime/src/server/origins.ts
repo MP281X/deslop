@@ -7,21 +7,15 @@ export class Origins extends Context.Service<
 	Origins,
 	{
 		readonly app: URL
-		readonly domain: Option.Option<{
-			readonly deploy: URL
-			readonly gateway: URL
-			readonly name: string
-			readonly traces: URL
-		}>
+		readonly domain: Option.Option<{readonly gateway: URL; readonly name: string; readonly traces: URL}>
 	}
 >()('@deslop/runtime/server/origins') {}
 
-// An app's address under its domain, or at a domain of its own, with Deploy, Gateway and Scope beside it.
+// An app's address under its domain, or at a domain of its own, with Gateway and Scope beside it.
 export function originsOn(domain: string, app: string, hostname: Option.Option<string> = Option.none()) {
 	return Origins.of({
 		app: new URL(`https://${Option.getOrElse(hostname, () => `${app}.${domain}`)}`),
 		domain: Option.some({
-			deploy: new URL(`https://deploy.${domain}`),
 			gateway: new URL(`https://gateway.${domain}`),
 			name: app,
 			traces: new URL(`https://scope.${domain}`)

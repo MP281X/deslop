@@ -113,18 +113,14 @@ export function wordsIn(value: Schema.Json) {
 	return Array.join(leaves(value), ' ')
 }
 
-// An address or a path without its query, account, person (`/users/name`), share/token segment or opaque identifier.
+// An address or a path without its query, account, person (`/users/name`) or share/token segment.
 export function plainAddress(text: string) {
 	return pipe(
 		text,
 		String.replaceAll(/(?:(?<=\/[^\s?#]*)[?#]|\?(?=[^\s?#=]+=))[^\s"']*?(?=[)}\]]{0,3}(?:[\s"']|$))/gu, ''),
 		String.replaceAll(/(?<=:\/\/)[^\s/@]*@/gu, ''),
 		String.replaceAll(/(?<=\/users\/)[^\s/]+/gu, ':user'),
-		String.replaceAll(/(?<=\/(?:shares?|invites?|sessions?|tokens?|secrets?|keys?)\/)[^\s/?#]+/giu, ':redacted'),
-		String.replaceAll(
-			/(?<=\/)(?:[\da-f]{8}-[\da-f]{4}-[\da-f]{4}-[\da-f]{4}-[\da-f]{12}|(?=[A-Za-z0-9_-]*\d)(?=[A-Za-z0-9_-]*[A-Za-z])[A-Za-z0-9_-]{16,})(?=\/|[\s"'?#)]|$)/giu,
-			':id'
-		)
+		String.replaceAll(/(?<=\/(?:shares?|invites?|sessions?|tokens?|secrets?|keys?)\/)[^\s/?#]+/giu, ':redacted')
 	)
 }
 

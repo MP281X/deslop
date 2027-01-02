@@ -5,11 +5,11 @@ import {Array, DateTime, Option, Record, Redacted, Schema, String, Struct} from 
 import {NoticeId, Registered, Step, collapseOf, noticePayload} from '@deslop/runtime/server/notifications'
 import type {Receipt} from '@deslop/runtime/server/notifications'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
-import {ActiveFaults, ActiveServiceFault} from '@deslop/runtime/shared/faults'
+import {ActiveFault, ActiveFaults} from '@deslop/runtime/shared/faults'
 
 import {ReleaseVersion, ServiceName} from './contract.ts'
 import {Incident, StepFailures, incidentsOf} from './incidents.ts'
-import {scopeNotices} from './notifications.ts'
+import {scopeAlerts, scopeNotices} from './notifications.ts'
 
 const BASE = DateTime.makeUnsafe('2026-12-28T16:21:54Z')
 
@@ -35,7 +35,6 @@ function makeIncident(
 		open: true,
 		runtime: 'server',
 		sender: service,
-		side: 'server',
 		state: 'failing',
 		trace: Option.none(),
 		updated: false,
@@ -393,25 +392,12 @@ it('suppresses only matching Deploy symptoms without swallowing unrelated same-a
 		service: '@deslop/stash-server',
 		version: Option.some(ReleaseVersion.make('0.1.6503'))
 	})
-	const deploy = ActiveFaults.make({
-		apps: [
-			ActiveServiceFault.make({
-				app: 'trips',
-				at: at(300),
-				kind: 'crash',
-				reason: 'Out of memory',
-				since: at(240),
-				version: Option.some('0.1.6503')
-			})
-		],
-		disk: false,
-		ram: false
-	})
+	const deploy = ActiveFaults.make({apps: [ActiveFault.make({app: 'trips', since: at(240)})], disk: false})
 
 	// Deploy covers tripsConnRefused (outage symptom on trips), NOT tripsApns403 (unrelated 403 even 2m earlier) or stashUnrelated.
 	assert.deepStrictEqual(
 		Array.map(
-			scopeNotices([tripsConnRefused, tripsApns403, stashUnrelated], at(300), Option.some(deploy)),
+			scopeAlerts([tripsConnRefused, tripsApns403, stashUnrelated], at(300), {deploy: Option.some(deploy)}).notices,
 			Struct.get('id')
 		),
 		[
@@ -422,9 +408,12 @@ it('suppresses only matching Deploy symptoms without swallowing unrelated same-a
 	)
 
 	// When Deploy is down (Option.none()), Scope suppresses nothing and alerts on all three.
-	assert.strictEqual(scopeNotices([tripsConnRefused, tripsApns403, stashUnrelated], at(300), Option.none()).length, 3)
+	assert.strictEqual(
+		scopeAlerts([tripsConnRefused, tripsApns403, stashUnrelated], at(300), {deploy: Option.none()}).notices.length,
+		3
+	)
 
-	// Gateway down t+0..t+3m, cleared at t+4m: old Scope failures ending at t+3m stay suppressed (no late alert after recovery).
+	// Gateway down t+0..t+3m, cleared at t+4m: once Deploy covers an outage, Scope stays quiet on those same failures after Deploy clears, and alerts immediately on any newer failure.
 	const gwOld = makeIncident({
 		chainEnd: at(180),
 		chainStart: at(0),
@@ -434,37 +423,37 @@ it('suppresses only matching Deploy symptoms without swallowing unrelated same-a
 		name: 'POST /mcp',
 		service: '@deslop/stash-server'
 	})
-	const gwResolved = ActiveFaults.make({
-		apps: [
-			ActiveServiceFault.make({
-				app: 'gateway',
-				at: at(180),
-				kind: 'down',
-				reason: 'Exited with code 1',
-				resolvedAt: Option.some(at(240)),
-				since: at(0)
-			})
-		],
-		disk: false,
-		ram: false
-	})
+	const gwActive = ActiveFaults.make({apps: [ActiveFault.make({app: 'gateway', since: at(0)})], disk: false})
+	const gwClear = ActiveFaults.make({apps: [], disk: false})
+	const duringOutage = scopeAlerts([gwOld], at(180), {deploy: Option.some(gwActive)})
 	assert.deepStrictEqual(
-		Array.filter(scopeNotices([gwOld], at(250), Option.some(gwResolved)), notice => !notice.replaces),
+		Array.filter(duringOutage.notices, notice => !notice.replaces),
+		[]
+	)
+	const afterClear = scopeAlerts([gwOld], at(250), {covered: duringOutage.covered, deploy: Option.some(gwClear)})
+	assert.deepStrictEqual(
+		Array.filter(afterClear.notices, notice => !notice.replaces),
 		[]
 	)
 	// Even 20 minutes later, with no subsequent route pass, the old incident stays suppressed instead of firing late.
 	assert.deepStrictEqual(
-		Array.filter(scopeNotices([gwOld], at(1440), Option.some(gwResolved)), notice => !notice.replaces),
+		Array.filter(
+			scopeAlerts([gwOld], at(1440), {covered: afterClear.covered, deploy: Option.some(gwClear)}).notices,
+			notice => !notice.replaces
+		),
 		[]
 	)
-	// A NEW failure after Deploy cleared (t+5m > resolvedAt + 30s) alerts immediately.
+	// A NEW failure after Deploy cleared alerts immediately.
 	const gwAfter = Incident.make(Struct.assign(gwOld, {chainEnd: at(300), failedAt: at(300)}))
 	assert.strictEqual(
-		Array.countBy(scopeNotices([gwAfter], at(310), Option.some(gwResolved)), notice => !notice.replaces),
+		Array.countBy(
+			scopeAlerts([gwAfter], at(310), {covered: afterClear.covered, deploy: Option.some(gwClear)}).notices,
+			notice => !notice.replaces
+		),
 		1
 	)
 
-	// Exposures.lasting from Deploy is suppressed while Deploy owns the address/proxy fault.
+	// Exposures.lasting from Deploy is suppressed while Deploy owns the down app, and still alerts if another app is down.
 	const lasting = makeIncident({
 		chainEnd: at(300),
 		chainStart: at(240),
@@ -474,39 +463,17 @@ it('suppresses only matching Deploy symptoms without swallowing unrelated same-a
 		name: 'Exposures.reconcile',
 		service: '@deslop/deploy-server'
 	})
-	const addressFault = ActiveFaults.make({
-		apps: [
-			ActiveServiceFault.make({
-				app: 'trips',
-				at: at(300),
-				kind: 'address',
-				reason: 'Port 5109 is held by another process',
-				since: at(180)
-			})
-		],
-		disk: false,
-		ram: false
-	})
+	const tripsDown = ActiveFaults.make({apps: [ActiveFault.make({app: 'trips', since: at(180)})], disk: false})
 	assert.deepStrictEqual(
-		Array.filter(scopeNotices([lasting], at(300), Option.some(addressFault)), notice => !notice.replaces),
+		Array.filter(scopeAlerts([lasting], at(300), {deploy: Option.some(tripsDown)}).notices, notice => !notice.replaces),
 		[]
 	)
-	const tripsDown = ActiveFaults.make({
-		apps: [ActiveServiceFault.make({app: 'trips', at: at(300), kind: 'down', reason: 'Stopped', since: at(180)})],
-		disk: false,
-		ram: false
-	})
-	assert.deepStrictEqual(
-		Array.filter(scopeNotices([lasting], at(300), Option.some(tripsDown)), notice => !notice.replaces),
-		[]
-	)
-	const stashDown = ActiveFaults.make({
-		apps: [ActiveServiceFault.make({app: 'stash', at: at(300), kind: 'down', reason: 'Stopped', since: at(180)})],
-		disk: false,
-		ram: false
-	})
+	const stashDown = ActiveFaults.make({apps: [ActiveFault.make({app: 'stash', since: at(180)})], disk: false})
 	assert.strictEqual(
-		Array.countBy(scopeNotices([lasting], at(300), Option.some(stashDown)), notice => !notice.replaces),
+		Array.countBy(
+			scopeAlerts([lasting], at(300), {deploy: Option.some(stashDown)}).notices,
+			notice => !notice.replaces
+		),
 		1
 	)
 })
@@ -522,32 +489,20 @@ it('does not swallow outbound third-party timeouts during an app OOM or proxy fa
 		name: 'Push.round',
 		service: '@deslop/trips-server'
 	})
-	const tripsOom = ActiveFaults.make({
-		apps: [
-			ActiveServiceFault.make({app: 'trips', at: at(300), kind: 'crash', reason: 'Out of memory', since: at(120)})
-		],
-		disk: false,
-		ram: false
-	})
-	const proxyFault = ActiveFaults.make({
-		apps: [
-			ActiveServiceFault.make({
-				app: 'proxy',
-				at: at(300),
-				kind: 'address',
-				reason: 'Caddy did not load the owned public exposures',
-				since: at(120)
-			})
-		],
-		disk: false,
-		ram: false
-	})
+	const tripsOom = ActiveFaults.make({apps: [ActiveFault.make({app: 'trips', since: at(120)})], disk: false})
+	const proxyFault = ActiveFaults.make({apps: [ActiveFault.make({app: 'proxy', since: at(120)})], disk: false})
 	assert.strictEqual(
-		Array.countBy(scopeNotices([apnsTimeout], at(300), Option.some(tripsOom)), notice => !notice.replaces),
+		Array.countBy(
+			scopeAlerts([apnsTimeout], at(300), {deploy: Option.some(tripsOom)}).notices,
+			notice => !notice.replaces
+		),
 		1
 	)
 	assert.strictEqual(
-		Array.countBy(scopeNotices([apnsTimeout], at(300), Option.some(proxyFault)), notice => !notice.replaces),
+		Array.countBy(
+			scopeAlerts([apnsTimeout], at(300), {deploy: Option.some(proxyFault)}).notices,
+			notice => !notice.replaces
+		),
 		1
 	)
 })
@@ -577,7 +532,6 @@ it('splits independent causes on the same route instead of collapsing or flippin
 			runtime: 'server',
 			sender: ServiceName.make('@deslop/trips-server'),
 			service: ServiceName.make('@deslop/trips-server'),
-			side: 'server',
 			since: at(input.since),
 			step: input.id,
 			trace: Option.none(),
@@ -610,13 +564,20 @@ it('splits independent causes on the same route instead of collapsing or flippin
 })
 
 it('alerts when Deploy stays unreachable and replaces that alert once Deploy answers again', () => {
-	const down = applyPlan(makePhone(), scopeNotices([], at(180), Option.none(), Option.some(at(0))), at(180))
+	const down = applyPlan(
+		makePhone(),
+		scopeAlerts([], at(180), {deploy: Option.none(), deployDown: Option.some(at(0))}).notices,
+		at(180)
+	)
 	assert.isTrue(
 		String.startsWith(down.events[0] ?? '', 'time-sensitive fault:app:deploy:unreachable :: Deploy is unreachable')
 	)
 	const back = applyPlan(
 		down.phone,
-		scopeNotices([], at(240), Option.some(ActiveFaults.make({apps: [], disk: false, ram: false})), Option.none()),
+		scopeAlerts([], at(240), {
+			deploy: Option.some(ActiveFaults.make({apps: [], disk: false})),
+			deployDown: Option.none()
+		}).notices,
 		at(240)
 	)
 	assert.deepStrictEqual(back.events, ['passive fault:app:deploy:unreachable :: Deploy is back | Answering again.'])
