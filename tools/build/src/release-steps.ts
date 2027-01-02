@@ -93,15 +93,15 @@ export const holds = Effect.fn('ReleaseSteps.holds')(function* (environment: str
 		)
 	)
 	if (Option.isNone(newest)) return false
-	// A rerun of an older run never replaces a newer one's.
-	if (newest.value.payload.release > release) {
-		yield* appendTo('GITHUB_STEP_SUMMARY', `- ${environment} skipped: run ${newest.value.payload.release} is newer`)
-		return true
-	}
-	if (newest.value.payload.fingerprint !== fingerprint) return false
 	const statuses = yield* github(`/${newest.value.id}/statuses`, ['--method', 'GET', '-f', 'per_page=1'])
 	if (!Array.some(yield* Schema.decodeEffect(Statuses)(statuses), status => status.state === 'success')) return false
-	yield* appendTo('GITHUB_STEP_SUMMARY', `- ${environment} unchanged since run ${newest.value.payload.release}`)
+	const unchanged = newest.value.payload.fingerprint === fingerprint
+	// A rerun of an older run never replaces a newer one's.
+	if (!unchanged && newest.value.payload.release <= release) return false
+	yield* appendTo(
+		'GITHUB_STEP_SUMMARY',
+		`- ${environment} ${unchanged ? 'unchanged since' : 'skipped for the newer'} run ${newest.value.payload.release}`
+	)
 	return true
 })
 
