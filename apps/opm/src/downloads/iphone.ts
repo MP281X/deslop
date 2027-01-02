@@ -70,6 +70,7 @@ type InFlight = {
 	readonly deferred: Deferred.Deferred<string, PageDeviceError>
 	readonly fiber: MutableRef.MutableRef<Option.Option<Fiber.Fiber<boolean>>>
 	readonly promote: MutableRef.MutableRef<Option.Option<() => void>>
+	readonly promoted: MutableRef.MutableRef<boolean>
 	readonly waiters: MutableRef.MutableRef<number>
 }
 
@@ -129,23 +130,39 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 		Effect.forkScoped
 	)
 
-	const fetchFile = Effect.fnUntraced(function* (dir: Directory, file: File, src: string, before: number) {
+	const fetchFile = Effect.fnUntraced(function* (
+		target: {readonly dir: Directory; readonly file: File; readonly name: string; readonly src: string},
+		before: number
+	) {
 		if (MutableRef.get(cleared) !== before) {
 			return yield* PageDeviceError.make({cause: 'The sign-in ended.', refused: false})
 		}
-		if (file.exists) return file.uri
-		yield* onDisk(() => dir.create({idempotent: true, intermediates: true}))
+		if (target.file.exists) return target.file.uri
+		yield* onDisk(() => target.dir.create({idempotent: true, intermediates: true}))
+		const part = yield* onDisk(() => new File(target.dir, `${target.name}.${before}.tmp`))
 		yield* Effect.tryPromise({
 			catch: cause => PageDeviceError.make({cause, refused: Predicate.isError(cause) && REFUSED.test(cause.message)}),
-			try: signal => File.downloadFileAsync(src, file, {idempotent: true, signal})
+			try: signal => File.downloadFileAsync(target.src, part, {idempotent: true, signal})
 		})
-		// The pages were cleared while this one was on its way.
+		// The pages were cleared while this one was on its way: drop only this generation's temp file.
 		if (MutableRef.get(cleared) !== before) {
-			yield* onDisk(() => file.delete())
+			yield* Effect.ignore(
+				onDisk(() => {
+					if (part.exists) part.delete()
+				}),
+				{log: 'Warn'}
+			)
 			return yield* PageDeviceError.make({cause: 'The sign-in ended.', refused: false})
 		}
+		yield* onDisk(() => {
+			if (target.file.exists) {
+				if (part.exists) part.delete()
+			} else {
+				part.moveSync(target.file)
+			}
+		})
 		Queue.offerUnsafe(pruneQueue, undefined)
-		return file.uri
+		return target.file.uri
 	})
 
 	function removeIfCurrent(key: string, entry: InFlight) {
@@ -202,7 +219,10 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 			)
 			if (Predicate.isNotUndefined(existing)) {
 				MutableRef.increment(existing.waiters)
-				if (!options.background) Option.map(MutableRef.get(existing.promote), fn => fn())
+				if (!options.background) {
+					MutableRef.set(existing.promoted, true)
+					Option.map(MutableRef.get(existing.promote), fn => fn())
+				}
 				return yield* Effect.ensuring(
 					Deferred.await(existing.deferred),
 					Effect.suspend(() => releaseWaiter(key, existing))
@@ -214,13 +234,14 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 				deferred: Deferred.makeUnsafe<string, PageDeviceError>(),
 				fiber: MutableRef.make(Option.none<Fiber.Fiber<boolean>>()),
 				promote: MutableRef.make(Option.none<() => void>()),
+				promoted: MutableRef.make(!options.background),
 				waiters: MutableRef.make(1)
 			}
 			MutableHashMap.set(inFlight, key, entry)
 			const fiber = yield* Effect.forkIn(
 				gate
 					.run(
-						Effect.timeoutOrElse(fetchFile(dir, file, page.src, before), {
+						Effect.timeoutOrElse(fetchFile({dir, file, name, src: page.src}, before), {
 							duration: '90 seconds',
 							orElse: () => Effect.fail(PageDeviceError.make({cause: 'The page timed out.', refused: false}))
 						}),
@@ -228,6 +249,7 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 							background: options.background,
 							onWaiter: fn => {
 								MutableRef.set(entry.promote, Option.some(fn))
+								if (MutableRef.get(entry.promoted)) fn()
 							}
 						}
 					)
