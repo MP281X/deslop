@@ -7,7 +7,9 @@ import {NoteGuess} from '#notes/contract.ts'
 
 // A question's scaffolding still finds notes, but isn't evidence against the subject.
 const FILLER =
-	/^(?:a|an|and|are|about|at|best|can|did|do|does|for|from|how|i|in|is|it|my|of|on|or|post|that|the|this|to|was|way|what|where|with|you|why|when|who|which|would|should|use|show|me|one|using|please|find|saved|che|quando|perché|usare|quale|dove|come|con|da|di|del|della|e|gli|il|la|le|lo|per|su|un|una)$/u
+	/^(?:a|an|and|are|about|as|at|be|been|being|best|but|by|can|could|did|do|does|for|from|had|has|have|he|her|hers|him|his|how|i|if|in|into|is|it|its|me|my|of|on|or|our|ours|out|post|she|so|some|than|that|the|their|them|then|there|these|they|this|those|to|too|up|us|was|way|we|were|what|where|with|you|your|yours|why|when|who|which|will|would|should|use|show|one|using|please|find|saved)$/u
+const ITALIAN_FILLER =
+	/^(?:al|alla|alle|allo|ai|agli|che|chi|ci|quando|perché|usare|quale|quali|dove|come|con|da|dal|dalla|dalle|dai|di|del|della|delle|dei|degli|dello|e|è|gli|il|in|la|le|lo|nel|nello|nella|nelle|nei|per|su|sul|sulla|sulle|tra|un|una|uno)$/u
 
 // One shared deletion also admits unrelated pairs (trail / trial, but also bread / ready).
 // Check the first difference; only insertion, omission, substitution or a neighboring swap counts.
@@ -55,7 +57,10 @@ export function ranking(sql: SqlClient.SqlClient) {
 	})
 	const union = sql.join(' UNION ALL ', false)
 	return Effect.fnUntraced(function* (input: readonly string[]) {
-		const clues = Array.filter(input, term => Option.isNone(String.match(term, FILLER)))
+		const clues = Array.filter(
+			input,
+			term => Option.isNone(String.match(term, FILLER)) && Option.isNone(String.match(term, ITALIAN_FILLER))
+		)
 		const terms = Array.isReadonlyArrayEmpty(clues) ? input : clues
 		const exact = Array.map(terms, quoted)
 		const fallback = terms.length === input.length ? [] : [post(pipe(input, Array.map(quoted), Array.join(' OR ')), 0)]
@@ -130,7 +135,7 @@ export function ranking(sql: SqlClient.SqlClient) {
 		const phrases = Array.zipWith(exact, Array.drop(exact, 1), (a, b) => field(`${a} + ${b}`, 8))
 		const hits = [...fallback, ...parts, ...raw, ...prefix, ...phrases]
 		if (terms.length === 1) return union(hits)
-		const phrase = post(Array.join(exact, ' + '), Number.multiply(4, exact.length))
+		const phrase = post(pipe(input, Array.map(quoted), Array.join(' + ')), Number.multiply(4, exact.length))
 		if (terms.length > 5) return union([...hits, phrase])
 		// Check one correction at a time rather than every combination of spellings.
 		const corrected = Array.flatMap(others, (more, i) =>
