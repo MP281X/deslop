@@ -9,18 +9,17 @@ export const feel = {
 		// Between walls that leave less, or under a roof, it may come this near, and at a wall right behind him nearer still.
 		// There it is metres higher and looks degrees further down.
 		arm: {least: 0.25, length: 5.5, shortest: 2.45, tight: 1.25, tilt: 32},
-		// So far under a roof, with less than the least metres of arm where it is asked, it leans to one of these degrees up and down, or turns by
+		// With less than the least metres of arm where it is asked, it leans to one of these degrees up and down, or turns by
 		// as many round him, if that is enough better. Each radian counts as so much of the arm, and halfway there it may have
 		// so many metres less. It goes there at so many radians a second at most.
 		bend: {
 			better: 0.06,
-			from: 0.1,
 			least: 1.7,
 			most: 5,
 			passes: 0.6,
 			rate: 10,
 			shy: {pitch: 0.12, yaw: 0.35},
-			tilts: [-14, 4, 11, 28, 45, 62],
+			tilts: [-14, 4, 11, 28, 45, 62, 78],
 			turns: [0, -30, 30, -60, 60]
 		},
 		// How much of the springs reduced motion leaves.

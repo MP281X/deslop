@@ -361,9 +361,7 @@ export class Camera {
 	private lean(way: Posed, dt: number, state: {readonly reset: boolean}) {
 		const ways: typeof feel.camera.bend = feel.camera.bend
 		const to =
-			this.room.flies || this.roofed < ways.from || this.strain(way, {pitch: 0, yaw: 0}) <= ways.better
-				? {pitch: 0, yaw: 0}
-				: this.leans(way)
+			this.room.flies || this.strain(way, {pitch: 0, yaw: 0}) <= ways.better ? {pitch: 0, yaw: 0} : this.leans(way)
 		const part = state.reset ? 1 : share(dt, ways.rate)
 		const most = state.reset ? 9 : dt * ways.most
 		this.bend.toPitch = to.pitch
@@ -526,7 +524,7 @@ export class Camera {
 			this.nearest.sum(this.room.at, hero.velocity, t)
 			return smaller(least, this.fitting(this.pose.turning * t, this.pose.tilting * t) + inside.in * t)
 		})
-		if (this.roofed < feel.camera.bend.from) return larger(inside.least, soon)
+		if (this.roofed < inside.from) return larger(inside.least, soon)
 		const near = Array.reduce(inside.sides, this.whole, (least, by) => {
 			this.nearest.put(
 				this.room.at.x + Math.cos(this.pose.heading) * by,
