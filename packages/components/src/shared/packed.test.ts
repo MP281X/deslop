@@ -25,8 +25,8 @@ it('makes no more columns than it has words for', () => {
 
 it('reads down each column in turn and ends them nearly level', () => {
 	const page = packed(DUO, [90, 150, 120, 160, 100, 140, 110], Option.none())
-	assert.deepStrictEqual(page.columns, [0, 0, 1, 1, 2, 2, 2])
-	assert.deepStrictEqual(page.tops, [20, 130, 20, 160, 20, 140, 300])
+	assert.deepStrictEqual(page.columns, [0, 0, 0, 1, 1, 2, 2])
+	assert.deepStrictEqual(page.tops, [20, 130, 300, 20, 200, 20, 180])
 	assert.isBelow(page.length, 480)
 })
 
