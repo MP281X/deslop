@@ -72,7 +72,7 @@ export const HIGHLANDS: Biome = {
 			snowRise: 0
 		}
 	},
-	style: 'split',
+	style: 'open',
 	trees: {
 		chance: {anywhere: 0.21, grove: 0.78, snow: 0.48},
 		high: {height: [6, 7], trees: [{name: 'pine', upTo: 1}]},

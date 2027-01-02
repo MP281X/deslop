@@ -1,5 +1,5 @@
 // The great trees of the Rootvault. Their roots stand on the ground at five places and leave a way through between them.
-import {Array, Option, pipe} from 'effect'
+import {Array, Option, Predicate, pipe} from 'effect'
 
 import {climateAt} from './climate.ts'
 import {exactAtan2, exactCos, exactSin} from './exact.ts'
@@ -48,6 +48,27 @@ export type Elder = {
 	readonly z: number
 }
 
+// The lowest of the ground under its roots, where that is level, dry and off every road: where roads meet or bend a root
+// would stand in the other one.
+function footing(
+	land: Watershed,
+	cell: Plot,
+	at: {readonly c: number; readonly s: number; readonly x: number; readonly z: number}
+) {
+	const feet = pipe(
+		ROOTS,
+		Array.take(5),
+		Array.map(root => ({x: at.x + root[0] * at.c - root[1] * at.s, z: at.z + root[0] * at.s + root[1] * at.c}))
+	)
+	const beds = Array.map(feet, foot => land.read(foot.x, foot.z, 'bed'))
+	const low = Array.reduce(beds, Infinity, smaller)
+	return Array.some(feet, foot => distanceToRoad(cell.roads, foot.x, foot.z) < 2) ||
+		Array.reduce(beds, -Infinity, larger) - low > 1.7 ||
+		low < land.read(at.x, at.z, 'water') + 0.5
+		? Option.none()
+		: Option.some(low)
+}
+
 export function elderOf(land: Watershed, cell: Plot, isFree: (x: number, z: number) => boolean): Option.Option<Elder> {
 	// Astride a road that runs straight there, its widest arch turned to those who come along it.
 	const astride = pipe(
@@ -91,15 +112,8 @@ export function elderOf(land: Watershed, cell: Plot, isFree: (x: number, z: numb
 		}
 		const c = exactCos(at.angle)
 		const s = exactSin(at.angle)
-		const beds = pipe(
-			ROOTS,
-			Array.take(5),
-			Array.map(root => land.read(at.x + root[0] * c - root[1] * s, at.z + root[0] * s + root[1] * c, 'bed'))
-		)
-		const low = Array.reduce(beds, Infinity, smaller)
-		if (Array.reduce(beds, -Infinity, larger) - low > 1.7 || low < land.read(at.x, at.z, 'water') + 0.5) {
-			return Option.none()
-		}
+		const low = Option.getOrUndefined(footing(land, cell, {...at, c, s}))
+		if (Predicate.isUndefined(low)) return Option.none()
 		// Its lowest boughs hang over open air, never into a bank beside it.
 		if (
 			Array.some(

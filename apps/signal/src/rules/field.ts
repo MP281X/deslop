@@ -193,6 +193,7 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	function isOpen(x: number, z: number, r: number, margin: number) {
 		return !(
 			land.reserved(x, z, r + margin + 2.1) ||
+			land.hides(x, z, r) ||
 			Option.exists(elder, tree => exactHypot(tree.x - x, tree.z - z) < r + 8.5) ||
 			Array.some(
 				kept,

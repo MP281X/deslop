@@ -4,19 +4,20 @@ import {Array, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
 import {climateAt} from './climate.ts'
 import {exactHypot} from './exact.ts'
+import {crownFor} from './growth.ts'
 import {STOREY} from './house.ts'
 import {Facing, Frame, Mason} from './mason.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
 import {EATEN, TREAD, streamAt} from './splitwater.ts'
 import {noise, REALM, survey} from './survey.ts'
-import {Site} from './ward.ts'
+import {arch, Site, turret} from './ward.ts'
 
 const MARGIN = 36
 const ROWS = 3
 // How far above the water the first street lies.
 const FIRST = 0.55
 // In the frame of the fall: v upstream from its foot, u towards the ward.
-const WARD = {length: 46, u: 25, v: -41}
+const WARD = {length: 46, u: 25, v: -43}
 const BRIDGE = {half: 8.4, v: 8}
 const FLOOR_AT = {r: 17.5, u: 7, v: -25}
 
@@ -177,7 +178,13 @@ export function clearing(falls: Falls, x: number, z: number) {
 	return at.u > -22 && at.u < WARD.u && at.v > -60 && at.v < 24
 }
 
-function bridge(m: Mason, top: number) {
+function bridge(m: Mason, top: number, bank: Bank) {
+	// Its gate stands on the bank of the town: the goal at the end of the top street, and a frame for the far bank.
+	const gate = {u: bank * (BRIDGE.half + 0.9), v: BRIDGE.v, y: top}
+	arch(m, gate, Facing.On, [6.4, 8])
+	turret(m, {...gate, y: top + 8}, 9, 3.6)
+	m.put('pier', {...gate, y: top - 5}, Facing.Down, [1.8, 5, 6.4])
+	m.solid({u0: gate.u - 0.9, u1: gate.u + 0.9, v0: gate.v - 3.2, v1: gate.v + 3.2, y0: top - 5, y1: top}, 'pier')
 	forRange(0, 2, k => {
 		const u0 = -BRIDGE.half + k * BRIDGE.half
 		m.put('span', {u: u0 + BRIDGE.half / 2, v: BRIDGE.v, y: top - 4.2}, Facing.Down, [BRIDGE.half, 4.2, 3.2])
@@ -214,6 +221,7 @@ export function settleFalls(i: number, j: number, seed: number) {
 	const corner = fall.bank === 1 ? WARD.u : WARD.u + WARD.length
 	const homes = new Site({
 		at: {x: east(turned, corner, WARD.v), z: south(turned, corner, WARD.v)},
+		crown: crownFor(i, j, 0, seed),
 		key: [i, j, seed + 5000],
 		landmark: true,
 		length: WARD.length,
@@ -226,7 +234,7 @@ export function settleFalls(i: number, j: number, seed: number) {
 	})
 	const works = new Mason(turned.frame, [i, j, seed + 6000])
 	const top = base + ROWS * STOREY
-	bridge(works, top)
+	bridge(works, top, fall.bank)
 	return {
 		arena: {
 			anchors: Array.map(

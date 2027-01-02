@@ -16,6 +16,7 @@ const SPLITWATER: Biome = {
 		small: ['pillar', 'sign', 'vault', 'image'],
 		wide: ['course', 'market', 'cloister', 'lookout', 'camp', 'inn']
 	},
+	style: 'split',
 	trees: {
 		...HIGHLANDS.trees,
 		chance: {anywhere: 0.18, grove: 0.74, snow: 0.48},

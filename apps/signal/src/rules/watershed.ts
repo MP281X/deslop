@@ -241,6 +241,10 @@ function stationed(legs: readonly Leg[]) {
 	})
 }
 
+function partWay(leg: Leg, t: number) {
+	return {x: leg.x + leg.dx * t, y: leg.y + leg.dy * t, z: leg.z + leg.dz * t}
+}
+
 function bridged(map: Watershed, legs: readonly Leg[]) {
 	// Short landing stones stay on the bank.
 	const high = Array.map(
@@ -248,11 +252,9 @@ function bridged(map: Watershed, legs: readonly Leg[]) {
 		leg =>
 			leg.length2 > 36 &&
 			Array.some([0, 0.2, 0.4, 0.6, 0.8, 1], t => {
-				const x = leg.x + leg.dx * t
-				const z = leg.z + leg.dz * t
-				const y = leg.y + leg.dy * t
-				const under = map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
-				return y > under.bed + 4 || (Math.abs(survey(x, z, map.seed).axis) < 3.5 && y > under.water + 1.2)
+				const at = partWay(leg, t)
+				const under = map.raw(Math.floor(at.x / PITCH), Math.floor(at.z / PITCH))
+				return at.y > under.bed + 4 || (Math.abs(survey(at.x, at.z, map.seed).axis) < 3.5 && at.y > under.water + 1.2)
 			})
 	)
 	// Beyond its end where the next one goes on over the water.
@@ -446,6 +448,8 @@ type Exit = {
 	readonly site: Site
 }
 type Route = Exit & {readonly legs: readonly Leg[]}
+// No road climbs more than a town's stairs do.
+const STEEPEST = 0.55
 // From a gate into the court of a site through the middle of its nearest side, unless a river stands too high on the way
 // or another road is in it.
 function approach(map: Watershed, way: Exit) {
@@ -472,9 +476,19 @@ function chosen(map: Watershed, way: Exit) {
 	return Array.every(
 		legs,
 		leg =>
-			(Math.abs(survey(leg.x, leg.z, map.seed).axis) > 9 ||
-				map.raw(Math.floor(leg.x / PITCH), Math.floor(leg.z / PITCH)).water < leg.y + 0.6) &&
+			Array.every([0, 0.25, 0.5, 0.75, 1], t => {
+				const at = partWay(leg, t)
+				// Houses stand around the court of every other place.
+				const other = map.districts.of(Math.floor(at.x / DISTRICT), Math.floor(at.z / DISTRICT))
+				return (
+					map.raw(Math.floor(at.x / PITCH), Math.floor(at.z / PITCH)).water < at.y + 0.25 &&
+					(Predicate.isUndefined(other) ||
+						other.key === way.site.key ||
+						exactHypot(other.x - at.x, other.z - at.z) >= 24)
+				)
+			}) &&
 			(leg === legs[0] || clearOfTown(map, leg)) &&
+			Math.abs(leg.dy) <= STEEPEST * Math.sqrt(leg.length2) &&
 			!map.isCrossed(leg)
 	)
 		? Option.some({...way, legs})
@@ -620,9 +634,14 @@ export class Watershed {
 					const run = exactHypot(dx, dz)
 					const ahead = (dx * gate.out.x + dz * gate.out.z) / run
 					const climb = Math.abs(target.site.y - gate.at.y)
+					const prefer = gate.front ? 0.84 : 1
+					const maxRun = gate.front ? 340 : 280
 					return {
 						choice: [gate.k, target.district] as const,
-						cost: ahead > -0.2 && climb < run * 0.22 && run < 230 ? run * (1.3 - 0.3 * ahead) + climb * 1.5 : Infinity,
+						cost:
+							ahead > -0.2 && climb < run * 0.25 && run < maxRun
+								? (run * (1.3 - 0.3 * ahead) + climb * 1.5) * prefer
+								: Infinity,
 						gate,
 						site: target.site
 					}
@@ -637,7 +656,7 @@ export class Watershed {
 				this,
 				Array.filter(
 					ways,
-					way => wards.length > 2 && Option.exists(first, one => way.gate !== one.gate && way.site !== one.site)
+					way => wards.length >= 2 && Option.exists(first, one => way.gate !== one.gate && way.site !== one.site)
 				)
 			)
 		])
@@ -682,6 +701,10 @@ export class Watershed {
 		yield
 		const town = yield* settle(i, j, this.seed, {
 			bowl,
+			gorge: (x, z) => {
+				const fall = this.gorgeAt(x, z)
+				return Predicate.isNotUndefined(fall) && exactHypot(x - fall.x, z - fall.z) < 44
+			},
 			plan: Option.fromUndefinedOr(this.plans.towns[fieldKey(i, j)]),
 			read: (x, z) => this.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
 		})
@@ -705,6 +728,10 @@ export class Watershed {
 	settled(x: number, z: number, margin: number) {
 		const place = this.townAt(x, z)
 		return Predicate.isNotUndefined(place) && outside(place, x, z) < margin
+	}
+	// Whether a circle would stand between a gate and the road that comes up to it.
+	hides(x: number, z: number, r: number) {
+		return Array.some(this.townAt(x, z)?.wards ?? [], site => site.hides(x, z, r))
 	}
 	raw(i: number, j: number) {
 		return sample(i, j, this.seed, {falls: this.gorge(i * PITCH, j * PITCH), shore: this.shore})

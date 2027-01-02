@@ -1,5 +1,5 @@
 // A town grows ward by ward: beside one that stands already its streets keep the same levels, above it the new ward
-// begins at the top street, below it it ends at the lowest. Of what fits, the ward that needs the least digging wins.
+// begins at the top street, below it it ends at the lowest. Sites on hills and beside rivers are preferred over flat plains.
 import {Array, Number, Option, Order, Predicate, Schema, pipe} from 'effect'
 
 import {exactHypot} from './exact.ts'
@@ -7,23 +7,23 @@ import {STOREY} from './house.ts'
 import type {Style} from './mason.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
 import type {Flat} from './math.ts'
-import {REALM, scatter} from './survey.ts'
-import {rowAt, Site, STREET} from './ward.ts'
+import {REALM, scatter, survey} from './survey.ts'
+import {Crown, rowAt, Site, STREET, SUMMIT} from './ward.ts'
 import type {Rise} from './ward.ts'
 
-const LENGTHS = [46, 38, 30, 24] as const
+const LENGTHS = [46, 38, 32, 26] as const
 // How far along its neighbour's edge a ward may slide, in metres.
-const SLIPS = [0, 12, -12, 24, -24] as const
-// Terraces for a slope, level streets for a plain.
+const SLIPS = [0, 10, -10, 20, -20] as const
+// Terraces for a slope, level streets for a plain; favour multi-row terraced towns.
 const SHAPES = [
-	{rise: 1, rows: 2},
 	{rise: 1, rows: 3},
+	{rise: 1, rows: 2},
 	{rise: 1, rows: 4},
 	{rise: 0, rows: 2},
 	{rise: 0, rows: 3},
 	{rise: 0, rows: 1}
 ] as const
-export const HINGE = 9
+export const HINGE = 6.2
 const ABOUT = Array.cartesian([-30, 0, 30], [-30, 0, 30])
 
 type Side = typeof Side.Type
@@ -37,6 +37,11 @@ export type Country = {
 	readonly within: (x: number, z: number) => boolean
 }
 type Shape = {readonly length: number; readonly rise: Rise; readonly rows: number}
+
+export function crownFor(i: number, j: number, nth: number, seed: number): Crown {
+	const index = Math.floor(scatter(i * 7 + nth, j * 11 - nth, seed + 4099) * Crown.literals.length)
+	return Crown.literals[index] ?? 'citadel'
+}
 
 export function pegs(site: Site, margin: number) {
 	return Array.flatMap([-margin, site.options.length / 2, site.options.length + margin], u =>
@@ -59,7 +64,18 @@ function plots(site: Site) {
 
 function apart(a: Site, b: Site) {
 	return (
-		Array.every(pegs(a, 0), at => b.beyond(at.x, at.z) > 5) && Array.every(pegs(b, 0), at => a.beyond(at.x, at.z) > 5)
+		Array.every(pegs(a, 0), at => b.beyond(at.x, at.z) > 4.2) &&
+		Array.every(pegs(b, 0), at => a.beyond(at.x, at.z) > 4.2)
+	)
+}
+
+// Whether a ward can carry the summit keep plinth cleanly inside the realm, on dry ground, clear of every sibling ward.
+function canCrown(site: Site, others: readonly Site[], land: Country) {
+	const promoted = new Site({...site.options, landmark: true})
+	return (
+		Array.every(pegs(promoted, 16), at => land.within(at.x, at.z)) &&
+		Array.every(plots(promoted), at => land.dry(at.x, at.z)) &&
+		Array.every(others, other => other === site || apart(promoted, other))
 	)
 }
 
@@ -116,8 +132,9 @@ function neighbour(plan: Plan, land: Country, cut: Cut) {
 			x: x - (uphill.z * cut.length) / 2 - (uphill.x * deep) / 2,
 			z: z + (uphill.x * cut.length) / 2 - (uphill.z * deep) / 2
 		},
+		crown: plan.parent.options.crown,
 		key: [plan.parent.options.key[0], plan.parent.options.key[1], plan.seed + plan.nth * 100],
-		landmark: plan.nth % 3 === 2,
+		landmark: false,
 		length: cut.length,
 		rise: cut.rise,
 		river: 'none',
@@ -161,20 +178,27 @@ function* around(from: Parent, before: readonly Site[], land: Country, most: num
 				const slip = SLIPS[k % SLIPS.length] ?? 0
 				return pipe(
 					Array.map(SHAPES, shape => neighbour(plan, land, {...shape, length, slip})),
-					Array.filter(
-						site =>
-							Array.every(pegs(site, 19), at => land.within(at.x, at.z)) &&
-							Array.every(plots(site), at => land.dry(at.x, at.z)) &&
-							Array.every(town.wards, other => apart(site, other))
-					),
-					// Somewhat more digging is worth another row of houses.
+					Array.filter(site => {
+						if (
+							!Array.every(pegs(site, 19), at => land.within(at.x, at.z)) ||
+							!Array.every(plots(site), at => land.dry(at.x, at.z)) ||
+							!Array.every(town.wards, other => apart(site, other))
+						) {
+							return false
+						}
+						// Ensure adding this ward never leaves the whole town without a clear, non-overlapping summit keep site.
+						const next = Array.append(town.wards, site)
+						return Array.some(next, one => canCrown(one, next, land))
+					}),
+					// Terraced multi-row wards earn their digging.
 					Array.map(site => ({
 						cut:
 							Array.reduce(errors(site, land), 0, (worst, one) => larger(worst, Math.abs(one))) -
-							site.options.rows * 0.9,
+							site.options.rows * 0.95 -
+							site.options.rise * 0.65,
 						site
 					})),
-					Array.filter(one => one.cut < 4.5),
+					Array.filter(one => one.cut < 5.2),
 					Array.match({onEmpty: Option.none<Site>, onNonEmpty: fits => Option.some(Array.min(fits, byDigging).site)})
 				)
 			})
@@ -184,24 +208,62 @@ function* around(from: Parent, before: readonly Site[], land: Country, most: num
 	return town.wards
 }
 
+// Promote the single highest ward of a town whose summit keep plinth fits dry, in-realm, and clear of sibling wards.
+function crownTown(wards: readonly Site[], land: Country) {
+	const best = Array.reduce(wards, -1, (pick, site, idx) => {
+		if (!canCrown(site, wards, land)) return pick
+		const top = site.options.y + site.options.rows * site.options.rise * STOREY
+		const cur = wards[pick]
+		const curTop = Predicate.isUndefined(cur) ? -Infinity : cur.options.y + cur.options.rows * cur.options.rise * STOREY
+		if (top > curTop + 0.1) return idx
+		if (Math.abs(top - curTop) <= 0.1 && Predicate.isNotUndefined(cur) && site.options.rows > cur.options.rows) {
+			return idx
+		}
+		return pick < 0 ? idx : pick
+	})
+	if (best < 0) return wards
+	return Array.map(wards, (site, idx) =>
+		site.options.landmark === (idx === best) ? site : new Site({...site.options, landmark: idx === best})
+	)
+}
+
 // Pauses after every ward it tries.
 export function* grow(first: Site, land: Country, most: number) {
 	const seed = first.options.key[2]
-	const town: {wards: readonly Site[]} = {wards: [first]}
+	const town: {wards: readonly Site[]} = {
+		wards: [first.options.landmark ? new Site({...first.options, landmark: false}) : first]
+	}
 	// Wards found on the way are asked in their turn.
 	for (const nth of Array.range(0, Number.decrement(most))) {
 		const parent = town.wards[nth]
 		if (Predicate.isNotUndefined(parent)) town.wards = yield* around({parent, seed}, town.wards, land, most)
 	}
-	return town.wards
+	return crownTown(town.wards, land)
 }
 
 type Place = {readonly length: number; readonly nth: number; readonly x: number; readonly z: number}
 type Realm = {readonly i: number; readonly j: number; readonly seed: number}
 type Ask = {readonly land: Country; readonly style: (x: number, z: number) => Style}
 type Best = {readonly cut: number; readonly site: Option.Option<Site>}
-// A first ward in open country, at the height that asks for the least digging there. It takes the place of the best so
-// far if it needs less digging still.
+
+// Detect whether a river channel runs just beside one end of the ward so the town opens onto the water edge.
+function riverEdge(site: Site, seed: number) {
+	const leftAxis = Math.abs(
+		survey(site.frame.east(-10, site.deep / 2), site.frame.south(-10, site.deep / 2), seed).axis
+	)
+	const rightAxis = Math.abs(
+		survey(
+			site.frame.east(site.options.length + 10, site.deep / 2),
+			site.frame.south(site.options.length + 10, site.deep / 2),
+			seed
+		).axis
+	)
+	if (leftAxis < 14 && leftAxis < rightAxis) return 0 as const
+	if (rightAxis < 14) return 1 as const
+	return 'none' as const
+}
+
+// A first ward in open country: favours hills (terraced rises) and riverbanks over flat inland meadows.
 function* weigh(best: Best, realm: Realm, place: Place, ask: Ask) {
 	if (!ask.land.dry(place.x, place.z)) return best
 	yield* tread(
@@ -210,46 +272,60 @@ function* weigh(best: Best, realm: Realm, place: Place, ask: Ask) {
 	)
 	const style = ask.style(place.x, place.z)
 	const uphill = ask.land.rises(place.x, place.z)
+	// Dramatic river-rim siting bonus when close to a valley channel without sitting in the water.
+	const riverBonus = Number.between(Math.abs(survey(place.x, place.z, realm.seed).axis), {maximum: 42, minimum: 14})
+		? 1.35
+		: 0
+	const crown = crownFor(realm.i, realm.j, place.nth, realm.seed)
 	return pipe(
 		SHAPES,
+		Array.filter(shape => place.nth > 0 || shape.rows >= 2),
 		Array.map(shape => {
-			const deep = rowAt(shape.rows) + STREET
+			const deep = rowAt(shape.rows) + STREET + SUMMIT
 			const at = {
 				x: place.x - (uphill.z * place.length) / 2 - (uphill.x * deep) / 2,
 				z: place.z + (uphill.x * place.length) / 2 - (uphill.z * deep) / 2
 			}
-			const options = {
+			const probe = new Site({
 				...shape,
 				at,
+				crown,
 				key: [realm.i, realm.j, realm.seed + 9000 + place.nth * 1000] as const,
-				landmark: place.nth % 2 === 0,
+				landmark: false,
 				length: place.length,
-				river: 'none' as const,
+				river: 'none',
 				style,
 				uphill,
 				y: 0
-			}
+			})
+			const river = riverEdge(probe, realm.seed)
+			const options = {...probe.options, river}
 			const off = errors(new Site(options), ask.land)
 			const low = Array.reduce(off, Infinity, smaller)
 			const high = Array.reduce(off, -Infinity, larger)
-			return {cut: (high - low) / 2 - shape.rows * 0.7, site: new Site({...options, y: (low + high) / 2})}
+			return {
+				cut: (high - low) / 2 - shape.rows * 0.85 - shape.rise * 0.9 - riverBonus - (river === 'none' ? 0 : 0.65),
+				site: new Site({...options, y: (low + high) / 2})
+			}
 		}),
 		Array.reduce(best, (held: Best, one) =>
-			one.cut < held.cut && Array.every([...plots(one.site), ...pegs(one.site, 12)], at => ask.land.dry(at.x, at.z))
+			one.cut < held.cut &&
+			Array.every([...plots(one.site), ...pegs(one.site, 18)], at => ask.land.dry(at.x, at.z)) &&
+			canCrown(one.site, [], ask.land)
 				? {cut: one.cut, site: Option.some(one.site)}
 				: held
 		)
 	)
 }
 
-// Where somebody would settle: of many places, the one that asks for the least digging. Pauses after each.
+// Where somebody would settle: of many places, the one on a slope or river rim that fits cleanly. Pauses after each.
 export function* found(
 	realm: {readonly i: number; readonly j: number; readonly seed: number},
 	nth: number,
 	style: (x: number, z: number) => Style,
 	land: Country
 ) {
-	const held: {best: Best} = {best: {cut: 2.2, site: Option.none()}}
+	const held: {best: Best} = {best: {cut: 2.8, site: Option.none()}}
 	for (const k of Array.range(0, 23)) {
 		const key = realm.seed + 8000 + nth * 100 + k
 		const x = (realm.i + 0.14 + 0.72 * scatter(realm.i, realm.j, key)) * REALM

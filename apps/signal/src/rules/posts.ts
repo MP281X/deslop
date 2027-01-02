@@ -9,7 +9,7 @@ import type {Flat} from './math.ts'
 import {FIELD, fieldKey, scatter} from './survey.ts'
 import {wardsAt} from './town.ts'
 import type {Town} from './town.ts'
-import {rowAt, STREET} from './ward.ts'
+import {rowAt, STREET, streets} from './ward.ts'
 import type {Watershed} from './watershed.ts'
 import {sentry} from './wilds.ts'
 
@@ -117,15 +117,19 @@ export function watchOf(land: Watershed, town: Town, i: number, j: number) {
 		wardsAt(town, i, j),
 		Array.flatMap(site => {
 			const [a, b, key] = site.options.key
-			return Array.makeBy(Number.increment(site.options.rows), row => {
+			const ways = streets(site.options)
+			return Array.makeBy(Number.increment(site.options.rows), nth => {
+				const row = (nth + Math.floor(Number.increment(site.options.rows) / 2)) % Number.increment(site.options.rows)
+				const way = ways[row] ?? Array.lastNonEmpty(ways)
 				const share = row === 0 ? 0.12 : 0.2 + 0.6 * scatter(a + row, b, key + 31)
-				const u = site.options.length * share
+				const turn = share < 0.5 ? 0 : Math.PI
+				const u = nth === 0 ? way.u + way.width * 0.62 : site.options.length * share
 				const v = rowAt(row) + STREET / 2
 				return {
 					x: site.frame.east(u, v),
 					y: site.options.y + row * site.options.rise * STOREY,
-					// Looking down the longer stretch of the street.
-					yaw: share < 0.5 ? site.frame.angle : site.frame.angle + Math.PI,
+					// Looking down the climb or down the longer stretch of the street.
+					yaw: nth === 0 ? exactAtan2(-site.frame.vx, -site.frame.vz) : exactAtan2(site.frame.ux, site.frame.uz) + turn,
 					z: site.frame.south(u, v)
 				}
 			})
