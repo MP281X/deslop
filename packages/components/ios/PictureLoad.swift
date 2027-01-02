@@ -1,3 +1,4 @@
+import ImageIO
 import UIKit
 
 // The visible copies of one address share a request and its retries, not the size they draw it at.
@@ -123,11 +124,26 @@ import UIKit
   }
 
   static func remote(_ url: URL, asked: Int) async throws -> Data {
+    if url.isFileURL {
+      return try await Task.detached(priority: .userInitiated) {
+        try Data(contentsOf: url)
+      }.value
+    }
+    let name = KeptPictures.name(url.absoluteString)
+    if let kept = await Task.detached(priority: .userInitiated, operation: { KeptPictures.read(name, asked: asked) }).value {
+      return kept
+    }
     let (data, response) = try await KeptPictures.data(from: url, asked: asked)
     if let status = (response as? HTTPURLResponse)?.statusCode {
       if status == 404 || status == 410 { throw PictureGone() }
       guard (200...299).contains(status) else { throw URLError(.badServerResponse) }
     }
+    let valid = await Task.detached(priority: .userInitiated) {
+      guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
+      return CGImageSourceGetCount(source) > 0
+    }.value
+    guard valid else { throw URLError(.cannotDecodeContentData) }
+    KeptPictures.keep(data, as: name, asked: asked)
     return data
   }
 

@@ -9,19 +9,16 @@ function answers(path: string) {
 }
 const none = {left: Option.none(), link: Option.none(), tapped: Option.none()}
 
-it('opens a tapped notification over a restart, a link and the place left', () => {
-	const restarted = Option.some({path: '/chapter', restarted: true})
+it('opens a tapped notification over a restart and a link', () => {
+	const restarted = Option.some('/chapter')
 	const link = Option.some('/ride')
 	assert.strictEqual(startPath({left: restarted, link, tapped: Option.some('/')}, answers), '/')
 	assert.strictEqual(startPath({left: restarted, link, tapped: Option.some('/gone')}, answers), '/chapter')
-	assert.strictEqual(
-		startPath({...none, left: Option.some({path: '/chapter', restarted: false}), link}, answers),
-		'/ride'
-	)
-	assert.strictEqual(startPath({...none, left: Option.some({path: '/chapter', restarted: false})}, answers), '/chapter')
+	assert.strictEqual(startPath({...none, link}, answers), '/ride')
+	assert.strictEqual(startPath({...none, left: restarted}, answers), '/chapter')
 })
 
 it('opens home where nothing the app still answers was left', () => {
 	assert.strictEqual(startPath(none, answers), '/')
-	assert.strictEqual(startPath({...none, left: Option.some({path: '/gone', restarted: true})}, answers), '/')
+	assert.strictEqual(startPath({...none, left: Option.some('/gone')}, answers), '/')
 })

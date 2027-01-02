@@ -90,12 +90,17 @@ export function savedManifest(saved: SavedChapters, key: ChapterKey) {
 	)
 }
 
-// The iPhone's own files: a page's, kept or fetched, and one that did not decode dropped.
+export type PageRequest = {readonly chapter: ChapterKey; readonly src: string}
+
+// The iPhone's own files: a page's, kept or fetched, whole-chapter fill in the background, and one that did not decode dropped.
 export class PageDevice extends Context.Service<
 	PageDevice,
 	{
 		readonly drop: (uri: string) => Effect.Effect<void>
-		readonly open: (src: string) => Effect.Effect<string, PageDeviceError>
+		readonly open: (
+			page: PageRequest,
+			options: {readonly background: boolean}
+		) => Effect.Effect<string, PageDeviceError>
 	}
 >()('@deslop/opm/chapters/shared/PageDevice') {}
 

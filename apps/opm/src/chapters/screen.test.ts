@@ -33,6 +33,7 @@ import {PlannedTurn, placesOf} from './shared.ts'
 import {Lost} from '#downloads/screen.ts'
 import {OpmRoute, indexLibrary} from '#library/screen.ts'
 import {
+	chapterFillPages,
 	chaptersScreen,
 	imageOf,
 	overdue,
@@ -41,7 +42,8 @@ import {
 	rested,
 	settleTurn,
 	settled,
-	visibleSave
+	visibleSave,
+	windowPages
 } from '#reader/screen.ts'
 
 const TARGET = ChapterIdentity.make({number: ChapterNumber.make(253), series: 'manga'})
@@ -588,4 +590,30 @@ it('moves the address to the chapter being read without opening the reader again
 	assert.isUndefined(chapterToFollow(answered))
 	// The same address again was not asked for by the reader.
 	assert.deepStrictEqual(followed(answered, route), Option.none())
+})
+
+it('orders turning-to pages first and fills only the open chapter from the current page out', () => {
+	const first = manga(253, ['253/1', '253/2', '253/3', '253/4', '253/5', '253/6', '253/7'])
+	const next = manga(254, ['254/1', '254/2'])
+	const listed = catalogued(
+		open(first, progressAt(Option.some(Position.make({done: false, page: 3})), 1)),
+		AsyncResult.success(Array.map([next, first], entry))
+	)
+	const model = {...manifested(listed, keyOf(next), answer(next)), lost: {'253/6': lostAs('gone')}, native: true}
+	assert.deepStrictEqual(Array.map(windowPages(model, 2), Struct.get('src')), [
+		'253/4',
+		'253/5',
+		'253/6',
+		'253/3',
+		'253/2'
+	])
+	// Fill covers the whole current chapter (forward first, then backward), skips gone pages, and never includes the next chapter.
+	assert.deepStrictEqual(Array.map(chapterFillPages(model), Struct.get('src')), [
+		'253/4',
+		'253/5',
+		'253/7',
+		'253/3',
+		'253/2',
+		'253/1'
+	])
 })

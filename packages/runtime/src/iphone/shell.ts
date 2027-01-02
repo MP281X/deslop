@@ -1,10 +1,10 @@
 import {Native} from '@effect/ui-native'
 import {AppState} from '@effect/ui-native/kit'
 
-import {Context, Effect, Fiber, Layer, MutableRef, Option, Predicate, Stream, String, pipe} from 'effect'
+import {Context, Effect, Fiber, Layer, MutableRef, Option, Stream, pipe} from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
-import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
+import {AsyncResult, Atom} from 'effect/reactivity'
 import {Query, Router} from 'effect/ui'
 import {requireNativeModule} from 'expo'
 import {openAuthSessionAsync} from 'expo-web-browser'
@@ -18,7 +18,7 @@ import {Shell, layerShell} from '#client/shell.ts'
 import {SnapshotError} from '#client/snapshot.ts'
 import type {SnapshotEntry, SnapshotStorage} from '#client/snapshot.ts'
 import {layerBattery} from '#iphone/battery.ts'
-import {noteLeaving, registerNotifications, turned} from '#iphone/notifications.ts'
+import {noteLeaving, registerNotifications} from '#iphone/notifications.ts'
 import type {ActivityTokens} from '#iphone/notifications.ts'
 import {iphoneSession} from '#iphone/session.ts'
 import type {IPhoneSessionStore} from '#iphone/session.ts'
@@ -26,9 +26,6 @@ import {layerIPhoneTelemetry} from '#iphone/telemetry.ts'
 import {layerUpdates} from '#iphone/updates.ts'
 import {iphoneOrigins} from '#shared/origins.ts'
 import {FirstValueSink} from '#shared/telemetry.ts'
-
-// Before a place the person left, which any link goes over; a restart's own has none.
-const LEFT = '~'
 
 declare type DeviceModule = IPhoneSessionStore & {
 	addListener: (event: 'reconnected', listener: () => void) => {remove: () => void}
@@ -96,8 +93,6 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 	readonly liveActivities?: ActivityTokens
 	readonly name: string
 	readonly notifications?: true
-	// The routes a relaunch opens again when they were on show as the app was left.
-	readonly reopens?: (route: Routes['Type']) => boolean
 	readonly replace?: (route: Routes['Type']) => boolean
 	readonly route: Routes
 }) {
@@ -136,43 +131,15 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 			)
 		)
 	)
-	const leaving = Layer.effectDiscard(
-		Effect.gen(function* () {
-			const reopens = options.reopens
-			if (Predicate.isUndefined(reopens)) return
-			const router = yield* Router.Router
-			const account = yield* Shell
-			const registry = yield* AtomRegistry.AtomRegistry
-			const left = Effect.suspend(() => {
-				if (!registry.get(account.canReopen)) return Effect.void
-				const url = router.location().url
-				return Option.exists(options.route.parse(url), reopens)
-					? account.commit(registry.get(account.credentials), storage.write('place', `${LEFT}${url}`))
-					: storage.remove('place')
-			})
-			// A newer version may start while the app is away, and has just read the place it was left at.
-			yield* Stream.fromEffect(AppState.get).pipe(
-				Stream.filter(state => state === 'background'),
-				Stream.concat(turned('background')),
-				Stream.map(() => left),
-				Stream.merge(Stream.map(turned('active'), () => storage.remove('place'))),
-				Stream.runForEach(Effect.ignore({log: 'Warn', message: 'Where the app was left could not be kept'})),
-				Effect.forkScoped
-			)
-		})
-	)
 	return Layer.unwrap(
 		Effect.gen(function* () {
 			const session = iphoneSession(origins, device, openAuthSessionAsync, WebSocket)
-			// Where a restart into a newer version, or the person, left off, read once and ahead of the copy, which can be large.
+			// Where a restart into a newer version left off, read once and ahead of the copy, which can be large.
 			const place = yield* storage.read('wipe').pipe(
 				Effect.flatMap(mark => (Option.isSome(mark) ? Effect.succeedNone : storage.read('place'))),
 				Effect.tap(Option.match({onNone: () => Effect.void, onSome: () => storage.remove('place')})),
 				Effect.option,
 				Effect.map(Option.flatten),
-				Effect.map(
-					Option.map(text => ({path: String.replace(text, LEFT, ''), restarted: !String.startsWith(text, LEFT)}))
-				),
 				Effect.forkScoped
 			)
 			const copy = yield* askEarly(storage.read('copy'))
@@ -246,7 +213,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 						})
 					),
 					Layer.provideMerge(
-						Layer.merge(updates, leaving),
+						updates,
 						iphoneRouter(options.route, origins.appOrigin, device.linkScheme, {
 							place: Fiber.join(place),
 							// A tapped notification opens the screen it names.

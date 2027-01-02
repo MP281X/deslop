@@ -6,6 +6,7 @@ import type {Component, Mount, View} from 'effect/ui'
 
 import {chooseRow, lostPicture} from '@deslop/components/model'
 import {PaneRead, paneProblem} from '@deslop/components/panes'
+import {isLive} from '@deslop/runtime/client/live-stream'
 import {paneNotice, paneRead, screenReads} from '@deslop/runtime/client/pane'
 import {hear, press, pressOn} from '@deslop/runtime/client/parts'
 import {watchRead} from '@deslop/runtime/client/shell'
@@ -17,10 +18,10 @@ import {CatalogueRead, ManifestRead, OpmReads, ProgressRead} from '#reads.ts'
 import {ChapterIdentity, ChapterKey, keyOf} from '#chapters/contract.ts'
 import {ReaderSize, isMissing, manifestOf, nextTargetOf} from '#chapters/screen.ts'
 import type {Model} from '#chapters/screen.ts'
-import {PageLocation, downloadPage} from '#downloads/screen.ts'
+import {PageLocation, downloadPage, fillChapter} from '#downloads/screen.ts'
 import {OpmRoute, SectionId} from '#library/screen.ts'
 import type {Library} from '#library/screen.ts'
-import {chaptersScreen, isAsked, overdue, windowPages} from '#reader/screen.ts'
+import {chapterFillPages, chaptersScreen, isAsked, overdue, windowPages} from '#reader/screen.ts'
 
 // What the pager reports once it rests: the key of its slot.
 export class PagerSelection extends Schema.Class<PagerSelection, {readonly brand: unique symbol}>('opm/PagerSelection')(
@@ -57,6 +58,8 @@ export const Message = UiSchema.TaggedEnum({
 
 export function chapterSubscriptions(model: Model) {
 	const pages = windowPages(model)
+	const fill = model.native ? chapterFillPages(model) : []
+	const activeChapter = fill[0]?.chapter
 	// The chapter the reader was opened on, not the address, which moves on as reading does; the next one; and those in reach, which may be repaired.
 	const chapters = Array.dedupe([
 		...Option.toArray(Option.map(model.reader, Struct.get('opened'))),
@@ -91,9 +94,18 @@ export function chapterSubscriptions(model: Model) {
 				model.native &&
 				isAsked(model, page) &&
 				Subscription.make(`page:${page.index}`, [model.renderer, page.src] as const, deps =>
-					Stream.map(downloadPage({index: page.index, renderer: deps[0], src: deps[1]}), Message.PageFile)
+					Stream.map(
+						downloadPage({chapter: page.chapter, index: page.index, renderer: deps[0], src: deps[1]}),
+						Message.PageFile
+					)
 				)
-		)
+		),
+		Predicate.isNotUndefined(activeChapter) &&
+			Subscription.make(
+				'chapter-fill',
+				[model.renderer, ChapterIdentity.format(activeChapter), isLive(model.catalogue)] as const,
+				() => fillChapter(fill)
+			)
 	]
 }
 

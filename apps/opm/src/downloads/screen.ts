@@ -1,10 +1,31 @@
-import {Array, Duration, Effect, Function, Number, Option, Predicate, Record, Schema, Stream, Struct} from 'effect'
+import {
+	Array,
+	Deferred,
+	Duration,
+	Effect,
+	Exit,
+	Function,
+	HashSet,
+	MutableRef,
+	Number,
+	Option,
+	Order,
+	Predicate,
+	Record,
+	Schedule,
+	Schema,
+	Stream,
+	Struct,
+	Tuple,
+	pipe
+} from 'effect'
 
 import {Command, Component} from 'effect/ui'
 
 import {ChapterKey} from '#chapters/contract.ts'
 import type {Model} from '#chapters/screen.ts'
 import {PageDevice} from '#chapters/shared.ts'
+import type {PageRequest} from '#chapters/shared.ts'
 
 export const PageLocation = {index: Schema.Natural, renderer: Schema.Natural, src: Schema.String}
 
@@ -58,10 +79,10 @@ export function askAgain(model: Model, wanted: (lost: Lost) => boolean): Model {
 }
 
 // A page's file on the iPhone, or why there is none.
-export function downloadPage(page: {index: number; renderer: number; src: string}) {
+export function downloadPage(page: {chapter: ChapterKey; index: number; renderer: number; src: string}) {
 	return Effect.serviceOption(PageDevice).pipe(
 		Effect.flatMap(Effect.fromOption),
-		Effect.flatMap(device => device.open(page.src)),
+		Effect.flatMap(device => device.open({chapter: page.chapter, src: page.src}, {background: false})),
 		Effect.timeout('90 seconds'),
 		Effect.match({
 			onFailure: error => ({
@@ -70,8 +91,41 @@ export function downloadPage(page: {index: number; renderer: number; src: string
 			}),
 			onSuccess: uri => ({gone: false, uri: Option.some(uri)})
 		}),
-		Effect.map(found => ({...page, ...found})),
+		Effect.map(found => ({index: page.index, renderer: page.renderer, src: page.src, ...found})),
 		Stream.fromEffect
+	)
+}
+
+// Downloads the open chapter's pages in the background at low concurrency so once opened with signal it reads to its last page offline.
+export function fillChapter(pages: readonly PageRequest[]) {
+	return Effect.serviceOption(PageDevice).pipe(
+		Effect.flatMap(
+			Option.match({
+				onNone: () => Effect.void,
+				onSome: device =>
+					Effect.andThen(
+						Effect.sleep('50 millis'),
+						Effect.forEach(
+							pages,
+							page =>
+								device
+									.open(page, {background: true})
+									.pipe(
+										Effect.timeout('90 seconds'),
+										Effect.retry({
+											schedule: Schedule.spaced('2 seconds'),
+											times: 1,
+											while: error => !(Predicate.isTagged(error, 'PageDeviceError') && error.refused)
+										}),
+										Effect.ignore({log: 'Warn', message: 'Could not keep a page offline'})
+									),
+							{concurrency: 2}
+						)
+					)
+			})
+		),
+		Stream.fromEffect,
+		Stream.drain
 	)
 }
 
@@ -82,6 +136,93 @@ export const DropPage = Command.make('Opm/DropPage', {args: {uri: Schema.String}
 		Effect.as(Component.noop)
 	)
 )
+
+// Folder name for a chapter's offline pages: safe on iOS filesystems and unique per series and number.
+export function chapterFolder(chapter: ChapterKey) {
+	return `${chapter.series}-${chapter.number}`
+}
+
+// Whole-chapter LRU pruning: keeps active chapters, then most recently used chapters within both byte and chapter limits.
+export function chaptersToDrop(
+	entries: readonly {readonly bytes: number; readonly name: string; readonly used: number}[],
+	limits: {readonly bytes: number; readonly chapters: number},
+	active: HashSet.HashSet<string>
+) {
+	const [, decisions] = Array.mapAccum(
+		pipe(
+			entries,
+			Array.sortWith(Struct.get('used'), Order.flip(Order.Number)),
+			Array.sortWith(entry => (HashSet.has(active, entry.name) ? 0 : 1), Order.Number)
+		),
+		{bytes: 0, chapters: 0, over: false},
+		(state, entry) => {
+			const nextBytes = state.bytes + entry.bytes
+			const nextChapters = Number.increment(state.chapters)
+			if (
+				!HashSet.has(active, entry.name) &&
+				(state.over || nextBytes > limits.bytes || nextChapters > limits.chapters)
+			) {
+				return Tuple.make({...state, over: true}, Option.some(entry.name))
+			}
+			return Tuple.make({bytes: nextBytes, chapters: nextChapters, over: state.over}, Option.none<string>())
+		}
+	)
+	return Array.getSomes(decisions)
+}
+
+// Low-concurrency gate where foreground page turns always dequeue ahead of background chapter fill.
+export function makePriorityGate(limit: number) {
+	const active = MutableRef.make(0)
+	const urgent = MutableRef.make(Array.empty<Deferred.Deferred<void>>())
+	const later = MutableRef.make(Array.empty<Deferred.Deferred<void>>())
+
+	function release() {
+		const [nextUrgent, ...restUrgent] = MutableRef.get(urgent)
+		if (Predicate.isNotUndefined(nextUrgent)) {
+			MutableRef.set(urgent, restUrgent)
+			Deferred.doneUnsafe(nextUrgent, Exit.void)
+			return
+		}
+		const [nextLater, ...restLater] = MutableRef.get(later)
+		if (Predicate.isNotUndefined(nextLater)) {
+			MutableRef.set(later, restLater)
+			Deferred.doneUnsafe(nextLater, Exit.void)
+			return
+		}
+		MutableRef.decrement(active)
+	}
+
+	return {
+		run: <A, E, R>(effect: Effect.Effect<A, E, R>, options: {readonly background: boolean}) =>
+			Effect.uninterruptibleMask(restore =>
+				Effect.gen(function* () {
+					if (
+						MutableRef.get(active) < limit &&
+						(!options.background || Array.isReadonlyArrayEmpty(MutableRef.get(urgent)))
+					) {
+						MutableRef.increment(active)
+					} else {
+						const waiter = Deferred.makeUnsafe<void>()
+						const target = options.background ? later : urgent
+						MutableRef.update(target, list => [...list, waiter])
+						yield* Effect.onInterrupt(
+							restore(Deferred.await(waiter)),
+							Function.constant(
+								Effect.sync(() => {
+									const before = MutableRef.get(target).length
+									const next = Array.difference(MutableRef.get(target), [waiter])
+									MutableRef.set(target, next)
+									// Woken right as the fiber was interrupted: hand the slot on so it never leaks.
+									if (next.length === before) release()
+								})
+							)
+						)
+					}
+					return yield* Effect.ensuring(restore(effect), Effect.sync(release))
+				})
+			)
+	}
+}
 
 export function pageAspect(width: number, height: number) {
 	return height <= 0 ? 0 : width / height
