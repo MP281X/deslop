@@ -483,12 +483,12 @@ struct StepBlock: View {
       if let symbol = ride?.symbol, symbol != "tram.fill" {
         Image(systemName: symbol).font(.system(size: 20, weight: .semibold)).frame(height: 22)
       } else {
-        UnevenRoundedRectangle(topLeadingRadius: 4, bottomLeadingRadius: 4, bottomTrailingRadius: 6, topTrailingRadius: 20, style: .continuous)
+        Coach()
           .fill(color)
           .frame(height: 22)
           .overlay(alignment: .top) {
             HStack(spacing: 4) {
-              ForEach(0..<7, id: \.self) { _ in RoundedRectangle(cornerRadius: 1.5).fill(Ink.ground) }
+              ForEach(0..<7, id: \.self) { _ in Capsule().fill(Ink.ground) }
             }
             .frame(height: 5)
             .padding(.top, 5)
@@ -508,6 +508,20 @@ struct StepBlock: View {
       Way(under: step.from != nil).stroke(ink, style: StrokeStyle(lineWidth: 3.5, lineCap: .round, lineJoin: .round, dash: [0.1, 8]))
         .padding(.horizontal, 4)
       Image(systemName: "chevron.right").font(.system(size: 14, weight: .heavy)).foregroundStyle(ink).frame(height: 22)
+    }
+  }
+
+  // Square at the back, its front sloping down to the rails.
+  private struct Coach: Shape {
+    func path(in rect: CGRect) -> Path {
+      Path { path in
+        path.move(to: CGPoint(x: rect.minX, y: rect.maxY))
+        path.addArc(tangent1End: CGPoint(x: rect.minX, y: rect.minY), tangent2End: CGPoint(x: rect.maxX, y: rect.minY), radius: 4)
+        path.addLine(to: CGPoint(x: rect.maxX - 22, y: rect.minY))
+        path.addCurve(
+          to: CGPoint(x: rect.maxX, y: rect.maxY), control1: CGPoint(x: rect.maxX - 10, y: rect.minY), control2: CGPoint(x: rect.maxX, y: rect.midY))
+        path.closeSubpath()
+      }
     }
   }
 
