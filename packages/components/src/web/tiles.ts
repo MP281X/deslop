@@ -26,7 +26,7 @@ import {Html} from 'effect/ui/html'
 
 import {Skeleton} from './controls.ts'
 import {Icon} from './icon.ts'
-import {firstIn, fullyShown, keepReading, scrollerOf, watch} from './layout.ts'
+import {firstIn, fullyShown, keepReading, runsNear, scrollerOf, watch} from './layout.ts'
 import type {Reach} from './layout.ts'
 import {RowLink} from './menu.ts'
 
@@ -179,10 +179,7 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 						)
 					)
 				]
-				return HashSet.fromIterable([
-					...Array.flatMap(runs, (run, at) => (run.bottom > viewTop && run.top < viewBottom ? [at] : [])),
-					...kept
-				])
+				return runsNear(runs, {bottom: viewBottom, kept, top: viewTop})
 			},
 			// A scroll and a fold back take their tiles from one layout. A changed one leaves what is being read where it stands.
 			place: (columns, ids, shapes) => {
@@ -256,12 +253,17 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 			stopAt(links, chosen)
 			state.stop = Option.orElse(chosen, () => Array.head(links))
 		}
-		// Before the change is painted. Only restore scroll position when the layout itself changed (fold or list update), not when a scroll swaps runs.
+		// Before the change is painted. Only restore scroll position when the layout itself changed (fold or list update); after a jump swaps placeholders for real tiles, re-anchor onto a connected tile.
 		const changed = new MutationObserver(() => {
 			if (state.layoutVersion !== state.observedVersion) {
 				state.observedVersion = state.layoutVersion
 				reading.restore()
 				if (Option.isNone(reading.first())) reading.remember()
+			} else if (
+				scroller.scrollTop > 0 &&
+				!Option.exists(reading.first(), element => element.isConnected && element.hasAttribute('data-tile'))
+			) {
+				reading.remember()
 			}
 			// Deleted, a tile leaves its focus to the one after it, or else before it, that shows whole.
 			const deleted = pipe(

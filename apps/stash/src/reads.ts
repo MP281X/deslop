@@ -193,10 +193,14 @@ function findTile(list: Option.Option<List>, id: NoteId) {
 	return Option.flatMap(list, found => Array.findFirst(found.notes, note => note.id === id))
 }
 
-function hasCachedPage(previous: Option.Option<Copy>, wanted: Option.Option<Wanted>, id: NoteId) {
+function hasCachedPage(previous: Option.Option<Copy>, wanted: Option.Option<Wanted>, note: NoteTile) {
 	return (
-		Option.exists(previous, copy => Record.has(copy.pages, id)) ||
-		Option.exists(wanted, looked => Array.some(looked.gathered, item => item.tile.id === id))
+		Option.exists(
+			previous,
+			copy =>
+				Record.has(copy.pages, note.id) &&
+				matchesReadyTile(Option.some(note), findTile(Option.some(copy.list), note.id))
+		) || Option.exists(wanted, looked => Array.some(looked.gathered, item => sameTile(item.tile, note)))
 	)
 }
 
@@ -394,8 +398,8 @@ const makeReads = Effect.fnUntraced(function* () {
 				Array.flatMap(Struct.get('notes')),
 				Array.findFirst(note => note.status === 'ready' && Option.contains(opened, note.id))
 			)
-			// What is being read is kept as it comes, whoever leaves the next moment; skip opening `pageAtoms` if already held.
-			const reading = Option.exists(tile, note => hasCachedPage(previous, wanted, note.id))
+			// What is being read is kept as it comes, whoever leaves the next moment; skip opening `pageAtoms` if already held for this exact tile.
+			const reading = Option.exists(tile, note => hasCachedPage(previous, wanted, note))
 				? Array.empty<Gathered>()
 				: Option.toArray(Option.all({page: Option.flatMap(tile, note => read(pageAtoms(note.id))), tile}))
 			return Option.zipWith(whole, wanted, (found, looked) =>
@@ -410,7 +414,8 @@ const makeReads = Effect.fnUntraced(function* () {
 			return Array.empty<Gathered>()
 		}
 		const known = registry.get(gatheredAtom)
-		if (known.generation === generation && Predicate.isNotUndefined(known.items[tile.id])) {
+		const held = known.generation === generation ? known.items[tile.id] : undefined
+		if (Predicate.isNotUndefined(held) && sameTile(held.tile, tile)) {
 			return Array.empty<Gathered>()
 		}
 		MutableHashSet.add(asking, tile.id)
@@ -450,25 +455,40 @@ const makeReads = Effect.fnUntraced(function* () {
 			)
 		})
 	)
-	const missingCountAtom = Atom.readable(get =>
-		Option.match(get(saved.kept), {onNone: Function.constant(0), onSome: copy => Copy.missing(copy).length})
-	)
-	const wantedAtom = Atom.readable(get => ({
-		hasMissing: get(missingCountAtom) > 0,
-		isLive: isLive(get(list)),
-		opened: get(openedAtom)
-	}))
+	const wantedAtom = Atom.readable(get => {
+		const currentList = get(list)
+		return {
+			isLive: isLive(currentList),
+			missing: pipe(get(saved.kept), Option.map(Copy.missing), Option.getOrElse(Array.empty<NoteTile>)),
+			opened: get(openedAtom),
+			revision: pipe(
+				AsyncResult.value(currentList),
+				Option.map(Struct.get('revision')),
+				Option.getOrElse(Function.constant(''))
+			)
+		}
+	})
 	yield* pipe(
 		Atom.toStream(wantedAtom),
-		Stream.changesWith(
-			(before, after) =>
-				before.isLive === after.isLive &&
-				before.hasMissing === after.hasMissing &&
-				Equal.equals(before.opened, after.opened)
-		),
+		Stream.changesWith((before, after) => {
+			if (
+				before.isLive !== after.isLive ||
+				!Equal.equals(before.opened, after.opened) ||
+				Array.isReadonlyArrayEmpty(before.missing) !== Array.isReadonlyArrayEmpty(after.missing)
+			) {
+				return false
+			}
+			if (Array.isReadonlyArrayEmpty(after.missing)) return true
+			if (before.revision !== after.revision) return false
+			const known = Record.fromIterableBy(before.missing, Struct.get('id'))
+			return Array.every(after.missing, tile => {
+				const prev = known[tile.id]
+				return Predicate.isNotUndefined(prev) && sameTile(prev, tile)
+			})
+		}),
 		// Whoever opens the app or a save comes first, and an account that leaves takes what it asked with it.
 		Stream.switchMap(wanted =>
-			wanted.isLive && wanted.hasMissing
+			wanted.isLive && Array.isReadonlyArrayNonEmpty(wanted.missing)
 				? Stream.concat(Stream.fromEffectDrain(Effect.sleep('3 seconds')), gather)
 				: Stream.empty
 		),

@@ -97,16 +97,12 @@ export function firstIn(node: Element, list: Element, last: Option.Option<Elemen
 // Where a tile starts and ends down the page.
 export type Reach = {readonly bottom: number; readonly top: number}
 
-// The runs of so many tiles with one that reaches into the view, and those of the tiles kept wherever they stand.
-export function runsNear(
-	tiles: readonly Reach[],
-	view: Reach & {readonly kept: readonly number[]; readonly run: number}
-) {
+// The runs that reach into the view, and those kept wherever they stand.
+export function runsNear(runs: readonly Reach[], view: Reach & {readonly kept: readonly number[]}) {
 	return pipe(
-		tiles,
-		Array.flatMap((tile, at) => (tile.bottom > view.top && tile.top < view.bottom ? [at] : [])),
+		runs,
+		Array.flatMap((run, at) => (run.bottom > view.top && run.top < view.bottom ? [at] : [])),
 		Array.appendAll(view.kept),
-		Array.map(at => Math.floor(at / view.run)),
 		HashSet.fromIterable
 	)
 }
@@ -122,7 +118,7 @@ export function keepReading(
 	const viewport = node === document.documentElement ? document : node
 	// `stood` is how far under the top the last change left it, which the page's end can keep from its line.
 	type Line = {readonly at: Element; readonly stood: number; readonly under: number}
-	const place = {dirty: false, follow: Option.none<Element>(), left: 0, line: Array.empty<Line>(), size: ''}
+	const place = {follow: Option.none<Element>(), left: 0, line: Array.empty<Line>(), size: ''}
 	function first() {
 		return Option.map(Array.head(place.line), Struct.get('at'))
 	}
@@ -135,24 +131,15 @@ export function keepReading(
 		place.follow = Option.filter(Option.fromNullOr(item), found => fullyShown(node, found))
 	}
 	function remember() {
-		place.dirty = false
 		place.left = node.scrollTop
 		place.size = sizeOf(node)
 		place.line = node.scrollTop > 0 ? Array.map(locate(first()), at => ({at, stood: under(at), under: under(at)})) : []
 	}
-	function settleScroll() {
-		if (!place.dirty || sizeOf(node) !== place.size) return
-		remember()
-		follow()
-	}
-	// What a new size scrolls says nothing of where the reader went. Never force layout on every scroll frame; settle once the scroll rests or before leaving.
+	// What a new size scrolls says nothing of where the reader went.
 	function scrolled() {
-		if (Math.abs(node.scrollTop - place.left) < 1) return
-		place.left = node.scrollTop
-		place.dirty = true
-	}
-	function onHide() {
-		if (document.visibilityState === 'hidden') settleScroll()
+		if (sizeOf(node) !== place.size || Math.abs(node.scrollTop - place.left) < 1) return
+		remember()
+		place.follow = Option.filter(place.follow, found => found.isConnected && fullyShown(node, found))
 	}
 	// A scroll of theirs that is still to be heard, which goes on from the line. One the browser cut short is none of theirs.
 	function unheard() {
@@ -165,13 +152,8 @@ export function keepReading(
 		return moved === 0 ? item.under : item.stood - moved
 	}
 	function restore() {
-		const isFold = sizeOf(node) !== place.size
-		if (place.dirty && !isFold) {
-			remember()
-			follow()
-			return
-		}
 		const moved = unheard()
+		const isFold = sizeOf(node) !== place.size
 		const kept = Array.findFirst(place.line, item => item.at.isConnected)
 		Option.match(kept, {
 			onNone: () => {
@@ -207,25 +189,20 @@ export function keepReading(
 	// Someone who scrolls before the observer runs scrolls on from the line kept.
 	const release = onTake(resized)
 	viewport.addEventListener('scroll', scrolled, {passive: true})
-	viewport.addEventListener('scrollend', settleScroll, {passive: true})
-	document.addEventListener('visibilitychange', onHide)
 	node.addEventListener('focusin', follow)
 	return {
 		// How far down the page will be once what they read stands at its new top, which `topOf` gives.
-		aim: (topOf: (item: Element) => Option.Option<number>) => {
-			if (place.dirty && sizeOf(node) === place.size) remember()
-			return pipe(
+		aim: (topOf: (item: Element) => Option.Option<number>) =>
+			pipe(
 				place.line,
 				Array.map(item => Option.map(topOf(item.at), top => top - goal(item, unheard()))),
 				Option.firstSomeOf,
 				Option.getOrElse(() => node.scrollTop)
-			)
-		},
+			),
 		first,
 		// What comes next moves the page under them, and the reading goes on from there.
 		forget: () => {
 			place.line = []
-			place.dirty = false
 		},
 		remember,
 		restore,
@@ -238,8 +215,6 @@ export function keepReading(
 			removeEventListener('resize', resized)
 			release()
 			viewport.removeEventListener('scroll', scrolled)
-			viewport.removeEventListener('scrollend', settleScroll)
-			document.removeEventListener('visibilitychange', onHide)
 			node.removeEventListener('focusin', follow)
 		}
 	}
