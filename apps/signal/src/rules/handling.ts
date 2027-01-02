@@ -408,65 +408,77 @@ const USUAL = {
 	},
 	// The rope he swings on. Metres, seconds, metres a second.
 	rope: {
+		// What the air takes of his speed: a share of it a second for each metre a second.
+		air: 0.011,
+		// How strong his arm is on it: what it adds to half the square of his speed in a second, at most.
+		arm: 120,
 		// How hard the rope may pull, and while it snaps taut.
 		bears: 240,
 		bites: 90,
-		// He is let go on the way up, between these shares of his speed, at least so fast: what that adds.
-		clean: {adds: 0.14, from: 0.28, least: 9, to: 0.88},
+		// So fast across where the stick points he would only go round the hold.
+		circles: 6,
 		// How high his boots pass over the ground.
-		clears: 0.45,
+		clears: 1,
 		// Hanging slower than that he climbs it, so fast.
 		climbs: 5,
 		climbsBelow: 4.5,
-		// How hard it holds back what is over the speed it gives, and how much that is at least.
-		drags: 16,
-		easy: 14,
-		// Gravity on the way down; `rises` on the way up.
-		falls: 1.15,
 		// How fast the hook flies.
 		fliesAt: 190,
 		// How long what he brings off a rope still counts once he stands, and the most he jumps on with.
 		fresh: 0.9,
 		freshMost: 19,
-		// What one swing adds to the speed he brings: the next one is faster for it.
-		gives: 4.5,
+		// How soon his arm hauls as fast as it can: metres a second squared.
+		hauls: 60,
 		// Off the ground as it bites.
-		hops: 5,
+		hops: 7.4,
 		// It snaps taut for so long.
 		jolts: 0.03,
 		// What a jump off it adds, and the least speed up it gives.
 		jumps: 3.4,
 		jumpsLeast: 7.4,
+		// What his legs give along the swing, and round somebody, and the speed past which they give nothing.
+		kicks: 5,
+		kicksBelow: 15,
+		kicksRound: 12,
+		// How fast he leans round into a turn, in radians a second: high on the swing and under the hold.
+		leans: {eases: 4, high: 0.5, low: 1.5},
 		// The least time it holds him.
 		least: 0.2,
-		// The most speed there is on it.
-		most: 23,
+		// Nobody on it or off it is seen faster.
+		most: 40,
 		// Until the hook flies.
 		out: 0.035,
-		// What the stick gives along the swing.
-		pumps: 12,
-		rises: 0.8,
+		// Seconds ahead of him he looks at the ground.
+		sees: 0.4,
+		// How soon he runs out what it gave him, on the ground.
+		sheds: 5,
 		// The shortest rope, and round somebody.
 		short: 3,
 		shortRound: 3.4,
-		// Flung he falls later than off a jump.
-		sinks: 1.25,
 		// Seconds of skidding over the ground until he stands.
 		skids: 0.35,
 		// His speed round somebody at least.
 		slings: 12,
-		// What its first pull gives him.
-		snaps: 3.5,
+		// Metres of it that are out at most before it slips through his hand.
+		slips: 1.4,
 		// How hard he still steers once it let him go.
 		steers: 13,
-		// How fast it draws in until he clears the ground; `winds` after that.
+		// The share of what would draw him aside that he leans out against.
+		straight: 0.7,
+		// How fast he hauls it in until he clears the ground; `winds` after that.
 		takes: 11,
 		// Up over an edge: metres over it, where behind it and how far above it he may stand, how far under it and beside it at
-		// most.
-		tops: {behind: [0.9, 1.4, 0.5, 0.25], fast: 6, high: 5.9, over: 1.05, steps: [0, 1.2], wide: 4.6},
-		// At most so much of his speed turns along the ground, and in one step along the swing, when either catches him.
-		turns: {ground: 1.25, rope: 1.04},
-		winds: 1.1
+		// most. Faster than `vaults` he goes over it in one.
+		tops: {behind: [0.9, 1.4, 0.5, 0.25], fast: 6, high: 5.9, over: 1.05, steps: [0, 1.2], vaults: 7, wide: 4.6},
+		// Drawn along by what lies no higher than `under` over the floor, or than that share of the rope, and where he stands
+		// by what is nearer than `short` or steeper over him: how strong, how short it gets, how fast, how he leaves the
+		// ground, how near it lets him go, and after how long also if he comes no nearer.
+		tows: {arm: 300, ends: 1, fast: 22, flat: 0.3, hops: 4, near: 3.2, short: 9, steep: 1.05, turns: 0.6, under: 3.4},
+		// The share of the speed a wall takes that his boots turn up it.
+		treads: 0.5,
+		// At most so much more of his speed is turned in one step, along the ground or along the swing.
+		turns: 1.25,
+		winds: 1.6
 	},
 	run: {
 		// From the nearest enemy, from where on he runs freely.

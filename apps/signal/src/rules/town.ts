@@ -3,7 +3,7 @@
 import {Array, Option, Predicate, Struct, pipe} from 'effect'
 
 import {biomeAt} from './biomes.ts'
-import {hollows} from './blackcomb.ts'
+import {hollows, wears} from './blackcomb.ts'
 import type {Cirque} from './blackcomb.ts'
 import {exactHypot} from './exact.ts'
 import {carve, clearing, outsideFalls, path, settleFalls} from './falls.ts'
@@ -67,6 +67,7 @@ export function* settle(i: number, j: number, seed: number, bare: Bare) {
 			const steep = larger(1e-6, exactHypot(dx, dz))
 			return {x: dx / steep, z: dz / steep}
 		},
+		wears: (x, z) => wears(x, z, seed),
 		within: (x, z) => Math.floor(x / REALM) === i && Math.floor(z / REALM) === j
 	} satisfies Country
 	const town = {places: Array.empty<readonly Site[]>()}

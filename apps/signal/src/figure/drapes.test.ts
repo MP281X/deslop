@@ -88,6 +88,8 @@ it('bounds each drawn link at sprint and hook speeds, even with skipped cloth st
 		input.word = tick === 55 ? Word.Jump : Word.None
 		if (tick === 140) input.word = Word.Loose
 		if (tick === 70) {
+			// As fast as the rope before this one let him go.
+			hero.velocity.z = 18
 			input.word = Word.Bite
 			input.who = Option.getOrThrow(holdBy(game, 0, new Vec(2, 7.5, 22), 3))
 		}
@@ -108,7 +110,7 @@ it('bounds each drawn link at sprint and hook speeds, even with skipped cloth st
 		}
 		Array.forEach(pose.bands, checkLinks)
 	})
-	assert.isAbove(peak.speed, 12)
+	assert.isAbove(peak.speed, 17)
 })
 
 function hill(x: number, z: number) {

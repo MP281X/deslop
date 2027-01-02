@@ -11,9 +11,11 @@ import {share} from './swing.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
 import {RAD, clamp, larger, smaller, smooth} from '#rules/math.ts'
+import {ROPE} from '#rules/passage.ts'
 import {ACTORS, FRIENDS} from '#rules/wire.ts'
 
-const SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
+const ENEMIES = Array.range(FRIENDS, Number.decrement(ACTORS))
+const COMRADES = Array.range(0, Number.decrement(FRIENDS))
 
 function range(hero: Fighter, enemy: Fighter) {
 	return Math.hypot(enemy.place.x - hero.place.x, enemy.place.z - hero.place.z)
@@ -24,8 +26,10 @@ function there(hero: Fighter, enemy: Fighter) {
 }
 
 // Near enough to lock on to: a boss is that from the edge of its ground, so that he walks in with it before him.
+// A friend as far as the rope gets to him.
 export function isWithin(hero: Fighter, enemy: Fighter) {
-	return range(hero, enemy) <= (enemy.carved ? feel.lock.boss : feel.lock.range)
+	const foe = enemy.carved ? feel.lock.boss : feel.lock.range
+	return range(hero, enemy) <= (enemy.kind.foe ? foe : ROPE.friend)
 }
 
 // Whom he is locked to may stay so; a boss until it is gone.
@@ -204,12 +208,22 @@ export class Tracking {
 				Math.abs(bearing(angle(enemy) - this.view.yaw)) + range(player.me, enemy) * 0.02,
 			onSome: from => (enemy: Fighter) => ((angle(from) - angle(enemy)) * this.cycle + 2 * Math.PI) % (2 * Math.PI)
 		})
+		// A friend only where there is no enemy.
 		pipe(
-			SLOTS,
-			Array.flatMap(slot => Option.toArray(player.foe(slot))),
-			Array.filter(enemy => !Option.exists(held, from => from === enemy) && suits(enemy) && this.offers(player, enemy)),
-			Option.liftPredicate(Array.isArrayNonEmpty),
-			Option.map(Array.min(Order.mapInput(Number.Order, score))),
+			[ENEMIES, COMRADES],
+			Array.map(slots =>
+				pipe(
+					slots,
+					Array.flatMap(slot => Option.toArray(player.foe(slot))),
+					Array.filter(
+						one =>
+							one !== player.me && !Option.exists(held, from => from === one) && suits(one) && this.offers(player, one)
+					),
+					Option.liftPredicate(Array.isArrayNonEmpty),
+					Option.map(Array.min(Order.mapInput(Number.Order, score)))
+				)
+			),
+			Option.firstSomeOf,
 			Option.map(enemy => {
 				this.acquire(enemy)
 			})

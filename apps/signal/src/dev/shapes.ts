@@ -6,19 +6,16 @@ import type {Lens, Seen} from '#hands/lens.ts'
 import type {Standing} from '#hands/subject.ts'
 import {INK, WEIGHT, WHITE} from '#menu/ink.ts'
 import {canvasOf} from '#menu/pen.ts'
-import {holdsNear} from '#rules/holds.ts'
 import type {Land} from '#rules/land.ts'
 import {BODY_RADIUS} from '#rules/land.ts'
 import {f32, forRange, larger} from '#rules/math.ts'
 import type {Spot} from '#rules/math.ts'
-import {ROPE} from '#rules/passage.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 import type {Friends} from '#stage/friends.ts'
 
 const STONE = '#299aff'
 const TRUNK = '#15ec99'
-const ANCHOR = '#ffb322'
 const HIT = '#ff183d'
 // The corners of a box, seen from above.
 const ROUND = [
@@ -133,24 +130,9 @@ export class Shapes {
 	draw(session: Friends, land: Land, at: Spot, lens: Lens) {
 		this.fit(lens)
 		this.solids(lens, land.near(at.x, at.z, 12))
-		for (const hold of holdsNear(land, new Vec(at.x, at.y, at.z), ROPE.hold)) {
-			const p = lens.project(hold.at)
-			if (Number.between(p.far, {maximum: 30, minimum: 0.1})) this.anchor(p)
-		}
 		Array.forEach(session.standing(), one => {
 			this.paint(one, lens)
 		})
-	}
-
-	private anchor(p: Seen) {
-		this.g.beginPath()
-		this.g.arc(p.x, p.y, 9, 0, Math.PI * 2)
-		this.g.fillStyle = `${ANCHOR}66`
-		this.shade()
-		this.g.strokeStyle = INK
-		this.g.lineWidth = 5
-		this.g.stroke()
-		this.stroke({colour: ANCHOR, width: 3})
 	}
 
 	private solids(lens: Lens, solids: readonly Solid[]) {

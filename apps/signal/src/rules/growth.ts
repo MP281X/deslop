@@ -24,7 +24,8 @@ const SHAPES = [
 	{rise: 0, rows: 1}
 ] as const
 export const HINGE = 9
-const ABOUT = Array.cartesian([-30, 0, 30], [-30, 0, 30])
+// All that a first ward and its edges may lie on.
+const ABOUT = Array.cartesian([-40, 0, 40], [-40, 0, 40])
 
 type Side = typeof Side.Type
 const Side = Schema.Literals(['on', 'up', 'back', 'down'])
@@ -33,6 +34,8 @@ export type Country = {
 	readonly bed: (x: number, z: number) => number
 	readonly dry: (x: number, z: number) => boolean
 	readonly rises: (x: number, z: number) => Flat
+	// Has the land round a place worked out a piece at a time, before it is read.
+	readonly wears: (x: number, z: number) => Generator
 	// Whether a place is still free and within the town's own realm.
 	readonly within: (x: number, z: number) => boolean
 }
@@ -131,6 +134,7 @@ function neighbour(plan: Plan, land: Country, cut: Cut) {
 // The bare land of some country is worked out a stretch at a time, each a moment's work: pauses after every stretch.
 function* tread(land: Country, spots: readonly Flat[]) {
 	for (const at of spots) {
+		yield* land.wears(at.x, at.z)
 		land.bed(at.x, at.z)
 		yield
 	}
@@ -203,6 +207,7 @@ type Best = {readonly cut: number; readonly site: Option.Option<Site>}
 // A first ward in open country, at the height that asks for the least digging there. It takes the place of the best so
 // far if it needs less digging still.
 function* weigh(best: Best, realm: Realm, place: Place, ask: Ask) {
+	yield* ask.land.wears(place.x, place.z)
 	if (!ask.land.dry(place.x, place.z)) return best
 	yield* tread(
 		ask.land,

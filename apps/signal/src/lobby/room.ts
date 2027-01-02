@@ -617,7 +617,7 @@ export class Lobby {
 		Option.map(this.game.land.country, country => {
 			for (const one of playing) {
 				forRange(0, PIECES, () => {
-					country.scout(one.place.x, one.place.z)
+					country.scout(one.place, one.velocity)
 				})
 			}
 		})

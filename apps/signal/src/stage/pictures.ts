@@ -153,7 +153,7 @@ export class Pictures {
 		const cam = this.follow(moment)
 		// Only the picture is left out: the fight, the line, the camera and the sound went on.
 		if (!this.on.watch.load.full && (this.streaming || !this.accent.hold(now, dt))) this.show(moment, cam)
-		this.scout(moment.focus)
+		this.scout(moment)
 		Option.map(moment.session.link.phone, phone => {
 			this.on.watch.substeps({cloth: this.cloth, replays: phone.lastReplays, sim: phone.lastSubsteps})
 		})
@@ -179,10 +179,15 @@ export class Pictures {
 
 	// Use the trip to survey walls under long sightlines before the first aim.
 	// During play only spend what remains of this refresh's CPU budget.
-	private scout(focus: PlayFocus) {
+	// A fast swing reaches new land sooner than half a millisecond a picture can work it out.
+	private scout(moment: Moment) {
+		const velocity = Option.match(moment.player, {
+			onNone: Function.constant({x: 0, z: 0}),
+			onSome: one => one.me.velocity
+		})
 		Option.map(this.on.lagoon.land.country, country => {
-			const until = this.streaming ? performance.now() + 5 : Number.min(performance.now() + 0.55, this.last + 7)
-			while (performance.now() < until && country.scout(focus.x, focus.z)) {
+			const until = this.streaming ? performance.now() + 5 : Number.min(performance.now() + 2.5, this.last + 8)
+			while (performance.now() < until && country.scout(moment.focus, velocity)) {
 				// Stop between generator steps.
 			}
 		})

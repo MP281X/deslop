@@ -529,7 +529,10 @@ export abstract class Body {
 		this.pull = !act.on && (turns > 0 || this.whirl > 0) ? lerp(move.against, move.tired, this.tired) : move.pull
 		this.slowness = move.late
 		if (!act.on && this.alt <= 0 && this.envBlend > 0) this.gripOn(fast, wish, turns)
-		if (!act.on && this.alt <= 0) this.sheds(lerp(move.shedsSlow, move.sheds, smooth(wish, 3.5, 6.5)))
+		if (!act.on && this.alt <= 0) {
+			const sheds = this.hook.rope.fresh > 0 ? this.feel.rope.sheds : move.sheds
+			this.sheds(lerp(move.shedsSlow, sheds, smooth(wish, 3.5, 6.5)))
+		}
 	}
 
 	// Faster than his legs run him, he does not brake for that: what a dash, a rope or a jump gave him wears off.
@@ -577,7 +580,9 @@ export abstract class Body {
 		this.place.x += (this.velocity.x + this.apart.x) * dt
 		this.place.z += (this.velocity.z + this.apart.z) * dt
 		if (this.act.def.lying && this.alt <= 0) this.ground.fallRoom(dt)
+		const flat = exactHypot(this.velocity.x, this.velocity.z)
 		this.contact.block(dt)
+		if (this.released) this.hook.rope.treads(flat)
 		this.ground.walk(dt, this.began, larger(0, comes))
 		// What trunk and feet feel of it is slower than the ground's own pull.
 		const late = 1 - exactExp(-dt * this.feel.lean.feels)
@@ -870,12 +875,12 @@ export abstract class Body {
 	private gravity() {
 		const fall: Handling['fall'] = this.feel.fall
 		const jump: Handling['jump'] = this.feel.jump
+		// Flung from a rope he is a thrown weight, up and down alike.
+		if (this.released) return fall.gravity
 		const free = this.act.from !== 'jump' || this.toeCaught
 		const rising = this.holdingJump || this.vy <= jump.shortensTo ? lerp(1, jump.hangs, this.apex) : jump.shortens
-		const falls = lerp(1, this.released ? this.feel.rope.sinks : fall.falls, smooth(-this.vy, 0, fall.fallsFrom))
-		const more = fall.more * (this.released ? 0.35 : 1)
-		const flies = this.released && this.vy > 0 ? this.feel.rope.rises : 1
-		return fall.gravity * flies * (free ? 1 : rising) * falls + more * smooth(-this.vy, fall.from, fall.to)
+		const falls = lerp(1, fall.falls, smooth(-this.vy, 0, fall.fallsFrom))
+		return fall.gravity * (free ? 1 : rising) * falls + fall.more * smooth(-this.vy, fall.from, fall.to)
 	}
 
 	// Up a wall by his hands, and over its edge.

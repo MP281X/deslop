@@ -84,6 +84,8 @@ export class Contact extends Steering {
 		this.slack = EASE
 		this.start.set(this.body.place).add(this.body.velocity, -dt)
 		this.touches = []
+		// On the rope and flung from it he leans on nothing he does not touch right now: he would hang on a wall he is over.
+		if (this.body.alt > 0 && this.isFlung) this.leans = []
 		this.look()
 		for (const nth of THRICE) {
 			for (const solid of this.beside) this.stop(solid, nth)
@@ -175,7 +177,14 @@ export class Contact extends Steering {
 		if (!this.good) this.trust(this.body.place)
 		this.tryOn(dt)
 		if (this.fits()) return
-		if (!this.roomy(this.goodAt.x, this.goodAt.z, larger(0, this.goodAt.y - this.body.place.y))) this.seek()
+		const at: Vec = this.body.place
+		// Where there was room is no place to go back to once it is metres behind him.
+		if (
+			exactHypot(this.goodAt.x - at.x, this.goodAt.z - at.z) > 2.5 ||
+			!this.roomy(this.goodAt.x, this.goodAt.z, larger(0, this.goodAt.y - at.y))
+		) {
+			this.seek()
+		}
 		if (!this.escapes(dt)) this.comeBack()
 	}
 
@@ -202,10 +211,18 @@ export class Contact extends Steering {
 		if (Math.floor(this.tried / way) % 2 === 0) this.tried += way
 	}
 
+	private get isFlung() {
+		return this.body.hook.swings || this.body.released
+	}
+
 	private fits() {
 		const at: Vec = this.body.place
 		if (!this.roomy(at.x, at.z, this.body.alt)) return false
-		if (this.body.alt > 0 && !this.roomy(at.x, at.z, 0)) return this.body.vy > 0 || this.clearsDrop()
+		if (this.body.alt > 0 && !this.roomy(at.x, at.z, 0)) {
+			// Flung high over it he is past it before he comes down: what is narrow down there stops nobody up here.
+			if (this.body.alt > 1.2 && this.isFlung) return true
+			return this.body.vy > 0 || this.clearsDrop()
+		}
 		this.goodAt.set(at)
 		this.pent = 0
 		return true

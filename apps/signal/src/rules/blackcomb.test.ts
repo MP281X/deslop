@@ -5,6 +5,7 @@ import {Array, Function, Number, Option} from 'effect'
 import {Lie, cirque, liftAt, windOf} from './blackcomb.ts'
 import {climateAt} from './climate.ts'
 import {Country} from './country.ts'
+import {Errand} from './errand.ts'
 import {exactHypot} from './exact.ts'
 import {handlingOf} from './handling.ts'
 import {forRange, larger, smaller} from './math.ts'
@@ -82,7 +83,7 @@ it('lets a walker over every saddle it opens', () => {
 it('clears a level floor between three fins, open on three sides', () => {
 	const seed = 1655
 	const country = new Country(Function.constant(1), seed)
-	const bowl = Option.getOrThrow(cirque(1, 0, seed))
+	const bowl = Option.getOrThrow(new Errand(cirque(1, 0, seed)).value)
 	const grid = terrain(country.land(createTestLand()), handlingOf({}).ground)
 	const floors = Array.cartesianWith(Array.range(-23, 23), Array.range(-23, 23), (a, b) => ({a, b}))
 	for (const one of Array.filter(floors, at => exactHypot(at.a, at.b) < 23)) {

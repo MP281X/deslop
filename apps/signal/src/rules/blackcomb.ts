@@ -1,8 +1,9 @@
 // Slate mountains under one wind. Ridges stand across it, steep and ribbed towards it, long and snowed under behind it;
 // water has cut the slopes on a coarse grid, prepared once for each stretch and the same from whichever side one comes.
-import {Array, Number, Option, Predicate, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Struct, pipe} from 'effect'
 
 import {climateAt} from './climate.ts'
+import {Errand, finish} from './errand.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {clamp, f32, f64, forRange, larger, lerp, smaller, smooth} from './math.ts'
 import {FIELD, noise, REALM, scatter, survey} from './survey.ts'
@@ -16,6 +17,7 @@ const CELL = 3.2
 const CORE = 96
 const BAND = 12.8
 const EIGHT = [0, 1, 2, 3, 4, 5, 6, 7]
+const QUARTERS = [0, 1, 2, 3]
 const POUR = {deepest: 0, shares: 0}
 const MOST = {h: 0}
 const ROWS = 4096
@@ -40,7 +42,7 @@ const STEPS = Float64Array.of(1, -1, N, -N, Number.increment(N), Number.decremen
 // Straight on and across a corner.
 const NEARNESS = Float64Array.from(EIGHT, n => (n < 4 ? 1 : Math.SQRT1_2))
 const SHARES = new Float64Array(8)
-// What one window is worked out in. Nothing here outlives the call that fills it.
+// What a window is worked out in, one at a time: whoever needs another has the one on the bench finished first.
 const AXIS = new Float64Array(SIZE)
 const LAND = new Float64Array(SIZE)
 const BASE = new Float64Array(SIZE)
@@ -54,15 +56,18 @@ const ORDER = new Int32Array(SIZE)
 const ROW_OF = new Int32Array(SIZE)
 const COUNTS = new Int32Array(Number.increment(ROWS))
 const LIFT = new Float32Array(SIZE)
-const WINDOWS = Array.empty<Window>()
+const WINDOWS = Array.empty<{
+	readonly i: number
+	readonly j: number
+	readonly seed: number
+	readonly work: Errand<Window>
+}>()
+const BENCH = {work: Option.none<Errand<Window>>()}
 
 type Window = {
 	readonly carve: Float32Array
-	readonly i: number
-	readonly j: number
 	// How far the land may rise, from 0 at a river to 1.
 	readonly lift: Float32Array
-	readonly seed: number
 }
 export type Heading = {readonly x: number; readonly z: number}
 // Kept for the last seed asked about: every place on the ground asks.
@@ -272,14 +277,22 @@ function soften() {
 	}
 }
 
-function prepare(i: number, j: number, seed: number) {
+// One of four parts of every cell.
+function eachOf(part: number, visit: (k: number) => void) {
+	forRange(Math.floor((part * SIZE) / 4), Math.floor((Number.increment(part) * SIZE) / 4), visit)
+}
+// Pauses often: it is the longest single work in the country.
+function* prepare(i: number, j: number, seed: number) {
 	const x0 = i * CORE - REACH
 	const z0 = j * CORE - REACH
-	forRange(0, SIZE, k => {
-		const p = survey(x0 + (k % N) * CELL, z0 + Math.floor(k / N) * CELL, seed)
-		AXIS[k] = p.axis
-		LAND[k] = p.continent
-	})
+	for (const part of QUARTERS) {
+		eachOf(part, k => {
+			const p = survey(x0 + (k % N) * CELL, z0 + Math.floor(k / N) * CELL, seed)
+			AXIS[k] = p.axis
+			LAND[k] = p.continent
+		})
+		yield
+	}
 	forRange(0, SIZE, k => {
 		const a = k % N
 		const b = Math.floor(k / N)
@@ -291,40 +304,48 @@ function prepare(i: number, j: number, seed: number) {
 		const gz = (f64(AXIS, k + s) - f64(AXIS, k - n)) / (((n + s) / N) * CELL)
 		LIFT[k] = lifted(f64(AXIS, k), gx, gz, f64(LAND, k))
 	})
-	forRange(0, SIZE, k => {
-		const x = x0 + (k % N) * CELL
-		const z = z0 + Math.floor(k / N) * CELL
-		LIE.find(x, z, seed)
-		const up = f32(LIFT, k)
-		// The first rills, straight down the slope.
-		const rill =
-			2.6 *
-			(1 - 0.8 * LIE.gate) *
-			smooth(LIE.share, 0, 0.14) *
-			(1 - smooth(LIE.share, 0.8, 1)) *
-			noise(LIE.along + 0.3 * LIE.behind, LIE.behind * 0.2 + LIE.nth * 91, 15, seed + 912)
-		const h = footOf(f64(LAND, k), up) + LIE.high * rise(LIE) * up + 1.3 * noise(x, z, 17, seed + 911) + rill
-		BASE[k] = h
-		LAND[k] = h
-		STEEPEST[k] = lerp(
-			REPOSE,
-			2.8,
-			smooth(LIE.share / LIE.crest, 0.2, 0.45) * (1 - smooth(LIE.behind, -1, 3)) * (1 - smooth(LIE.gate, 0.25, 0.8))
-		)
-		// Rock is hard but steep, the floor of a saddle packed firm.
-		BITE[k] = (1 - 0.85 * LIE.gate) * (0.62 + 0.38 * smooth(Math.abs(LIE.behind), 3, 15)) * smooth(up, 0, 0.2)
-	})
+	yield
+	for (const part of QUARTERS) {
+		eachOf(part, k => {
+			const x = x0 + (k % N) * CELL
+			const z = z0 + Math.floor(k / N) * CELL
+			LIE.find(x, z, seed)
+			const up = f32(LIFT, k)
+			// The first rills, straight down the slope.
+			const rill =
+				2.6 *
+				(1 - 0.8 * LIE.gate) *
+				smooth(LIE.share, 0, 0.14) *
+				(1 - smooth(LIE.share, 0.8, 1)) *
+				noise(LIE.along + 0.3 * LIE.behind, LIE.behind * 0.2 + LIE.nth * 91, 15, seed + 912)
+			const h = footOf(f64(LAND, k), up) + LIE.high * rise(LIE) * up + 1.3 * noise(x, z, 17, seed + 911) + rill
+			BASE[k] = h
+			LAND[k] = h
+			STEEPEST[k] = lerp(
+				REPOSE,
+				2.8,
+				smooth(LIE.share / LIE.crest, 0.2, 0.45) * (1 - smooth(LIE.behind, -1, 3)) * (1 - smooth(LIE.gate, 0.25, 0.8))
+			)
+			// Rock is hard but steep, the floor of a saddle packed firm.
+			BITE[k] = (1 - 0.85 * LIE.gate) * (0.62 + 0.38 * smooth(Math.abs(LIE.behind), 3, 15)) * smooth(up, 0, 0.2)
+		})
+		yield
+	}
 	ramp()
 	for (const power of [0.34, 0.42, 0.46]) {
+		yield
 		rain()
+		yield
 		forRange(0, SIZE, k => {
 			const worn = power * f64(BITE, k) * larger(0, Math.sqrt(f64(AREA, k)) - 4) * smaller(f64(SLOPE, k), 1.1)
 			LAND[k] = f64(LAND, k) - smaller(smaller(worn, 2.4), 0.55 * f64(SLOPE, k) * CELL)
 		})
 		slide()
 	}
+	yield
 	slide()
 	rain()
+	yield
 	// What the gullies lost lies in fans at their feet, where the ground no longer falls away.
 	forRange(0, SIZE, k => {
 		const lost = larger(0, Math.sqrt(f64(AREA, k)) - 9)
@@ -337,19 +358,20 @@ function prepare(i: number, j: number, seed: number) {
 		const depth = f64(FIRM, k) - f64(LAND, k)
 		SPARE[k] = f64(FIRM, k) - f64(BASE, k) + f64(SPARE, k) - (depth > 0 ? (14 * depth) / (14 + depth) : depth)
 	})
-	return {carve: Float32Array.from(SPARE), i, j, lift: Float32Array.from(LIFT), seed}
+	return {carve: Float32Array.from(SPARE), lift: Float32Array.from(LIFT)} satisfies Window
 }
 
 function windowAt(i: number, j: number, seed: number) {
 	// No two windows within fifteen hundred metres share a slot.
 	const slot = (i - 16 * Math.floor(i / 16)) * 16 + (j - 16 * Math.floor(j / 16))
 	const known = WINDOWS[slot]
-	if (Predicate.isNotUndefined(known) && known.i === i && known.j === j && known.seed === seed) return known
-	const fresh = prepare(i, j, seed)
-	WINDOWS[slot] = fresh
-	return fresh
+	if (Predicate.isNotUndefined(known) && known.i === i && known.j === j && known.seed === seed) return known.work
+	Option.map(BENCH.work, Struct.get('value'))
+	const work = new Errand(prepare(i, j, seed))
+	BENCH.work = Option.some(work)
+	WINDOWS[slot] = {i, j, seed, work}
+	return work
 }
-
 // Four neighbours in a row, weighed so that the slope runs on smoothly as well.
 class Weights {
 	private a = 0
@@ -380,6 +402,19 @@ function reading(field: Float32Array, k: number) {
 function share(from: number) {
 	return smooth(from, CORE / 2 - BAND, CORE / 2 + BAND)
 }
+// Has what the water cut round a place worked out a piece at a time, before anybody reads the land there.
+export function* wears(x: number, z: number, seed: number) {
+	if (climateAt(x, z, seed).comb <= 0) return
+	const i = Math.floor(x / CORE + 0.5)
+	const j = Math.floor(z / CORE + 0.5)
+	const u = x - i * CORE
+	const v = z - j * CORE
+	// A neighbour has a part near the border only.
+	const east = i + (share(Math.abs(u)) > 0 ? Math.sign(u) : 0)
+	const south = j + (share(Math.abs(v)) > 0 ? Math.sign(v) : 0)
+	for (const one of Array.cartesian([i, east], [j, south])) yield* finish(windowAt(one[0], one[1], seed))
+}
+
 function wornAt(x: number, z: number, seed: number) {
 	const i = Math.floor(x / CORE + 0.5)
 	const j = Math.floor(z / CORE + 0.5)
@@ -389,7 +424,7 @@ function wornAt(x: number, z: number, seed: number) {
 	WORN.lift = 0
 	function add(a: number, b: number, weight: number) {
 		if (weight <= 0) return
-		const w = windowAt(a, b, seed)
+		const w = windowAt(a, b, seed).value
 		const p = (x - a * CORE + REACH) / CELL
 		const q = (z - b * CORE + REACH) / CELL
 		ACROSS.put(p - Math.floor(p))
@@ -543,17 +578,25 @@ export function surveyCirques(i: number, j: number, seed: number) {
 	)
 }
 
-export function cirque(i: number, j: number, seed: number) {
-	return Option.map(Array.head(surveyCirques(i, j, seed)), seat => {
+export function* cirque(i: number, j: number, seed: number) {
+	const found = Array.head(surveyCirques(i, j, seed))
+	yield
+	// Where the floor runs out level: there the slope outside meets it.
+	const brim = Array.flatMap(Option.toArray(found), seat =>
+		Array.map([-12, 0, 12], u => ({
+			x: seat.x + seat.down.x * 21 - seat.down.z * u,
+			z: seat.z + seat.down.z * 21 + seat.down.x * u
+		}))
+	)
+	for (const at of brim) yield* wears(at.x, at.z, seed)
+	return Option.map(found, seat => {
 		const down = seat.down
-		// The floor runs out level where the slope outside meets it.
 		const y =
 			Number.sumAll(
-				Array.map([-12, 0, 12], u => {
-					const a = seat.x + down.x * 21 - down.z * u
-					const b = seat.z + down.z * 21 + down.x * u
-					return combAt({comb: 1, continent: survey(a, b, seed).continent, grit: 0, x: a, z: b}, seed).bed
-				})
+				Array.map(
+					brim,
+					at => combAt({...at, comb: 1, continent: survey(at.x, at.z, seed).continent, grit: 0}, seed).bed
+				)
 			) / 3
 		const side = {x: -down.z, z: down.x}
 		function toward(u: number, v: number) {

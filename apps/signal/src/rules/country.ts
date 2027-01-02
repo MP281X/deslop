@@ -1,6 +1,7 @@
 // The infinite country: plans each field the first time somebody asks for it, and answers what is where.
 import {Array, Number, Option, Order, Predicate, pipe} from 'effect'
 
+import {wears} from './blackcomb.ts'
 import type {Encounter} from './encounter.ts'
 import {Errand, finish} from './errand.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
@@ -8,7 +9,7 @@ import {layOut} from './field.ts'
 import type {Field} from './field.ts'
 import {STEP_HEIGHT} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
-import {forRange, larger, lerp, smaller, smooth} from './math.ts'
+import {clamp, forRange, larger, lerp, smaller, smooth} from './math.ts'
 import type {Flat} from './math.ts'
 import {CLOSE, Page} from './page.ts'
 import {arenaIn} from './posts.ts'
@@ -25,6 +26,8 @@ import {distanceToTrail, Watershed} from './watershed.ts'
 
 // Fields hold all their solids: more of them at once is too much for a phone.
 const HELD = 1024
+// Seconds ahead of somebody at which the land is worked out first.
+const LEAD = 1
 const AROUND = Array.cartesian([-1, 0, 1], [-1, 0, 1])
 const CORNERS = Array.cartesian([0, 1], [0, 1])
 
@@ -75,8 +78,10 @@ export class Country {
 	}
 
 	private scouting = Option.none<Errand<void>>()
-	// One small piece of the land ahead of somebody. Says whether there is more to do.
-	scout(x: number, z: number) {
+	// One small piece of the land somebody comes to next. Says whether there is more to do.
+	scout(at: Flat, velocity: Flat) {
+		const x = at.x + clamp(velocity.x * LEAD, -FIELD, FIELD)
+		const z = at.z + clamp(velocity.z * LEAD, -FIELD, FIELD)
 		if (Option.exists(this.scouting, errand => errand.step())) return true
 		this.scouting = pipe(
 			this.nextField(x, z),
@@ -125,6 +130,7 @@ export class Country {
 		for (const to of AROUND) yield* this.map.lay(i + to[0], j + to[1])
 		// Its corners first: each may lie in a stretch of land nobody has worked out yet.
 		for (const to of CORNERS) {
+			yield* wears((i + to[0]) * FIELD, (j + to[1]) * FIELD, this.map.seed)
 			this.map.node((i + to[0]) * CELLS, (j + to[1]) * CELLS)
 			yield
 		}
@@ -159,11 +165,15 @@ export class Country {
 			)
 		)
 	}
-	// Who lives within `r` metres, as far as the land there has been surveyed: nobody waits for it.
+	// Who lives within `r` metres, as far as the land all round them has been surveyed: nobody waits for it.
 	inhabited(x: number, z: number, r: number) {
 		return pipe(
 			fieldsWithin(x, z, r),
-			Array.filter(cell => this.fields.has(cell.i, cell.j)),
+			Array.filter(cell =>
+				Array.every(squares({x: (cell.i + 0.5) * FIELD, z: (cell.j + 0.5) * FIELD}, FIELD, FIELD), at =>
+					this.fields.has(at[0], at[1])
+				)
+			),
 			Array.map(cell => this.field(cell.i, cell.j).fight),
 			Array.getSomes,
 			Array.filter(fight => exactHypot(fight.at.x - x, fight.at.z - z) < r)

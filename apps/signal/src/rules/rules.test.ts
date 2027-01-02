@@ -932,6 +932,11 @@ class Throw {
 		this.other = Option.getOrThrow(this.game.m.fighter(slot))
 	}
 
+	// The rope takes an enemy only from who is locked on him.
+	locks() {
+		Option.getOrThrow(Array.get(this.asked, 0)).lock = FRIENDS
+	}
+
 	// What one of them asks in the next step, and nothing after it.
 	ask(slot: number, word: number, who = -1) {
 		const input = Option.getOrThrow(Array.get(this.asked, slot))
@@ -973,6 +978,7 @@ describe('the hook', () => {
 
 	it('swings him round an enemy that is no lighter than he is, and moves nobody else', () => {
 		const two = new Throw(FRIENDS, 11)
+		two.locks()
 		two.ask(0, Word.Hook, FRIENDS)
 		wait(two.game, 30)
 		assert.strictEqual(two.me.act.name, 'swing')
@@ -985,6 +991,7 @@ describe('the hook', () => {
 		const two = new Throw(FRIENDS, 11)
 		two.other.weight = 40
 		two.other.steel = steel
+		two.locks()
 		two.ask(0, Word.Hook, FRIENDS)
 		const names = Array.makeBy(150, () => {
 			wait(two.game, 1)

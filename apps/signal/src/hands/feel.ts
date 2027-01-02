@@ -85,28 +85,69 @@ export const feel = {
 	// Which part of the glass does what: points from its bottom and sides, and at most this share of it.
 	glass: {left: {far: 200, share: 0.45}, low: {far: 340, share: 0.46}, right: {far: 200, share: 0.5}},
 	hook: {
+		// Metres that have to be free behind what draws him along.
+		beyond: 7,
+		// Metres ahead of him that it takes hold of a floor to draw him along.
+		drawn: 18,
+		// Metres behind what draws him along that must not be water: there he may come down.
+		dry: [7, 12],
+		// Where it feels for the face of something: radians aside and up, and round him when there is nothing before him.
+		feelers: {aside: [0, -0.35, 0.35, -0.8, 0.8], round: [-1, 1, -1.25, 1.25], up: [0.2, 0.5, 0.85, 1.3, 1.47]},
 		// A thumb that leaves the rope with a flick, as anywhere: points, in so many milliseconds.
 		flick: {far: 24, within: 90},
+		// Metres a second in the air from which the way he flies is the way he wants to go.
+		flies: 4,
+		// Where it looks for a floor: metres ahead, and radians aside.
+		floor: {ahead: [0.5, 1, 1.5, 2.5, 4, 6, 9, 12, 15, 18, 21, 24], aside: [0, -0.3, 0.3, -0.75, 0.75]},
 		// Milliseconds a touch is held to throw it from its button, and on a hold or an enemy.
-		held: {button: 90, target: 180},
-		// How many radians nearer to the middle another one has to be.
-		keep: 0.12,
-		// Metres over his boots from which a hold swings him clear of the ground; a lower one is drawn thin.
-		lifts: 4,
-		// Radians his look goes over his head: he stands in the lower half of the picture.
-		over: 0.14,
-		// Metres from which a hold shows, pale, before the rope reaches it.
-		sees: 27,
-		// What speaks against a hold, in radians beside the middle: that the rope does not reach it, and each metre more; that
-		// it is nothing but ground; each metre it is too close or too low to swing on; and how little looking up at it counts.
-		shy: {bare: 0.45, close: {each: 0.12, within: 5}, far: 0.5, low: {each: 0.13, under: 6}, metre: 0.04, over: 0.3},
+		held: {button: 65, target: 180},
+		// How much better another hold has to be.
+		keep: 0.5,
+		// Metres that a hold has to be off: the edge of a wall he stands at is one.
+		least: 1.5,
+		// Milliseconds from one look for a hold to the next.
+		looks: 45,
+		// Metres over his boots that something has to be high for the rope to take its side.
+		over: 2,
+		// The rope that suits his speed: metres standing, for each metre a second, and at most.
+		rides: {each: 0.55, least: 9, most: 19},
+		// Metres that a hold no higher than his shoulder has to be off, and any other that leads no further.
+		short: 5,
+		// What speaks against a hold, in radians: each of them aside, more so one that turns him, and out of his sight, off the slant of a good swing, the
+		// share it is too long or short, each metre it lacks to swing under and to lie before him, a wall across his way, the floor, one too low to
+		// swing on, one he cannot go on from, and each metre that lies from where it draws best. Past the most it is none.
+		shy: {
+			across: 0.8,
+			aside: 0.9,
+			floor: 0.25,
+			long: 0.35,
+			low: 1.7,
+			metre: 0.07,
+			most: 3,
+			room: {each: 0.15, under: 5},
+			short: {each: 0.12, under: 6},
+			slant: 0.6,
+			stops: 0.6,
+			view: {each: 0.4, from: 0.6},
+			wide: {each: 2.5, from: 0.7}
+		},
+		// Radians off straight up at which a swing begins best, and the places tried on each solid: shares of the rope ahead
+		// and up.
+		slant: 0.87,
+		slants: [
+			{ahead: 0.76, up: 0.64},
+			{ahead: 0.5, up: 1},
+			{ahead: 0.9, up: 0.25}
+		],
 		// Points a tap may move, and from its middle within which a sign is touched.
 		slop: 10,
+		// Metres over his boots from which a floor right before him is a step up.
+		step: 0.8,
 		touch: 64,
+		// Ropes tried for one picture.
+		tries: 30,
 		// Milliseconds a press waits for the throw to become possible again.
-		waits: 1200,
-		// Radians beside the middle of the picture at most, for a hold of the land and for somebody.
-		wide: {hold: 1, one: 0.42}
+		waits: 1200
 	},
 	lock: {
 		// Metres within which he can lock on to a boss, and stays so: with his back to a rock at the edge of its ground he would

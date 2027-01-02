@@ -111,7 +111,7 @@ it('builds the same land whether it was prepared ahead or asked for at once', ()
 	const walker = new Country(Function.constant(1))
 	const at = firstOf(walker, place => Option.map(Array.head(place), site => site.options.at))
 	forRange(0, 2500, () => {
-		walker.scout(at.x, at.z)
+		walker.scout(at, {x: 0, z: 0})
 	})
 	const asked = new Country(Function.constant(1))
 	const town = Option.getOrThrow(walker.map.realm(at.x, at.z).value.town)

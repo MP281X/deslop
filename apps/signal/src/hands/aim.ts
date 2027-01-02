@@ -1,222 +1,320 @@
-// What the hook would take now: the friend, the enemy or the hold he looks at, if it can really be thrown there.
-import {Array, MutableHashSet, Number, Option, pipe} from 'effect'
+// What the hook would take now. Locked on somebody it is he, if the rope gets to him. Else it is the land: of all that is
+// solid before him, what carries him best the way he wants to go.
+import {Array, Filter, Number, Option, Order, pipe} from 'effect'
 
 import {feel} from './feel.ts'
 
 import type {Fighter} from '#rules/fighter.ts'
-import {Offers} from '#rules/holds.ts'
-import type {Hold, Offer} from '#rules/holds.ts'
+import {biteOn, codeOf, floorBite, isBiteable} from '#rules/holds.ts'
+import {BODY_RADIUS} from '#rules/land.ts'
 import type {Land} from '#rules/land.ts'
 import {clamp, larger, wrap} from '#rules/math.ts'
 import {Passage, ROPE, shoulderOf} from '#rules/passage.ts'
+import {isLow} from '#rules/rope.ts'
+import {Way} from '#rules/solid.ts'
+import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 import {ACTORS, LAND} from '#rules/wire.ts'
 
-// What is done for one picture: things new to him that are looked at, and ropes that are tried. In a town hundreds of
-// holds are hidden, and the rest of them waits for the next picture.
-const ONCE = {looks: 40, tries: 40}
-// Metres round him in which something may hide a hold.
-const AROUND = 32
 const SLOTS = Array.range(0, Number.decrement(ACTORS))
 
 export type Sighting = {
-	readonly eye: Vec
-	// Whom he fights: if the rope reaches him it takes nothing else.
+	// Whom he is locked on, -1 for nobody.
 	readonly lock: number
-	readonly pitch: number
-	readonly shows: (at: Vec, options: {readonly kept: boolean}) => boolean
+	// Radians his stick asks him to go, if it asks for anything.
+	readonly wish: Option.Option<number>
 	readonly yaw: number
 }
 export type Aimed = {
 	readonly at: Vec
-	// Of a hold of the land: how it is asked for, -1 for somebody.
+	// Of the land: how it is asked for, -1 for somebody.
 	readonly code: number
 	readonly comes: boolean
 	readonly eye: boolean
-	// He swings on it, and is not only dragged over the ground.
+	// He swings on it, and is not only drawn along.
 	readonly lifts: boolean
-	// The rope gets there from here.
-	readonly near: boolean
 	readonly who: number
 }
 
-type Candidate = {
-	readonly at: Vec
-	readonly code: number
-	readonly near: boolean
-	readonly offer: Option.Option<Offer>
-	readonly who: number
-}
+type Candidate = {readonly at: Vec; readonly cost: number; readonly lifts: boolean}
+
+const cheapest = Order.mapInput(Number.Order, (one: Candidate) => one.cost)
 
 export class Aim {
 	private readonly other: (slot: number) => Option.Option<Fighter>
-	private readonly look = new Vec()
 	readonly me: Fighter
-	private readonly way = new Vec()
-	private was = Option.none<Aimed>()
-	// What the land offers, looked for anew once he has gone a metre.
-	private readonly offers: Offers
+	private readonly land: Land
 	private readonly passage: Passage
-	private readonly shoulder = new Vec()
-	private readonly looked = new Vec(1e9)
-	private looking = false
-	// Those already found hidden, while the trying goes on over some pictures.
-	private readonly hidden = MutableHashSet.empty<number>()
-	private tries = 0
+	private was = Option.none<Aimed>()
 	private readonly feet = new Vec()
+	private readonly shoulder = new Vec()
+	private readonly bite = new Vec()
+	private readonly low = new Vec()
+	private readonly out = new Vec()
+	private readonly side = new Way()
+	// The way he wants to go, where he looks, and how long a rope suits his speed.
+	private ahead = {x: 0, z: 1}
+	private looks = 0
+	private long = 0
 
 	constructor(me: Fighter, land: Land, other: (slot: number) => Option.Option<Fighter>) {
 		this.me = me
-		this.offers = new Offers(land)
+		this.land = land
 		this.passage = new Passage(land)
 		this.other = other
 	}
 
 	find(from: Sighting) {
-		if (this.me.hook.available) {
-			this.was = this.looks() ? this.still(from) : this.nearest(from)
-		} else {
-			this.was = Option.none()
-			MutableHashSet.clear(this.hidden)
-		}
+		this.was = this.me.hook.available
+			? Option.orElse(this.locked(from.lock), () => this.nearest(from))
+			: Option.none<Aimed>()
 		return this.was
 	}
 
-	// A press belongs to the sign he saw, even if the view has turned before the finger lifts.
 	takes(mark: Aimed) {
-		if (!this.me.hook.available || !this.local(mark)) return false
+		if (!this.me.hook.available) return false
 		return mark.who === LAND ? Option.isSome(this.me.hook.finds(mark.code)) : this.me.hook.reaches(mark.who)
 	}
 
-	// Looking at a boss is not an invitation to fly past it to a distant tree.
-	// Keep arena holds; beyond them he has to look away to leave the fight.
-	private local(mark: {readonly at: Vec; readonly who: number}) {
-		if (mark.who !== LAND || !this.me.foe.carved || this.me.foe.dead) return true
-		if (this.me.foe.place.distance(mark.at) <= 24) return true
-		const toward = this.way.difference(this.me.foe.rig.chest.at, this.me.rig.chest.at)
-		return !this.me.locked && this.look.dot(toward) < 0.6 * toward.length()
-	}
-
-	// Looks round anew. That is all that is done for this picture, and never for two in a row.
-	private looks() {
-		const feet = this.feet.put(this.me.place.x, this.me.place.y + this.me.alt, this.me.place.z)
-		this.looking = !this.looking && (feet.distance(this.looked) > 1 || this.offers.lacks)
-		if (!this.looking) return false
-		this.looked.set(feet)
-		this.offers.look(feet, {most: ONCE.looks, reach: feel.hook.sees})
-		this.passage.around(feet, AROUND)
-		return true
-	}
-
-	// The one he had, as long as it can be seen.
-	private still(from: Sighting) {
-		return Option.filter(
-			this.was,
-			was =>
-				!MutableHashSet.has(this.hidden, was.code) &&
-				from.shows(was.at, {kept: true}) &&
-				this.passage.clear(from.eye, was.at)
-		)
-	}
-
-	private isSame(one: {readonly code: number; readonly who: number}) {
-		return Option.exists(this.was, was => one.who === was.who && one.code === was.code)
-	}
-
-	// How well a hold of the land lies: before him, high, and within reach. Radians off, and what else speaks against it.
-	private lies(from: Sighting, offer: Offer) {
-		const hold: Hold = offer.hold
-		const at: Vec = hold.at
-		const shy: typeof feel.hook.shy = feel.hook.shy
-		const way = this.way.difference(at, from.eye)
-		const aside = Math.abs(wrap(Math.atan2(way.x, way.z) - from.yaw))
-		const over = Math.abs(Math.atan2(way.y, Math.hypot(way.x, way.z)) - from.pitch - feel.hook.over * 2)
-		const far = this.feet.distance(at)
-		const near = far <= ROPE.hold
-		const close = Math.hypot(at.x - this.feet.x, at.z - this.feet.z)
-		const one = {at, code: offer.code, eye: false, near, offer: Option.some(offer), who: LAND}
-		const against =
-			(near ? 0 : shy.far + (far - ROPE.hold) * shy.metre) +
-			clamp(shy.close.within - close, 0, shy.close.within) * shy.close.each +
-			clamp(shy.low.under - at.y + this.feet.y, 0, shy.low.under) * shy.low.each +
-			(hold.bare ? shy.bare : 0) -
-			(this.isSame(one) ? feel.hook.keep : 0)
-		return {...one, off: aside + over * shy.over + against}
-	}
-
-	private reached(one: Candidate) {
-		if (one.who !== LAND) return this.me.hook.reaches(one.who)
-		if (!one.near) {
-			return this.passage.sees(this.feet, one.at) && Option.exists(one.offer, offer => offer.isOpen)
-		}
+	private locked(slot: number) {
 		return pipe(
-			one.offer,
-			Option.flatMap(offer => offer.answer),
-			Option.exists(
-				hold =>
-					shoulderOf(this.feet, this.shoulder).distance(hold.at) <= ROPE.hold + ROPE.slack &&
-					this.passage.sees(this.feet, hold.at)
+			SLOTS,
+			Array.findFirst(one => one === slot),
+			Option.flatMap(one => this.other(one)),
+			Option.filter(one => one !== this.me && this.me.hook.reaches(one.slot)),
+			Option.map(
+				one =>
+					({
+						at: one.hook.target,
+						code: -1,
+						comes: this.me.hook.comes(one.slot),
+						eye: one.hook.eye,
+						lifts: true,
+						who: one.slot
+					}) satisfies Aimed
 			)
 		)
 	}
 
+	// Where the stick points, else where he flies, else where he looks.
+	private heads(from: Sighting) {
+		const v: Vec = this.me.velocity
+		const flies = this.me.alt > 0 && Math.hypot(v.x, v.z) > feel.hook.flies
+		return Option.getOrElse(from.wish, () => (flies ? Math.atan2(v.x, v.z) : from.yaw))
+	}
+
 	private nearest(from: Sighting) {
-		const up = from.pitch + feel.hook.over
-		this.look.put(Math.sin(from.yaw) * Math.cos(up), Math.sin(up), Math.cos(from.yaw) * Math.cos(up))
-		this.tries = ONCE.tries
-		const found = pipe(
-			[
-				...Array.flatMap(SLOTS, slot =>
-					Option.match(this.other(slot), {
-						onNone: () => [],
-						onSome: one =>
-							one === this.me || one.ink >= 0.3 ? [] : [this.score(from, slot, one.hook.target, {eye: one.hook.eye})]
-					})
-				),
-				...Array.map(this.offers.all, offer => this.lies(from, offer))
-			],
-			Array.filter(one => one.off < (one.who === LAND || one.eye ? feel.hook.wide.hold : feel.hook.wide.one)),
-			// A distant hold seen through the shoulder must not steal its short opening.
-			Array.sortWith(one => (one.eye ? -1 : one.off), Number.Order),
-			Array.findFirst(one => this.local(one) && from.shows(one.at, {kept: this.isSame(one)}) && this.isFree(from, one)),
-			Option.map(one => ({
-				at: one.at,
-				code: one.code,
-				comes: this.me.hook.comes(one.who),
-				eye: one.eye,
-				lifts: one.who !== LAND || one.at.y > this.feet.y + feel.hook.lifts,
-				near: one.near,
-				who: one.who
-			}))
+		const to = this.heads(from)
+		this.ahead = {x: Math.sin(to), z: Math.cos(to)}
+		this.looks = from.yaw
+		const rides: typeof feel.hook.rides = feel.hook.rides
+		this.long = clamp(rides.least + this.me.velocity.length() * rides.each, rides.least, rides.most)
+		this.feet.put(this.me.place.x, this.me.place.y + this.me.alt, this.me.place.z)
+		shoulderOf(this.feet, this.shoulder)
+		this.passage.around(this.feet, ROPE.hold + feel.hook.beyond)
+		const before = this.freest([
+			...pipe(this.faces(), Array.sort(cheapest), Array.take(feel.hook.tries)),
+			...this.fronts(feel.hook.feelers.aside),
+			...this.floors(feel.hook.floor.aside)
+		])
+		// Shut in on that side he gets out on another.
+		const round = Option.isSome(before.goes)
+			? before
+			: this.freest([...this.fronts(feel.hook.feelers.round), ...this.floors(feel.hook.feelers.round)])
+		return pipe(
+			before.goes,
+			Option.orElse(() => round.goes),
+			Option.orElse(() => before.holds),
+			Option.orElse(() => round.holds),
+			Option.map(
+				one =>
+					({at: one.at, code: codeOf(one.at), comes: false, eye: false, lifts: one.lifts, who: LAND}) satisfies Aimed
+			)
 		)
-		if (Option.isNone(found) && this.tries < 0) return this.still(from)
-		MutableHashSet.clear(this.hidden)
-		return found
 	}
 
-	// He sees it and the rope gets there.
-	private isFree(from: Sighting, one: Candidate) {
-		const isLand = one.who === LAND
-		if (isLand && MutableHashSet.has(this.hidden, one.code)) return false
-		this.tries -= 1
-		if (this.tries < 0) return false
-		const isFree = this.passage.clear(from.eye, one.at) && this.reached(one)
-		if (isLand && !isFree) MutableHashSet.add(this.hidden, one.code)
-		return isFree
-	}
-
-	private score(from: Sighting, who: number, at: Vec, options: {readonly eye: boolean}) {
-		const way = this.way.difference(at, from.eye)
-		const liked = Option.exists(this.was, was => was.who === who) ? feel.hook.keep : 0
-		const kept = who === from.lock ? Math.PI : liked
+	// The cheapest the rope gets to that takes him on past it or some way to it, and any it gets to. What has no room under
+	// it to swing draws him, and costs as much.
+	private freest(ones: readonly Candidate[]) {
+		const shut = Array.empty<Candidate>()
+		const [high, low] = Array.partition(
+			ones,
+			Filter.fromPredicate(one => one.lifts)
+		)
+		const swing = pipe(
+			high,
+			Array.sort(cheapest),
+			Array.take(feel.hook.tries),
+			Array.findFirst(one => {
+				if (!this.reaches(one)) return false
+				const way = {floor: this.me.place.y, ...this.ahead}
+				if (this.passage.swings(this.shoulder, one.at, way)) return true
+				shut[shut.length] = {at: one.at, cost: this.costs(one.at, {lifts: false}), lifts: false}
+				return false
+			})
+		)
+		// What he comes to without going on from there, and what he only holds on to.
+		const before = {goes: Option.none<Candidate>(), holds: Option.none<Candidate>()}
+		const ways = Array.getSomes([
+			pipe(
+				[...low, ...shut],
+				Array.sort(cheapest),
+				Array.findFirst(one => {
+					if (!this.reaches(one)) return false
+					before.holds = Option.orElse(before.holds, () => Option.some(one))
+					if (!this.drawsFree(one.at)) return false
+					if (this.goesOn(one.at)) return true
+					if (one.at.distance(this.shoulder) > feel.hook.short) {
+						before.goes = Option.orElse(before.goes, () => Option.some({...one, cost: one.cost + feel.hook.shy.stops}))
+					}
+					return false
+				})
+			),
+			swing,
+			before.goes
+		])
 		return {
-			at,
-			code: -1,
-			eye: options.eye,
-			near: true,
-			off: Math.acos(clamp(way.dot(this.look) / larger(way.length(), 1e-6), -1, 1)) - kept,
-			offer: Option.none<Offer>(),
-			who
+			goes: Array.isReadonlyArrayNonEmpty(ways) ? Option.some(Array.min(ways, cheapest)) : Option.none<Candidate>(),
+			holds: before.holds
 		}
+	}
+
+	// The wire gets there, and what the rules make of its place is in reach as well.
+	private reaches(one: Candidate) {
+		return (
+			one.cost < Infinity && this.passage.sees(this.feet, one.at) && Option.isSome(this.me.hook.finds(codeOf(one.at)))
+		)
+	}
+
+	// Drawn to it, he comes past all that lies between.
+	private drawsFree(at: Vec) {
+		this.low.put(this.feet.x, this.feet.y + 0.7, this.feet.z)
+		return this.passage.clear(this.low, this.out.put(at.x, at.y + 0.3, at.z), BODY_RADIUS)
+	}
+
+	// Sprung off there he comes on, and not into the sea.
+	private goesOn(at: Vec) {
+		this.low.put(at.x, at.y + 1.2, at.z)
+		const to = this.out.put(this.ahead.x, 0, this.ahead.z).scale(feel.hook.beyond).add(this.low)
+		to.y += 1.3
+		return this.passage.clear(this.low, to) && Array.every(feel.hook.dry, far => this.isDry(at, far))
+	}
+
+	private isDry(at: Vec, far: number) {
+		return Option.isSome(floorBite(this.land, at.x + this.ahead.x * far, at.z + this.ahead.z * far, at.y + 2.5))
+	}
+
+	private along(at: Vec) {
+		return (at.x - this.shoulder.x) * this.ahead.x + (at.z - this.shoulder.z) * this.ahead.z
+	}
+
+	// Of each solid the place that is nearest to where a rope would hold best.
+	private faces() {
+		const middle = this.out
+			.put(this.ahead.x, 0, this.ahead.z)
+			.scale(ROPE.hold * 0.45)
+			.add(this.feet)
+		return pipe(
+			this.land.near(middle.x, middle.z, ROPE.hold * 0.75),
+			Array.filter(solid => isBiteable(solid) && solid.y1 > this.feet.y + feel.hook.over),
+			Array.map(solid => this.bestOn(solid)),
+			Array.getSomes
+		)
+	}
+
+	private bestOn(solid: Solid) {
+		return Array.reduce(feel.hook.slants, Option.none<Candidate>(), (best, slant) => {
+			const far = this.long * slant.ahead
+			const to = this.bite.put(
+				this.shoulder.x + this.ahead.x * far,
+				this.shoulder.y + this.long * slant.up,
+				this.shoulder.z + this.ahead.z * far
+			)
+			const at = biteOn(solid, to, this.low, this.side)
+			// On a wall across his way he takes the top of it.
+			const across = -(this.side.x * this.ahead.x + this.side.z * this.ahead.z)
+			const lifts = this.lifts(at)
+			const cost = this.costs(at, {lifts}) + larger(0, across - 0.3) * feel.hook.shy.across
+			return cost < Option.match(best, {onNone: () => feel.hook.shy.most, onSome: one => one.cost})
+				? Option.some({at: new Vec().set(at), cost, lifts})
+				: best
+		})
+	}
+
+	// What stands right before him hides the best place on what lies behind it, and is a hold itself.
+	private fronts(aside: readonly number[]) {
+		return pipe(
+			aside,
+			Array.flatMap(turn => Array.map(feel.hook.feelers.up, up => ({turn, up}))),
+			Array.map(one => {
+				const flat = Math.cos(one.up) * ROPE.hold
+				const s = Math.sin(one.turn) * flat
+				const c = Math.cos(one.turn) * flat
+				const to = this.bite.put(
+					this.shoulder.x + this.ahead.x * c + this.ahead.z * s,
+					this.shoulder.y + Math.sin(one.up) * ROPE.hold,
+					this.shoulder.z + this.ahead.z * c - this.ahead.x * s
+				)
+				return this.passage.meets(this.shoulder, to)
+			}),
+			Array.getSomes,
+			Array.map(at => this.weighs(at, 0))
+		)
+	}
+
+	// The floor before him, be it a roof, a slope or a field.
+	private floors(aside: readonly number[]) {
+		return pipe(
+			aside,
+			Array.flatMap(turn => Array.map(feel.hook.floor.ahead, far => ({far, turn}))),
+			Array.map(one => {
+				const s = Math.sin(one.turn) * one.far
+				const c = Math.cos(one.turn) * one.far
+				const x = Number.round((this.feet.x + this.ahead.x * c + this.ahead.z * s) * 4, 0) / 4
+				const z = Number.round((this.feet.z + this.ahead.z * c - this.ahead.x * s) * 4, 0) / 4
+				return floorBite(this.land, x, z, this.feet.y + ROPE.hold)
+			}),
+			Array.getSomes,
+			Array.map(at => this.weighs(at, feel.hook.shy.floor))
+		)
+	}
+
+	private weighs(at: Vec, more: number) {
+		const lifts = this.lifts(at)
+		return {at, cost: this.costs(at, {lifts}) + more, lifts} satisfies Candidate
+	}
+
+	// High enough over the ground to swing under.
+	private lifts(at: Vec) {
+		return at.y > this.feet.y + 2.5 && !isLow(this.land, this.me, at)
+	}
+
+	// What speaks against it, as if in radians.
+	private costs(at: Vec, how: {readonly lifts: boolean}) {
+		const shy: typeof feel.hook.shy = feel.hook.shy
+		const x = at.x - this.shoulder.x
+		const z = at.z - this.shoulder.z
+		const up = at.y - this.shoulder.y
+		const ahead = this.along(at)
+		const aside = Math.abs(x * this.ahead.z - z * this.ahead.x)
+		const flat = Math.hypot(x, z)
+		const far = Math.hypot(flat, up)
+		// Never back the way he comes from.
+		if (ahead < 0.1 || !Number.between(far, {maximum: ROPE.hold, minimum: feel.hook.least})) return Infinity
+		const view = larger(0, Math.abs(wrap(Math.atan2(x, z) - this.looks)) - shy.view.from) * shy.view.each
+		const kept = Option.exists(this.was, was => was.who === LAND && was.at.distance(at) < 1.5) ? feel.hook.keep : 0
+		const turn = Math.atan2(aside, ahead)
+		const off = turn * shy.aside + larger(0, turn - shy.wide.from) * shy.wide.each + view - kept
+		// A floor right before him would draw him nowhere, unless it is a step up.
+		if (!how.lifts && at.y < this.feet.y + feel.hook.step && flat < feel.hook.short) return Infinity
+		if (!how.lifts) return off + shy.low + Math.abs(flat - feel.hook.drawn) * shy.metre
+		const room = at.y - this.me.place.y - 1.9
+		return (
+			off +
+			Math.abs(Math.atan2(flat, up) - feel.hook.slant) * shy.slant +
+			Math.abs(Math.log(far / this.long)) * shy.long +
+			larger(0, shy.short.under - ahead) * shy.short.each +
+			larger(0, shy.room.under - room) * shy.room.each
+		)
 	}
 }

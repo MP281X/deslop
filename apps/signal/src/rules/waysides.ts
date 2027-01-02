@@ -1,6 +1,6 @@
 // What stands beside a road or over it, on ground of any slope: a wall to walk along, a roof out of the wind, an arch to
 // go through. A road never runs far without one.
-import {Array, Number, Option, Predicate, Schema, Struct} from 'effect'
+import {Array, Number, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {Bank} from './bank.ts'
 import {Facing, Frame} from './mason.ts'
@@ -13,6 +13,9 @@ import {isAcross, isWhole} from './wilds.ts'
 import type {Free, Plot} from './wilds.ts'
 import {IMAGES} from './yard.ts'
 import type {Yard} from './yard.ts'
+
+// The kinds he goes through, under them.
+const OVER: readonly (typeof WaysideName.Type)[] = ['arch', 'course', 'ribs', 'streamers']
 
 // Metres from the middle of the road that stay free.
 const FREE = 2
@@ -191,7 +194,7 @@ function beside(
 	)
 }
 // The first spot along the roads of a field, by the throw of its dice, where the kind that is due there can stand.
-export function waysideAt(land: Watershed, plot: Plot, isFree: Free) {
+export function* waysideAt(land: Watershed, plot: Plot, isFree: Free) {
 	const kinds = land.biomeAt(plot.i * FIELD + 20, plot.j * FIELD + 20).places.road
 	// Neighbours along a road, whichever way it runs, never show the same.
 	const nth = (((plot.i * 3 + plot.j * 2 + land.seed) % kinds.length) + kinds.length) % kinds.length
@@ -201,23 +204,31 @@ export function waysideAt(land: Watershed, plot: Plot, isFree: Free) {
 	// What stands anywhere must not follow whatever did not fit: each field tries the rest in an order of its own.
 	const stride = dice(620) < 0.5 ? 1 : Number.decrement(kinds.length)
 	const shelf = land.shoulders.of(plot.i, plot.j)
+	yield
 	const legs = Array.filter(plot.roads, leg => Option.isNone(leg.spans) && leg.length2 > 9)
 	if (Array.isReadonlyArrayEmpty(legs)) return Option.none<Wayside>()
 
-	return Array.findFirst(Array.range(0, Number.decrement(kinds.length * TRIES)), k => {
+	for (const k of Array.range(0, Number.decrement(kinds.length * TRIES))) {
 		const kind = kinds[(nth + stride * Math.floor(k / TRIES)) % kinds.length] ?? kinds[0]
-		const isOver = kind === 'arch' || kind === 'course' || kind === 'ribs' || kind === 'streamers'
-		const frame = beside(k, {dice, legs, shelf}, {over: isOver})
-		if (Predicate.isUndefined(frame)) return Option.none<Wayside>()
+		const isOver = Array.contains(OVER, kind)
 		// Poles stand on both sides.
 		const middle = isOver || kind === 'poles' ? 0 : 5
-		const at = {x: frame.east(0, middle), z: frame.south(0, middle)}
-		if (!isFree(at.x, at.z, 7)) return Option.none<Wayside>()
-		const m = new Bank(land, frame, [plot.i, plot.j, land.seed + 640])
-		BUILDERS[kind](m, (u, v) => land.read(frame.east(u, v), frame.south(u, v), 'bed'))
-		return Option.liftPredicate(
-			{solids: m.solids, stamps: m.stamps, ...at},
-			one => m.fits && Array.every(one.solids, solid => stands(land, plot, solid, one.solids[0] ?? solid))
+		const built = pipe(
+			Option.fromUndefinedOr(beside(k, {dice, legs, shelf}, {over: isOver})),
+			Option.map(frame => ({frame, x: frame.east(0, middle), z: frame.south(0, middle)})),
+			Option.filter(at => isFree(at.x, at.z, 7)),
+			Option.map(at => {
+				const m = new Bank(land, at.frame, [plot.i, plot.j, land.seed + 640])
+				BUILDERS[kind](m, (u, v) => land.read(at.frame.east(u, v), at.frame.south(u, v), 'bed'))
+				return {fits: m.fits, solids: m.solids, stamps: m.stamps, x: at.x, z: at.z}
+			})
 		)
-	})
+		yield
+		const stood = Option.filter(
+			built,
+			one => one.fits && Array.every(one.solids, solid => stands(land, plot, solid, one.solids[0] ?? solid))
+		)
+		if (Option.isSome(stood)) return stood
+	}
+	return Option.none<Wayside>()
 }

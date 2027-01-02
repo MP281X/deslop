@@ -4,7 +4,7 @@ import {Array, Number, Option, Order, Predicate, Schema, String, Struct, pipe} f
 
 import type {Falls, Knot, Shore} from './biome.ts'
 import {biomeAt} from './biomes.ts'
-import {cirque, hollow, hollows} from './blackcomb.ts'
+import {cirque, hollow, hollows, wears} from './blackcomb.ts'
 import {Errand, finish} from './errand.ts'
 import {exactHypot} from './exact.ts'
 import type {SpawnPoint} from './land.ts'
@@ -662,7 +662,10 @@ export class Watershed {
 			return
 		}
 		for (const k of Array.range(0, 15)) {
-			this.raw(((i * 4 + (k % 4)) * FIELD + 20) / PITCH, ((j * 4 + Math.floor(k / 4)) * FIELD + 20) / PITCH)
+			const x = (i * 4 + (k % 4)) * FIELD + 20
+			const z = (j * 4 + Math.floor(k / 4)) * FIELD + 20
+			yield* wears(x, z, this.seed)
+			this.raw(x / PITCH, z / PITCH)
 			yield
 		}
 		this.districts.of(i, j)
@@ -678,7 +681,7 @@ export class Watershed {
 	}
 	// What one realm holds: a bowl under a ridge, its towns, or neither.
 	private *survey(i: number, j: number) {
-		const bowl = cirque(i, j, this.seed)
+		const bowl = yield* cirque(i, j, this.seed)
 		yield
 		const town = yield* settle(i, j, this.seed, {
 			bowl,

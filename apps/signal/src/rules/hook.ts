@@ -8,7 +8,7 @@ import {Course} from './course.ts'
 import {exactAtan2, exactCos, exactExp, exactHypot, exactSin} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import type {Handling} from './handling.ts'
-import {holdAt} from './holds.ts'
+import {holdsAt, meantBy} from './holds.ts'
 import type {Land} from './land.ts'
 import type {Flat} from './math.ts'
 import {clamp, EIGHTHS, forRange, larger, lerp, smaller, smooth, wrap} from './math.ts'
@@ -21,6 +21,8 @@ import {ACTORS, DT, FRIENDS, LAND} from './wire.ts'
 
 // Metres beyond which an enemy is no danger to who lands there.
 const DANGER = 8
+// Steps between two looks at what has come before his rope.
+const SNAGS = 4
 const ENEMY_SLOTS = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 function planted(one: Fighter, far: number) {
@@ -217,14 +219,10 @@ export class Hook {
 	// for the next hold while he still swings on this one.
 	finds(code: number) {
 		const here = this.here()
-		return pipe(
-			holdAt(this.land, here, code),
-			Option.map(hold => hold.at),
-			Option.filter(at => {
-				this.passage.gather(here, at)
-				return shoulderOf(here, this.spot).distance(at) <= ROPE.hold + ROPE.slack && this.passage.sees(here, at)
-			})
-		)
+		return Array.findFirst(holdsAt(this.land, meantBy(here, code)), at => {
+			this.passage.gather(here, at)
+			return shoulderOf(here, this.spot).distance(at) <= ROPE.hold + ROPE.slack && this.passage.sees(here, at)
+		})
 	}
 
 	private lands(from: Vec, x: number, z: number) {
@@ -300,6 +298,17 @@ export class Hook {
 		else Option.map(this.other(who), one => this.at.set(one.hook.target))
 	}
 
+	// What comes between him and its hold holds it from there on: it lies round the edge of that, and the rest is shorter.
+	private snags() {
+		const here = this.here()
+		this.passage.gather(here, this.eyelet)
+		const own = 0.12 / larger(0.12, shoulderOf(here, this.spot).distance(this.eyelet))
+		Option.map(this.passage.meets(this.spot, this.eyelet, own), at => {
+			this.rope.length = larger(0, this.rope.length - at.distance(this.eyelet))
+			this.at.set(this.eyelet.set(at))
+		})
+	}
+
 	// It finds no hold, or loses it.
 	private slip() {
 		this.drop()
@@ -344,6 +353,7 @@ export class Hook {
 		}
 		this.flying = false
 		this.out = true
+		if (this.who === LAND) this.snags()
 		this.rope.bites({round: this.who !== LAND})
 		this.fighter.tell('bite', this.at, 1)
 	}
@@ -359,6 +369,7 @@ export class Hook {
 		fighter.act.t = smaller(fighter.act.t + dt, 1)
 		fighter.hang(dt)
 		this.arm = 1 - (1 - this.arm) * exactExp(-dt * 48)
+		if (this.who === LAND && this.rope.steps % SNAGS === 0) this.snags()
 		this.hold(this.who)
 		if (this.isGone) {
 			this.loose()
@@ -369,8 +380,17 @@ export class Hook {
 		this.trailBehind(dt, was)
 		this.face(dt)
 		this.right(dt)
+		if (!this.ends() && this.rope.lets && this.rope.ripe) this.parts()
+	}
+
+	// Whether it is over by itself. What he lets go of later than that is taken back to where he did.
+	private ends() {
 		if (this.rope.grounded) this.stands()
-		else if (this.rope.lets && this.rope.ripe) this.loose()
+		else if (this.rope.crests) this.leaps(this.rope.onward)
+		else if (this.rope.arrives) this.springs()
+		else return false
+		this.rope.down = 0
+		return true
 	}
 
 	// Under his soles there is ground. On the rope he does not stand on it, and off it he still has what that gave him.
@@ -388,8 +408,9 @@ export class Hook {
 		const isAfter = this.available && this.rope.down < late && late < BACK
 		if (this.swings ? !this.rope.ripe : !isAfter) return
 		const steps = this.rope.rewind(late)
-		this.loose()
-		forRange(0, steps, () => {
+		this.parts()
+		forRange(0, steps, nth => {
+			this.rope.wanted(steps - nth)
 			this.fighter.sampleEnv()
 			this.rest(DT)
 			this.fighter.travel(DT)
@@ -407,6 +428,17 @@ export class Hook {
 		this.rope.loose()
 	}
 
+	// Let go by himself. Where he skims water he skips off it, or he would sink at once.
+	private parts() {
+		if (this.rope.skips) this.springs()
+		else this.loose()
+	}
+
+	private springs() {
+		this.drop()
+		this.rope.springs()
+	}
+
 	leaps(stick: Flat) {
 		this.drop()
 		this.rope.leaps(stick)
@@ -418,7 +450,6 @@ export class Hook {
 		this.fighter.start('leap', {from: 'swing', t: 0.3})
 		this.fighter.vy = -1
 		this.fighter.touchdown()
-		this.rope.down = 0
 	}
 
 	private tug(dt: number) {

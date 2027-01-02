@@ -156,7 +156,7 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 			)
 	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
 	yield
-	const wayside = waysideAt(
+	const wayside = yield* waysideAt(
 		land,
 		plot,
 		(x, z, r) =>

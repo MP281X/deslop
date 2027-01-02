@@ -11,7 +11,7 @@ import {Cord, CordStrokes} from './cord.ts'
 import type {Held} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
 import {feel} from './feel.ts'
-import {Grab, visible} from './grab.ts'
+import {Grab} from './grab.ts'
 import {Input} from './input.ts'
 import {Lens} from './lens.ts'
 import {Marks, heldOf, livesOf} from './marks.ts'
@@ -247,7 +247,8 @@ export class Hands {
 		const c = Math.cos(view.yaw)
 		this.asked.x = s * stick.y - c * stick.x
 		this.asked.z = c * stick.y + s * stick.x
-		this.asked.lock = view.lock
+		// A friend he is locked on is nobody he fights.
+		this.asked.lock = view.lock < FRIENDS ? -1 : view.lock
 		if (this.grab.dangles && this.asks.idle) this.asks.say(Word.Loose)
 		this.asks.next(this.asked)
 		return this.asked
@@ -289,13 +290,7 @@ export class Hands {
 			onNone: () => [],
 			onSome: player =>
 				Array.filterMap(scene.visible, one => {
-					if (
-						one.nth <= FRIENDS ||
-						one.body.dead ||
-						one.ink >= 0.6 ||
-						player.me.dead ||
-						!isWithin(player.me, one.body)
-					) {
+					if (one.nth === 0 || one.body.dead || one.ink >= 0.6 || player.me.dead || !isWithin(player.me, one.body)) {
 						return Result.failVoid
 					}
 					const chest = lens.project(shiftOf(one).add(one.body.rig.chest.at))
@@ -314,10 +309,11 @@ export class Hands {
 		Option.map(scene.player, player => {
 			this.input.controls.ran(player.me.hurry)
 			this.grab.see(player.me, this.aimOf(player), {
-				eye: scene.eye.at,
 				lock: scene.lock,
-				pitch: scene.eye.pitch,
-				shows: (point, options) => visible(lens, point, {...options, quiet: how.quiet}),
+				wish:
+					Math.hypot(this.asked.x, this.asked.z) > 0.1
+						? Option.some(Math.atan2(this.asked.x, this.asked.z))
+						: Option.none(),
 				yaw: scene.eye.yaw
 			})
 			this.strokes.chalk.put(this.grab.button(player.me, how), scene.at)
@@ -328,7 +324,7 @@ export class Hands {
 		company(this.strokes.marks, lens, scene.standing)
 		const key = Option.flatMap(scene.player, player => {
 			dangers(this.strokes.marks, lens, {me: player.me, standing: scene.standing})
-			const sign = this.grab.sign(player.me, {lens, strokes: this.strokes.marks})
+			const sign = this.grab.sign(player.me, {lens, quiet: how.quiet, strokes: this.strokes.marks})
 			this.marks.dash(player.me, sheet)
 			this.marks.foam(player.me, lens, scene.eye.at)
 			return sign
