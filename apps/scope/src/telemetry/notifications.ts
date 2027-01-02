@@ -21,17 +21,9 @@ import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
 import type {ActiveFaults} from '@deslop/runtime/shared/faults'
 
 import {appName} from './contract.ts'
-import {RULES} from './incidents.ts'
+import {GATEWAY_STEPS, RULES} from './incidents.ts'
 import type {Incident} from './incidents.ts'
 import {causeOf, publicText} from './shared.ts'
-
-// Sign-in and guest-check steps that call Gateway from every app.
-const GATEWAY_STEPS = HashSet.fromIterable([
-	'POST /api/identify',
-	'GET /api/identify/changes',
-	'POST /api/guests',
-	'Auth.user'
-])
 
 // Exposure spans Deploy emits when a public site is broken, already owned by Deploy's own alerts.
 const EXPOSURE_STEPS = HashSet.fromIterable(['Exposures.lasting', 'Exposures.reconcile'])
@@ -51,13 +43,6 @@ function isSharedStep(span: string) {
 	return Option.isSome(String.match(span, /^(?:GET|POST|PUT|PATCH|DELETE) \//u)) || String.startsWith(span, 'Auth.')
 }
 
-function isGatewayIncident(incident: Incident) {
-	return (
-		HashSet.has(GATEWAY_STEPS, publicText(incident.firstSpan)) ||
-		HashSet.has(GATEWAY_STEPS, publicText(incident.failingSpan))
-	)
-}
-
 function causesMatch(scopeCause: string, deployReason: string) {
 	if (String.toLowerCase(scopeCause) === String.toLowerCase(deployReason)) return true
 	// Pairs of Scope failure cause and Deploy plain-log cause that name the same root fault.
@@ -74,8 +59,8 @@ function causesMatch(scopeCause: string, deployReason: string) {
 
 // One stable fault key per underlying cause: sign-in checks share one key, shared downstream HTTP steps key by step (never mutable error wording), and app-own incidents key by their first failing span (never shifting mid-chain).
 function faultKeyOf(incident: Incident, childSteps: HashSet.HashSet<string>) {
-	if (isGatewayIncident(incident)) return 'shared:sign-in'
 	const first = publicText(incident.firstSpan)
+	if (HashSet.has(GATEWAY_STEPS, first)) return 'shared:sign-in'
 	if (isSharedStep(first) && HashSet.has(childSteps, first)) {
 		return `shared:${first}`
 	}
@@ -132,6 +117,23 @@ const STANDING = Order.mapInput(
 		Tuple.make(cluster.open, cluster.state === 'failing', cluster.state === 'unproven', cluster.chainEnd)
 )
 
+function exposureCovered(cluster: FaultCluster, inWindow: readonly ActiveFaults['apps'][number][]) {
+	const named = pipe(
+		cluster.incidents,
+		Array.flatMap(inc => Option.toArray(inc.error)),
+		Array.flatMap(String.split('. ')),
+		Array.map(entry => String.split(entry, ': ')),
+		Array.filter(parts => parts.length >= 2),
+		Array.map(parts => parts[0]),
+		Array.filter(String.isNonEmpty),
+		Array.dedupe
+	)
+	if (Array.isReadonlyArrayNonEmpty(named)) {
+		return Array.every(named, app => Array.some(inWindow, fault => fault.app === app || fault.app === 'proxy'))
+	}
+	return Array.some(inWindow, fault => fault.kind === 'address' || fault.app === 'proxy')
+}
+
 // Whether Deploy is actively alerting on (or just cleared, with no newer Scope failures since) the same root cause. Never true when Deploy is unreachable or for unrelated causes in the same app.
 function coveredByDeploy(cluster: FaultCluster, deploy: ActiveFaults) {
 	if (!cluster.active) return false
@@ -153,17 +155,19 @@ function coveredByDeploy(cluster: FaultCluster, deploy: ActiveFaults) {
 			startMs >= DateTime.toEpochMillis(fault.since) - quietMs &&
 			!Option.exists(fault.resolvedAt, resolved => endMs > DateTime.toEpochMillis(resolved) + resolvedGraceMs)
 	)
-	const isOutageCause = HashSet.has(OUTAGE_CAUSES, cluster.cause)
-	const isGateway = cluster.key === 'shared:sign-in' || HashSet.has(GATEWAY_STEPS, cluster.failingSpan)
-	if (
-		HashSet.has(EXPOSURE_STEPS, cluster.failingSpan) &&
-		Array.some(inWindow, fault => fault.kind === 'address' || fault.app === 'proxy')
-	) {
-		return true
+	if (HashSet.has(EXPOSURE_STEPS, cluster.failingSpan)) {
+		return exposureCovered(cluster, inWindow)
 	}
+	// Outage connectivity causes (502/503/refused/timeout) only match a service or proxy fault at an HTTP/sign-in boundary or root route, never an app's outbound child span talking to a third party (such as Apple APNs).
+	const isBoundaryOutage =
+		HashSet.has(OUTAGE_CAUSES, cluster.cause) &&
+		(cluster.key === 'shared:sign-in' ||
+			isSharedStep(publicText(cluster.failingSpan)) ||
+			Array.every(cluster.incidents, inc => publicText(inc.failingSpan) === publicText(inc.name)))
+	const isGateway = cluster.key === 'shared:sign-in' || HashSet.has(GATEWAY_STEPS, cluster.failingSpan)
 	return Array.some(inWindow, fault => {
-		if (fault.app === 'proxy') return isOutageCause
-		if (!isOutageCause && !causesMatch(cluster.cause, fault.reason)) return false
+		if (fault.app === 'proxy') return isBoundaryOutage
+		if (!isBoundaryOutage && !causesMatch(cluster.cause, fault.reason)) return false
 		if (fault.app === 'gateway' && isGateway) return true
 		return (
 			(startMs >= DateTime.toEpochMillis(fault.since) ||

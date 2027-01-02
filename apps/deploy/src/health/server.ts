@@ -37,7 +37,7 @@ import type {Since, Verdict} from './trouble.ts'
 
 import type {AppStarts, ItemId} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
-import {CADDY_UNIT, OUT_OF_MEMORY, STOPPED_CLEAN, itemOwner} from '#inventory/shared.ts'
+import {OUT_OF_MEMORY, STOPPED_CLEAN, itemOwner} from '#inventory/shared.ts'
 import {Metrics} from '#metrics/server.ts'
 import {addressSinceOf, crashesOf, deployAlerts, diskOutlook, fullIn, ramShortage} from '#push/policy.ts'
 import type {CrashLoop} from '#push/policy.ts'
@@ -162,15 +162,18 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 			rows: []
 		})
 		return {
-			// What Deploy alerts on and reports to Scope. Stale service scans reuse last fresh rows so RAM/disk alerts keep working and open receipts are never withdrawn.
+			// What Deploy alerts on and reports to Scope. Stale rows fall back per item so one unreadable service never hides another's downtime or pauses RAM/disk alerts.
 			alerts: Effect.gen(function* () {
 				const [short, found, now] = yield* Effect.all([pressure, current, DateTime.now], {concurrency: 'unbounded'})
-				const managed = Array.filter(found.rows, row => Option.isSome(row.item.app) || row.item.name === CADDY_UNIT)
-				const servicesFresh = !Array.isReadonlyArrayNonEmpty(managed) || !Array.some(managed, Struct.get('stale'))
 				const before = yield* Ref.get(alertMemory)
-				const rows = servicesFresh ? found.rows : before.rows
+				const priorById = Record.fromIterableBy(before.rows, row => row.item.id)
+				const rows = Array.isReadonlyArrayNonEmpty(found.rows)
+					? Array.map(found.rows, row =>
+							row.stale ? pipe(priorById, Record.get(row.item.id), Option.getOrElse(Function.constant(row))) : row
+						)
+					: before.rows
 				const crashes = Result.isSuccess(found.loops) ? found.loops.success : before.loops
-				const addressSince = servicesFresh ? addressSinceOf(rows, before.addressSince, now) : before.addressSince
+				const addressSince = addressSinceOf(rows, before.addressSince, now)
 				const evaluated = deployAlerts({
 					...short,
 					addressSince,
@@ -180,7 +183,8 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 					rows
 				})
 				const nextActive = Record.fromIterableBy(evaluated.faults.apps, Struct.get('app'))
-				const keepAfter = DateTime.subtract(now, {minutes: 15})
+				// Match Scope's one-week incident window so a quiet incident that ended before Deploy cleared never raises a late alert once Deploy forgets it.
+				const keepAfter = DateTime.subtract(now, {days: 7})
 				const newlyResolved = pipe(
 					before.active,
 					Record.filter((_, app) => !Record.has(nextActive, app)),

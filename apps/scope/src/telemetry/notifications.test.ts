@@ -8,7 +8,7 @@ import {ApnsToken} from '@deslop/runtime/shared/apns'
 import {ActiveFaults, ActiveServiceFault} from '@deslop/runtime/shared/faults'
 
 import {ReleaseVersion, ServiceName} from './contract.ts'
-import {Incident} from './incidents.ts'
+import {Incident, StepFailures, incidentsOf} from './incidents.ts'
 import {scopeNotices} from './notifications.ts'
 
 const BASE = DateTime.makeUnsafe('2026-12-28T16:21:54Z')
@@ -368,7 +368,7 @@ it('suppresses only matching Deploy symptoms without swallowing unrelated same-a
 		chainStart: at(240),
 		error: Option.some('ECONNREFUSED'),
 		failedAt: at(300),
-		failingSpan: 'Flights.read',
+		failingSpan: 'GET /rides',
 		name: 'GET /rides',
 		service: '@deslop/trips-server',
 		version: Option.some(ReleaseVersion.make('0.1.6503'))
@@ -452,6 +452,11 @@ it('suppresses only matching Deploy symptoms without swallowing unrelated same-a
 		Array.filter(scopeNotices([gwOld], at(250), Option.some(gwResolved)), notice => !notice.replaces),
 		[]
 	)
+	// Even 20 minutes later, with no subsequent route pass, the old incident stays suppressed instead of firing late.
+	assert.deepStrictEqual(
+		Array.filter(scopeNotices([gwOld], at(1440), Option.some(gwResolved)), notice => !notice.replaces),
+		[]
+	)
 	// A NEW failure after Deploy cleared (t+5m > resolvedAt + 30s) alerts immediately.
 	const gwAfter = Incident.make(Struct.assign(gwOld, {chainEnd: at(300), failedAt: at(300)}))
 	assert.strictEqual(
@@ -486,6 +491,122 @@ it('suppresses only matching Deploy symptoms without swallowing unrelated same-a
 		Array.filter(scopeNotices([lasting], at(300), Option.some(addressFault)), notice => !notice.replaces),
 		[]
 	)
+	const tripsDown = ActiveFaults.make({
+		apps: [ActiveServiceFault.make({app: 'trips', at: at(300), kind: 'down', reason: 'Stopped', since: at(180)})],
+		disk: false,
+		ram: false
+	})
+	assert.deepStrictEqual(
+		Array.filter(scopeNotices([lasting], at(300), Option.some(tripsDown)), notice => !notice.replaces),
+		[]
+	)
+	const stashDown = ActiveFaults.make({
+		apps: [ActiveServiceFault.make({app: 'stash', at: at(300), kind: 'down', reason: 'Stopped', since: at(180)})],
+		disk: false,
+		ram: false
+	})
+	assert.strictEqual(
+		Array.countBy(scopeNotices([lasting], at(300), Option.some(stashDown)), notice => !notice.replaces),
+		1
+	)
+})
+
+it('does not swallow outbound third-party timeouts during an app OOM or proxy fault', () => {
+	const apnsTimeout = makeIncident({
+		chainEnd: at(300),
+		chainStart: at(180),
+		error: Option.some('Connection timed out talking to api.push.apple.com'),
+		failedAt: at(300),
+		failingSpan: 'Apns.createChannel',
+		failures: 3,
+		name: 'Push.round',
+		service: '@deslop/trips-server'
+	})
+	const tripsOom = ActiveFaults.make({
+		apps: [
+			ActiveServiceFault.make({app: 'trips', at: at(300), kind: 'crash', reason: 'Out of memory', since: at(120)})
+		],
+		disk: false,
+		ram: false
+	})
+	const proxyFault = ActiveFaults.make({
+		apps: [
+			ActiveServiceFault.make({
+				app: 'proxy',
+				at: at(300),
+				kind: 'address',
+				reason: 'Caddy did not load the owned public exposures',
+				since: at(120)
+			})
+		],
+		disk: false,
+		ram: false
+	})
+	assert.strictEqual(
+		Array.countBy(scopeNotices([apnsTimeout], at(300), Option.some(tripsOom)), notice => !notice.replaces),
+		1
+	)
+	assert.strictEqual(
+		Array.countBy(scopeNotices([apnsTimeout], at(300), Option.some(proxyFault)), notice => !notice.replaces),
+		1
+	)
+})
+
+it('splits independent causes on the same route instead of collapsing or flipping alert ids', () => {
+	function makeStep(input: {
+		readonly error: string
+		readonly failedAt: number
+		readonly failingSpan: string
+		readonly id: number
+		readonly since: number
+	}) {
+		return StepFailures.make({
+			again: 0,
+			build: 1,
+			chain: 1,
+			chainEnd: at(input.failedAt),
+			chainStart: at(0),
+			clean: 0,
+			during: 0,
+			error: Option.some(input.error),
+			failedAt: at(input.failedAt),
+			failingSpan: input.failingSpan,
+			failures: 3,
+			name: 'Push.round',
+			noted: Option.none(),
+			runtime: 'server',
+			sender: ServiceName.make('@deslop/trips-server'),
+			service: ServiceName.make('@deslop/trips-server'),
+			side: 'server',
+			since: at(input.since),
+			step: input.id,
+			trace: Option.none(),
+			updated: false,
+			version: Option.some(ReleaseVersion.make('0.1.6503'))
+		})
+	}
+	const split = incidentsOf(
+		[
+			makeStep({
+				error: 'APNs created no channel: 403',
+				failedAt: 120,
+				failingSpan: 'Apns.createChannel',
+				id: 1,
+				since: 0
+			}),
+			makeStep({error: 'SQLITE_BUSY: database is locked', failedAt: 240, failingSpan: 'Db.query', id: 2, since: 150})
+		],
+		at(260)
+	)
+	assert.strictEqual(split.length, 2)
+	const notices = scopeNotices(split, at(260))
+	assert.deepStrictEqual(
+		Array.map(notices, notice => `${notice.id} :: ${notice.title}`),
+		[
+			'fault:app:trips:Apns.createChannel :: Trips: APNs created no channel',
+			'fault:app:trips:Db.query :: Trips: Database is locked'
+		]
+	)
 })
 
 it('alerts when Deploy stays unreachable and replaces that alert once Deploy answers again', () => {
@@ -501,17 +622,18 @@ it('alerts when Deploy stays unreachable and replaces that alert once Deploy ans
 	assert.deepStrictEqual(back.events, ['passive fault:app:deploy:unreachable :: Deploy is back | Answering again.'])
 })
 
-it('never leaks private tokens, URLs or emails anywhere in the push payload including id and collapse id', () => {
+it('never leaks private tokens, share paths, URLs or emails anywhere in the push payload including id and collapse id', () => {
 	const privateErr = makeIncident({
 		error: Option.some('Request to https://example.com/users/alice?api_key=secret123 failed for alice@example.com'),
-		failingSpan: 'GET /users/alice?token=secret123',
-		name: 'GET /users/alice?token=secret123',
+		failingSpan: 'GET /share/opaque-secret-marker?token=secret123',
+		name: 'GET /share/opaque-secret-marker?token=secret123',
 		service: '@deslop/stash-server'
 	})
 	const [notice] = scopeNotices([privateErr], at(300))
 	assert.isDefined(notice)
-	const wire = `${Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(noticePayload(notice))} ${collapseOf(notice.id)}`
+	const wire = `${notice.id} ${Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(noticePayload(notice))} ${collapseOf(notice.id)}`
 	assert.isFalse(String.includes(wire, 'secret123'))
+	assert.isFalse(String.includes(wire, 'opaque-secret-marker'))
 	assert.isFalse(String.includes(wire, 'alice'))
 	assert.isFalse(String.includes(wire, 'example.com'))
 })

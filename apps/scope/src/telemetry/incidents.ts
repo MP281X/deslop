@@ -23,6 +23,15 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {FailedStep, HeardBuild, ReleaseVersion, RowIds, Span, StoredFailure, StoredPass, TraceId} from './contract.ts'
 import type {Runtime, ServiceName} from './contract.ts'
 import {buildOf} from './senders.ts'
+import {causeOf, publicText} from './shared.ts'
+
+// Sign-in and guest-check steps that call Gateway from every app.
+export const GATEWAY_STEPS = HashSet.fromIterable([
+	'POST /api/identify',
+	'GET /api/identify/changes',
+	'POST /api/guests',
+	'Auth.user'
+])
 
 // A route fails with three failures half a minute apart or more within ten, goes on failing while failures follow each other within ten minutes, and is quiet after ten minutes without one.
 export const RULES = {apart: Duration.seconds(30), failures: 3, quiet: Duration.minutes(10)} as const
@@ -114,6 +123,29 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 	state: FailureState
 }) {}
 
+function stepCauseKey(step: StepFailures) {
+	const span = publicText(step.failingSpan)
+	return HashSet.has(GATEWAY_STEPS, span) ? 'shared:sign-in' : causeOf({error: step.error, span})
+}
+
+// Splits a route chain when two or more distinct causes each independently reached the failure threshold, so unrelated faults on one route never collapse into one alert or flip its id.
+function splitIndependentCauses(
+	chain: Array.NonEmptyReadonlyArray<StepFailures>,
+	earliestOrder: Order.Order<StepFailures>
+) {
+	const qualifying = Array.filter(chain, step => step.failures >= RULES.failures)
+	if (!Array.isReadonlyArrayNonEmpty(qualifying)) return [chain]
+	const byCause = Array.groupBy(qualifying, stepCauseKey)
+	if (Record.keys(byCause).length <= 1) return [chain]
+	const fallback = stepCauseKey(Array.min(qualifying, earliestOrder))
+	return Record.values(
+		Array.groupBy(chain, step => {
+			const key = stepCauseKey(step)
+			return Record.has(byCause, key) ? key : fallback
+		})
+	)
+}
+
 // The incidents these steps failed in, as they stand now.
 export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 	const quiet = DateTime.subtractDuration(now, RULES.quiet)
@@ -124,6 +156,7 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 		steps,
 		Array.groupBy(step => `${routeId(step)}:${step.chain}`),
 		Record.values,
+		Array.flatMap(chain => splitIndependentCauses(chain, earliestOrder)),
 		Array.map(chain => {
 			const stands = Array.groupBy(chain, step => stateOf(step, quiet))
 			const worst = stands.failing ?? stands.unproven ?? chain
