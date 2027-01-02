@@ -1,4 +1,5 @@
 internal import DeslopComponents
+internal import DeslopShare
 internal import ExpoModulesCore
 import Foundation
 import SwiftUI

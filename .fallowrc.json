@@ -137,6 +137,8 @@
 	"ignoreDependencies": [
 		// The app.config.ts loads apple-targets to build each iPhone app's widget and extensions.
 		"@bacons/apple-targets",
+		// Expo links its Swift into the apps that receive shares.
+		"@deslop/share",
 		// The generated metro.config.ts uses Effect UI to prebundle the iPhone app.
 		"@effect/ui-native",
 		// Expo reads these in native linking and app configuration, not through a JS import.

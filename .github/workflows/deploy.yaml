@@ -52,12 +52,28 @@ jobs:
           echo "$RUNNER_TEMP/limit" >> "$GITHUB_PATH"
       - uses: actions/checkout@v7
       - uses: voidzero-dev/setup-vp@v1.23.2
+        id: vp
         with:
           node-version: '26'
       - if: matrix.part == 'Check'
         run: vp run check
+      # Vite+ runs again only the iPhone exports whose inputs changed. A new lockfile starts an empty cache, as nothing else ever empties it.
+      - if: matrix.part == 'Build'
+        uses: actions/cache/restore@v6
+        id: cache
+        with: &cache
+          path: node_modules/.vite/task-cache
+          key: vite-task-${{ runner.os }}-${{ runner.arch }}-${{ steps.vp.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: |
+            vite-task-${{ runner.os }}-${{ runner.arch }}-${{ steps.vp.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-${{ github.run_id }}-
+            vite-task-${{ runner.os }}-${{ runner.arch }}-${{ steps.vp.outputs.node-version }}-${{ hashFiles('pnpm-lock.yaml') }}-
       - if: matrix.part == 'Build'
         run: vp run build
+      - if: matrix.part == 'Build' && github.ref == 'refs/heads/main'
+        uses: actions/cache/save@v6
+        with:
+          path: node_modules/.vite/task-cache
+          key: ${{ steps.cache.outputs.cache-primary-key }}
       - if: matrix.part == 'Test'
         run: vp test
 
@@ -85,6 +101,7 @@ jobs:
     timeout-minutes: 20
     permissions:
       contents: read
+      deployments: write
       id-token: write
     steps:
       - *limit
@@ -94,9 +111,14 @@ jobs:
         with:
           ref: main
       - uses: voidzero-dev/setup-vp@v1.23.2
+        id: vp
         if: steps.checkout.outputs.commit == github.sha
         with:
           node-version: '26'
+      # What Build exported from this very commit.
+      - uses: actions/cache/restore@v6
+        if: steps.checkout.outputs.commit == github.sha
+        with: *cache
       # Portfolio dates each app by its newest commit. Files left out of a checkout would be fetched without a second try.
       - name: Fetch history
         if: steps.checkout.outputs.commit == github.sha
@@ -109,6 +131,7 @@ jobs:
       - name: Publish packages
         if: steps.checkout.outputs.commit == github.sha
         env:
+          GH_TOKEN: ${{ github.token }}
           RELEASE_NUMBER: ${{ github.run_number }}
         run: |
           vp run build

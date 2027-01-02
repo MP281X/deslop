@@ -1,9 +1,6 @@
+import DeslopComponents
 import Foundation
 import UIKit
-
-public extension Notification.Name {
-  static let deslopReconnected = Notification.Name("deslop.network.reconnected")
-}
 
 // Where a queued share stands for the confirmed account that made it.
 public enum SharePendingState<Answer: Sendable>: Sendable {

@@ -2,7 +2,7 @@
 	"name": "@deslop",
 	"type": "module",
 	"scripts": {
-		"build": "vp run -r build",
+		"build": "vp run --filter @deslop/lint build && vp run --filter './apps/*' build",
 		"prepare": "effect-tsgo patch --no-typescript --tsrs --oxlint && vp config --no-agent && bash tools/build/configure.sh"
 	},
 	"devDependencies": {

@@ -1,6 +1,7 @@
 import Foundation
-#if canImport(DeslopComponents)
+#if canImport(DeslopShare)
   internal import DeslopComponents
+  internal import DeslopShare
 #endif
 
 struct StashServer: Sendable {

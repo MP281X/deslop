@@ -1,0 +1,5 @@
+{
+	"name": "@deslop/share",
+	"type": "module",
+	"sideEffects": false
+}

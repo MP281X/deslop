@@ -3,23 +3,31 @@ import {Array, Effect, FileSystem, Path, Schema, String} from 'effect'
 import {iphoneConfig} from './iphone-config.ts'
 
 const COMPONENTS = 'node_modules/@deslop/components/ios'
+const SHARE = 'node_modules/@deslop/share/ios'
 const TARGETS = '.expo/targets'
 const ICON = '.expo/app.icon'
 const TARGET_SOURCES = 'src/targets'
 const MODULE_SOURCES = 'src/modules'
 // The frame around every app's Home Screen widget.
-const WIDGET_SWIFT = ['AppInks', 'ShareUploads', 'widget/WidgetClient', 'widget/WidgetFrame'] as const
+const WIDGET_SWIFT = Array.map(
+	['AppInks', 'KeychainSession', 'widget/WidgetClient', 'widget/WidgetFrame'],
+	name => `${COMPONENTS}/${name}.swift`
+)
+// What a share sheet runs. Only the apps with one depend on it, so a change here builds only theirs.
+const SHARE_SWIFT = [
+	`${COMPONENTS}/KeychainSession.swift`,
+	`${SHARE}/ShareAndForget.swift`,
+	`${SHARE}/ShareUploads.swift`
+]
 
 export const NativeManifest = Schema.fromJsonString(
 	Schema.Struct({config: Schema.Struct({port: Schema.Int, title: Schema.String}), name: Schema.String})
 )
 
-const copyComponents = Effect.fnUntraced(function* (target: string, names: readonly string[]) {
+const copySwift = Effect.fnUntraced(function* (target: string, files: readonly string[]) {
 	const fs = yield* FileSystem.FileSystem
 	const path = yield* Path.Path
-	for (const name of names) {
-		yield* fs.copyFile(path.join(COMPONENTS, `${name}.swift`), path.join(target, `${path.basename(name)}.swift`))
-	}
+	for (const file of files) yield* fs.copyFile(file, path.join(target, path.basename(file)))
 })
 
 const projectTargets = Effect.fnUntraced(function* (options: {
@@ -40,7 +48,7 @@ const projectTargets = Effect.fnUntraced(function* (options: {
 		if (yield* fs.exists(shared)) yield* fs.copy(shared, output)
 	}
 	if (Array.contains(options.targets, 'share')) {
-		yield* copyComponents(path.join(TARGETS, 'share'), ['ShareAndForget', 'ShareUploads'])
+		yield* copySwift(path.join(TARGETS, 'share'), SHARE_SWIFT)
 	}
 	// An app has one extension for what stands outside it, so its widget joins its Live Activity where it has one.
 	const isActive = Array.contains(options.targets, 'activities')
@@ -52,7 +60,7 @@ const projectTargets = Effect.fnUntraced(function* (options: {
 			? fs.copy(own, widget)
 			: fs.copyFile(path.join(COMPONENTS, 'widget/AppWidget.swift'), path.join(widget, 'AppWidget.swift'))
 	}
-	yield* copyComponents(widget, WIDGET_SWIFT)
+	yield* copySwift(widget, WIDGET_SWIFT)
 	yield* fs.copyFile('src/iphone/icon.png', path.join(widget, 'icon.png'))
 	// A file of its own, as apple-targets adds the app's App Group to entitlements it is given, and the widget needs none.
 	yield* fs.writeFileString(

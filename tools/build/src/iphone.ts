@@ -82,13 +82,17 @@ const build = Effect.gen(function* () {
 	const appUrl = Option.orElse(yield* Config.option(Config.String('EXPO_PUBLIC_APP_URL')), () =>
 		Option.map(manifest.config.hostname, host => `https://${host}`)
 	)
-	yield* run('expo', ['export', '--platform', 'ios', '--output-dir', IPHONE_EXPORT], {
+	// Asked for a source map, Hermes leaves the random folder it compiles in out of the bytecode.
+	// With Expo's own cache cleared, every source is read, and Vite+ sees each one.
+	const options = ['--platform', 'ios', '--output-dir', IPHONE_EXPORT, '--clear', '--source-maps', 'external']
+	yield* run('expo', ['export', ...options], {
 		...Option.match(appUrl, {onNone: () => ({}), onSome: url => ({env: {EXPO_PUBLIC_APP_URL: url}, extendEnv: true})}),
 		stdout: 'inherit'
 	})
 	const exported = yield* Schema.decodeEffect(Metadata)(
 		yield* fs.readFileString(path.join(IPHONE_EXPORT, 'metadata.json'))
 	)
+	yield* fs.remove(path.join(IPHONE_EXPORT, `${exported.fileMetadata.ios.bundle}.map`))
 	const describe = Effect.fnUntraced(function* (file: string, extension: string, contentType: string) {
 		const bytes = yield* fs.readFile(path.join(IPHONE_EXPORT, file))
 		const hash = Base64Url.encode(yield* digest.digest(Digest.sha256, bytes))
