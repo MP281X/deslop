@@ -16,12 +16,12 @@ import {
 
 const CONNECTION_LIMIT = Duration.hours(12)
 
-// A ride goes on from the one before it when it leaves within twelve hours of that arrival, from the same place or city, or elsewhere on the same local day, the ground between them crossed on the way. A replacement leaving from a diverted ride's own origin starts a journey of its own.
+// A ride goes on from the one before it when it leaves within twelve hours of that arrival, from the same place or city, or elsewhere on the same local day, the ground between them crossed on the way. A replacement leaving from the previous ride's own origin (rather than its destination) starts a journey of its own.
 function goesOn(last: Ride, next: Ride) {
 	const wait = DateTime.distance(last.arrives, next.departs)
 	return (
 		!cancelledOf(last) &&
-		!(divertedOf(last) && samePlace(last.from, next.from)) &&
+		!(samePlace(last.from, next.from) && !samePlace(last.to, next.from)) &&
 		Duration.between(wait, {maximum: CONNECTION_LIMIT, minimum: Duration.zero}) &&
 		(samePlace(last.to, next.from) ||
 			String.toUpperCase(cityOf(last.to)) === String.toUpperCase(cityOf(next.from)) ||
@@ -69,15 +69,6 @@ export const journeysOf = Function.memoize((rides: RideList) => {
 	)
 })
 
-// The ride before this one on its day.
-export function feederOf(ride: Ride, rides: RideList) {
-	return pipe(
-		journeysOf(rides),
-		Array.findFirst(day => Array.some(day, leg => leg.id === ride.id)),
-		Option.flatMap(day => Array.findLast(day, leg => byBooked(leg, ride) < 0))
-	)
-}
-
 // One ride's timeline step within its journey among `rides`.
 export function stepIn(ride: Ride, rides: RideList, now: DateTime.Utc) {
 	return pipe(
@@ -95,21 +86,15 @@ function runs(step: Step, now: DateTime.Utc) {
 	)
 }
 
-// Whether a ride that will not run (or was missed) is no longer next: it would have arrived by now, or one that runs and leaves before that took its place, also once that one arrived. The ride before it never does: as booked it ends first, however late it is.
+// Whether a ride that will not run (or was missed) is no longer next: it would have arrived by now, one that runs and leaves before that took its place, or (for a missed ride) a running replacement leaves from its own origin. The ride before it never does: as booked it ends first, however late it is.
 export function gaveWay(ride: Ride, rides: RideList, now: DateTime.Utc) {
 	const steps = Array.flatMap(journeysOf(rides), day => timelineOf(day, now).steps)
-	if (
-		runs(
-			pipe(
-				steps,
-				Array.findFirst(step => step.ride.id === ride.id),
-				Option.getOrElse(() => timelineOf([ride], now).active)
-			),
-			now
-		)
-	) {
-		return false
-	}
+	const own = pipe(
+		steps,
+		Array.findFirst(step => step.ride.id === ride.id),
+		Option.getOrElse(() => timelineOf([ride], now).active)
+	)
+	if (runs(own, now)) return false
 	if (DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))) return true
 	return Array.some(
 		steps,
@@ -117,6 +102,9 @@ export function gaveWay(ride: Ride, rides: RideList, now: DateTime.Utc) {
 			other.ride.id !== ride.id &&
 			runs(other, now) &&
 			DateTime.isGreaterThan(other.ride.arrives, ride.departs) &&
-			DateTime.isLessThan(departureOf(other.ride), arrivalOf(ride))
+			(DateTime.isLessThan(departureOf(other.ride), arrivalOf(ride)) ||
+				(own.phase === 'missed' &&
+					samePlace(other.ride.from, ride.from) &&
+					DateTime.isGreaterThanOrEqualTo(departureOf(other.ride), ride.departs)))
 	)
 }

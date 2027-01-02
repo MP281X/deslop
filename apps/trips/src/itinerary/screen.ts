@@ -18,14 +18,7 @@ function itineraryAt(rides: RideList, now: DateTime.Utc, options: UpdateOptions)
 	const [upcoming, past] = Array.partition(journeysOf(rides), day => {
 		const coming = Array.some(day, ride => !afterArrival(ride, now))
 		const built = dayTimeline(day, now, options)
-		const section = {
-			active: built.active.ride.id,
-			changes: built.changes,
-			coming,
-			id: day[0].id,
-			journey: day,
-			legs: built.legs
-		}
+		const section = {active: built.active.ride.id, coming, id: day[0].id, journey: day, legs: built.legs}
 		return coming ? Result.succeed(section) : Result.fail(section)
 	})
 	const days = [...past, ...upcoming]

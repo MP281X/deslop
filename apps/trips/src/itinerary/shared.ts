@@ -8,7 +8,6 @@ import {MODE_GLYPHS} from '#day/shared.ts'
 import {
 	CHECK_CONNECTION,
 	boardsAt,
-	changeOf,
 	delayOf,
 	divertedOf,
 	landingDelayOf,
@@ -33,25 +32,6 @@ import {
 	samePlace,
 	titleOf
 } from '#rides/shared.ts'
-
-// The change from one ride to the next in words: "1h 15m to change", tight with what it was booked as when it shrank, or "Check connection" when missed.
-export function changeWords(feeder: Ride, ride: Ride) {
-	return Option.match(changeOf(feeder, ride), {
-		onNone: () => ({label: CHECK_CONNECTION, tight: true, was: Option.some(`Inbound ${feeder.mode} diverted`)}),
-		onSome: change => ({
-			label: Duration.isLessThanOrEqualTo(change.now, Duration.zero)
-				? CHECK_CONNECTION
-				: `${spanOf(change.now)} to change`,
-			tight: change.tight,
-			was: Option.liftPredicate(
-				`was ${spanOf(change.booked)}`,
-				() =>
-					change.tight &&
-					pipe(change.booked, Duration.subtract(change.now), Duration.isGreaterThanOrEqualTo(Duration.minutes(1)))
-			)
-		})
-	})
-}
 
 function shrankWas(change: Change) {
 	if (divertedOf(change.feeder)) return Option.some(`Inbound ${change.feeder.mode} diverted`)

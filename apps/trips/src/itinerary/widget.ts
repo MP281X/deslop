@@ -34,12 +34,16 @@ export const TripsWidget = widgetOf(
 	Schema.Struct({
 		rides: Schema.Array(
 			Schema.Struct({
+				// Under way now; flips offline once `departsAt` passes on a non-held ride.
+				aboard: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 				// When this ride ends, so an offline widget moves on to the next one at its arrival.
 				arrivesAt: Schema.DateTimeUtcFromMillis,
 				// The coming change onto the next ride, from the journey timeline.
 				change: Schema.OptionFromOptionalKey(WidgetChange),
 				// The day it leaves, where that isn't today.
 				day: Schema.OptionFromOptionalKey(Schema.String),
+				// When this ride leaves, so an offline widget switches from platform/seat to the coming change on boarding.
+				departsAt: Schema.DateTimeUtcFromMillis,
 				// Why it won't run, or can't be reached.
 				failed: Schema.OptionFromOptionalKey(Schema.String),
 				from: Stop,
@@ -90,6 +94,10 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 			// The day at the station it leaves from, as its time is.
 			const departs = DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: leg.ride.from.timeZone})
 			return {
+				aboard: Option.liftPredicate(
+					true as const,
+					() => Option.isNone(leg.failed) && (leg.phase === 'airborne' || leg.phase === 'taxiing')
+				),
 				arrivesAt: leg.arrivesAt,
 				change: Option.map(leg.onward, onward =>
 					WidgetChange.make({
@@ -100,6 +108,7 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 					})
 				),
 				day: Option.liftPredicate(dayOf(departs, now), () => !isSameDay(departs, now)),
+				departsAt: leg.departsAt,
 				failed: leg.failed,
 				from: stopOf(leg.ride.from, leg.departs, leg.departsWas),
 				held: Option.liftPredicate(true as const, () => leg.still || leg.arriving),

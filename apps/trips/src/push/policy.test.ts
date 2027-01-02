@@ -11,8 +11,8 @@ import type {Alert, AlertContext} from './policy.ts'
 
 import {Activity, ActivityProps, ChannelId} from '#activities/contract.ts'
 import {expiredActivities, holds, leavesIsland, noticeOf, ridingOf, showPlan} from '#activities/policy.ts'
-import {feederOf} from '#connections/shared.ts'
-import {changeWords} from '#itinerary/shared.ts'
+import {stepIn} from '#connections/shared.ts'
+import {dayTimeline} from '#itinerary/shared.ts'
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
 
 const NO_CONTEXT: AlertContext = {rides: []}
@@ -410,19 +410,25 @@ it('warns of a change between flights only under half an hour, with what it was 
 	assert.deepStrictEqual(
 		Array.map(['2026-11-24T11:35:00Z', '2026-11-24T11:45:00Z', '2026-11-24T11:55:00Z'], lands => {
 			const feeder = liveFor(RYANAIR, {arrivalEstimated: DateTime.toEpochMillis(DateTime.makeUnsafe(lands))})
+			const now = DateTime.makeUnsafe('2026-11-24T10:00:00Z')
 			return [
-				changeWords(feeder, onward),
-				Option.map(
-					alertAt(onward, DateTime.makeUnsafe('2026-11-24T10:00:00Z'), {rides: [feeder, onward]}, 'connection'),
-					alert => [Option.getOrUndefined(alert.value), alert.title, alert.body]
-				)
+				Struct.pick(Option.getOrThrow(dayTimeline([feeder, onward], now, {}).legs[0].onward), [
+					'status',
+					'text',
+					'was'
+				]),
+				Option.map(alertAt(onward, now, {rides: [feeder, onward]}, 'connection'), alert => [
+					Option.getOrUndefined(alert.value),
+					alert.title,
+					alert.body
+				])
 			]
 		}),
 		[
-			[{label: '45\u00A0min to change', tight: false, was: Option.none()}, Option.none()],
-			[{label: '35\u00A0min to change', tight: false, was: Option.none()}, Option.none()],
+			[{status: 'ok', text: '45\u00A0min to change', was: Option.none()}, Option.none()],
+			[{status: 'ok', text: '35\u00A0min to change', was: Option.none()}, Option.none()],
 			[
-				{label: '25\u00A0min to change', tight: true, was: Option.some('was 45\u00A0min')},
+				{status: 'tight', text: '25\u00A0min to change', was: Option.some('was 45\u00A0min')},
 				Option.some(['15', '25\u00A0min to change for FR 206', 'FR 1234 lands 11:55 · FR 206 departs 12:20'])
 			]
 		]
@@ -454,7 +460,9 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 	}
 	assert.deepStrictEqual(
 		[
-			feederOf(onward, [airborne, onward]),
+			Option.flatMap(stepIn(onward, [airborne, onward], DateTime.makeUnsafe('2026-11-24T11:05:00Z')), step =>
+				Option.map(step.incoming, Struct.get('feeder'))
+			),
 			categories(airborne, '2026-11-23T21:00:00Z'),
 			categories(airborne, '2026-11-24T11:05:00Z'),
 			categories(diverted, '2026-11-24T11:05:00Z'),

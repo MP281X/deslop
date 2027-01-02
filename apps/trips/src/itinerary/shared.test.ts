@@ -9,7 +9,7 @@ import {inZone} from '@deslop/components/format'
 import {nextRides} from '#home/screen.ts'
 import {legsOf} from '#itinerary/mcp.ts'
 import {itinerary} from '#itinerary/screen.ts'
-import {changeWords} from '#itinerary/shared.ts'
+import {dayTimeline} from '#itinerary/shared.ts'
 import {alertsOf} from '#push/policy.ts'
 import {RideId, Ride, RideTracking, Place, Reservation} from '#rides/contract.ts'
 import {nextGateExpiry} from '#rides/shared.ts'
@@ -159,17 +159,17 @@ it('calls a change between trains tight only under ten minutes, and one onto a f
 		return edit(ride(id, '9611', [BERGAMO, BERGAMO], [at(departs), at(arrives)]), {mode: 'train'})
 	}
 	const inbound = train('55555555', '08:00', '09:00')
-	function tight(onward: Ride) {
-		return changeWords(inbound, onward).tight
+	function onwardChange(onward: Ride) {
+		return Option.getOrThrow(dayTimeline([inbound, onward], at('08:30'), {}).legs[0].onward)
 	}
 	assert.deepStrictEqual(
 		[
-			tight(train('66666666', '09:26', '10:00')),
-			tight(train('66666666', '09:10', '10:00')),
-			changeWords(inbound, train('66666666', '09:08', '10:00')),
-			tight(edit(train('66666666', '09:26', '10:00'), {mode: 'flight'}))
+			onwardChange(train('66666666', '09:26', '10:00')).status,
+			onwardChange(train('66666666', '09:10', '10:00')).status,
+			Struct.pick(onwardChange(train('66666666', '09:08', '10:00')), ['status', 'text', 'was']),
+			onwardChange(edit(train('66666666', '09:26', '10:00'), {mode: 'flight'})).status
 		],
-		[false, false, {label: '8\u00A0min to change', tight: true, was: Option.none()}, true]
+		['ok', 'ok', {status: 'tight', text: '8\u00A0min to change', was: Option.none()}, 'tight']
 	)
 })
 

@@ -41,18 +41,6 @@ export type Change = {
 	readonly tight: boolean
 }
 
-// The change from `feeder` to `ride` as it stands now, and as booked. It is tight when the time left to make it, as it stands, is under what its mode needs, whether it was booked that short or shrank to it; a 26-minute change between trains is never tight.
-export function changeOf(feeder: Ride, ride: Ride) {
-	if (divertedOf(feeder)) return Option.none()
-	const booked = DateTime.distance(feeder.arrives, ride.departs)
-	const now = DateTime.distance(arrivalOf(feeder), departureOf(ride))
-	return Option.some({
-		booked,
-		now,
-		tight: Duration.isLessThan(now, feeder.mode === 'flight' || ride.mode === 'flight' ? FLIGHT_CHANGE : RIDE_CHANGE)
-	})
-}
-
 // The whole minutes a ride leaves after its booked time, as every alert and screen counts them: 14 min 30 s late is 14.
 export function delayOf(ride: Ride) {
 	return Math.floor(Duration.toMinutes(DateTime.distance(ride.departs, departureOf(ride))))
@@ -150,15 +138,21 @@ function activePhase(ride: Ride, now: DateTime.Utc) {
 		: ('gate' satisfies RidePhase)
 }
 
+// A fresh operator report made at or after `cutoff` still has `feeder` moving, so it definitely did not arrive in time.
+function confirmedMovingPast(feeder: Step, cutoff: DateTime.Utc, now: DateTime.Utc) {
+	return (
+		Array.contains(Tuple.make('airborne', 'taxiing'), feeder.phase) &&
+		Option.exists(reported(feeder.ride, now), live =>
+			Option.exists(live.statusCheckedAt, checked => DateTime.isGreaterThanOrEqualTo(checked, cutoff))
+		)
+	)
+}
+
 function phaseOf(ride: Ride, now: DateTime.Utc, options: {readonly missed: boolean}) {
 	if (cancelledOf(ride)) return 'cancelled' satisfies RidePhase
 	if (divertedOf(ride)) return 'diverted' satisfies RidePhase
-	// A train that left while the inbound leg was still underway was missed; never infer boarding from its clock.
-	if (options.missed) {
-		return DateTime.isGreaterThanOrEqualTo(now, arrivalOf(ride))
-			? ('landed' satisfies RidePhase)
-			: ('missed' satisfies RidePhase)
-	}
+	// A train that left while the inbound leg was still underway was missed; never infer boarding or arrival from its clock.
+	if (options.missed) return 'missed' satisfies RidePhase
 	if (arrived(ride, now)) return 'landed' satisfies RidePhase
 	return activePhase(ride, now)
 }
@@ -166,14 +160,14 @@ function phaseOf(ride: Ride, now: DateTime.Utc, options: {readonly missed: boole
 function statusOf(
 	next: Ride,
 	options: {
-		readonly diverted: boolean
 		readonly duration: Option.Option<Duration.Duration>
+		readonly feederLost: boolean
 		readonly missedByTime: boolean
 		readonly threshold: Duration.Duration
 	}
 ) {
 	if (cancelledOf(next)) return 'cancelled' satisfies ChangeStatus
-	if (options.diverted || options.missedByTime) return 'missed' satisfies ChangeStatus
+	if (options.feederLost || options.missedByTime) return 'missed' satisfies ChangeStatus
 	if (Option.exists(options.duration, gap => Duration.isLessThan(gap, options.threshold))) {
 		return 'tight' satisfies ChangeStatus
 	}
@@ -185,14 +179,20 @@ function changeBetween(feeder: Step, next: Ride, now: DateTime.Utc) {
 	const startsAt = arrivalOf(feeder.ride)
 	const endsAt = departureOf(next)
 	const threshold = feeder.ride.mode === 'flight' || next.mode === 'flight' ? FLIGHT_CHANGE : RIDE_CHANGE
-	const diverted = divertedOf(feeder.ride)
-	const duration = diverted ? Option.none<Duration.Duration>() : Option.some(DateTime.distance(startsAt, endsAt))
+	const feederLost = divertedOf(feeder.ride) || feeder.missed
+	const duration = feederLost ? Option.none<Duration.Duration>() : Option.some(DateTime.distance(startsAt, endsAt))
 	const status = statusOf(next, {
-		diverted,
 		duration,
+		feederLost,
 		missedByTime:
-			Option.exists(duration, gap => Duration.isLessThanOrEqualTo(gap, Duration.zero)) ||
-			(stillArriving(feeder, now) && DateTime.isGreaterThanOrEqualTo(now, endsAt)),
+			!Option.exists(
+				reported(next, now),
+				live =>
+					!Array.contains(Tuple.make('airborne', 'departed', 'arrived'), live.state) &&
+					Option.exists(live.statusCheckedAt, checked => DateTime.isGreaterThanOrEqualTo(checked, endsAt))
+			) &&
+			(Option.exists(duration, gap => Duration.isLessThanOrEqualTo(gap, Duration.zero)) ||
+				confirmedMovingPast(feeder, endsAt, now)),
 		threshold
 	})
 	return {
@@ -207,22 +207,17 @@ function changeBetween(feeder: Step, next: Ride, now: DateTime.Utc) {
 	} satisfies Change
 }
 
-// Whether `next` could not be boarded from `feeder`: inbound arrives at or after onward departs (or is still underway past onward departure).
-function missedFrom(change: Change, feeder: Step, now: DateTime.Utc) {
+// Whether `next` could not be boarded from `feeder` (inbound arrived too late, confirmed still moving past departure, diverted, or itself missed).
+function missedFrom(change: Change) {
 	if (cancelledOf(change.next) || divertedOf(change.next)) return false
-	if (DateTime.isGreaterThanOrEqualTo(change.startsAt, change.endsAt)) return true
-	return stillArriving(feeder, now) && DateTime.isGreaterThanOrEqualTo(now, change.endsAt)
+	return change.status === 'missed'
 }
 
 // The single ordered timeline of rides and waits for one journey at `now`.
 export function timelineOf(journey: Journey, now: DateTime.Utc) {
 	const [, raw] = Array.mapAccum(journey, Option.none<Step>(), (previous, ride, index) => {
 		const incoming = Option.map(previous, feeder => changeBetween(feeder, ride, now))
-		const phase = phaseOf(ride, now, {
-			missed: Option.exists(Option.all({change: incoming, feeder: previous}), pair =>
-				missedFrom(pair.change, pair.feeder, now)
-			)
-		})
+		const phase = phaseOf(ride, now, {missed: Option.exists(incoming, missedFrom)})
 		const step: Step = {
 			gate: gateAt(ride, now),
 			incoming,
@@ -246,7 +241,8 @@ export function timelineOf(journey: Journey, now: DateTime.Utc) {
 			step =>
 				!(
 					step.phase === 'landed' ||
-					(step.phase === 'diverted' && DateTime.isGreaterThanOrEqualTo(now, arrivalOf(step.ride)))
+					(Array.contains(Tuple.make('diverted', 'missed'), step.phase) &&
+						DateTime.isGreaterThanOrEqualTo(now, arrivalOf(step.ride)))
 				)
 		),
 		Option.getOrElse(() => Number.decrement(steps.length))

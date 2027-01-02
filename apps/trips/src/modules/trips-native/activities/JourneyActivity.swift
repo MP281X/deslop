@@ -222,7 +222,11 @@ private struct Day {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if window.moment == .aboard, props.legs.indices.contains(window.leg + 1), let onward = leg.onward {
                 let next = props.legs[window.leg + 1]
-                Text(onward.text).font(.system(size: 20, weight: .bold)).foregroundStyle(Self.ink(onward.tone, else: .primary))
+                if onward.tone == "error" {
+                    Text(onward.text).font(.system(size: 20, weight: .bold)).foregroundStyle(Self.ink(onward.tone, else: .primary))
+                } else {
+                    fact("Change", onward.text, tone: onward.tone)
+                }
                 if let post = next.post, post.value != nil {
                     Spacer(minLength: 0)
                     self.post(post)
@@ -247,13 +251,13 @@ private struct Day {
         return fact(last ? "Last \(post.label.lowercased())" : post.label, post.value ?? "–", was: post.was, quiet: last)
     }
 
-    private func fact(_ label: String, _ value: String, was: String? = nil, quiet: Bool = false) -> some View {
+    private func fact(_ label: String, _ value: String, was: String? = nil, quiet: Bool = false, tone: String? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(label).font(.subheadline).foregroundStyle(.secondary)
             if let was {
                 Text(was).font(.subheadline).strikethrough().foregroundStyle(.secondary).accessibilityLabel("was \(was)")
             }
-            Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(quiet ? .secondary : was == nil ? .primary : Color.odd)
+            Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(quiet ? .secondary : was != nil ? Color.odd : Self.ink(tone, else: .primary))
         }
         .accessibilityElement(children: .combine)
     }

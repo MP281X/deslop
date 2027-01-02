@@ -32,10 +32,13 @@ private struct RideScene: WidgetScene {
     var tone: String?
   }
   struct Ride: Codable {
+    var aboard: Bool?
     // In milliseconds. Offline, the widget advances past a non-held ride once it arrives.
     var arrivesAt: Double
     var change: Change?
     var day: String?
+    // In milliseconds. Offline, the widget switches from platform/seat to the coming change at departure.
+    var departsAt: Double
     var failed: String?
     let from: Stop
     var held: Bool?
@@ -52,9 +55,10 @@ private struct RideScene: WidgetScene {
   var glance: WidgetGlance {
     guard let ride = rides.first else { return WidgetGlance(briefs: ["0"], title: "No trips") }
     let when = [ride.day, ride.from.time].compactMap(\.self).joined(separator: " ")
-    let changeDetail = ride.change.flatMap { change in
-      change.tone == nil ? nil : [change.text, change.post.map { "\($0.label) \($0.value)" }].compactMap(\.self).joined(separator: " · ")
-    }
+    // Never put the next train's platform beside a train that has not been boarded yet.
+    let changeDetail = ride.aboard == true ? ride.change.map { change in
+      [change.text, change.post.map { "\($0.label) \($0.value)" }].compactMap(\.self).joined(separator: " · ")
+    } : nil
     return WidgetGlance(
       briefs: [ride.failed ?? ride.day ?? ride.from.time],
       title: ride.failed.map { "\(ride.from.place) \($0.lowercased())" } ?? "\(when) \(ride.from.place)",
@@ -63,7 +67,12 @@ private struct RideScene: WidgetScene {
 
   var turns: [Date] {
     rides.flatMap { ride in
-      [ride.postUntil, ride.change?.postUntil, ride.held == true ? nil : ride.arrivesAt].compactMap { $0.map { Date(timeIntervalSince1970: $0 / 1000) } }
+      [
+        ride.postUntil,
+        ride.change?.postUntil,
+        ride.held == true || ride.failed != nil ? nil : ride.departsAt,
+        ride.held == true ? nil : ride.arrivesAt
+      ].compactMap { $0.map { Date(timeIntervalSince1970: $0 / 1000) } }
     }
   }
 
@@ -73,6 +82,9 @@ private struct RideScene: WidgetScene {
     return Self(
       rides: remaining.map { ride in
         var ride = ride
+        if ride.failed == nil && ride.held != true && now >= ride.departsAt {
+          ride.aboard = true
+        }
         if let post = ride.post, let until = ride.postUntil, now >= until {
           ride.post = Fact(label: "Last \(post.label.lowercased())", value: post.value)
         }
@@ -94,6 +106,7 @@ private struct RideScene: WidgetScene {
   static let sample: RideScene = {
     let ride = Ride(
       arrivesAt: 4_102_444_800_000,
+      departsAt: 4_102_434_000_000,
       from: Stop(late: false, place: "London", time: "09:00"), link: "/", post: Fact(label: "Platform", value: "4"), seat: [], symbol: "tram.fill",
       to: Stop(late: false, place: "Paris", time: "12:00"))
     return RideScene(rides: Array(repeating: ride, count: 7))
@@ -115,10 +128,16 @@ private struct Journey: View {
 
   private var arrivalFacts: [RideScene.Fact] {
     guard ride.failed == nil else { return [] }
-    if let change = ride.change {
+    // Keep Coach/Seat visible before boarding unless the connection is already broken; once aboard show the coming change and next platform.
+    if let change = ride.change, ride.aboard == true || change.tone == "error" {
       return [RideScene.Fact(label: "Change", value: change.text, tone: change.tone)] + [change.post].compactMap(\.self)
     }
     return ride.seat
+  }
+
+  private var smallArrivalNote: (text: String, tone: String?)? {
+    guard family == .systemSmall, ride.failed == nil, let change = ride.change, ride.aboard == true || change.tone != nil else { return nil }
+    return (text: "\(ride.to.place) · \(change.text)", tone: change.tone)
   }
 
   var body: some View {
@@ -143,7 +162,7 @@ private struct Journey: View {
       WidgetLink(path: ride.link, spoken: "\(ride.from.place) \(ride.from.time), \(ride.to.place) \(ride.to.time)") {
         ZStack(alignment: .topLeading) {
           stop(ride.from, day: ride.day, facts: [ride.failed.map { RideScene.Fact(label: "", value: $0, tone: "error") } ?? ride.post].compactMap(\.self), at: from, in: space.size)
-          stop(ride.to, day: nil, facts: arrivalFacts, at: to, in: space.size)
+          stop(ride.to, day: nil, subtitle: smallArrivalNote, facts: arrivalFacts, at: to, in: space.size)
         }
         .frame(height: end)
       }
@@ -174,7 +193,7 @@ private struct Journey: View {
 
   // Where to stand and sit stands on the right where there is room, the first by the stop it leaves from.
   @ViewBuilder private func stop(
-    _ stop: RideScene.Stop, day: String?, facts: [RideScene.Fact], at point: CGPoint, in size: CGSize
+    _ stop: RideScene.Stop, day: String?, subtitle: (text: String, tone: String?)? = nil, facts: [RideScene.Fact], at point: CGPoint, in size: CGSize
   ) -> some View {
     dot.position(point)
     HStack(spacing: 14) {
@@ -182,7 +201,10 @@ private struct Journey: View {
         Text(stop.time).font(.system(size: large, weight: .semibold)).foregroundStyle(stop.late || ride.failed != nil ? Color.broken : .primary)
           .strikethrough(isStruck)
         // A long name goes on under itself.
-        Text(day.map { "\(stop.place), \($0)" } ?? stop.place).font(.system(size: small, weight: .medium)).foregroundStyle(.secondary).lineLimit(2)
+        Text(subtitle?.text ?? day.map { "\(stop.place), \($0)" } ?? stop.place)
+          .font(.system(size: small, weight: .medium))
+          .foregroundStyle(subtitle?.tone == nil ? Color.secondary : factInk(subtitle?.tone))
+          .lineLimit(2)
       }
       Spacer(minLength: 0)
       ForEach(family == .systemSmall ? [] : facts, id: \.label) { fact in

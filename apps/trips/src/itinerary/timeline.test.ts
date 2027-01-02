@@ -483,3 +483,230 @@ it('opens empty across app and widget once every trip is past, while keeping pas
 	assert.strictEqual(tripLines(past.board, at('11:05'), {past: true}).length, 1)
 	assert.isTrue(Option.isSome(dayOf(past.board, ended.id)))
 })
+
+it('never fires false missed connection when inbound report is silent or lagging, and agrees offline', () => {
+	// Operator silent since 09:50 on an on-time 10:00 arrival; B leaves 10:10; now 10:12 (and offline).
+	const offlineState = fiveSurfaces(
+		[
+			train('20', {
+				arrives: at('10:00'),
+				departs: at('09:00'),
+				from: MILANO,
+				live: live(at('09:50'), {departureActual: DateTime.toEpochMillis(at('09:00')), state: 'airborne'}),
+				number: '9611',
+				to: BOLOGNA
+			}),
+			train('21', {
+				arrives: at('11:30'),
+				departs: at('10:10'),
+				from: BOLOGNA,
+				live: live(at('09:50'), {departureGate: '4', state: 'scheduled'}),
+				number: '3522',
+				to: FIRENZE
+			})
+		],
+		at('10:12'),
+		{current: false}
+	)
+	const appB = Option.getOrThrow(Array.findFirst(offlineState.appRides, ride => ride.number === 'FR 3522'))
+	assert.isTrue(appB.aboard)
+	assert.deepStrictEqual(offlineState.alerts, [])
+	assert.deepStrictEqual(firstIslandLeg(offlineState).problem, Option.none())
+
+	// Normal 1-min lag: A report at 10:09 due 10:08, B leaves 10:10, now 10:10 -> tight, NOT missed.
+	const lagState = fiveSurfaces(
+		[
+			train('22', {
+				arrives: at('10:00'),
+				departs: at('09:00'),
+				from: MILANO,
+				live: live(at('10:09'), {
+					arrivalEstimated: DateTime.toEpochMillis(at('10:08')),
+					departureActual: DateTime.toEpochMillis(at('09:00')),
+					state: 'airborne'
+				}),
+				number: '9611',
+				to: BOLOGNA
+			}),
+			train('23', {
+				arrives: at('11:30'),
+				departs: at('10:10'),
+				from: BOLOGNA,
+				live: live(at('10:09'), {departureGate: '4', state: 'scheduled'}),
+				number: '3522',
+				to: FIRENZE
+			})
+		],
+		at('10:10')
+	)
+	assert.strictEqual(firstOnward(lagState).status, 'tight')
+	assert.isFalse(Array.some(lagState.alerts, alert => Option.contains(alert.value, 'missed')))
+})
+
+it('keeps a diverted inbound onward leg from showing aboard, keeps a missed leg from turning Arrived, and propagates misses', () => {
+	// 1. Diverted inbound A, onward B leaves 10:10, now 10:12 -> B is missed across all 5 surfaces (never aboard, never On time).
+	const divertedState = fiveSurfaces(
+		[
+			train('24', {
+				arrives: at('10:00'),
+				departs: at('09:00'),
+				from: MILANO,
+				live: live(at('10:00'), {departureActual: DateTime.toEpochMillis(at('09:00')), state: 'diverted'}),
+				number: '9611',
+				to: BOLOGNA
+			}),
+			train('25', {
+				arrives: at('11:30'),
+				departs: at('10:10'),
+				from: BOLOGNA,
+				live: live(at('10:12'), {
+					departureActual: DateTime.toEpochMillis(at('10:10')),
+					departureGate: '4',
+					state: 'airborne'
+				}),
+				number: '3522',
+				to: FIRENZE
+			})
+		],
+		at('10:12')
+	)
+	const appDivB = Option.getOrThrow(Array.findFirst(divertedState.appRides, ride => ride.number === 'FR 3522'))
+	assert.isFalse(appDivB.aboard)
+	assert.deepStrictEqual(Option.map(appDivB.left, Struct.get('text')), Option.some(CHECK_CONNECTION))
+	assert.deepStrictEqual(Option.getOrThrow(Array.head(divertedState.widget)).failed, Option.some(CHECK_CONNECTION))
+	assert.deepStrictEqual(Option.getOrThrow(Array.head(divertedState.mcp)).late, Option.none())
+	assert.deepStrictEqual(firstIslandLeg(divertedState).problem, Option.some(CHECK_CONNECTION))
+
+	// 2. Missed train B (10:10-11:00) at 11:00 NEVER becomes Arrived, and onward C (11:20) is also missed; replacement R (11:05 from Bologna) starts its own journey and leads immediately.
+	const lateA = train('26', {
+		arrives: at('10:00'),
+		departs: at('09:00'),
+		from: MILANO,
+		live: live(at('10:30'), {
+			arrivalActual: DateTime.toEpochMillis(at('10:30')),
+			departureActual: DateTime.toEpochMillis(at('09:00')),
+			state: 'arrived'
+		}),
+		number: '9611',
+		to: BOLOGNA
+	})
+	const missedB = train('27', {
+		arrives: at('11:00'),
+		departs: at('10:10'),
+		from: BOLOGNA,
+		live: live(at('11:00'), {
+			arrivalActual: DateTime.toEpochMillis(at('11:00')),
+			departureActual: DateTime.toEpochMillis(at('10:10')),
+			state: 'arrived'
+		}),
+		number: '3522',
+		to: FIRENZE
+	})
+	const onwardC = train('28', {
+		arrives: at('13:00'),
+		departs: at('11:20'),
+		from: FIRENZE,
+		number: '9555',
+		to: FIUMICINO
+	})
+	const afterArrivalMissed = fiveSurfaces([lateA, missedB], at('11:00'))
+	assert.deepStrictEqual(afterArrivalMissed.island, Option.none())
+	assert.strictEqual(
+		projection([lateA, missedB], stepOf([lateA, missedB], at('11:00')), at('11:00')).done.verb,
+		CHECK_CONNECTION
+	)
+	assert.notStrictEqual(Option.map(afterArrivalMissed.board.next, Struct.get('id')), Option.some(missedB.id))
+
+	const appC = Option.getOrThrow(
+		Array.findFirst(fiveSurfaces([lateA, missedB, onwardC], at('10:35')).appRides, ride => ride.number === 'FR 9555')
+	)
+	assert.deepStrictEqual(Option.map(appC.left, Struct.get('text')), Option.some(CHECK_CONNECTION))
+
+	const withReplacement = fiveSurfaces(
+		[
+			lateA,
+			missedB,
+			train('29', {arrives: at('12:00'), departs: at('11:05'), from: BOLOGNA, number: '3524', to: FIRENZE})
+		],
+		at('10:35')
+	)
+	assert.deepStrictEqual(Option.map(withReplacement.board.next, Struct.get('number')), Option.some('FR 3524'))
+	assert.isFalse(Array.some(withReplacement.alerts, alert => String.includes(alert.title, 'FR 3524')))
+})
+
+it('keeps the platform visible when onward is still waiting at the platform, and matches <1 min alerts under 30s', () => {
+	// A arrived 10:11, B booked 10:10 has fresh 10:12 report still scheduled -> Platform 4 visible, Check departure!
+	const appWaitB = Option.getOrThrow(
+		Array.findFirst(
+			fiveSurfaces(
+				[
+					train('30', {
+						arrives: at('10:00'),
+						departs: at('09:00'),
+						from: MILANO,
+						live: live(at('10:11'), {
+							arrivalActual: DateTime.toEpochMillis(at('10:11')),
+							departureActual: DateTime.toEpochMillis(at('09:00')),
+							state: 'arrived'
+						}),
+						number: '9611',
+						to: BOLOGNA
+					}),
+					train('31', {
+						arrives: at('11:30'),
+						departs: at('10:10'),
+						from: BOLOGNA,
+						live: live(at('10:12'), {departureGate: '4', state: 'scheduled'}),
+						number: '3522',
+						to: FIRENZE
+					})
+				],
+				at('10:12')
+			).appRides,
+			ride => ride.number === 'FR 3522'
+		)
+	)
+	assert.deepStrictEqual(Option.map(appWaitB.left, Struct.get('text')), Option.some('Check departure'))
+	assert.deepStrictEqual(
+		pipe(
+			appWaitB.facts,
+			Array.findFirst(fact => fact.label === 'Platform'),
+			Option.map(Struct.get('value'))
+		),
+		Option.some('4')
+	)
+
+	// Under 30 seconds to change (20s gap): alert says "<1 min to change", never "Check connection".
+	const connAlert = Option.getOrThrow(
+		Array.findFirst(
+			fiveSurfaces(
+				[
+					train('32', {
+						arrives: at('10:00'),
+						departs: at('09:00'),
+						from: MILANO,
+						live: live(at('09:30'), {
+							arrivalEstimated: DateTime.toEpochMillis(DateTime.addDuration(at('10:09'), Duration.seconds(40))),
+							departureActual: DateTime.toEpochMillis(at('09:00')),
+							state: 'airborne'
+						}),
+						number: '9611',
+						to: BOLOGNA
+					}),
+					train('33', {
+						arrives: at('11:30'),
+						departs: at('10:10'),
+						from: BOLOGNA,
+						live: live(at('09:30'), {state: 'scheduled'}),
+						number: '3522',
+						to: FIRENZE
+					})
+				],
+				at('09:30')
+			).alerts,
+			alert => alert.category === 'connection'
+		)
+	)
+	assert.strictEqual(connAlert.title, '<1\u00A0min to change for FR 3522')
+	assert.deepStrictEqual(connAlert.value, Option.some('0'))
+})

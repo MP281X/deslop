@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Number, Option, String, Struct, pipe} from 'effect'
 
 import {clockIn, spanOf} from '@deslop/components/format'
 
@@ -162,11 +162,9 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 				),
 				Option.map(change => {
 					const verb = change.feeder.mode === 'flight' ? 'lands' : 'arrives'
-					const minutes = Option.match(change.duration, {
-						onNone: Function.constant(0),
-						onSome: gap => Number.round(Duration.toMinutes(gap), 0)
-					})
-					const isMissed = change.status === 'missed' || minutes <= 0
+					const isMissed = change.status === 'missed'
+					const gap = Option.getOrElse(change.duration, () => Duration.zero)
+					const minutes = Math.floor(Duration.toMinutes(gap))
 					return {
 						body: line([
 							Option.some(`${titleOf(change.feeder)} ${verb} ${arrivalClockOf(change.feeder)}`),
@@ -176,9 +174,9 @@ export function alertsOf(ride: Ride, now: DateTime.Utc, context: AlertContext) {
 						category: 'connection',
 						title: isMissed
 							? `${CHECK_CONNECTION} for ${titleOf(ride)}`
-							: `${spanOf(Duration.minutes(minutes))} to change for ${titleOf(ride)}`,
+							: `${spanOf(gap)} to change for ${titleOf(ride)}`,
 						// A missed connection is news even after a warning for the same quarter hour.
-						value: Option.some(isMissed ? 'missed' : `${Math.floor(minutes / 15) * 15}`)
+						value: Option.some(isMissed ? 'missed' : `${Math.floor(Number.max(0, minutes) / 15) * 15}`)
 					} satisfies Alert
 				})
 			)
