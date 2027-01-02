@@ -408,10 +408,9 @@ function gateOf(options: WardOptions) {
 function hall(
 	m: Mason,
 	at: {readonly u: number; readonly v: number; readonly y: number},
-	span: number,
+	width: number,
 	storeys: number
 ) {
-	const width = span + 0.8
 	m.solid(
 		{u0: at.u - 1.2, u1: at.u + 1.2, v0: at.v - width / 2, v1: at.v + width / 2, y0: at.y, y1: at.y + storeys * STOREY},
 		'wall'
@@ -1045,10 +1044,14 @@ function crossGateEnd(m: Mason, options: WardOptions, gate: EndGate) {
 	} else {
 		arch(m, at, gate.end === 0 ? Facing.On : Facing.Back, [gate.span, form.passage])
 	}
-	const top = {...at, y: gate.y + form.passage}
-	if (form.storeys > 0) hall(m, top, gate.span, form.storeys)
+	// What stands on it keeps outside the walls of the house at its side.
+	function top(deep: number) {
+		const out = larger(0.9, deep / 2)
+		return {...at, u: gate.end === 0 ? -out : options.length + out, y: gate.y + form.passage}
+	}
+	if (form.storeys > 0) hall(m, top(3.4), gate.span + 0.8, form.storeys)
 	for (const tower of form.towers) {
-		turret(m, {...top, v: top.v + tower.aside * gate.span}, tower.high, tower.wide)
+		turret(m, {...top(tower.wide), v: gate.v + tower.aside * gate.span}, tower.high, tower.wide)
 	}
 }
 
@@ -1103,10 +1106,12 @@ function midGate(m: Mason, options: WardOptions, way: Lot, towerSide: typeof Dir
 	const high = m.roll(8.2, 9.8)
 	arch(m, at, Facing.Down, [way.width, high])
 	const top = {...at, y: at.y + high}
+	// Clear of the walls beside it.
+	const aside = way.width / 2 - 1.65
 	if (options.crown === 'bastion') {
-		for (const side of [-1, 1]) turret(m, {...top, u: at.u + side * way.width * 0.36}, 7.6, 3.2)
+		for (const side of [-1, 1]) turret(m, {...top, u: at.u + side * aside}, 7.6, 3.2)
 	} else if (options.landmark) {
-		turret(m, {...top, u: at.u - towerSide * way.width * 0.35}, m.roll(5.4, 7.8), 3.2)
+		turret(m, {...top, u: at.u - towerSide * aside}, m.roll(5.4, 7.8), 3.2)
 	}
 }
 
@@ -1130,15 +1135,18 @@ function gates(m: Mason, options: WardOptions, ways: Ways) {
 	forRange(0, Number.increment(options.rows), row => crossGateRow(m, options, row))
 }
 
-// Where a court lies beside the climb no house carries the end of a bridge over it.
-function carry(m: Mason, at: {readonly u: number; readonly v: number; readonly y: number}, span: number, line: Line) {
-	for (const side of [-1, 1]) {
-		const u = at.u + side * (span / 2 + 0.7)
-		if (Array.some(line.list, lot => lot.kind === 'court' && u > lot.u && u < lot.u + lot.width)) {
-			m.put('pier', {...at, u}, Facing.Down, [1.4, 7.8, 3.8])
-			m.solid({u0: u - 0.7, u1: u + 0.7, v0: at.v - 1.9, v1: at.v + 1.9, y0: at.y, y1: at.y + 7.8}, 'pier')
-		}
-	}
+// A bridge over the climb joins two houses: where a court lies beside it nothing would carry its end.
+function spanned(options: WardOptions, way: Lot, line: Line) {
+	return (
+		(options.crown === 'citadel' || options.crown === 'stronghold') &&
+		!Array.some(
+			line.list,
+			lot =>
+				lot.kind === 'court' &&
+				lot.u < Number.increment(way.u + way.width) &&
+				lot.u + lot.width > Number.decrement(way.u)
+		)
+	)
 }
 
 function avenueRow(m: Mason, options: WardOptions, way: Lot, line: Line) {
@@ -1149,9 +1157,8 @@ function avenueRow(m: Mason, options: WardOptions, way: Lot, line: Line) {
 	const overhead = line.row === 0 || line.row === 2
 	if (overhead && options.crown === 'abbey') {
 		ribSpan(m, {along: true, span: way.width, u: midU, v: frontV + 2.8, y})
-	} else if (overhead && (options.crown === 'citadel' || options.crown === 'stronghold')) {
+	} else if (overhead && spanned(options, way, line)) {
 		skyBridge(m, {along: true, u: midU, v: frontV + 2.8, y: y + 7.8}, {half: 1.9, high: 2.9, span: way.width + 0.5})
-		carry(m, {u: midU, v: frontV + 2.8, y}, way.width, line)
 	}
 	const dir: typeof Dir.Type = line.row % 2 === 0 ? 1 : -1
 	boom(m, {
@@ -1303,6 +1310,8 @@ export function hamlet(m: Mason, y: number, plots: readonly Lodge[]) {
 }
 
 export class Site {
+	// The climb at the foot of the ward: its middle and half its width.
+	readonly foot: {readonly half: number; readonly u: number}
 	readonly frame: Frame
 	readonly options: WardOptions
 	readonly work: Errand<Ward>
@@ -1310,6 +1319,8 @@ export class Site {
 		this.frame = new Frame(options.at, options.uphill)
 		this.work = new Errand(ward(options))
 		this.options = options
+		const way = Array.headNonEmpty(streets(options))
+		this.foot = {half: way.width / 2, u: way.u + way.width / 2}
 	}
 	get ward() {
 		return this.work.value
@@ -1320,8 +1331,7 @@ export class Site {
 	// Whether a circle would hide the foot gate from whoever comes up to it.
 	hides(x: number, z: number, r: number) {
 		if (!Number.between(this.frame.up(x, z), {maximum: 0, minimum: -34})) return false
-		const way = Array.headNonEmpty(streets(this.options))
-		return Math.abs(this.frame.along(x, z) - way.u - way.width / 2) < 4 + r
+		return Math.abs(this.frame.along(x, z) - this.foot.u) < 4 + r
 	}
 	// Metres outside its edges.
 	beyond(x: number, z: number) {
@@ -1342,7 +1352,10 @@ export function groundOf(plan: Site, x: number, z: number) {
 	const end = plan.options.river === 1 ? u - plan.options.length : 0
 	const river = plan.options.river === 0 ? -u : end
 	const beside = larger(river * (FADE / 4), larger(0, larger(-u, u - plan.options.length)))
-	const away = larger(beside, larger(0, larger(-v, v - deep)))
+	// The court before the foot gate lies level too, so that no bank stands in the gate.
+	const aside = Math.abs(u - plan.foot.u) - larger(plan.foot.half, 3.7)
+	const apron = v < 0 ? (FORECOURT + 2) * (1 - smooth(aside, 1, 5)) : 0
+	const away = larger(beside, larger(0, larger(-v - apron, v - deep)))
 	const rawRow = smaller(plan.options.rows, larger(0, Math.floor((v - HOLD + 0.1) / ROW)))
 	const plinth = plan.options.landmark && v > topStreet + 2 * FLIGHT.run + 0.1 ? STOREY : 0
 	const level = plan.options.y + rawRow * plan.options.rise * STOREY + plinth - PAVING / 2

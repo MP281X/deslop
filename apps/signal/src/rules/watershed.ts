@@ -482,7 +482,9 @@ function chosen(map: Watershed, way: Exit) {
 				const other = map.districts.of(Math.floor(at.x / DISTRICT), Math.floor(at.z / DISTRICT))
 				return (
 					map.raw(Math.floor(at.x / PITCH), Math.floor(at.z / PITCH)).water < at.y + 0.25 &&
-					(Predicate.isUndefined(other) || other === way.site || exactHypot(other.x - at.x, other.z - at.z) >= 24)
+					(Predicate.isUndefined(other) ||
+						other.key === way.site.key ||
+						exactHypot(other.x - at.x, other.z - at.z) >= 24)
 				)
 			}) &&
 			(leg === legs[0] || clearOfTown(map, leg)) &&
