@@ -364,6 +364,7 @@ it.layer(
 							return []
 						})
 				}),
+				Layer.mock(Impersonations, {}),
 				Layer.mock(People, {}),
 				Layer.mock(Sessions, {}),
 				Layer.mock(Tailnet, {}),
