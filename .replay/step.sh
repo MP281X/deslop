@@ -6,7 +6,7 @@ here=$(cd "$(dirname "$0")" && pwd); cd "$here/$1"
 offline() { PATH=$here/bin:$PATH npm_config_registry=http://127.0.0.1:9 "$@"; }
 export STORE=$here/store.json PUBLISHED=$here/$2.published GITHUB_STEP_SUMMARY=$here/$2.summary GITHUB_OUTPUT=$here/$2.output RELEASE_NUMBER=$3 GITHUB_REPOSITORY=o/r GITHUB_SHA=$(git rev-parse HEAD)
 : > "$PUBLISHED"; : > "$GITHUB_STEP_SUMMARY"; : > "$GITHUB_OUTPUT"
-node=$(ls -d $HOME/.vite-plus/js_runtime/node/26*/bin/node | tail -1)
+node=$REAL_NODE
 start=$SECONDS
 vp install --frozen-lockfile > "$here/$2.log" 2>&1
 git clean -fdxq apps packages tools -e node_modules -e tsconfig.json -e app.config.ts

@@ -1,5 +1,6 @@
 #!/bin/bash
 here=$(cd "$(dirname "$0")" && pwd); cd "$here/clone"; git config user.name r; git config user.email r@r
+export REAL_NODE=$(node -p process.execPath)
 c() { git add -A; git commit -qnm "$1" || exit 1; }
 s() { bash "$here/step.sh" "${3:-clone}" "$1" "$2" || { tail -20 "$here/$1.log"; exit 1; }; }
 # The same commit built whole in another folder, without any cache: what it finds changed was missed.
@@ -18,5 +19,5 @@ clean 08-clean-rebuild 10
 sed -i 's/max-old-space-size=2048/max-old-space-size=3072/' tools/build/src/server.ts; c toolchain; s 09-build-tool 11
 undo f6cc708c91 gateway; undo 381c1dcbf5 signal; REFUSE=gateway s 10-gateway-refused-by-npm 12
 echo "More words." >> apps/stash/README.md; c docs; s 11-docs-after-that 13
-undo HEAD~3 "gateway again, superseded"; undo 027ccac8d7 "trips opm"; s 12-one-release-for-two-merges 14
+undo HEAD~2 "gateway again, superseded"; undo 027ccac8d7 "trips opm"; s 12-one-release-for-two-merges 14
 clean 12-clean-rebuild 15
