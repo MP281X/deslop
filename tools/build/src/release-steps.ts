@@ -308,7 +308,7 @@ export const missingBuilds = Effect.gen(function* () {
 		Effect.fnUntraced(
 			function* (app) {
 				const native = yield* capture('vp', ['exec', 'deslop-iphone', 'native'], path.join(root, 'apps', app))
-				if (native.code !== 0) return yield* ReleaseError.make({message: native.stderr})
+				if (native.code !== 0) return yield* ReleaseError.make({message: `${native.stdout}${native.stderr}`})
 				const build = Build.make({app, fingerprint: String.trim(native.stdout)})
 				return (yield* holds(`testflight-${app}`, build.fingerprint)) ? Option.none() : Option.some(build)
 			},
