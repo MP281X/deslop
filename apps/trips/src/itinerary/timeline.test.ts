@@ -1,0 +1,485 @@
+import {assert, it} from '@effect/vitest'
+
+import {Array, DateTime, Duration, Equal, Option, Predicate, Schema, String, Struct, pipe} from 'effect'
+
+import {ActivityPropsJson} from '#activities/contract.ts'
+import {activeWindow, leavesIsland, seenOf} from '#activities/policy.ts'
+import {projection} from '#activities/projection.ts'
+import {journeysOf} from '#connections/shared.ts'
+import {tripLines} from '#home/screen.ts'
+import {legsOf} from '#itinerary/mcp.ts'
+import {dayOf, itinerary} from '#itinerary/screen.ts'
+import {tripsWidget} from '#itinerary/widget.ts'
+import {CHECK_CONNECTION, stepOf} from '#journey/shared.ts'
+import {alertsOf} from '#push/policy.ts'
+import {Place, Reservation, Ride, RideId, RideTracking} from '#rides/contract.ts'
+import {arrived} from '#rides/shared.ts'
+
+const MILANO = Schema.decodeSync(Place)({city: 'Milano', name: 'Milano Centrale', timeZone: 'UTC'})
+const BOLOGNA = Schema.decodeSync(Place)({city: 'Bologna', name: 'Bologna Centrale', timeZone: 'UTC'})
+const FIRENZE = Schema.decodeSync(Place)({city: 'Firenze', name: 'Firenze Santa Maria Novella', timeZone: 'UTC'})
+const FIUMICINO = Schema.decodeSync(Place)({city: 'Roma', code: 'FCO', name: 'Roma Fiumicino', timeZone: 'UTC'})
+const HEATHROW = Schema.decodeSync(Place)({city: 'London', code: 'LHR', name: 'London Heathrow', timeZone: 'UTC'})
+
+function at(time: string, day = 23) {
+	return DateTime.makeUnsafe(`2026-11-${String.padStart(`${day}`, 2, '0')}T${time}:00Z`)
+}
+
+function live(checkedAt: DateTime.Utc, fields: Partial<typeof RideTracking.Encoded>) {
+	const stamp = DateTime.toEpochMillis(checkedAt)
+	return Option.some(
+		Schema.decodeSync(RideTracking)({
+			checkedAt: stamp,
+			...(Predicate.isNotUndefined(fields.departureGate) && {gateCheckedAt: stamp}),
+			state: 'scheduled',
+			statusCheckedAt: stamp,
+			...fields
+		})
+	)
+}
+
+function train(
+	id: string,
+	options: {
+		readonly arrives: DateTime.Utc
+		readonly boardingAt?: DateTime.Utc
+		readonly departs: DateTime.Utc
+		readonly from: Place
+		readonly live?: Ride['live']
+		readonly mode?: Ride['mode']
+		readonly number: string
+		readonly to: Place
+	}
+) {
+	const mode = options.mode ?? 'train'
+	return Ride.make({
+		airline: mode === 'flight' ? 'British Airways' : 'Trenitalia',
+		airlineCode: mode === 'flight' ? 'BA' : 'FR',
+		arrives: options.arrives,
+		boardingAt: Option.fromUndefinedOr(options.boardingAt),
+		departs: options.departs,
+		from: options.from,
+		id: RideId.make(`00000000-0000-4000-8000-${String.padStart(id, 12, '0')}`),
+		live: options.live ?? Option.none(),
+		mode,
+		number: options.number,
+		reservation: Reservation.make({
+			boardingPass: false,
+			coach: Option.some('5'),
+			seat: Option.some('12A'),
+			status: 'confirmed'
+		}),
+		to: options.to
+	})
+}
+
+// Snapshot what all five surfaces say at `now` for a given set of rides.
+function fiveSurfaces(rides: readonly Ride[], now: DateTime.Utc, options: {readonly current?: boolean} = {}) {
+	const board = itinerary(rides, now, options)
+	return {
+		alerts: Array.flatMap(rides, ride => alertsOf(ride, now, {rides})),
+		appRides: Array.flatMap(tripLines(board, now, {past: false}), Struct.get('rides')),
+		board,
+		island: pipe(
+			journeysOf(rides),
+			Array.findFirst(journey => !leavesIsland(journey, rides, now, [])),
+			Option.map(journey => projection(journey, stepOf(journey, now), now))
+		),
+		mcp: legsOf(rides, now),
+		widget: tripsWidget(rides, now).scene.rides
+	}
+}
+
+it('replays a 10:10 connection whose inbound arrives 10:30 minute by minute: all five surfaces agree and never say aboard', () => {
+	// Train A: 09:00-10:00 booked, delayed to arrive 10:30. Train B: 10:10-11:29 punctual, Platform 4.
+	function ridesAt(now: DateTime.Utc) {
+		const aState = DateTime.isGreaterThanOrEqualTo(now, at('10:30')) ? ('arrived' as const) : ('airborne' as const)
+		const bState = DateTime.isGreaterThanOrEqualTo(now, at('10:10')) ? ('airborne' as const) : ('scheduled' as const)
+		return [
+			train('1', {
+				arrives: at('10:00'),
+				departs: at('09:00'),
+				from: MILANO,
+				live: live(now, {
+					...(aState === 'arrived'
+						? {arrivalActual: DateTime.toEpochMillis(at('10:30'))}
+						: {arrivalEstimated: DateTime.toEpochMillis(at('10:30'))}),
+					departureActual: DateTime.toEpochMillis(at('09:00')),
+					state: aState
+				}),
+				number: '9611',
+				to: BOLOGNA
+			}),
+			train('2', {
+				arrives: at('11:29'),
+				departs: at('10:10'),
+				from: BOLOGNA,
+				live: live(now, {
+					...(bState === 'airborne' && {departureActual: DateTime.toEpochMillis(at('10:10'))}),
+					departureGate: '4',
+					state: bState
+				}),
+				number: '3522',
+				to: FIRENZE
+			})
+		]
+	}
+
+	// Minute-by-minute from 09:30 to 11:28 (every minute while aboard A and after A arrives at 10:30).
+	for (const minute of Array.range(0, 118)) {
+		const now = DateTime.addDuration(at('09:30'), Duration.minutes(minute))
+		const state = fiveSurfaces(ridesAt(now), now)
+		const appB = Option.getOrThrow(Array.findFirst(state.appRides, ride => ride.number === 'FR 3522'))
+		const widgetB = Option.getOrThrow(Array.findFirst(state.widget, ride => String.endsWith(ride.link, '000000000002')))
+		const mcpB = Option.getOrThrow(Array.findFirst(state.mcp, leg => leg.number === 'FR 3522'))
+		const island = Option.getOrThrow(state.island)
+
+		// 1. App NEVER claims aboard on missed Train B, and ALWAYS says Check connection in error tone.
+		assert.isFalse(appB.aboard, `App falsely aboard at ${DateTime.formatIso(now)}`)
+		assert.deepStrictEqual(Option.map(appB.left, Struct.get('text')), Option.some(CHECK_CONNECTION))
+		assert.deepStrictEqual(Option.map(appB.left, Struct.get('tone')), Option.some(Option.some('error')))
+
+		// 2. Widget marks Train B failed with Check connection.
+		assert.deepStrictEqual(widgetB.failed, Option.some(CHECK_CONNECTION))
+
+		// 3. Agents say Check connection (never "On time").
+		assert.deepStrictEqual(mcpB.late, Option.none())
+		assert.isTrue(
+			Option.exists(mcpB.changes, list => Array.some(list, text => String.includes(text, CHECK_CONNECTION)))
+		)
+
+		// 4. Dynamic Island NEVER pretends aboard on Train B: before 10:30 shows Check connection on A.onward + B.problem; at/after 10:30 leads with B.problem = Check connection.
+		const islandB = Option.getOrThrow(Array.findFirst(island.legs, leg => leg.title === 'FR 3522'))
+		assert.deepStrictEqual(islandB.problem, Option.some(CHECK_CONNECTION))
+		assert.strictEqual(island.done.verb, CHECK_CONNECTION)
+
+		// 5. Alerts emit Check connection (value: 'missed') and NEVER delay/gate alerts for missed Train B.
+		const bAlerts = Array.filter(state.alerts, alert => String.includes(alert.title, 'FR 3522'))
+		assert.deepStrictEqual(
+			Array.map(bAlerts, alert => [alert.category, Option.getOrUndefined(alert.value)]),
+			[['connection', 'missed']]
+		)
+	}
+
+	// At 10:30 specifically: check offline handover from the 10:00 Live Activity payload matches online 10:30!
+	const payloadAt10 = Option.getOrThrow(fiveSurfaces(ridesAt(at('10:00')), at('10:00')).island)
+	const payloadAt1030 = Option.getOrThrow(fiveSurfaces(ridesAt(at('10:30')), at('10:30')).island)
+	assert.deepStrictEqual(seenOf(payloadAt10, at('10:30')), seenOf(payloadAt1030, at('10:30')))
+})
+
+function firstAhead(state: ReturnType<typeof fiveSurfaces>) {
+	return Option.getOrThrow(Option.flatMap(Array.head(state.appRides), Struct.get('ahead')))
+}
+
+function firstChange(state: ReturnType<typeof fiveSurfaces>) {
+	return Option.getOrThrow(Option.flatMap(Array.head(state.widget), Struct.get('change')))
+}
+
+function firstOnward(state: ReturnType<typeof fiveSurfaces>) {
+	return Option.getOrThrow(Option.flatMap(Array.head(state.mcp), Struct.get('onward')))
+}
+
+function firstIslandLeg(state: ReturnType<typeof fiveSurfaces>, index = 0) {
+	return Option.getOrThrow(Array.get(Option.getOrThrow(state.island).legs, index))
+}
+
+it('replays a delay that later recovers: missed flips back to tight then ok across all five surfaces', () => {
+	function make(now: DateTime.Utc, eta: string) {
+		return [
+			train('1', {
+				arrives: at('10:00'),
+				departs: at('09:00'),
+				from: MILANO,
+				live: live(now, {
+					arrivalEstimated: DateTime.toEpochMillis(at(eta)),
+					departureActual: DateTime.toEpochMillis(at('09:00')),
+					state: 'airborne'
+				}),
+				number: '9611',
+				to: BOLOGNA
+			}),
+			train('2', {
+				arrives: at('11:30'),
+				departs: at('10:15'),
+				from: BOLOGNA,
+				live: live(now, {departureGate: '9', state: 'scheduled'}),
+				number: '3522',
+				to: FIRENZE
+			})
+		]
+	}
+
+	// 09:10: ETA 10:25 -> missed
+	const missed = fiveSurfaces(make(at('09:10'), '10:25'), at('09:10'))
+	assert.strictEqual(firstAhead(missed).length.text, CHECK_CONNECTION)
+	assert.strictEqual(firstChange(missed).text, CHECK_CONNECTION)
+	assert.strictEqual(firstOnward(missed).status, 'missed')
+	assert.deepStrictEqual(firstIslandLeg(missed, 1).problem, Option.some(CHECK_CONNECTION))
+
+	// 09:30: ETA recovers to 10:08 -> 7 min tight (amber), Train B reachable again!
+	const tight = fiveSurfaces(make(at('09:30'), '10:08'), at('09:30'))
+	const tightAhead = firstAhead(tight)
+	const tightWidget = firstChange(tight)
+	const tightMcp = firstOnward(tight)
+	assert.deepStrictEqual(
+		[tightAhead.length.text, tightAhead.length.tone, Option.map(tightAhead.post, Struct.get('value'))],
+		['7\u00A0min', Option.some('warning'), Option.some('9')]
+	)
+	assert.deepStrictEqual(
+		[tightWidget.text, tightWidget.tone, Option.map(tightWidget.post, Struct.get('value'))],
+		['7\u00A0min', Option.some('warning'), Option.some('9')]
+	)
+	assert.deepStrictEqual(
+		[tightMcp.status, tightMcp.wait, tightMcp.platform],
+		['tight', '7\u00A0min', Option.some('Platform 9')]
+	)
+	assert.deepStrictEqual(firstIslandLeg(tight, 1).problem, Option.none())
+
+	// 09:45: ETA recovers to 10:00 -> 15 min ok (no warning tone), all 5 surfaces agree!
+	const ok = fiveSurfaces(make(at('09:45'), '10:00'), at('09:45'))
+	assert.deepStrictEqual([firstAhead(ok).length.text, firstAhead(ok).length.tone], ['15\u00A0min', Option.none()])
+	assert.deepStrictEqual([firstChange(ok).text, firstChange(ok).tone], ['15\u00A0min', Option.none()])
+	assert.deepStrictEqual([firstOnward(ok).status, firstOnward(ok).wait], ['ok', '15\u00A0min'])
+	assert.deepStrictEqual(firstIslandLeg(ok).onward, Option.some({text: '15\u00A0min', tone: Option.none()}))
+})
+
+it('replays a cancellation of the onward leg across all five surfaces', () => {
+	const now = at('09:20')
+	const cancelled = fiveSurfaces(
+		[
+			train('1', {
+				arrives: at('10:00'),
+				departs: at('09:00'),
+				from: MILANO,
+				live: live(now, {departureActual: DateTime.toEpochMillis(at('09:00')), state: 'airborne'}),
+				number: '9611',
+				to: BOLOGNA
+			}),
+			train('2', {
+				arrives: at('11:30'),
+				departs: at('10:15'),
+				from: BOLOGNA,
+				live: live(now, {state: 'cancelled'}),
+				number: '3522',
+				to: FIRENZE
+			})
+		],
+		now
+	)
+	assert.strictEqual(firstAhead(cancelled).length.text, 'Connection cancelled')
+	assert.strictEqual(firstChange(cancelled).text, 'Connection cancelled')
+	assert.strictEqual(firstOnward(cancelled).status, 'cancelled')
+	assert.deepStrictEqual(
+		firstIslandLeg(cancelled).onward,
+		Option.some({text: 'Connection cancelled', tone: Option.some('error')})
+	)
+})
+
+it('replays a diversion with a replacement across all five surfaces', () => {
+	const divertedA = train('1', {
+		arrives: at('10:00'),
+		departs: at('09:00'),
+		from: MILANO,
+		live: live(at('09:05'), {departureActual: DateTime.toEpochMillis(at('09:00')), state: 'diverted'}),
+		number: '9611',
+		to: BOLOGNA
+	})
+	const earlierReplacement = train('3', {
+		arrives: at('09:40'),
+		departs: at('08:40'),
+		from: MILANO,
+		live: live(at('09:05'), {departureActual: DateTime.toEpochMillis(at('08:40')), state: 'airborne'}),
+		number: '9609',
+		to: BOLOGNA
+	})
+	const replaced = fiveSurfaces(
+		[
+			divertedA,
+			earlierReplacement,
+			train('2', {
+				arrives: at('11:30'),
+				departs: at('10:20'),
+				from: BOLOGNA,
+				live: live(at('09:05'), {departureGate: '6', state: 'scheduled'}),
+				number: '3522',
+				to: FIRENZE
+			})
+		],
+		at('09:05')
+	)
+	assert.deepStrictEqual(Option.map(replaced.board.next, Struct.get('number')), Option.some('FR 9609'))
+	assert.strictEqual(Option.getOrThrow(Array.head(replaced.widget)).link, `/day/${earlierReplacement.id}`)
+	assert.strictEqual(firstIslandLeg(replaced).title, 'FR 9609')
+	assert.deepStrictEqual(firstIslandLeg(replaced).onward, Option.some({text: '40\u00A0min', tone: Option.none()}))
+	assert.deepStrictEqual(firstOnward(replaced), {
+		next: 'FR 3522',
+		platform: Option.some('Platform 6'),
+		station: 'Bologna Centrale',
+		status: 'ok',
+		wait: '40\u00A0min',
+		was: Option.none()
+	})
+})
+
+it('replays a change across midnight and offline across all five surfaces', () => {
+	const nightA = train('1', {
+		arrives: at('23:50', 23),
+		departs: at('22:40', 23),
+		from: MILANO,
+		live: live(at('23:10', 23), {departureActual: DateTime.toEpochMillis(at('22:40', 23)), state: 'airborne'}),
+		number: '9737',
+		to: BOLOGNA
+	})
+	const nightB = train('2', {
+		arrives: at('02:10', 24),
+		departs: at('00:25', 24),
+		from: BOLOGNA,
+		live: live(at('23:10', 23), {departureGate: '11', state: 'scheduled'}),
+		number: '3522',
+		to: FIRENZE
+	})
+	const midnight = fiveSurfaces([nightA, nightB], at('23:10', 23))
+	assert.deepStrictEqual(
+		[firstAhead(midnight).length.text, Option.map(firstAhead(midnight).post, Struct.get('value'))],
+		['35\u00A0min', Option.some('11')]
+	)
+	assert.deepStrictEqual(
+		[firstOnward(midnight).wait, firstOnward(midnight).platform],
+		['35\u00A0min', Option.some('Platform 11')]
+	)
+	assert.deepStrictEqual(firstIslandLeg(midnight).onward, Option.some({text: '35\u00A0min', tone: Option.none()}))
+
+	// Offline (current: false): cached platform is last seen (quiet/seenAt), never fresh, while wait stays accurate.
+	const offline = fiveSurfaces([nightA, nightB], at('23:15', 23), {current: false})
+	assert.deepStrictEqual(
+		[firstAhead(offline).length.text, Option.map(firstAhead(offline).post, p => [p.value, p.quiet, p.seenAt])],
+		['35\u00A0min', Option.some(['11', true, Option.some('23:10')])]
+	)
+})
+
+it('replays a flight after a train with the 30-minute tight threshold and Gate label', () => {
+	const flightAfterTrain = fiveSurfaces(
+		[
+			train('4', {
+				arrives: at('11:00'),
+				departs: at('08:00'),
+				from: MILANO,
+				live: live(at('10:30'), {
+					arrivalEstimated: DateTime.toEpochMillis(at('11:20')),
+					departureActual: DateTime.toEpochMillis(at('08:00')),
+					state: 'airborne'
+				}),
+				number: '9611',
+				to: FIUMICINO
+			}),
+			train('5', {
+				arrives: at('13:30'),
+				boardingAt: at('11:15'),
+				departs: at('11:45'),
+				from: FIUMICINO,
+				live: live(at('10:30'), {departureGate: 'E38', state: 'scheduled'}),
+				mode: 'flight',
+				number: '553',
+				to: HEATHROW
+			})
+		],
+		at('10:30')
+	)
+	const ahead = firstAhead(flightAfterTrain)
+	assert.deepStrictEqual(
+		[ahead.length.text, ahead.length.tone, Option.map(ahead.post, p => `${p.label} ${p.value}`), ahead.next],
+		['25\u00A0min', Option.some('warning'), Option.some('Gate E38'), 'BA 553']
+	)
+	assert.deepStrictEqual(firstOnward(flightAfterTrain), {
+		next: 'BA 553',
+		platform: Option.some('Gate E38'),
+		station: 'Roma Fiumicino',
+		status: 'tight',
+		wait: '25\u00A0min',
+		was: Option.some('was 45\u00A0min')
+	})
+	assert.deepStrictEqual(
+		firstIslandLeg(flightAfterTrain).onward,
+		Option.some({text: '25\u00A0min', tone: Option.some('warning')})
+	)
+})
+
+it('ends an airborne train hold 30 minutes after arrival instead of inheriting the flight two-hour hold', () => {
+	const airborneTrain = train('9', {
+		arrives: at('11:00'),
+		departs: at('09:00'),
+		from: MILANO,
+		live: live(at('10:30'), {departureActual: DateTime.toEpochMillis(at('09:00')), state: 'airborne'}),
+		number: '9611',
+		to: BOLOGNA
+	})
+	// Still held at +30 min, released at +31 min (NOT held for 2 hours).
+	assert.isFalse(arrived(airborneTrain, at('11:30')))
+	assert.isTrue(arrived(airborneTrain, at('11:31')))
+	assert.isTrue(Option.isSome(activeWindow([airborneTrain], at('11:30'), [])))
+	assert.isTrue(Option.isNone(activeWindow([airborneTrain], at('11:31'), [])))
+
+	// Flights still keep their two-hour hold.
+	const airborneFlight = train('10', {
+		arrives: at('11:00'),
+		departs: at('09:00'),
+		from: FIUMICINO,
+		live: live(at('10:30'), {departureActual: DateTime.toEpochMillis(at('09:00')), state: 'airborne'}),
+		mode: 'flight',
+		number: '553',
+		to: HEATHROW
+	})
+	assert.isFalse(arrived(airborneFlight, at('12:59')))
+	assert.isTrue(arrived(airborneFlight, at('13:01')))
+
+	// Live Activity payload stays within 2,800 bytes and sends no update when nothing changed (#1658).
+	const pair = [
+		airborneTrain,
+		train('11', {
+			arrives: at('12:30'),
+			departs: at('11:20'),
+			from: BOLOGNA,
+			live: live(at('10:30'), {departureGate: '9', state: 'scheduled'}),
+			number: '3522',
+			to: FIRENZE
+		})
+	] as const
+	const firstProps = projection(pair, stepOf(pair, at('10:30')), at('10:30'))
+	const secondProps = projection(pair, stepOf(pair, at('10:32')), at('10:32'))
+	assert.isAtMost(
+		new TextEncoder().encode(
+			Schema.encodeSync(Schema.fromJsonString(Schema.String))(Schema.encodeSync(ActivityPropsJson)(firstProps))
+		).length,
+		2800
+	)
+	assert.isTrue(Equal.equals(seenOf(firstProps, at('10:32')), seenOf(secondProps, at('10:32'))))
+})
+
+it('opens empty across app and widget once every trip is past, while keeping past trips and deep links reachable', () => {
+	const ended = train('12', {
+		arrives: at('10:00'),
+		departs: at('08:30'),
+		from: MILANO,
+		live: live(at('10:00'), {
+			arrivalActual: DateTime.toEpochMillis(at('10:00')),
+			departureActual: DateTime.toEpochMillis(at('08:30')),
+			state: 'arrived'
+		}),
+		number: '9515',
+		to: BOLOGNA
+	})
+
+	// Within the 1-hour post-arrival hold: still active on Home and widget.
+	const holding = fiveSurfaces([ended], at('10:45'))
+	assert.deepStrictEqual(Option.map(holding.board.next, Struct.get('id')), Option.some(ended.id))
+	assert.strictEqual(holding.appRides.length, 1)
+
+	// After the 1-hour post-arrival hold: calm empty state on Home and widget, past list & deep link still work.
+	const past = fiveSurfaces([ended], at('11:05'))
+	assert.deepStrictEqual(past.board.next, Option.none())
+	assert.deepStrictEqual(past.appRides, [])
+	assert.deepStrictEqual(past.widget, [])
+	assert.strictEqual(tripsWidget([ended], at('11:05')).link, '/')
+	assert.strictEqual(tripLines(past.board, at('11:05'), {past: true}).length, 1)
+	assert.isTrue(Option.isSome(dayOf(past.board, ended.id)))
+})

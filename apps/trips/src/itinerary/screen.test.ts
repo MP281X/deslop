@@ -92,7 +92,10 @@ it('keeps an overnight flight and coach as one travel day, past ones whole', () 
 	assert.strictEqual(list.days.length, 1)
 	const day = Option.getOrThrow(Array.head(list.days))
 	assert.strictEqual(day.legs.length, 2)
-	assert.deepStrictEqual(day.legs[0].onward, Option.some({text: '55\u00A0min to change', tone: Option.none()}))
+	assert.deepStrictEqual(
+		Option.map(day.legs[0].onward, Struct.pick(['text', 'tone'])),
+		Option.some({text: '55\u00A0min to change', tone: Option.none()})
+	)
 	const later = itinerary([inbound, coach], DateTime.addDuration(at('10:00'), Duration.days(1)))
 	assert.deepStrictEqual(
 		Array.map(later.behind, found => Array.map(found.legs, Struct.get('id'))),
@@ -109,10 +112,12 @@ function uuid(index: number) {
 }
 
 function gated(gate: Option.Option<string>, checked: string) {
+	const stamp = DateTime.toEpochMillis(at(checked))
 	const live = Schema.decodeSync(RideTracking)({
-		checkedAt: DateTime.toEpochMillis(at(checked)),
+		checkedAt: stamp,
 		state: 'scheduled',
-		...Option.match(gate, {onNone: () => ({}), onSome: departureGate => ({departureGate})})
+		statusCheckedAt: stamp,
+		...Option.match(gate, {onNone: () => ({}), onSome: departureGate => ({departureGate, gateCheckedAt: stamp})})
 	})
 	return Ride.make({...BOOKED, live: Option.some(live)})
 }
@@ -145,8 +150,10 @@ it('marks only the later times and moved boarding, on live and saved trips', () 
 		checkedAt: DateTime.toEpochMillis(at('08:00')),
 		departureEstimated: DateTime.toEpochMillis(at('09:20')),
 		departureGate: 'B14',
+		gateCheckedAt: DateTime.toEpochMillis(at('08:00')),
 		previousGate: 'B12',
-		state: 'scheduled'
+		state: 'scheduled',
+		statusCheckedAt: DateTime.toEpochMillis(at('08:00'))
 	})
 	const moved = Ride.make({...BOOKED, live: Option.some(live)})
 	const fresh = legOn(moved, {current: true})
@@ -168,8 +175,10 @@ it('tells a saved platform as last seen and keeps operational alerts separate', 
 	const live = Schema.decodeSync(RideTracking)({
 		checkedAt: DateTime.toEpochMillis(at('08:00')),
 		departureGate: '9',
+		gateCheckedAt: DateTime.toEpochMillis(at('08:00')),
 		previousGate: '4',
-		state: 'scheduled'
+		state: 'scheduled',
+		statusCheckedAt: DateTime.toEpochMillis(at('08:00'))
 	})
 	const ride = Ride.make({...BOOKED, live: Option.some(live), mode: 'train'})
 	const saved = legOn(ride, {current: false})
@@ -243,13 +252,21 @@ const SAMPLE_DAY = [
 		'a1000000-0000-4000-8000-000000002018',
 		[TORINO, MILANO],
 		['14:50', '15:56'],
-		Option.some(Schema.decodeSync(RideTracking)({checkedAt: CHECKED, state: 'arrived'}))
+		Option.some(Schema.decodeSync(RideTracking)({checkedAt: CHECKED, state: 'arrived', statusCheckedAt: CHECKED}))
 	),
 	dayTrain(
 		'a1000000-0000-4000-8000-000000009741',
 		[MILANO, VERONA],
 		['16:19', '18:22'],
-		Option.some(Schema.decodeSync(RideTracking)({checkedAt: CHECKED, departureGate: '9', state: 'scheduled'}))
+		Option.some(
+			Schema.decodeSync(RideTracking)({
+				checkedAt: CHECKED,
+				departureGate: '9',
+				gateCheckedAt: CHECKED,
+				state: 'scheduled',
+				statusCheckedAt: CHECKED
+			})
+		)
 	),
 	dayTrain(
 		'a1000000-0000-4000-8000-000000003414',
@@ -270,7 +287,7 @@ it('groups the trains of a travel day, with the next departure in progress and t
 			found.departs,
 			Option.map(found.gate, Struct.get('value')),
 			found.failed,
-			found.onward
+			Option.map(found.onward, Struct.pick(['text', 'tone']))
 		]),
 		[
 			[

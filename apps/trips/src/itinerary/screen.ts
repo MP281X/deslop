@@ -2,28 +2,29 @@ import {Array, DateTime, Equal, Option, Result, Struct, pipe} from 'effect'
 
 import {inZone} from '@deslop/components/format'
 
-import {legOf} from './shared.ts'
+import {dayTimeline} from './shared.ts'
 import type {UpdateOptions} from './shared.ts'
 
-import {journeysOf} from '#connections/shared.ts'
-import {gaveWay, legIndexOf} from '#journey/shared.ts'
+import {gaveWay, journeysOf} from '#connections/shared.ts'
 import type {RideId, RideList} from '#rides/contract.ts'
 import {afterArrival} from '#rides/shared.ts'
 
 export type Itinerary = ReturnType<typeof itineraryAt>
-// One travel day (trip): the leg it is at and all legs in order.
+// One travel day (trip): its ordered timeline of rides and waits, the active leg, and all legs in order.
 export type TripDay = Itinerary['days'][number]
 
 // Every travel day whole, in the order it is travelled.
 function itineraryAt(rides: RideList, now: DateTime.Utc, options: UpdateOptions) {
 	const [upcoming, past] = Array.partition(journeysOf(rides), day => {
 		const coming = Array.some(day, ride => !afterArrival(ride, now))
+		const built = dayTimeline(day, now, options)
 		const section = {
-			active: (day[legIndexOf(day, now)] ?? day[0]).id,
+			active: built.active.ride.id,
+			changes: built.changes,
 			coming,
 			id: day[0].id,
 			journey: day,
-			legs: Array.map(day, (_ride, index) => legOf(day, index, now, options))
+			legs: built.legs
 		}
 		return coming ? Result.succeed(section) : Result.fail(section)
 	})
@@ -38,12 +39,8 @@ function itineraryAt(rides: RideList, now: DateTime.Utc, options: UpdateOptions)
 		ahead: upcoming,
 		behind: Array.reverse(past),
 		days,
-		// The ride Trips opens on, everywhere: the first still to arrive, else the last to, for its hour, else the last one travelled.
-		next: Option.firstSomeOf([
-			Array.findFirst(standing, leg => !leg.past),
-			Array.last(standing),
-			Option.flatMap(Array.last(days), day => Array.last(day.legs))
-		]),
+		// The ride Trips opens on, everywhere: the first still to arrive, else the last to, for its hour; none once nothing is coming or under way.
+		next: Option.firstSomeOf([Array.findFirst(standing, leg => !leg.past), Array.last(standing)]),
 		// The oldest report among the trains whose next one is late.
 		notice: pipe(
 			upcoming,

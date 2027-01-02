@@ -116,12 +116,12 @@ private struct Day {
         content().overlay { ZStack { ink(leg, window) }.blendMode(.sourceAtop) }.compositingGroup()
     }
 
-    private static func ink(_ tone: String?) -> Color {
+    private static func ink(_ tone: String?, else ordinary: Color = .secondary) -> Color {
         switch tone {
         case "error": .broken
         case "warning": .odd
         case "healthy": .healthy
-        default: .secondary
+        default: ordinary
         }
     }
 
@@ -217,18 +217,19 @@ private struct Day {
         .accessibilityElement(children: .combine)
     }
 
-    // Where to stand and sit; on board, the train to change onto and where it leaves.
+    // Where to stand and sit; on board, the coming change first (length and next platform once known), then the next service.
     private func facts(_ leg: Leg, _ window: Window) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             if window.moment == .aboard, props.legs.indices.contains(window.leg + 1), let onward = leg.onward {
                 let next = props.legs[window.leg + 1]
-                Text(next.title).font(.system(size: 20, weight: .bold))
-                Spacer(minLength: 0)
-                Text(onward.text).font(.subheadline).foregroundStyle(Self.ink(onward.tone))
-                if let post = next.post {
+                Text(onward.text).font(.system(size: 20, weight: .bold)).foregroundStyle(Self.ink(onward.tone, else: .primary))
+                if let post = next.post, post.value != nil {
                     Spacer(minLength: 0)
                     self.post(post)
                 }
+                Spacer(minLength: 0)
+                let label = next.from == leg.to ? next.title : "\(next.from) · \(next.title)"
+                Text(label).font(.subheadline).foregroundStyle(.secondary)
             } else {
                 let post = window.moment == .waiting ? leg.post : nil
                 if let post { self.post(post).layoutPriority(1) }

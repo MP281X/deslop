@@ -417,7 +417,8 @@ function changeRow<M>(
 			stopRow(h, found.ride.to, {
 				above: track(h, {ink: found.open ? 'ink' : 'rest'}),
 				below: track(h, options.below),
-				change: found.ride.change,
+				// Avoid repeating the coming change right beneath an open ride that already shows it.
+				change: found.open && Option.isSome(found.ride.ahead) ? Option.none() : found.ride.change,
 				lit: found.open,
 				walks: options.walks
 			})
@@ -537,7 +538,45 @@ function openStretch<M>(
 									)
 								)
 						)
+					),
+				Option.getOrUndefined(
+					Option.map(ride.ahead, ahead =>
+						h.div.class('app-ahead').children(
+							h.dl.class('app-ride-facts').children(
+								h.div
+									.key('change')
+									.attr('data-tone', Option.getOrUndefined(ahead.length.tone))
+									.children(
+										h.dt.attrs(textStyle('secondary')).children('Change'),
+										h.dd.attrs(textStyle('value')).children(ahead.length.text)
+									),
+								Option.getOrUndefined(
+									Option.map(ahead.post, post =>
+										h.div
+											.key(post.label)
+											.attrs({
+												'data-emphasis': post.quiet ? 'quiet' : undefined,
+												'data-tone': Option.getOrUndefined(post.tone)
+											})
+											.children(
+												h.dt.attrs(textStyle('secondary')).children(post.label),
+												h.dd
+													.attrs(textStyle('value'))
+													.children(
+														post.value,
+														Option.isSome(post.tone) && Hidden(h).children(' changed'),
+														Option.getOrUndefined(
+															Option.map(post.seenAt, at => h.small.attrs(textStyle('row')).children(`at ${at}`))
+														)
+													)
+											)
+									)
+								)
+							),
+							h.small.attrs(textStyle('secondary')).children(`${ahead.station} · ${ahead.next}`)
+						)
 					)
+				)
 			]
 		})
 	]
@@ -814,8 +853,8 @@ export function tripAnswer(h: WebHost, next: ReturnType<typeof nextRides>) {
 					end: saidOf(ride.note),
 					key: ride.id,
 					label: Array.join([...Option.toArray(ride.date), ride.label], ', '),
-					// The time there is to change, where that is short.
-					line: saidOf(Option.filter(ride.change, change => Option.isSome(change.tone))),
+					// The wait onto the next ride, length and next platform first.
+					line: saidOf(ride.changeCard),
 					note: `${Array.join([...Option.toArray(ride.date), Array.join([...Option.toArray(ride.from.was), ride.from.time], ' → ')], ' ')} – ${ride.to.time}`,
 					title: ride.number
 				}))

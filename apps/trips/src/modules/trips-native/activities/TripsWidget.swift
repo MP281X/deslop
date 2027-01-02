@@ -24,11 +24,21 @@ private struct TripsWidget: Widget {
 
 private struct RideScene: WidgetScene {
   struct Stop: Codable { let late: Bool; let place: String; let time: String }
-  struct Fact: Codable { let label: String; let value: String }
+  struct Fact: Codable { let label: String; let value: String; var tone: String? = nil }
+  struct Change: Codable {
+    var post: Fact?
+    var postUntil: Double?
+    let text: String
+    var tone: String?
+  }
   struct Ride: Codable {
+    // In milliseconds. Offline, the widget advances past a non-held ride once it arrives.
+    var arrivesAt: Double
+    var change: Change?
     var day: String?
     var failed: String?
     let from: Stop
+    var held: Bool?
     let link: String
     var post: Fact?
     // In milliseconds. From then on nobody can say it still holds.
@@ -42,20 +52,34 @@ private struct RideScene: WidgetScene {
   var glance: WidgetGlance {
     guard let ride = rides.first else { return WidgetGlance(briefs: ["0"], title: "No trips") }
     let when = [ride.day, ride.from.time].compactMap(\.self).joined(separator: " ")
+    let changeDetail = ride.change.flatMap { change in
+      change.tone == nil ? nil : [change.text, change.post.map { "\($0.label) \($0.value)" }].compactMap(\.self).joined(separator: " · ")
+    }
     return WidgetGlance(
       briefs: [ride.failed ?? ride.day ?? ride.from.time],
       title: ride.failed.map { "\(ride.from.place) \($0.lowercased())" } ?? "\(when) \(ride.from.place)",
-      detail: ride.failed == nil ? ride.post.map { "\($0.label) \($0.value)" } ?? "to \(ride.to.place)" : when)
+      detail: ride.failed == nil ? changeDetail ?? ride.post.map { "\($0.label) \($0.value)" } ?? "to \(ride.to.place)" : when)
   }
 
-  var turns: [Date] { rides.compactMap(\.postUntil).map { Date(timeIntervalSince1970: $0 / 1000) } }
+  var turns: [Date] {
+    rides.flatMap { ride in
+      [ride.postUntil, ride.change?.postUntil, ride.held == true ? nil : ride.arrivesAt].compactMap { $0.map { Date(timeIntervalSince1970: $0 / 1000) } }
+    }
+  }
 
   func at(_ date: Date) -> Self {
-    Self(
-      rides: rides.map { ride in
-        guard let post = ride.post, let until = ride.postUntil, date.timeIntervalSince1970 * 1000 >= until else { return ride }
+    let now = date.timeIntervalSince1970 * 1000
+    let remaining = rides.drop(while: { $0.held != true && now >= $0.arrivesAt })
+    return Self(
+      rides: remaining.map { ride in
         var ride = ride
-        ride.post = Fact(label: "Last \(post.label.lowercased())", value: post.value)
+        if let post = ride.post, let until = ride.postUntil, now >= until {
+          ride.post = Fact(label: "Last \(post.label.lowercased())", value: post.value)
+        }
+        if var change = ride.change, let post = change.post, let until = change.postUntil, now >= until {
+          change.post = Fact(label: "Last \(post.label.lowercased())", value: post.value)
+          ride.change = change
+        }
         return ride
       })
   }
@@ -69,6 +93,7 @@ private struct RideScene: WidgetScene {
 
   static let sample: RideScene = {
     let ride = Ride(
+      arrivesAt: 4_102_444_800_000,
       from: Stop(late: false, place: "London", time: "09:00"), link: "/", post: Fact(label: "Platform", value: "4"), seat: [], symbol: "tram.fill",
       to: Stop(late: false, place: "Paris", time: "12:00"))
     return RideScene(rides: Array(repeating: ride, count: 7))
@@ -86,6 +111,14 @@ private struct Journey: View {
   // The height the next ride takes, which is a whole small or wide one.
   nonisolated static func unit(_ family: WidgetFamily, in size: CGSize) -> CGFloat {
     family == .systemSmall || family == .systemMedium ? size.height : min(size.height, 158)
+  }
+
+  private var arrivalFacts: [RideScene.Fact] {
+    guard ride.failed == nil else { return [] }
+    if let change = ride.change {
+      return [RideScene.Fact(label: "Change", value: change.text, tone: change.tone)] + [change.post].compactMap(\.self)
+    }
+    return ride.seat
   }
 
   var body: some View {
@@ -109,8 +142,8 @@ private struct Journey: View {
       .widgetAccentable()
       WidgetLink(path: ride.link, spoken: "\(ride.from.place) \(ride.from.time), \(ride.to.place) \(ride.to.time)") {
         ZStack(alignment: .topLeading) {
-          stop(ride.from, day: ride.day, facts: [ride.failed.map { RideScene.Fact(label: "", value: $0) } ?? ride.post].compactMap(\.self), at: from, in: space.size)
-          stop(ride.to, day: nil, facts: ride.failed == nil ? ride.seat : [], at: to, in: space.size)
+          stop(ride.from, day: ride.day, facts: [ride.failed.map { RideScene.Fact(label: "", value: $0, tone: "error") } ?? ride.post].compactMap(\.self), at: from, in: space.size)
+          stop(ride.to, day: nil, facts: arrivalFacts, at: to, in: space.size)
         }
         .frame(height: end)
       }
@@ -130,6 +163,15 @@ private struct Journey: View {
 
   private var dot: some View { Circle().fill(.white).stroke(.black, lineWidth: 3).frame(width: 15, height: 15) }
 
+  private func factInk(_ tone: String?) -> Color {
+    switch tone {
+    case "error": .broken
+    case "warning": .odd
+    case "healthy": .healthy
+    default: .primary
+    }
+  }
+
   // Where to stand and sit stands on the right where there is room, the first by the stop it leaves from.
   @ViewBuilder private func stop(
     _ stop: RideScene.Stop, day: String?, facts: [RideScene.Fact], at point: CGPoint, in size: CGSize
@@ -145,7 +187,7 @@ private struct Journey: View {
       Spacer(minLength: 0)
       ForEach(family == .systemSmall ? [] : facts, id: \.label) { fact in
         VStack(alignment: .trailing, spacing: 0) {
-          Text(fact.value).font(.system(size: large, weight: .semibold)).foregroundStyle(ride.failed == nil ? .primary : Color.broken)
+          Text(fact.value).font(.system(size: large, weight: .semibold)).foregroundStyle(factInk(fact.tone))
           Text(fact.label).font(.system(size: small, weight: .medium)).foregroundStyle(.secondary)
         }
       }
@@ -164,7 +206,8 @@ private struct Journey: View {
       VStack(alignment: .leading, spacing: 1) {
         Text("\(ride.from.time) \(ride.from.place)").font(.system(size: large - 3, weight: .semibold))
           .foregroundStyle(ride.failed != nil || ride.from.late ? Color.broken : .primary)
-        Text(ride.failed ?? "\(ride.to.time) \(ride.to.place)").font(.system(size: small, weight: .medium)).foregroundStyle(.secondary)
+        Text(ride.failed ?? "\(ride.to.time) \(ride.to.place)").font(.system(size: small, weight: .medium))
+          .foregroundStyle(ride.failed == nil ? AnyShapeStyle(.secondary) : AnyShapeStyle(Color.broken))
       }
       Spacer(minLength: 0)
       VStack(alignment: .trailing, spacing: 1) {

@@ -60,7 +60,15 @@ struct LineRide: Decodable, Equatable, Identifiable {
     var shows: Bool { reading || !codes.isEmpty }
   }
 
+  struct Ahead: Decodable, Equatable {
+    var length: Said
+    var next: String
+    var post: Fact?
+    var station: String
+  }
+
   var aboard: Bool
+  var ahead: Ahead?
   var change: Said?
   // The ride before it ends at another station.
   var elsewhere: Bool
@@ -208,7 +216,9 @@ struct RideStretch: View {
   @ViewBuilder
   private var arriving: some View {
     if let before, !reached {
-      stop(before.to, change: before.change, lit: lit(before) || bright && !stands, above: .solid(lit(before) ? .primary : Ink.track),
+      // Avoid repeating the coming change right beneath an open ride that already shows it.
+      let change = beside == nil && lit(before) && before.ahead != nil ? nil : before.change
+      stop(before.to, change: change, lit: lit(before) || bright && !stands, above: .solid(lit(before) ? .primary : Ink.track),
         below: waits ? waiting : stands ? .dashed(Ink.track) : own)
     }
     if waits, let left = ride.left { timeLeft(left).padding(.bottom, 2).background { waiting.line(lanes.x(leg)) }.transition(.identity) }
@@ -337,7 +347,7 @@ struct TimeLeft: View {
   }
 }
 
-// The open ride itself: its number, where to board it and where to sit.
+// The open ride itself: its number, where to board it, where to sit, and the coming change when aboard or at risk.
 struct RideFacts: View {
   let ride: LineRide
   @ScaledMetric(relativeTo: .largeTitle) private var number: CGFloat = 44
@@ -348,23 +358,37 @@ struct RideFacts: View {
     VStack(alignment: .leading, spacing: 10) {
       Text(ride.number).font(.figure(number)).lineLimit(1).minimumScaleFactor(0.5)
       if !ride.facts.isEmpty {
-        let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
-        row {
-          ForEach(ride.facts, id: \.label) { fact in
-            let seen = fact.seenAt.map { Text("at \($0)").font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest).fixedSize() }
-            VStack(alignment: .leading, spacing: 0) {
-              Text(fact.label).font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest).lineLimit(1).minimumScaleFactor(0.6)
-                // All in one size, however far the lane.
-                .fixedSize(horizontal: type <= .large, vertical: false)
-              Text(fact.value).font(.figure(figure)).lineLimit(2).minimumScaleFactor(0.5)
-                .foregroundStyle(fact.quiet ? Ink.rest : Ink.of(fact.tone))
-            }
-            .frame(maxWidth: type.isAccessibilitySize ? .infinity : 104, alignment: .leading)
-            // It hangs in the room its bend leaves, or beside its label where each has a row of its own, so it moves nothing.
-            .overlay(alignment: type.isAccessibilitySize ? .topTrailing : .bottomLeading) {
-              seen.alignmentGuide(.bottom) { $0[.top] }
-            }
-          }
+        factRow(ride.facts)
+      }
+      if let ahead = ride.ahead {
+        VStack(alignment: .leading, spacing: 4) {
+          let items = [LineRide.Fact(label: "Change", quiet: false, seenAt: nil, tone: ahead.length.tone, value: ahead.length.text)]
+            + [ahead.post].compactMap(\.self)
+          factRow(items)
+          Text("\(ahead.station) · \(ahead.next)").font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest)
+            .lineLimit(2)
+        }
+        .padding(.top, ride.facts.isEmpty ? 0 : 8)
+      }
+    }
+  }
+
+  private func factRow(_ facts: [LineRide.Fact]) -> some View {
+    let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .top, spacing: 12))
+    return row {
+      ForEach(facts, id: \.label) { fact in
+        let seen = fact.seenAt.map { Text("at \($0)").font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest).fixedSize() }
+        VStack(alignment: .leading, spacing: 0) {
+          Text(fact.label).font(.subheadline.weight(.medium)).foregroundStyle(Ink.rest).lineLimit(1).minimumScaleFactor(0.6)
+            // All in one size, however far the lane.
+            .fixedSize(horizontal: type <= .large, vertical: false)
+          Text(fact.value).font(.figure(figure)).lineLimit(2).minimumScaleFactor(0.5)
+            .foregroundStyle(fact.quiet ? Ink.rest : Ink.of(fact.tone))
+        }
+        .frame(maxWidth: type.isAccessibilitySize ? .infinity : 140, alignment: .leading)
+        // It hangs in the room its bend leaves, or beside its label where each has a row of its own, so it moves nothing.
+        .overlay(alignment: type.isAccessibilitySize ? .topTrailing : .bottomLeading) {
+          seen.alignmentGuide(.bottom) { $0[.top] }
         }
       }
     }

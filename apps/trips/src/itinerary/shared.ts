@@ -1,23 +1,24 @@
 import type {DateTime} from 'effect'
-import {Array, Duration, Number, Option, pipe} from 'effect'
+import {Array, Duration, Function, Number, Option, pipe} from 'effect'
 
 import {STATUS, clockIn, spanOf} from '@deslop/components/format'
 import type {Tone} from '@deslop/components/tokens'
 
 import {MODE_GLYPHS} from '#day/shared.ts'
 import {
+	CHECK_CONNECTION,
 	boardsAt,
 	changeOf,
 	delayOf,
 	divertedOf,
 	landingDelayOf,
-	stepOf,
 	stillArriving,
 	stillBoardable,
-	stillBoarding
+	stillBoarding,
+	timelineOf
 } from '#journey/shared.ts'
-import type {Journey, Step} from '#journey/shared.ts'
-import type {Ride} from '#rides/contract.ts'
+import type {Change, ChangeStatus, Journey, Step} from '#journey/shared.ts'
+import type {Mode, Ride, RideId} from '#rides/contract.ts'
 import {
 	arrivalClockOf,
 	arrivalOf,
@@ -26,20 +27,20 @@ import {
 	daysBetween,
 	destinationOf,
 	departureOf,
-	gateAt,
 	mapsLink,
 	postOf,
 	reported,
+	samePlace,
 	titleOf
 } from '#rides/shared.ts'
 
-// The change from one ride to the next in words: "1h 15m to change", tight with what it was booked as when it shrank.
+// The change from one ride to the next in words: "1h 15m to change", tight with what it was booked as when it shrank, or "Check connection" when missed.
 export function changeWords(feeder: Ride, ride: Ride) {
 	return Option.match(changeOf(feeder, ride), {
-		onNone: () => ({label: 'Connection at risk', tight: true, was: Option.some(`Inbound ${feeder.mode} diverted`)}),
+		onNone: () => ({label: CHECK_CONNECTION, tight: true, was: Option.some(`Inbound ${feeder.mode} diverted`)}),
 		onSome: change => ({
 			label: Duration.isLessThanOrEqualTo(change.now, Duration.zero)
-				? 'Connection at risk'
+				? CHECK_CONNECTION
 				: `${spanOf(change.now)} to change`,
 			tight: change.tight,
 			was: Option.liftPredicate(
@@ -52,19 +53,38 @@ export function changeWords(feeder: Ride, ride: Ride) {
 	})
 }
 
-// Why a leg will not run, or not all the way.
-function failedOf(ride: Ride) {
-	if (cancelledOf(ride)) return Option.some(STATUS.cancelled)
-	return Option.liftPredicate('Diverted', () => divertedOf(ride))
+function shrankWas(change: Change) {
+	if (divertedOf(change.feeder)) return Option.some(`Inbound ${change.feeder.mode} diverted`)
+	return Option.flatMap(change.duration, gap =>
+		Option.liftPredicate(
+			`was ${spanOf(change.booked)}`,
+			() =>
+				change.tight &&
+				pipe(
+					change.booked,
+					Duration.subtract(Duration.max(Duration.zero, gap)),
+					Duration.isGreaterThanOrEqualTo(Duration.minutes(1))
+				)
+		)
+	)
 }
 
-// Only a problem marks a row: a cancellation, a diversion, or live data that stopped updating before the leg arrived, said as its reason: "No update since 23:51".
-export function troubleOf(ride: Ride, now: DateTime.Utc) {
-	return Option.orElse(failedOf(ride), () =>
+// Why a leg will not run, not all the way, or could not be boarded.
+function failedFor(step: Step) {
+	if (step.phase === 'cancelled' || cancelledOf(step.ride)) return Option.some(STATUS.cancelled)
+	if (step.phase === 'diverted' || divertedOf(step.ride)) return Option.some('Diverted')
+	if (step.phase === 'missed') return Option.some(CHECK_CONNECTION)
+	return Option.none<string>()
+}
+
+// Only a problem marks a row: a cancellation, a diversion, a missed connection, or live status that stopped updating before the leg arrived, said as its reason: "No update since 23:51".
+export function troubleOf(ride: Ride, now: DateTime.Utc, options: {readonly step?: Step} = {}) {
+	const resolved = options.step ?? timelineOf([ride], now).active
+	return Option.orElse(failedFor(resolved), () =>
 		pipe(
-			ride.live,
-			Option.filter(() => gateAt(ride, now).stale && !arrived(ride, now)),
-			Option.map(live => `No update since ${clockIn(live.checkedAt, ride.from.timeZone)}`)
+			resolved.gate.statusCheckedAt,
+			Option.filter(() => resolved.gate.statusStale && !arrived(ride, now)),
+			Option.map(at => `No update since ${clockIn(at, ride.from.timeZone)}`)
 		)
 	)
 }
@@ -76,12 +96,15 @@ export function lateWords(minutes: number) {
 	return minutes >= 1 ? `${spanOf(Duration.minutes(minutes))} late` : ON_TIME
 }
 
-// The minutes a leg runs late while its report is fresh, on a live or a saved board alike: its departure until it leaves, then its arrival; nothing for a leg that will not run or whose report went quiet.
+// The minutes a leg runs late while its operator report is fresh: its departure until it leaves, then its arrival; nothing for a leg that will not run, was missed, or whose report went quiet.
 function lateOf(step: Step, now: DateTime.Utc) {
-	if (Array.contains(['cancelled', 'diverted'], step.phase) || Option.isNone(reported(step.ride, now))) {
+	if (
+		Array.contains(['cancelled', 'diverted', 'missed'] as const, step.phase) ||
+		Option.isNone(reported(step.ride, now))
+	) {
 		return Option.none<number>()
 	}
-	const minutes = Array.contains(['airborne', 'taxiing', 'landed'], step.phase)
+	const minutes = Array.contains(['airborne', 'taxiing', 'landed'] as const, step.phase)
 		? landingDelayOf(step.ride)
 		: delayOf(step.ride)
 	// Past its departure or arrival with no new time, nobody knows how late it is, only that it is not on time.
@@ -91,101 +114,248 @@ function lateOf(step: Step, now: DateTime.Utc) {
 
 export type UpdateOptions = {readonly current?: boolean}
 
-// The change to the next leg, in the colour of whether it still works: none with enough time.
-function changeTo(ride: Ride, next: Ride) {
-	if (cancelledOf(next)) return {text: 'Connection cancelled', tone: Option.some<Tone>('error')}
-	const words = changeWords(ride, next)
-	const works = Option.exists(changeOf(ride, next), change => Duration.isPositive(change.now))
-	return {text: words.label, tone: Option.liftPredicate<Tone>(works ? 'warning' : 'error', () => words.tight)}
+export type GateInfo = {readonly previous: Option.Option<string>; readonly value: string}
+export type SeenGate = {readonly at: string; readonly value: string}
+
+// One change (wait / layover) on the journey timeline, with station, live length, status and next platform once known.
+type TimelineChange = {
+	readonly active: boolean
+	readonly booked: Duration.Duration
+	readonly duration: Option.Option<Duration.Duration>
+	readonly elsewhere: boolean
+	readonly endsAt: DateTime.Utc
+	readonly fromId: RideId
+	readonly id: string
+	readonly kind: 'change'
+	readonly next: {
+		readonly departs: string
+		readonly departsAt: DateTime.Utc
+		readonly departsWas: Option.Option<string>
+		readonly gate: Option.Option<GateInfo>
+		readonly id: RideId
+		readonly mode: Mode
+		readonly number: string
+		readonly post: string
+		readonly seen: Option.Option<SeenGate>
+	}
+	readonly past: boolean
+	readonly shortText: string
+	readonly startsAt: DateTime.Utc
+	readonly station: string
+	readonly status: ChangeStatus
+	readonly text: string
+	readonly toId: RideId
+	readonly toStation: string
+	readonly tone: Option.Option<Tone>
+	readonly was: Option.Option<string>
 }
 
-export function legOf(day: Journey, index: number, now: DateTime.Utc, options: UpdateOptions) {
-	const ride = day[index] ?? Array.headNonEmpty(day)
-	const current = options.current !== false
-	const step = stepOf([ride], now)
-	const cancelled = step.phase === 'cancelled'
-	const failed = failedOf(ride)
+function postFacts(step: Step, now: DateTime.Utc, options: {readonly current: boolean}) {
+	const failed = failedFor(step)
 	const going = step.phase !== 'landed' && Option.isNone(failed)
-	const boards = going || stillBoardable(ride, now)
-	const number = titleOf(ride)
-	// Only a fresh report names the platform to walk to, a bus's printed bay aside. A quiet one, or a saved board, tells what was last seen and when, never as the platform now.
+	const boards = going || stillBoardable(step.ride, now)
+	// Only a fresh platform report names the platform to walk to, a bus's printed bay aside. A quiet one, or a saved board, tells what was last seen and when, never as the platform now.
 	const gate = pipe(
-		ride.mode === 'bus' || current ? step.gate.current : Option.none<string>(),
+		step.ride.mode === 'bus' || options.current ? step.gate.current : Option.none<string>(),
 		Option.filter(() => boards),
 		Option.map(value => ({previous: step.gate.previous, value}))
 	)
-	const seen = pipe(
-		Option.all({checkedAt: step.gate.checkedAt, value: step.gate.lastKnown}),
-		Option.filter(() => boards && Option.isNone(gate)),
-		Option.map(last => ({at: clockIn(last.checkedAt, ride.from.timeZone), value: last.value}))
-	)
+	return {
+		boards,
+		failed,
+		gate,
+		going,
+		seen: pipe(
+			Option.all({checkedAt: step.gate.checkedAt, value: step.gate.lastKnown}),
+			Option.filter(() => boards && Option.isNone(gate)),
+			Option.map(last => ({at: clockIn(last.checkedAt, step.ride.from.timeZone), value: last.value}))
+		)
+	}
+}
+
+function changeSummary(change: Change) {
+	if (change.status === 'cancelled') {
+		return {
+			shortText: 'Connection cancelled',
+			text: 'Connection cancelled',
+			tone: Option.some<Tone>('error'),
+			was: Option.none<string>()
+		}
+	}
+	if (change.status === 'missed') {
+		return {
+			shortText: CHECK_CONNECTION,
+			text: CHECK_CONNECTION,
+			tone: Option.some<Tone>('error'),
+			was: shrankWas(change)
+		}
+	}
+	const span = Option.match(change.duration, {onNone: Function.constant(''), onSome: spanOf})
+	return {
+		shortText: span,
+		text: `${span} to change`,
+		tone: Option.liftPredicate<Tone>('warning', () => change.status === 'tight'),
+		was: shrankWas(change)
+	}
+}
+
+function timelineChangeOf(
+	change: Change,
+	steps: {readonly feeder: Step; readonly next: Step},
+	now: DateTime.Utc,
+	options: {readonly current: boolean}
+) {
+	const nextPost = postFacts(steps.next, now, options)
+	const words = changeSummary(change)
+	const nextCancelled = steps.next.phase === 'cancelled'
+	return {
+		active:
+			steps.feeder.phase === 'landed' &&
+			(steps.next.phase === 'gate' || steps.next.phase === 'boarding') &&
+			change.status !== 'cancelled' &&
+			change.status !== 'missed',
+		booked: change.booked,
+		duration: change.duration,
+		elsewhere: !samePlace(change.feeder.to, change.next.from),
+		endsAt: change.endsAt,
+		fromId: change.feeder.id,
+		id: `${change.feeder.id}->${change.next.id}`,
+		kind: 'change' as const,
+		next: {
+			departs: clockIn(departureOf(change.next), change.next.from.timeZone),
+			departsAt: departureOf(change.next),
+			departsWas: Option.liftPredicate(
+				clockIn(change.next.departs, change.next.from.timeZone),
+				() => !nextCancelled && delayOf(change.next) >= 1
+			),
+			gate: nextPost.gate,
+			id: change.next.id,
+			mode: change.next.mode,
+			number: titleOf(change.next),
+			post: postOf(change.next),
+			seen: nextPost.seen
+		},
+		past: Array.contains(['airborne', 'taxiing', 'landed'] as const, steps.next.phase),
+		shortText: words.shortText,
+		startsAt: change.startsAt,
+		station: change.feeder.to.name,
+		status: change.status,
+		text: words.text,
+		toId: change.next.id,
+		toStation: change.next.from.name,
+		tone: words.tone,
+		was: words.was
+	} satisfies TimelineChange
+}
+
+function legFromStep(
+	step: Step,
+	changes: {readonly incoming: Option.Option<TimelineChange>; readonly onward: Option.Option<TimelineChange>},
+	now: DateTime.Utc,
+	options: {readonly current: boolean}
+) {
+	const cancelled = step.phase === 'cancelled'
+	const posts = postFacts(step, now, options)
 	const late = lateOf(step, now)
-	const overdue = Option.filter(step.gate.checkedAt, () => going && step.gate.stale)
-
-	const departs = clockIn(departureOf(ride), ride.from.timeZone)
-	const lands = clockIn(arrivalOf(ride), ride.to.timeZone)
-
-	// Beside its departure, an earlier clock says by itself that a night passes; any other change of day is told.
-	const arrives =
-		daysBetween(departureOf(ride), ride.from.timeZone, arrivalOf(ride), ride.to.timeZone) === 1 && lands < departs
-			? lands
-			: arrivalClockOf(ride)
-
-	// The change to the next leg. A next leg that will not run breaks the journey as surely as a missed one, so it always speaks; after a leg that will not run itself there is no change to make.
-	const onward = pipe(
-		day,
-		Array.get(Number.increment(index)),
-		Option.filter(() => !cancelled),
-		Option.map(next => changeTo(ride, next))
-	)
+	const departs = clockIn(departureOf(step.ride), step.ride.from.timeZone)
+	const lands = clockIn(arrivalOf(step.ride), step.ride.to.timeZone)
 
 	return {
-		arrives,
-		arrivesAt: arrivalOf(ride),
+		// Beside its departure, an earlier clock says by itself that a night passes; any other change of day is told.
+		arrives:
+			daysBetween(departureOf(step.ride), step.ride.from.timeZone, arrivalOf(step.ride), step.ride.to.timeZone) === 1 &&
+			lands < departs
+				? lands
+				: arrivalClockOf(step.ride),
+		arrivesAt: arrivalOf(step.ride),
 		// The booked arrival, struck beside a later one.
 		arrivesWas: Option.liftPredicate(
-			clockIn(ride.arrives, ride.to.timeZone),
-			() => !cancelled && step.phase !== 'diverted' && landingDelayOf(ride) >= 1
+			clockIn(step.ride.arrives, step.ride.to.timeZone),
+			() => !cancelled && step.phase !== 'diverted' && landingDelayOf(step.ride) >= 1
 		),
 		// Its arrival passed and it is still under way.
 		arriving: stillArriving(step, now),
 		boarding: pipe(
-			ride.boardingAt,
-			Option.filter(() => step.phase === 'gate' && ride.mode === 'flight'),
-			Option.map(() => clockIn(boardsAt(ride), ride.from.timeZone))
+			step.ride.boardingAt,
+			Option.filter(() => step.phase === 'gate' && step.ride.mode === 'flight'),
+			Option.map(() => clockIn(boardsAt(step.ride), step.ride.from.timeZone))
 		),
 		// Under way or still to leave, even one that drops the stop.
-		boards,
-		coach: ride.reservation.coach,
+		boards: posts.boards,
+		coach: step.ride.reservation.coach,
 		departs,
-		departsAt: departureOf(ride),
-		departsWas: Option.liftPredicate(clockIn(ride.departs, ride.from.timeZone), () => !cancelled && delayOf(ride) >= 1),
-		failed,
-		from: ride.from.name,
-		fromMapUrl: mapsLink(ride.from),
-		gate,
-		id: ride.id,
+		departsAt: departureOf(step.ride),
+		departsWas: Option.liftPredicate(
+			clockIn(step.ride.departs, step.ride.from.timeZone),
+			() => !cancelled && delayOf(step.ride) >= 1
+		),
+		failed: posts.failed,
+		from: step.ride.from.name,
+		fromMapUrl: mapsLink(step.ride.from),
+		gate: posts.gate,
+		id: step.ride.id,
+		incoming: changes.incoming,
 		late,
 		lateText: Option.map(late, lateWords),
-		mode: ride.mode,
-		number,
-		onward,
-		overdue,
+		missed: step.missed,
+		mode: step.ride.mode,
+		number: titleOf(step.ride),
+		onward: Option.filter(changes.onward, () => !cancelled),
+		overdue: pipe(
+			step.gate.statusCheckedAt,
+			Option.filter(() => posts.going && step.gate.statusStale),
+			Option.orElse(() =>
+				Option.filter(
+					step.gate.checkedAt,
+					() => posts.boards && step.gate.stale && Option.isNone(step.gate.statusCheckedAt)
+				)
+			)
+		),
+		pace: step.pace,
 		past: step.phase === 'landed',
+		phase: step.phase,
 		// Where it is boarded, as a train's platform or a flight's gate.
-		post: postOf(ride),
-		ride,
-		seat: ride.reservation.seat,
+		post: postOf(step.ride),
+		ride: step.ride,
+		seat: step.ride.reservation.seat,
 		// The platform last reported and when, once nobody can say it still holds.
-		seen,
+		seen: posts.seen,
+		step,
 		// Its departure passed and it has not left.
 		still: stillBoarding(step),
-		symbol: MODE_GLYPHS[ride.mode],
-		to: ride.to.name,
-		toCity: destinationOf(ride),
-		toMapUrl: mapsLink(ride.to),
-		trackUrl: Option.liftPredicate('https://www.flixbus.it/track/', () => ride.mode === 'bus')
+		symbol: MODE_GLYPHS[step.ride.mode],
+		to: step.ride.to.name,
+		toCity: destinationOf(step.ride),
+		toMapUrl: mapsLink(step.ride.to),
+		trackUrl: Option.liftPredicate('https://www.flixbus.it/track/', () => step.ride.mode === 'bus')
 	}
 }
 
-export type Leg = ReturnType<typeof legOf>
+export type Leg = ReturnType<typeof legFromStep>
+
+// One travel day's ordered timeline of rides and changes, built once from `timelineOf`.
+export function dayTimeline(day: Journey, now: DateTime.Utc, options: UpdateOptions) {
+	const resolved = {current: options.current !== false}
+	const timeline = timelineOf(day, now)
+	const changes = Array.map(timeline.steps, (step, index) =>
+		Option.flatMap(step.onward, change =>
+			pipe(
+				timeline.steps,
+				Array.get(Number.increment(index)),
+				Option.map(next => timelineChangeOf(change, {feeder: step, next}, now, resolved))
+			)
+		)
+	)
+	const legs = Array.map(timeline.steps, (step, index) =>
+		legFromStep(
+			step,
+			{
+				incoming: index > 0 ? Option.flatten(Array.get(changes, Number.decrement(index))) : Option.none(),
+				onward: Option.flatten(Array.get(changes, index))
+			},
+			now,
+			resolved
+		)
+	)
+	return {active: timeline.active, activeIndex: timeline.activeIndex, changes: Array.getSomes(changes), legs, timeline}
+}

@@ -44,5 +44,27 @@ export const migrations = {
 				rideIds TEXT NOT NULL DEFAULT '[]'
 			) STRICT, WITHOUT ROWID
 		`
+	}),
+	// Date status and platform facts on their own, so an answer from one source never certifies an older fact from the other.
+	'0026_separate_fact_checks': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`
+			UPDATE rides
+			SET live = json_set(
+				live,
+				'$.statusCheckedAt', coalesce(json_extract(live, '$.statusCheckedAt'), json_extract(live, '$.checkedAt'))
+			)
+			WHERE live IS NOT NULL AND json_extract(live, '$.checkedAt') IS NOT NULL
+		`
+		yield* sql`
+			UPDATE rides
+			SET live = json_set(
+				live,
+				'$.gateCheckedAt', coalesce(json_extract(live, '$.gateCheckedAt'), json_extract(live, '$.checkedAt'))
+			)
+			WHERE live IS NOT NULL
+				AND json_extract(live, '$.checkedAt') IS NOT NULL
+				AND json_extract(live, '$.departureGate') IS NOT NULL
+		`
 	})
 }

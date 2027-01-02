@@ -8,7 +8,7 @@ import type {TripsScreen} from '#app.ts'
 import {atTick} from '#itinerary/screen.ts'
 import type {Itinerary, TripDay} from '#itinerary/screen.ts'
 import type {Leg} from '#itinerary/shared.ts'
-import {CHECK_ARRIVAL, CHECK_DEPARTURE, paceOf} from '#journey/shared.ts'
+import {CHECK_ARRIVAL, CHECK_DEPARTURE} from '#journey/shared.ts'
 import {PLACE_WORDS, afterArrival, daysBetween, labelled, samePlace} from '#rides/shared.ts'
 
 const ERROR: Tone = 'error'
@@ -106,10 +106,10 @@ const COUNTED = Duration.hours(12)
 
 // The time left, as large as the page has it, and what a screen reader says of it: to leave, then, on board, to arrive.
 function timeLeft(leg: Leg, now: DateTime.Utc, options: {readonly connects: boolean}) {
-	const tone = Option.some<Tone>(paceOf(leg.ride, now))
+	const tone = Option.some<Tone>(leg.pace)
 	if (leg.still) return {spoken: CHECK_DEPARTURE, text: CHECK_DEPARTURE, tone}
 	if (leg.arriving) return {spoken: CHECK_ARRIVAL, text: CHECK_ARRIVAL, tone}
-	if (DateTime.isGreaterThanOrEqualTo(now, leg.departsAt)) {
+	if (leg.phase === 'airborne' || leg.phase === 'taxiing') {
 		const span = spanOf(DateTime.distance(now, leg.arrivesAt))
 		return {spoken: `${span} to arrive`, text: span, tone}
 	}
@@ -144,21 +144,72 @@ function lineRide(
 	const card = legCard(leg)
 	const over = leg.past || afterArrival(leg.ride, options.now)
 	const runs = !over && Option.isNone(leg.failed)
-	const aboard = runs && !leg.still && DateTime.isGreaterThanOrEqualTo(options.now, leg.departsAt)
+	const aboard = runs && (leg.phase === 'airborne' || leg.phase === 'taxiing')
 	const soon = pipe(options.now, DateTime.distance(leg.departsAt), Duration.isLessThanOrEqualTo(COUNTED))
 	// Where to stand, until it leaves.
 	const post = Option.filter(card.post, () => !over && !aboard)
 	const boards = Option.filter(leg.boarding, () => runs && !aboard)
 	const seat = Option.orElse(leg.seat, () => Option.liftPredicate('Any', () => card.anySeat))
-	const change: Option.Option<Said> = Option.filter(leg.onward, () => !over)
+	const change: Option.Option<Said> = pipe(
+		leg.onward,
+		Option.filter(onward => !over || (!onward.past && onward.elsewhere)),
+		Option.map(onward => ({text: onward.text, tone: onward.tone}))
+	)
+	const ahead = pipe(
+		leg.onward,
+		Option.filter(onward => runs && (aboard || onward.status !== 'ok')),
+		Option.map(onward => ({
+			length: {text: onward.shortText, tone: onward.tone} satisfies Said,
+			next: onward.next.number,
+			post: pipe(
+				onward.next.gate,
+				Option.map(gate => ({
+					label: onward.next.post,
+					quiet: false,
+					seenAt: Option.none<string>(),
+					tone: Option.as(gate.previous, WARNING),
+					value: gate.value
+				})),
+				Option.orElse(() =>
+					Option.map(onward.next.seen, seen => ({
+						label: onward.next.post,
+						quiet: true,
+						seenAt: Option.some(seen.at),
+						tone: Option.none<Tone>(),
+						value: seen.value
+					}))
+				)
+			),
+			station: onward.elsewhere ? `${onward.station} → ${onward.toStation}` : onward.station
+		}))
+	)
+	// Plain change summary for chat cards: length and next platform once known.
+	const changeCard: Option.Option<Said> = pipe(
+		leg.onward,
+		Option.filter(onward => !over || !onward.past),
+		Option.map(onward => {
+			const nextPost = pipe(
+				onward.next.gate,
+				Option.map(gate => `${onward.next.post} ${gate.value}`),
+				Option.orElse(() => Option.map(onward.next.seen, seen => `${onward.next.post} ${seen.value}`))
+			)
+			return {
+				text: Array.join(Array.getSomes([Option.some(onward.shortText), nextPost, Option.some(onward.station)]), ' · '),
+				tone: onward.tone
+			}
+		})
+	)
 	const before = Array.get(day.journey, Number.decrement(index))
 	const departs = DateTime.makeZonedUnsafe(leg.departsAt, {timeZone: leg.ride.from.timeZone})
 	return {
 		aboard,
+		// The coming change shown on the open ride while aboard (or when tight/broken), length and next platform first.
+		ahead,
 		// Heads its menu, for a counter or a call.
 		booking: labelled('Booking', leg.ride.reservation.confirmation),
 		// The time there is to change onto the next ride.
 		change,
+		changeCard,
 		// Today's coming ones say so by their time left.
 		date: Option.liftPredicate(
 			inZone(departs, 'weekday'),

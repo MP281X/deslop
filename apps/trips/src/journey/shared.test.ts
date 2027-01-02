@@ -48,14 +48,16 @@ it('is green while there is time and on board, and amber from when it is time to
 
 function late(time: string, state: RideTracking['state'], checked = time) {
 	const now = at(time)
+	const stamp = DateTime.toEpochMillis(at(checked))
 	return paceOf(
 		ride(
 			'train',
 			Option.some({
 				arrivalEstimated: DateTime.toEpochMillis(at('13:28')),
-				checkedAt: DateTime.toEpochMillis(at(checked)),
+				checkedAt: stamp,
 				departureEstimated: DateTime.toEpochMillis(at('11:41')),
-				state
+				state,
+				statusCheckedAt: stamp
 			})
 		),
 		now

@@ -15,8 +15,10 @@ const live = Schema.decodeSync(RideTracking)({
 	checkedAt: DateTime.toEpochMillis(now),
 	departureEstimated: DateTime.toEpochMillis(at('09:20')),
 	departureGate: 'B12',
+	gateCheckedAt: DateTime.toEpochMillis(now),
 	previousGate: 'A3',
-	state: 'scheduled'
+	state: 'scheduled',
+	statusCheckedAt: DateTime.toEpochMillis(now)
 })
 const BOOKED = {
 	airline: 'Ryanair',
@@ -52,6 +54,7 @@ it('tells a leg by route, times, gate or platform, lateness and what changed, an
 			late: Option.some('20\u00A0min late'),
 			mode: 'flight',
 			number: 'FR 1234',
+			onward: Option.none(),
 			platform: Option.some('Gate A3 → B12'),
 			route: 'Milan Bergamo → London Stansted'
 		}
@@ -63,7 +66,8 @@ it('still tells that a ride left late once `late` is how it lands', () => {
 		arrivalEstimated: DateTime.toEpochMillis(at('11:08')),
 		checkedAt: DateTime.toEpochMillis(at('09:55')),
 		departureActual: DateTime.toEpochMillis(at('09:20')),
-		state: 'departed'
+		state: 'departed',
+		statusCheckedAt: DateTime.toEpochMillis(at('09:55'))
 	})
 	const legs = legsOf([Ride.make({...BOOKED, live: Option.some(departed)})], at('10:00'))
 	assert.deepStrictEqual(
@@ -77,12 +81,14 @@ it('tells a late landing once, and only the booked departure of a cancelled ride
 		arrivalEstimated: DateTime.toEpochMillis(at('11:20')),
 		checkedAt: DateTime.toEpochMillis(at('09:55')),
 		departureActual: DateTime.toEpochMillis(at('09:00')),
-		state: 'airborne'
+		state: 'airborne',
+		statusCheckedAt: DateTime.toEpochMillis(at('09:55'))
 	})
 	const early = Schema.decodeSync(RideTracking)({
 		checkedAt: DateTime.toEpochMillis(now),
 		departureEstimated: DateTime.toEpochMillis(at('08:50')),
-		state: 'cancelled'
+		state: 'cancelled',
+		statusCheckedAt: DateTime.toEpochMillis(now)
 	})
 	assert.deepStrictEqual(
 		Array.map(
@@ -103,24 +109,28 @@ it('never calls a ride still moving past its arrival on time, and keeps any repo
 	const onTimeOverdue = Schema.decodeSync(RideTracking)({
 		checkedAt: DateTime.toEpochMillis(at('11:20')),
 		departureActual: DateTime.toEpochMillis(at('09:00')),
-		state: 'airborne'
+		state: 'airborne',
+		statusCheckedAt: DateTime.toEpochMillis(at('11:20'))
 	})
 	const delayedOverdue = Schema.decodeSync(RideTracking)({
 		arrivalEstimated: DateTime.toEpochMillis(at('11:15')),
 		checkedAt: DateTime.toEpochMillis(at('11:20')),
 		departureActual: DateTime.toEpochMillis(at('09:00')),
-		state: 'airborne'
+		state: 'airborne',
+		statusCheckedAt: DateTime.toEpochMillis(at('11:20'))
 	})
 	const silentAirborne = Schema.decodeSync(RideTracking)({
 		checkedAt: DateTime.toEpochMillis(at('10:40')),
 		departureActual: DateTime.toEpochMillis(at('09:00')),
-		state: 'airborne'
+		state: 'airborne',
+		statusCheckedAt: DateTime.toEpochMillis(at('10:40'))
 	})
 	const landed = Schema.decodeSync(RideTracking)({
 		arrivalActual: DateTime.toEpochMillis(at('11:20')),
 		checkedAt: DateTime.toEpochMillis(at('11:20')),
 		departureActual: DateTime.toEpochMillis(at('09:00')),
-		state: 'landed'
+		state: 'landed',
+		statusCheckedAt: DateTime.toEpochMillis(at('11:20'))
 	})
 	assert.deepStrictEqual(
 		Array.map(

@@ -45,6 +45,7 @@ import {
 import type {Board, ExtractedFlights} from './contract.ts'
 import {Extractor} from './extractor.ts'
 import {BookingSource} from './import.ts'
+import {migrations} from './migrations.ts'
 import {passBooking} from './pkpass.ts'
 import {Rides, Places} from './server.ts'
 
@@ -688,6 +689,39 @@ it.layer(ridesLayer)(test =>
 			assert.deepStrictEqual(Array.map(board.documents, Struct.get('rideId')), [
 				Option.getOrThrow(Array.findFirst(before, item => item.number === '335')).id
 			])
+		})
+	)
+)
+
+it.layer(ridesLayer)(test =>
+	test.effect(
+		'dates status and platform facts on stored rides without losing rows',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqlClient.SqlClient
+			const rides = yield* Rides
+			const from = '{"city":"Milano","name":"Milano Centrale","timeZone":"Europe/Rome"}'
+			const to = '{"city":"Bologna","name":"Bologna Centrale","timeZone":"Europe/Rome"}'
+			const res = '{"boardingPass":false,"status":"confirmed"}'
+			yield* sql`INSERT INTO rides VALUES ('11111111-1111-4111-8111-111111111111','Trenitalia','FR','9611',${from},${to},1795424400000,1795428000000,NULL,'{"checkedAt":1795420800000,"departureGate":"9","state":"scheduled"}','train',${res})`
+			yield* sql`INSERT INTO rides VALUES ('22222222-2222-4222-8222-222222222222','Trenitalia','RV','3522',${from},${to},1795431600000,1795435200000,NULL,'{"checkedAt":1795421000000,"state":"airborne"}','train',${res})`
+			yield* sql`INSERT INTO rides VALUES ('33333333-3333-4333-8333-333333333333','Trenitalia','RV','3524',${from},${to},1795438800000,1795442400000,NULL,NULL,'train',${res})`
+			yield* migrations['0026_separate_fact_checks']
+			const rows = yield* rides.list
+			assert.strictEqual(rows.length, 3)
+			assert.deepStrictEqual(
+				Array.map(rows, row => Option.map(row.live, Struct.pick(['gateCheckedAt', 'statusCheckedAt']))),
+				[
+					Option.some({
+						gateCheckedAt: Option.some(DateTime.makeUnsafe(1_795_420_800_000)),
+						statusCheckedAt: Option.some(DateTime.makeUnsafe(1_795_420_800_000))
+					}),
+					Option.some({
+						gateCheckedAt: Option.none(),
+						statusCheckedAt: Option.some(DateTime.makeUnsafe(1_795_421_000_000))
+					}),
+					Option.none()
+				]
+			)
 		})
 	)
 )

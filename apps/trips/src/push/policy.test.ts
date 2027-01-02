@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Option, Redacted, Schema, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Option, Predicate, Redacted, Schema, String, Struct, pipe} from 'effect'
 
 import {Registered} from '@deslop/runtime/server/notifications'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
@@ -81,16 +81,19 @@ function owes(told: readonly Alert[], alert: Alert) {
 }
 
 it('announces a platform change and a twenty-minute delay of a train once each', () => {
+	const checked = DateTime.toEpochMillis(DateTime.subtractDuration(DEPARTS, Duration.hours(1)))
 	const alerts = alertsOf(
 		Ride.make({
 			...RIDE,
 			live: Option.some(
 				Schema.decodeSync(RideTracking)({
-					checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(DEPARTS, Duration.hours(1))),
+					checkedAt: checked,
 					departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(DEPARTS, Duration.minutes(20))),
 					departureGate: 'B12',
+					gateCheckedAt: checked,
 					previousGate: 'A3',
-					state: 'scheduled'
+					state: 'scheduled',
+					statusCheckedAt: checked
 				})
 			),
 			mode: 'train'
@@ -202,7 +205,9 @@ it('tells a cancelled flight only that it is cancelled, never its gate or boardi
 	const live = {
 		checkedAt: DateTime.toEpochMillis(now),
 		departureEstimated: DateTime.toEpochMillis(DateTime.addDuration(DEPARTS, Duration.minutes(30))),
-		departureGate: 'A3'
+		departureGate: 'A3',
+		gateCheckedAt: DateTime.toEpochMillis(now),
+		statusCheckedAt: DateTime.toEpochMillis(now)
 	}
 	const boarding = {...RIDE, boardingAt: Option.some(DateTime.subtractDuration(DEPARTS, Duration.minutes(30)))}
 	assert.deepStrictEqual(
@@ -245,7 +250,8 @@ it('measures a train that left by its arrival against the booked one, told apart
 					arrivalEstimated: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(60 + landsLate))),
 					checkedAt: DateTime.toEpochMillis(now),
 					departureActual: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(leftLate))),
-					state: 'departed'
+					state: 'departed',
+					statusCheckedAt: DateTime.toEpochMillis(now)
 				})
 			),
 			mode: 'train'
@@ -285,7 +291,8 @@ it('measures a train that left by its arrival against the booked one, told apart
 				arrivalActual: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
 				checkedAt: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
 				departureActual: DateTime.toEpochMillis(departs),
-				state: 'arrived'
+				state: 'arrived',
+				statusCheckedAt: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90)))
 			})
 		),
 		mode: 'train'
@@ -332,12 +339,15 @@ function dueAt(ride: Ride, before: Duration.Duration, category: AlertCategory) {
 }
 
 function liveFor(ride: typeof RYANAIR, live: Partial<typeof RideTracking.Encoded>) {
+	const checked = live.checkedAt ?? DateTime.toEpochMillis(DateTime.subtractDuration(ride.departs, Duration.hours(2)))
 	return Ride.make({
 		...ride,
 		live: Option.some(
 			Schema.decodeSync(RideTracking)({
-				checkedAt: DateTime.toEpochMillis(DateTime.subtractDuration(ride.departs, Duration.hours(2))),
+				checkedAt: checked,
+				...(Predicate.isNotUndefined(live.departureGate) && {gateCheckedAt: checked}),
 				state: 'scheduled',
+				statusCheckedAt: checked,
 				...live
 			})
 		)

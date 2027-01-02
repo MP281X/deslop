@@ -45,7 +45,16 @@ function ride(booked: Booked, extra: Partial<Ride> = {}) {
 }
 
 function live(fields: Partial<typeof RideTracking.Encoded>) {
-	return Option.some(Schema.decodeSync(RideTracking)({checkedAt: 0, state: 'scheduled', ...fields}))
+	const stamp = fields.checkedAt ?? 0
+	return Option.some(
+		Schema.decodeSync(RideTracking)({
+			checkedAt: stamp,
+			...(Predicate.isNotUndefined(fields.departureGate) && {gateCheckedAt: stamp}),
+			state: 'scheduled',
+			statusCheckedAt: stamp,
+			...fields
+		})
+	)
 }
 
 const FIRST = ride(
@@ -315,18 +324,11 @@ function told(now: DateTime.Utc, fields: Partial<typeof RideTracking.Encoded>) {
 it('tells each leg what the phone turns to on its own clock: the minutes late, when to go, both colours and the change', () => {
 	const next = [undefined, undefined, undefined, at('13:10'), 'healthy, warning', undefined]
 	assert.deepStrictEqual(told(at('08:50'), {...LATE, ...LANDS}), [
-		['10:30', '11:35', 50, at('09:50'), 'error, error', '1\u00A0h\u00A015\u00A0min to change'],
+		['10:30', '11:35', 50, at('09:50'), 'error, error', '1\u00A0h\u00A015\u00A0min'],
 		next
 	])
 	// Back on time, nothing says it was late; leaving earlier strikes nothing either.
-	const punctual = [
-		undefined,
-		undefined,
-		undefined,
-		at('09:00'),
-		'healthy, warning',
-		'2\u00A0h\u00A005\u00A0min to change'
-	]
+	const punctual = [undefined, undefined, undefined, at('09:00'), 'healthy, warning', '2\u00A0h\u00A005\u00A0min']
 	assert.deepStrictEqual(told(at('08:50'), {}), [punctual, next])
 	assert.deepStrictEqual(told(at('08:50'), {departureEstimated: DateTime.toEpochMillis(at('09:25'))}), [punctual, next])
 })
@@ -378,10 +380,11 @@ it('tells a phone still on the way what becomes of the ride after it, and nothin
 		const rides = day(fresh(at(now), {state: 'airborne', ...first}), fresh(at(now), second))
 		return seenOf(projection(rides, stepOf(rides, at(now)), at(now)), at('13:44'))
 	}
-	// The ride to change to left without us: its gate is still on the card until the landing.
-	const flying = {arrivalEstimated: DateTime.toEpochMillis(at('14:05'))}
+	// Still making the connection with gate D5, then delayed past departure so the connection is missed.
+	const making = {arrivalEstimated: DateTime.toEpochMillis(at('13:35'))}
+	const missed = {arrivalEstimated: DateTime.toEpochMillis(at('14:05'))}
 	const gone = {departureActual: DateTime.toEpochMillis(at('13:40')), state: 'airborne'} as const
-	assert.notDeepEqual(shows('13:39', flying, {departureGate: 'D5'}), shows('13:44', flying, gone))
+	assert.notDeepEqual(shows('13:30', making, {departureGate: 'D5'}), shows('13:44', missed, gone))
 	// Past its landing, all that shows of the next ride is its name and gate.
 	const moved = {arrivalEstimated: DateTime.toEpochMillis(at('15:05'))}
 	assert.deepStrictEqual(shows('11:40', {}, {}), shows('11:40', {}, moved))

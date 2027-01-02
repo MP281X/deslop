@@ -206,6 +206,13 @@
 	}
 }
 
+/* The coming change shown on an open ride while aboard or when tight/broken: length and next platform first. */
+.app-ahead {
+	display: grid;
+	gap: var(--space-4);
+	padding-top: var(--space-8);
+}
+
 /* The other days, in the place of its codes when it has none: as many side by side as fit. */
 .app-next-days {
 	display: grid;

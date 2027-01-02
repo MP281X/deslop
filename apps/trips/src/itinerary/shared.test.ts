@@ -78,7 +78,16 @@ it('keeps a connection in the coming flights across a date, from the whole day',
 })
 
 function tracking(fields: Partial<RideTracking>) {
-	return Option.some(RideTracking.make({checkedAt: at('09:00'), state: 'scheduled', ...fields}))
+	const checkedAt = fields.checkedAt ?? at('09:00')
+	return Option.some(
+		RideTracking.make({
+			checkedAt,
+			gateCheckedAt: Option.as(fields.departureGate ?? Option.none(), checkedAt),
+			state: 'scheduled',
+			statusCheckedAt: Option.some(checkedAt),
+			...fields
+		})
+	)
 }
 
 // The day with what the gates and seats say.
@@ -168,8 +177,8 @@ it('keeps the onward flight but stops quoting a change time after the inbound di
 	const all = [edit(FIRST, {live: tracking({state: 'diverted'})}), SECOND]
 	const now = at('10:00')
 	assert.deepStrictEqual(
-		itinerary(all, now).days[0]?.legs[0]?.onward,
-		Option.some({text: 'Connection at risk', tone: Option.some('error')})
+		Option.map(itinerary(all, now).days[0]?.legs[0]?.onward ?? Option.none(), Struct.pick(['text', 'tone'])),
+		Option.some({text: 'Check connection', tone: Option.some('error')})
 	)
 	assert.isFalse(Array.some(alertsOf(SECOND, now, {rides: all}), alert => alert.category === 'connection'))
 })
@@ -241,7 +250,10 @@ it('lays a flight on its clock: boarding at its gate, the departure beside its s
 it('breaks the journey at a cancelled onward leg, never leaving the first one looking healthy', () => {
 	const cancelled = edit(SECOND, {live: tracking({state: 'cancelled'})})
 	const day = itinerary([FIRST, cancelled], at('08:00')).days[0]
-	assert.deepStrictEqual(day?.legs[0]?.onward, Option.some({text: 'Connection cancelled', tone: Option.some('error')}))
+	assert.deepStrictEqual(
+		Option.map(day?.legs[0]?.onward ?? Option.none(), Struct.pick(['text', 'tone'])),
+		Option.some({text: 'Connection cancelled', tone: Option.some('error')})
+	)
 	assert.deepStrictEqual(day?.legs[1]?.failed, Option.some('Cancelled'))
 })
 
