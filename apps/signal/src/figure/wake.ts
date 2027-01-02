@@ -11,9 +11,9 @@ import {Quat, Vec} from '#rules/vector.ts'
 
 // The twelve spare vec4s are the old hood spine (60–63) and the space after the skirt (233–240).
 const STROKES: readonly Stroke[] = [
-	{length: 1.1, lift: 0.26, offset: 0.7, row: 60, side: -1, width: 0.045},
-	{length: 1.4, lift: 0.14, offset: 2.4, row: 233, side: 0, width: 0.055},
-	{length: 0.85, lift: 0.25, offset: 4.1, row: 237, side: 1, width: 0.045}
+	{length: 1.1, lift: 0.1, offset: 0.7, row: 60, side: -1, width: 0.045},
+	{length: 1.4, lift: 0.02, offset: 2.4, row: 233, side: 0, width: 0.055},
+	{length: 0.85, lift: 0.18, offset: 4.1, row: 237, side: 1, width: 0.045}
 ]
 
 // Thin where it leaves the hood, full in the bend, and lifted at its end.
@@ -81,7 +81,7 @@ export class Wake {
 			const wave = stroke.offset + this.phase - u * 7
 			const curl = 0.085 + 0.035 * this.strength
 			// Bend across the back only beyond the lip; seen from behind the tips fan out instead of stacking.
-			const drift = -0.27 + lerp(this.flow.x, this.tip.x, u) * 0.075
+			const drift = -0.5 + lerp(this.flow.x, this.tip.x, u) * 0.075
 			const x = side * (0.031 + u * 0.142) + u * (Math.cos(wave) * curl + u * u * drift)
 			const y =
 				1.575 -

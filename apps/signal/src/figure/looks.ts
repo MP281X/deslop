@@ -211,21 +211,14 @@ export const HERO_LOOK: Look = {
 		},
 		{
 			from: {bone: 1, x: 0.07, y: 0.02, z: -0.07},
-			length: 1.5,
+			length: 1.2,
 			name: 'tailA',
 			phase: 6,
 			to: Option.none(),
 			// Both leave through the open waist, under the cape and over the belt.
-			width: 0.09
-		},
-		{
-			from: {bone: 0, x: -0.09, y: 0.03, z: -0.1},
-			length: 1.25,
-			name: 'tailB',
-			phase: 7.7,
-			to: Option.none(),
 			width: 0.075
-		}
+		},
+		{from: {bone: 0, x: -0.09, y: 0.03, z: -0.1}, length: 1, name: 'tailB', phase: 7.7, to: Option.none(), width: 0.065}
 	],
 	cage: Option.none(),
 	cuts: {

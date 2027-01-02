@@ -17,6 +17,8 @@ const HOLDS = [0.8, 1, 0.8, 1, 0.8, 1, 0.8, 1] as const
 const KNOT_STEP = 0.15
 // Metres a second, each second, by which a loose end falls behind who wears it.
 const BEHIND = 2.5
+// As if this much wind always went round a loose end: in still air it would hang like a stick.
+const STIR = 3
 // The two waves that run down a band, as every knot has them.
 const COS5 = Float32Array.from({length: KNOTS}, (_, i) => Math.cos((i / LAST) * 5))
 const SIN5 = Float32Array.from({length: KNOTS}, (_, i) => Math.sin((i / LAST) * 5))
@@ -124,7 +126,7 @@ export class Ribbon extends Knots {
 		const fall = ((this.tied ? 3.2 : 0.9) + 6.6 * air.slack) * square
 		const slow = air.time * 3.1 + this.band.phase
 		const quick = air.time * 2.3 + this.band.phase * 2
-		const flutter = live * Math.abs(air.wind.x)
+		const flutter = live * (Math.abs(air.wind.x) + (this.tied ? 0 : STIR))
 		const s1 = Math.sin(slow) * flutter
 		const c1 = Math.cos(slow) * flutter
 		const s2 = Math.sin(quick) * flutter
