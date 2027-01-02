@@ -1,7 +1,7 @@
 internal import DeslopComponents
 import SwiftUI
 
-// How a save lies on the page it has, as `home/pack.ts` packs it on the web: its picture large over the first columns, and the blocks of what it
+// How a save lies on the page it has, as `packed.ts` of the components packs it on the web: its picture large over the first columns, and the blocks of what it
 // says in the column that ends highest, closing up around it.
 struct SavePack {
   // Between two blocks, both ways, and around the page.
@@ -9,14 +9,14 @@ struct SavePack {
   // The most of the screen's height the large picture takes, so that what it is stays in sight.
   private static let alone: CGFloat = 0.6
   private static let beside: CGFloat = 0.82
-  // How much taller or shorter than itself the large picture may be cut, to end where the page does.
+  // How much taller or shorter than itself the large picture may be cut, to leave less empty.
   private static let cuts: [CGFloat] = [1, 0.96, 0.92, 0.88, 0.84, 1.04, 1.08, 1.12]
   // The least of a tall picture that a page with few words shows, to fill what they leave.
   private static let shown: CGFloat = 0.5
   // How far under the highest place a block may go, so that the page is still read from its top.
   private static let below: CGFloat = 160
   // How many ends the last blocks are tried in.
-  private static let tries = 2048
+  private static let tries = 512
   // What the large picture may leave empty beside a column before it grows.
   private static let empty: CGFloat = 160
 
@@ -46,7 +46,7 @@ struct SavePack {
   let columns: [Int]
   let tops, heights: [CGFloat]
   let length: CGFloat
-  // What the columns leave empty, together, and how far the picture is from its own shape besides.
+  // What is left over the columns, between them and down to the foot of the screen, and how far the picture is from its own shape besides.
   private let left, uneven: CGFloat
 
   // How many columns a page has, and how large its picture stands in them; never more than it has to say. A wide picture takes more of them.
@@ -66,33 +66,33 @@ struct SavePack {
   }
 
   // Where each block stands, and how large the picture is for them to close up around it. Where a few words would leave the screen empty, it
-  // grows into what they leave, unless more are on the way.
+  // grows into what they leave, but not while more are on the way.
   static func page(_ room: Room, shape: CGFloat?, blocks: [Block], whole: Bool, _ stand: Stand) -> SavePack {
+    guard whole else { return SavePack(room, stand, blocks, natural: stand.height) }
     let first = cut(stand, blocks, room)
-    func left(_ page: SavePack) -> CGFloat { page.left + max(0, room.size.height - page.length) * CGFloat(page.stand.columns) }
-    guard let shape, whole, first.length <= room.size.height, left(first) >= empty, stand.span < stand.columns else { return first }
-    let words = cut(Stand(columns: stand.columns, height: 0, span: 0, width: stand.width), blocks, room).length
+    guard let shape, first.length <= room.size.height, first.left >= empty, stand.span < stand.columns else { return first }
+    let words = SavePack(room, Stand(columns: stand.columns, height: 0, span: 0, width: stand.width), blocks, natural: 0).length
     return ((stand.span + 1)...stand.columns).reduce(first) { best, span in
       let own = CGFloat(span) * (stand.width + gap) / shape
       let height = min(own, room.size.height + room.over - (span == stand.columns ? words : 0))
       guard height >= own * shown else { return best }
       let larger = cut(Stand(columns: stand.columns, height: height, span: span, width: stand.width), blocks, room)
-      return left(larger) < left(best) - empty / 2 ? larger : best
+      return larger.left < best.left - empty / 2 ? larger : best
     }
   }
 
-  // The page as it stands with its picture cut a little, so that the columns end level.
+  // The page as it stands with its picture cut a little where that leaves less empty.
   private static func cut(_ stand: Stand, _ blocks: [Block], _ room: Room) -> SavePack {
     let pages = (stand.span > 0 && stand.span < stand.columns ? cuts : [1]).map { by in
       var cut = stand
       cut.height = (stand.height * by).rounded()
-      return SavePack(cut, blocks, over: room.over, natural: stand.height)
+      return SavePack(room, cut, blocks, natural: stand.height)
     }
     return pages.min { $0.uneven < $1.uneven }!
   }
 
-  private init(_ stand: Stand, _ blocks: [Block], over: CGFloat, natural: CGFloat) {
-    var search = Search(blocks: blocks, ends: (0..<stand.columns).map { $0 < stand.span ? stand.height - over + Self.gap : Self.gap })
+  private init(_ room: Room, _ stand: Stand, _ blocks: [Block], natural: CGFloat) {
+    var search = Search(blocks: blocks, ends: (0..<stand.columns).map { $0 < stand.span ? stand.height - room.over + Self.gap : Self.gap })
     search.place(0)
     let (columns, tops, ends) = (search.best.columns, search.best.tops, search.best.ends)
     // Pictures at the foot of a column give or take a little, so that all end on one line.
@@ -102,12 +102,12 @@ struct SavePack {
     let length = spare.max() ?? 0
     heights = blocks.indices.map { last[$0] ? min(max(length - Self.gap - tops[$0], blocks[$0].least), blocks[$0].most) : blocks[$0].height }
     let grown = heights.reduce(0, +) - blocks.reduce(0) { $0 + $1.height }
-    left = length * CGFloat(stand.columns) - ends.reduce(0, +) - grown + search.best.over
+    left = max(length, room.size.height) * CGFloat(stand.columns) - ends.reduce(0, +) - grown + search.best.over
     uneven = left + abs(stand.height - natural) / 2
     self.stand = stand
     self.columns = columns
     self.tops = tops
-    self.length = max(length, stand.height - over)
+    self.length = max(length, stand.height - room.over)
   }
 
   // Each block in the place that is highest. The last ones also try those a little under it, and end as level as they can.

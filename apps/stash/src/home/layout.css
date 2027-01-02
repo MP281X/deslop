@@ -202,6 +202,12 @@
 	height: 44px;
 	margin: 0;
 
+	> :last-child {
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+	}
+
 	/* As high as its line. */
 	> .ui-mark {
 		width: 20px;

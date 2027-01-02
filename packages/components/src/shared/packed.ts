@@ -75,7 +75,7 @@ function pack(packed: Packed, cells: readonly Cell[]): Packed {
 	return pipe(
 		others,
 		// Few enough ends are left to try them all, none so far down that the page is no longer read from its top.
-		Array.filter(place => packed.ends.length ** cells.length <= 2048 && place.top <= highest.top + 160),
+		Array.filter(place => packed.ends.length ** cells.length <= 512 && place.top <= highest.top + 160),
 		Array.prepend(highest),
 		Array.map(place =>
 			pack(
@@ -95,13 +95,13 @@ function pack(packed: Packed, cells: readonly Cell[]): Packed {
 	)
 }
 
-// The page as it stands with its picture at this height.
-function laid(stand: Stand, cells: readonly Cell[], height: number) {
+// The page as it stands.
+function laid(room: Room, stand: Stand, cells: readonly Cell[]) {
 	const page = pack(
 		{
 			above: 0,
 			columns: [],
-			ends: Array.makeBy(stand.columns, column => (column < stand.span ? height + GAP : GAP)),
+			ends: Array.makeBy(stand.columns, column => (column < stand.span ? stand.height + GAP : GAP)),
 			over: 0,
 			tops: []
 		},
@@ -133,21 +133,23 @@ function laid(stand: Stand, cells: readonly Cell[], height: number) {
 	const grown = Number.sumAll(heights) - Number.sumAll(Array.map(cells, Struct.get('height')))
 	return {
 		...page,
-		empty: length * stand.columns - Number.sumAll(page.ends) - grown + page.over,
+		// What is left over its columns, between them and down to the foot of the screen.
+		empty: Number.max(length, room.height) * stand.columns - Number.sumAll(page.ends) - grown + page.over,
 		heights,
 		length,
-		stand: {...stand, height}
+		stand
 	}
 }
 
-// The picture cut a little where that lets the columns end level.
-function cut(stand: Stand, cells: readonly Cell[]) {
+// The picture cut a little where that leaves less empty.
+function cut(room: Room, stand: Stand, cells: readonly Cell[]) {
 	return pipe(
 		// How much taller or shorter than itself it may be cut.
 		Array.make(1, 0.96, 0.92, 0.88, 0.84, 1.04, 1.08, 1.12),
-		Array.map(by =>
-			laid(stand, cells, stand.span > 0 && stand.span < stand.columns ? stand.height * by : stand.height)
-		),
+		Array.map(by => {
+			const isBeside = stand.span > 0 && stand.span < stand.columns
+			return laid(room, {...stand, height: isBeside ? stand.height * by : stand.height}, cells)
+		}),
 		Array.min(
 			Order.mapInput(
 				Order.Number,
@@ -157,20 +159,17 @@ function cut(stand: Stand, cells: readonly Cell[]) {
 	)
 }
 
-// Where each block stands, and how large the picture is for them to close up around it. Where a few words would leave the screen empty, it grows into what they leave.
+// Where each block stands, and how large the picture is for them to close up around it. Where a few words would leave the screen empty, it grows into what they leave, but not while more are on the way.
 export function packedPage(
 	room: Room,
 	page: {readonly cells: readonly Cell[]; readonly shape: Option.Option<number>; readonly whole: boolean},
 	stand: Stand
 ) {
-	// How far its columns end above the foot of the screen, together.
-	function leftOf(one: ReturnType<typeof laid>) {
-		return one.empty + Number.max(0, room.height - one.length) * one.stand.columns
-	}
-	const first = cut(stand, page.cells)
-	if (stand.span === 0 || !page.whole || first.length > room.height || leftOf(first) < EMPTY) return first
+	if (!page.whole) return laid(room, stand, page.cells)
+	const first = cut(room, stand, page.cells)
+	if (stand.span === 0 || first.length > room.height || first.empty < EMPTY) return first
 	const shape = Option.getOrElse(page.shape, Function.constant(1))
-	const words = cut({...stand, height: 0, span: 0}, page.cells).length
+	const words = laid(room, {...stand, height: 0, span: 0}, page.cells).length
 	return pipe(
 		Array.makeBy(stand.columns - stand.span, more => Number.increment(stand.span + more)),
 		Array.map(span => {
@@ -179,7 +178,7 @@ export function packedPage(
 		}),
 		// Half of a tall one is the least that is shown.
 		Array.filter(larger => larger.height >= larger.own / 2),
-		Array.map(larger => cut({...stand, height: larger.height, span: larger.span}, page.cells)),
-		Array.reduce(first, (best, larger) => (leftOf(larger) < leftOf(best) - EMPTY / 2 ? larger : best))
+		Array.map(larger => cut(room, {...stand, height: larger.height, span: larger.span}, page.cells)),
+		Array.reduce(first, (best, larger) => (larger.empty < best.empty - EMPTY / 2 ? larger : best))
 	)
 }
