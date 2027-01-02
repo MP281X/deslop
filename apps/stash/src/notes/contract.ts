@@ -180,11 +180,15 @@ export class TagMark extends Schema.Class<TagMark, {readonly brand: unique symbo
 	Struct.pick(Tag.fields, ['name', 'symbol'])
 ) {}
 
-// The notes newest first, left out for a reader that holds them already, the revision that names the list, and every tag.
-export class NotesEvent extends Schema.Class<NotesEvent, {readonly brand: unique symbol}>('stash/NotesEvent')({
-	notes: Schema.OptionFromNullOr(Schema.Array(NoteTile)),
-	revision: Schema.String,
+// A revision covers the entire wall, including the tag bar. A match needs neither.
+export class WallList extends Schema.Class<WallList, {readonly brand: unique symbol}>('stash/WallList')({
+	notes: Schema.Array(NoteTile),
 	tags: Schema.Array(TagMark)
+}) {}
+
+export class NotesEvent extends Schema.Class<NotesEvent, {readonly brand: unique symbol}>('stash/NotesEvent')({
+	list: Schema.OptionFromNullOr(WallList),
+	revision: Schema.String
 }) {}
 
 // What a note says once it is opened, and the shape of each of its pictures, by their place.

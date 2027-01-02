@@ -1,4 +1,4 @@
-import {Cause, Number, Context, Effect, Layer, Option, Schema, Stream, pipe} from 'effect'
+import {Cause, Number, Context, Effect, Function, Layer, Option, Schema, Stream, pipe} from 'effect'
 
 import {HttpClient} from 'effect/http'
 import {AsyncResult, Atom, AtomRegistry} from 'effect/reactivity'
@@ -117,7 +117,7 @@ function makeShell(
 			open: (
 				call: Call,
 				args: Args['Type'],
-				generation: number
+				read: {readonly generation: number; readonly latest: Option.Option<Success['Type']>}
 			) => Stream.Stream<Success['Type'], Failure['Type'] | RpcClientError.RpcClientError, Self>
 		) {
 			const fetch = Effect.fnUntraced(function* (args: Args['Type']) {
@@ -127,8 +127,11 @@ function makeShell(
 				if (Option.isSome(warning)) return Stream.fail(warning.value)
 				const context = yield* AtomRegistry.getResult(registry, client.runtime, {suspendOnWaiting: true})
 				if (generation !== registry.get(lifecycle.credentials) || registry.get(lifecycle.blocked)) return Stream.never
+				// A retry reopens the stream, so look up the answer this generation actually holds on each attempt.
 				return pipe(
-					client.useSync(call => open(call, args, generation)),
+					Effect.zipWith(client.useSync(Function.identity<Call>), query.peek(args), (call, read) =>
+						open(call, args, {generation, latest: AsyncResult.value(read)})
+					),
 					Stream.unwrap,
 					Stream.provideContext(context),
 					UiRpc.wrapStream,

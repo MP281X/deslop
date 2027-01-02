@@ -46,7 +46,7 @@ const fixture = Layer.provide(
 )
 
 function tiles(event: NotesEvent) {
-	return Option.getOrElse(event.notes, Array.empty<NoteTile>)
+	return Option.match(event.list, {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
 }
 
 // The events of a stream up to the first that carries the note, once the stream has said what it starts from.
@@ -92,9 +92,9 @@ it.layer(fixture, {excludeTestServices: true})(test =>
 			const notes = yield* Notes
 			yield* notes.capture(Capture.make({id: FIRST, text: 'Grid layouts'}))
 			const held = Option.some((yield* opened(Option.none())).revision)
-			assert.deepStrictEqual((yield* opened(held)).notes, Option.none())
+			assert.deepStrictEqual((yield* opened(held)).list, Option.none())
 			yield* notes.remove(FIRST)
-			assert.deepStrictEqual((yield* opened(held)).notes, Option.some([]))
+			assert.deepStrictEqual(Option.getOrThrow((yield* opened(held)).list).notes, [])
 		})
 	)
 )
@@ -111,7 +111,7 @@ it.layer(fixture, {excludeTestServices: true})(test =>
 				Stream.runForEach(event => Queue.offer(heard, event)),
 				Effect.forkScoped
 			)
-			assert.deepStrictEqual((yield* Queue.take(heard)).notes, Option.none())
+			assert.deepStrictEqual((yield* Queue.take(heard)).list, Option.none())
 			yield* notes.capture(Capture.make({id: SECOND, text: 'Colour pairs'}))
 			assert.deepStrictEqual(Array.map(tiles(yield* Queue.take(heard)), Struct.get('id')), [SECOND, FIRST])
 			yield* notes.remove(SECOND)

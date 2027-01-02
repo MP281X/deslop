@@ -8,13 +8,13 @@ import {answered, detached} from '@deslop/runtime/shared/spans'
 
 import {listingQueries} from './queries.ts'
 
-import {NoteTile, NotesError, NotesEvent, TagMark} from '#notes/contract.ts'
+import {NotesError, NotesEvent, TagMark, WallList} from '#notes/contract.ts'
 import type {NoteId, NoteItem, NoteStatus} from '#notes/contract.ts'
 import {Query} from '#notes/shared.ts'
 import {asNotesError, asStorageNotesError} from '#notes/writes.ts'
 import {tileOf} from '#tiles/shared.ts'
 
-const TilesJson = Schema.fromJsonString(Schema.Array(NoteTile))
+const ListJson = Schema.fromJsonString(WallList)
 
 export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/server/Listing', {
 	make: Effect.gen(function* () {
@@ -30,9 +30,9 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		const readList = Effect.gen(function* () {
 			const notes = Array.map(yield* queries.wall, tileOf)
 			yield* Effect.annotateCurrentSpan('count', notes.length)
-			const text = yield* Schema.encodeEffect(TilesJson)(notes)
-			const tags = yield* listTags()
-			return {notes, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text)), tags}
+			const list = WallList.make({notes, tags: yield* listTags()})
+			const text = yield* Schema.encodeEffect(ListJson)(list)
+			return {list, revision: yield* digest.digestHex(Digest.sha256, new TextEncoder().encode(text))}
 		})
 		// The whole list each time it changes, read once for every reader.
 		const lists = yield* sql.reactive(['notes'], Effect.void).pipe(
@@ -48,15 +48,14 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 		)
 
 		return {
-			// Each list, and at once the latest for a reader that opens it: without its notes where it holds them already.
+			// Each list, and at once the latest for a reader that opens it: without its notes and tags where it holds them already.
 			events: (held: Option.Option<string>) =>
 				lists.pipe(
-					Stream.map((list, sent) =>
+					Stream.map((current, sent) =>
 						// Only what it opens with can be the list it holds. A later one is sent even where it looks the same, as after a retry that failed again at once.
 						NotesEvent.make({
-							notes: Option.liftPredicate(list.notes, () => sent > 0 || !Option.contains(held, list.revision)),
-							revision: list.revision,
-							tags: list.tags
+							list: Option.liftPredicate(current.list, () => sent > 0 || !Option.contains(held, current.revision)),
+							revision: current.revision
 						})
 					),
 					Stream.mapError(asStorageNotesError),

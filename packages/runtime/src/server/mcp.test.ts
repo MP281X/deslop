@@ -45,7 +45,7 @@ const tools = Toolkit.merge(
 const handlers = tools.toLayer({
 	count_item: () => Effect.succeed({done: true}),
 	list_items: () => Effect.succeed({done: true}),
-	list_items_view: input => Effect.succeed(McpFragment.make({html: `<p>${input.result.done}</p>`})),
+	list_items_view: input => Effect.succeed(McpFragment.make({html: Option.some(`<p>${input.result.done}</p>`)})),
 	lost_items: () => Effect.succeed({done: true}),
 	lost_items_view: () => Effect.fail('Storage failed.')
 })

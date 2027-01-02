@@ -82,9 +82,10 @@ export function layerStructuredTools(access: Readonly<Record<string, MemberAcces
 									yield* Effect.logError(`The picture of ${options.tool.name} failed`, picture)
 									return result
 								}
+								if (Option.isNone(drawn.value.structuredContent.html)) return result
 								return McpSchema.CallToolResult.make({
 									...Struct.pick(result, ['content', 'isError', 'structuredContent']),
-									_meta: {[VIEW_META]: drawn.value.structuredContent.html}
+									_meta: {[VIEW_META]: drawn.value.structuredContent.html.value}
 								})
 							})
 						),

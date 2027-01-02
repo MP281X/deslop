@@ -229,8 +229,8 @@ it.effect(
 			{startImmediately: true}
 		)
 		const original = registry.get(shell.credentials)
-		const sourceAtom = (yield* shell.stream(Answering, Answer, (_call, _get, generation) =>
-			generation === original ? Stream.concat(Stream.succeed('private'), Stream.never) : Stream.never
+		const sourceAtom = (yield* shell.stream(Answering, Answer, (_call, _get, read) =>
+			read.generation === original ? Stream.concat(Stream.succeed('private'), Stream.never) : Stream.never
 		))({part: 'value'})
 		const wrappedAtom = Atom.readable(get => get(sourceAtom))
 		yield* AtomRegistry.mount(registry, wrappedAtom)
@@ -251,10 +251,10 @@ it.effect(
 		const registry = Context.get(services, AtomRegistry.AtomRegistry)
 		yield* AtomRegistry.getResult(registry, shell.account)
 		const dropped = MutableRef.make(false)
-		const readAtom = (yield* shell.stream(Answering, Answer, (call, _get, generation) =>
+		const readAtom = (yield* shell.stream(Answering, Answer, (call, _get, read) =>
 			Stream.suspend(() => {
 				if (!MutableRef.getAndSet(dropped, true)) return Stream.fail(CLOSED)
-				return Stream.concat(Stream.succeed(`${call} ${generation}`), Stream.never)
+				return Stream.concat(Stream.succeed(`${call} ${read.generation}`), Stream.never)
 			})
 		))({part: 'value'})
 		yield* AtomRegistry.mount(registry, readAtom)
@@ -290,8 +290,8 @@ it.effect(
 		yield* AtomRegistry.getResult(registry, shell.account)
 		const ended = yield* Deferred.make<never>()
 		const original = registry.get(shell.credentials)
-		const readAtom = (yield* shell.stream(Answering, Answer, (call, _get, generation) =>
-			generation === original
+		const readAtom = (yield* shell.stream(Answering, Answer, (call, _get, read) =>
+			read.generation === original
 				? Stream.concat(Stream.succeed(call), Stream.fromEffect(Deferred.await(ended)))
 				: Stream.never
 		))({part: 'value'})
