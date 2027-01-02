@@ -305,7 +305,12 @@ const LightboxPlace = Mount.makeStream(
 const components = webComponents<never>()
 
 // Its site's own icon, or the symbol of what it is.
-function saveMark(h: WebHost, screen: StashScreen, save: Save, options: {readonly large: boolean}) {
+function saveMark(
+	h: WebHost,
+	screen: {readonly isLost: StashScreen['isLost']; readonly pictureFailed: StashScreen['pictureFailed']},
+	save: Save,
+	options: {readonly large: boolean}
+) {
 	const icon = Option.filter(save.icon, key => !screen.isLost(key))
 	return Mark(h, {
 		large: options.large,
@@ -317,7 +322,7 @@ function saveMark(h: WebHost, screen: StashScreen, save: Save, options: {readonl
 }
 
 // Its picture small, as a tile draws it.
-function pictureOf(screen: StashScreen, save: Save) {
+function pictureOf(screen: Pick<StashScreen, 'isLost'>, save: Save) {
 	return pipe(
 		save.picture,
 		Option.filter(key => !screen.isLost(key)),
@@ -507,6 +512,34 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 		)
 }
 
+const wallLayoutOf = Function.memoize((saves: readonly Save[]) => masonryLayout(Array.map(saves, Struct.get('shape'))))
+
+function wallTiles(h: WebHost, saves: readonly Save[], surface: StashScreen['wall'], opened: string) {
+	const look = {isLost: (key: string) => Array.contains(surface.lost, key), pictureFailed: surface.pictureFailed}
+	return Tiles(h, {
+		key: surface.kind,
+		label: SAVES.label,
+		layout: wallLayoutOf(saves),
+		opened: Option.liftPredicate(opened, String.isNonEmpty),
+		rows: saves,
+		tile: save => ({
+			badge: Option.getOrUndefined(save.badge),
+			href: savePath(save),
+			label: save.spoken,
+			// A picture that would not load stands aside until it is tried again.
+			lost: (pic, event) => surface.pictureFailed(pic, event, Option.getOrElse(save.picture, Function.constant(''))),
+			mark: saveMark(h, look, save, {large: true}),
+			open: link => surface.open(link, ROW_OPEN, save.id),
+			src: pictureOf(look, save),
+			title: save.title
+		}),
+		words: save => [
+			...Option.toArray(Option.map(save.badge, Struct.get('label'))),
+			...(Option.isNone(pictureOf(look, save)) ? [save.title] : [])
+		]
+	})
+}
+
 function wall(h: WebHost, screen: StashScreen) {
 	if (Array.isReadonlyArrayEmpty(screen.saves)) {
 		return Empty(h, {
@@ -515,29 +548,12 @@ function wall(h: WebHost, screen: StashScreen) {
 			title: noneYetOf('saves')
 		})
 	}
-	return Tiles(h, {
-		key: screen.kind,
-		label: SAVES.label,
-		layout: masonryLayout(Array.map(screen.saves, Struct.get('shape'))),
-		opened: Option.map(screen.opened, Struct.get('id')),
-		rows: screen.saves,
-		tile: save => ({
-			badge: Option.getOrUndefined(save.badge),
-			href: savePath(save),
-			label: save.spoken,
-			// A picture that would not load stands aside until it is tried again.
-			lost: (picture, event) =>
-				screen.pictureFailed(picture, event, Option.getOrElse(save.picture, Function.constant(''))),
-			mark: saveMark(h, screen, save, {large: true}),
-			open: link => screen.selection.select(link, ROW_OPEN, save.id),
-			src: pictureOf(screen, save),
-			title: save.title
-		}),
-		words: save => [
-			...Option.toArray(Option.map(save.badge, Struct.get('label'))),
-			...(Option.isNone(pictureOf(screen, save)) ? [save.title] : [])
-		]
-	})
+	return h.lazy(
+		wallTiles,
+		screen.saves,
+		screen.wall,
+		pipe(screen.opened, Option.map(Struct.get('id')), Option.getOrElse(Function.constant('')))
+	)
 }
 
 // The whole of Stash: a wall of what was saved, and the save opened over it.

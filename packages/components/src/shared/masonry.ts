@@ -1,4 +1,4 @@
-import {Array, Function, HashMap, Number, Option, Order, Result, Struct, Tuple, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Record, Result, Struct, Tuple, pipe} from 'effect'
 
 // The newest tiles of a column share what it is too long or too short by, a few percent each, so that every older one stands still.
 const SHARED_BY = 10
@@ -137,7 +137,7 @@ export function masonryAfter(
 	wall: {readonly columns: number; readonly gap: number; readonly reading: string}
 ): readonly MasonryBox[] {
 	const foot = masonryFoot(last.boxes)
-	const places = HashMap.fromIterable(
+	const places = Record.fromEntries(
 		Array.map(last.boxes, (box, at) => {
 			const stretch = box.height / heightOf(Option.flatten(Array.get(last.shapes, at)))
 			return Tuple.make(last.ids[at] ?? '', {at, column: box.column, over: foot - box.top, stretch})
@@ -146,21 +146,21 @@ export function masonryAfter(
 	// The large one stands over two columns, and is dealt anew.
 	const line = pipe(
 		places,
-		HashMap.get(wall.reading),
+		Record.get(wall.reading),
 		Option.match({onNone: Function.constant(1), onSome: Struct.get('at')}),
 		Number.max(1)
 	)
 	const [, ...tiles] = Array.map(now.shapes, (shape, index) => {
 		const was = pipe(
 			places,
-			HashMap.get(now.ids[index] ?? ''),
+			Record.get(now.ids[index] ?? ''),
 			Option.filter(place => place.at >= line),
 			Option.getOrElse(Function.constant(NEW))
 		)
 		return {...was, height: heightOf(shape) * was.stretch, index}
 	})
 	const lead = {column: 0, height: leadHeightOf(Option.flatten(Array.head(now.shapes))), index: 0, span: 2, top: 0}
-	const stays = Array.makeBy(wall.columns, at => {
+	const columns = Array.makeBy(wall.columns, at => {
 		const older = Array.filter(tiles, tile => tile.column === at)
 		const top = at < 2 ? lead.height + wall.gap : 0
 		return {at, end: top + (older[0]?.over ?? 0), given: 0, tiles: older, top}
@@ -171,19 +171,12 @@ export function masonryAfter(
 		Array.filter(tile => tile.column === NEW.column),
 		Array.splitAt(SHARED_BY * wall.columns)
 	)
-	const columns = Array.reduceRight([...Array.sort(newest, byHeight), ...others], stays, (all, tile) => {
-		const lowest = Array.min(all, byEnd)
-		return Array.map(all, column =>
-			column.at === lowest.at
-				? {
-						...column,
-						end: column.end + tile.height + wall.gap,
-						given: column.given + tile.height,
-						tiles: [...column.tiles, tile]
-					}
-				: column
-		)
-	})
+	for (const tile of Array.reverse([...Array.sort(newest, byHeight), ...others])) {
+		const lowest = Array.min(columns, byEnd)
+		lowest.end += tile.height + wall.gap
+		lowest.given += tile.height
+		lowest.tiles = Array.append(lowest.tiles, tile)
+	}
 	const scales = levelled(columns)
 	const filled = Array.map(columns, (column, at) =>
 		pipe(

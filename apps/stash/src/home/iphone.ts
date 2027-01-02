@@ -1,4 +1,4 @@
-import {Array, Function, Option, Predicate, Schema, Struct, pipe} from 'effect'
+import {Array, Equal, Function, MutableRef, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {DELETE, deleteTitle} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
@@ -77,8 +77,23 @@ function waits(save: Save) {
 	return !Option.exists(save.deletes, Action.isAnyOf(['Discard']))
 }
 
-// The wall's data, made once for a list of saves whatever else of the screen is drawn again.
-const shapeOf = Function.memoize((saves: readonly Save[]) => ({walls: wallsOf(Array.map(saves, Struct.get('shape')))}))
+// The wall's data, made once for a list of saves whatever else of the screen is drawn again; identical picture shapes reuse the previous masonry layout even if a title or badge changed.
+const lastShapes = MutableRef.make<{
+	readonly shape: {readonly walls: ReturnType<typeof wallsOf>}
+	readonly shapes: readonly Option.Option<number>[]
+}>({shape: {walls: []}, shapes: []})
+
+const shapeOf = Function.memoize((saves: readonly Save[]) => {
+	const shapes = Array.map(saves, Struct.get('shape'))
+	const previous = MutableRef.get(lastShapes)
+	if (
+		shapes.length === previous.shapes.length &&
+		Array.every(shapes, (item, at) => Equal.equals(item, previous.shapes[at]))
+	) {
+		return previous.shape
+	}
+	return MutableRef.setAndGet(lastShapes, {shape: {walls: wallsOf(shapes)}, shapes}).shape
+})
 const writable = Function.memoize((saves: readonly Save[]) => Array.map(saves, save => tile(save, {waits: false})))
 const waiting = Function.memoize((saves: readonly Save[]) => Array.map(saves, save => tile(save, {waits: waits(save)})))
 const bones = {shape: {walls: wallsOf(MASONRY_BONES)}, tiles: tileBones(MASONRY_BONES.length)}
