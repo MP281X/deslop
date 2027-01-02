@@ -1,14 +1,19 @@
-import {Array, DateTime, Effect, Function, Layer, Number, Struct} from 'effect'
+import {Array, DateTime, Effect, Function, Layer, Number, Option, Struct} from 'effect'
 
 import {Toolkit} from 'effect/ai'
+import {HttpClient, HttpClientRequest} from 'effect/http'
 
 import {compactCountFormat, nounOf} from '@deslop/components/format'
 import {figureWidget, FigureScene} from '@deslop/components/widget'
 import {runApp} from '@deslop/runtime/server/cli'
+import {machineClient} from '@deslop/runtime/server/machine'
 import {layerMcp} from '@deslop/runtime/server/mcp'
 import {layerNotifications} from '@deslop/runtime/server/notifications'
+import {Origins} from '@deslop/runtime/server/origins'
 import {layerRpc} from '@deslop/runtime/server/rpc'
 import {layerWidget, widgetOf} from '@deslop/runtime/server/widget'
+import {ActiveFaults, DEPLOY_FAULTS_PATH} from '@deslop/runtime/shared/faults'
+import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
 import icon from './icon.svg'
@@ -50,16 +55,40 @@ runApp({
 	routes: Layer.provide(
 		Layer.mergeAll(
 			Layer.unwrap(
-				Effect.zipWith(Health, Telemetry, (health, telemetry) =>
-					layerNotifications({
+				Effect.gen(function* () {
+					const health = yield* Health
+					const telemetry = yield* Telemetry
+					const domain = (yield* Origins).domain
+					const http = yield* machineClient
+					// Deploy's active alerts, if Deploy answers; when Deploy is down, Scope still alerts on everything it sees.
+					const deployFaults = Option.match(domain, {
+						onNone: () => Effect.succeedNone,
+						onSome: found =>
+							fetchDecoded(
+								HttpClientRequest.get(new URL(DEPLOY_FAULTS_PATH, found.deploy)),
+								okJson(ActiveFaults),
+								'2 seconds'
+							).pipe(
+								Effect.provideService(HttpClient.HttpClient, http),
+								// Never let Deploy being unreachable create a Scope trace or alert of its own.
+								Effect.withTracerEnabled(false),
+								Effect.option
+							)
+					})
+					return layerNotifications({
 						access: 'admin',
 						cooldown: '30 minutes',
 						every: '1 minute',
 						// An alert waits for no count of the runs the screen draws.
-						read: Effect.zipWith(asTelemetryError(telemetry.incidents), DateTime.now, scopeNotices),
+						read: Effect.map(
+							Effect.all([asTelemetryError(telemetry.incidents), DateTime.now, deployFaults], {
+								concurrency: 'unbounded'
+							}),
+							found => scopeNotices(found[0], found[1], found[2])
+						),
 						when: health.turned
 					})
-				)
+				})
 			),
 			batteryHttp,
 			ingestionHttp,

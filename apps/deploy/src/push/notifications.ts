@@ -1,24 +1,62 @@
-import {Effect, Layer} from 'effect'
+import type {FileSystem, Path} from 'effect'
+import {Effect, Layer, Option, Struct} from 'effect'
 
+import {HttpServerRequest, HttpServerResponse} from 'effect/http'
+
+import {route} from '@deslop/runtime/server/auth'
+import {layerHttp} from '@deslop/runtime/server/http'
+import {isApp, machineKey} from '@deslop/runtime/server/machine'
 import {layerNotifications} from '@deslop/runtime/server/notifications'
-
-import {deployNotices} from './policy.ts'
+import {Origins} from '@deslop/runtime/server/origins'
+import {ActiveFaults, DEPLOY_FAULTS_PATH} from '@deslop/runtime/shared/faults'
 
 import {MachineHealth} from '#health/server.ts'
 
-// Crash loops from the journal's starts of the last hour, and the RAM and disk the machine runs out of.
-export const deployNotifications = Layer.unwrap(
+// Machine-only active-faults read for Scope; open locally when no domain is configured.
+export const faultsHttp = layerHttp(
 	Effect.gen(function* () {
 		const health = yield* MachineHealth
-
-		return layerNotifications({
-			access: 'admin',
-			cooldown: '30 minutes',
-			every: '30 seconds',
-			read: Effect.gen(function* () {
-				const [pressure, found] = yield* Effect.all([health.pressure, health.current], {concurrency: 'unbounded'})
-				return deployNotices({...pressure, crashes: yield* Effect.fromResult(found.loops)})
-			})
-		})
+		const origins = yield* Origins
+		const key = Effect.provideContext(machineKey, yield* Effect.context<FileSystem.FileSystem | Path.Path>())
+		return [
+			route.guest(
+				'GET',
+				DEPLOY_FAULTS_PATH,
+				Effect.gen(function* () {
+					const request = yield* HttpServerRequest.HttpServerRequest
+					if (Option.isSome(origins.domain) && !Option.exists(yield* key, found => isApp(request.headers, found))) {
+						return HttpServerResponse.empty({status: 403})
+					}
+					return yield* Effect.matchEffect(health.alerts, {
+						onFailure: () => Effect.succeed(HttpServerResponse.empty({status: 503})),
+						onSuccess: found =>
+							HttpServerResponse.schemaJson(ActiveFaults)(found.faults).pipe(
+								Effect.map(HttpServerResponse.setHeader('cache-control', 'no-store')),
+								Effect.catchTag('HttpBodyError', () =>
+									Effect.as(
+										Effect.logWarning('Active faults could not be encoded'),
+										HttpServerResponse.empty({status: 503})
+									)
+								)
+							)
+					})
+				})
+			)
+		]
 	})
+)
+
+// Crash loops, down or unreachable apps, and RAM/disk pressure, plus the machine-only active-faults read for Scope.
+export const deployNotifications = Layer.mergeAll(
+	Layer.unwrap(
+		Effect.map(MachineHealth, health =>
+			layerNotifications({
+				access: 'admin',
+				cooldown: '30 minutes',
+				every: '30 seconds',
+				read: Effect.map(health.alerts, Struct.get('notices'))
+			})
+		)
+	),
+	faultsHttp
 )

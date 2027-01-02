@@ -42,7 +42,7 @@ export function routeId(route: {readonly name: string; readonly runtime: Runtime
 
 // One step that failed in one incident, and what ran of it since.
 export class StepFailures extends Schema.Class<StepFailures, {readonly brand: unique symbol}>('scope/StepFailures')({
-	...Struct.pick(FailedStep.fields, ['name', 'runtime', 'service']),
+	...Struct.pick(FailedStep.fields, ['name', 'runtime', 'sender', 'service', 'side']),
 	// Its runs that passed after it last failed.
 	again: Schema.Int,
 	// The newest it failed in.
@@ -98,7 +98,9 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 		'failures',
 		'name',
 		'runtime',
+		'sender',
 		'service',
+		'side',
 		'trace',
 		'updated',
 		'version'
@@ -131,7 +133,9 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 					'failingSpan',
 					'name',
 					'runtime',
+					'sender',
 					'service',
+					'side',
 					'trace',
 					'version'
 				]),
@@ -220,7 +224,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 						) FROM ${passes} WHERE step = failed.step AND at >= failed.since
 					) AS passed FROM failed
 				)
-				SELECT ${route}, counted.build, counted.chain, counted.step, counted.failures,
+				SELECT ${route}, steps.sender, steps.side, counted.build, counted.chain, counted.step, counted.failures,
 					steps.noted, counted.since, CAST(counted.chainStart AS INTEGER) AS chainStart, CAST(counted.chainEnd AS INTEGER) AS chainEnd,
 					CAST(counted.failedAt AS INTEGER) AS failedAt, steps.step AS failingSpan, last.error, last.version,
 					(SELECT lower(hex(traceId)) FROM traces WHERE traceId = last.trace) AS trace,

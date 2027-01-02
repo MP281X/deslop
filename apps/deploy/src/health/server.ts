@@ -36,9 +36,10 @@ import type {Since} from './trouble.ts'
 
 import type {AppStarts} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
-import {OUT_OF_MEMORY, STOPPED_CLEAN, itemOwner} from '#inventory/shared.ts'
+import {CADDY_UNIT, OUT_OF_MEMORY, STOPPED_CLEAN, itemOwner} from '#inventory/shared.ts'
+import {DeployError} from '#machine/contract.ts'
 import {Metrics} from '#metrics/server.ts'
-import {crashesOf, diskOutlook, fullIn, ramShortage} from '#push/policy.ts'
+import {crashesOf, deployAlerts, diskOutlook, fullIn, ramShortage} from '#push/policy.ts'
 
 // Why each broken app stopped, where its last words say more than systemd does. One that ended as asked said nothing of it.
 const readCauses = Effect.fnUntraced(function* (log: Inventory['Service']['log'], rows: Reads['rows']) {
@@ -142,6 +143,22 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		const look = withHistory(day)
 		const reads = yield* sharedRead(Stream.mapEffect(Stream.tick('5 seconds'), () => look))
 		return {
+			// What Deploy alerts on and reports to Scope, failing if the journal or user services could not be read so receipts stay untouched.
+			alerts: Effect.gen(function* () {
+				const [short, found, now] = yield* Effect.all([pressure, current, DateTime.now], {concurrency: 'unbounded'})
+				const crashes = yield* Effect.fromResult(found.loops)
+				const managed = Array.filter(found.rows, row => Option.isSome(row.item.app) || row.item.name === CADDY_UNIT)
+				if (Array.isReadonlyArrayNonEmpty(managed) && Array.some(managed, Struct.get('stale'))) {
+					return yield* DeployError.make({message: 'User services could not be read'})
+				}
+				return deployAlerts({
+					...short,
+					causes: yield* readCauses(run => Cache.get(logs, run), found.rows),
+					crashes,
+					now,
+					rows: found.rows
+				})
+			}),
 			current,
 			history: Effect.fn('MachineHealth.history')((range: Duration.Duration) => withHistory(metrics.read(range))),
 			newest: Effect.map(look, found => ({...found, stands: standsOf(found, familyOf)})),
