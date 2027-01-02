@@ -380,7 +380,7 @@ export class Hook {
 		this.trailBehind(dt, was)
 		this.face(dt)
 		this.right(dt)
-		if (!this.ends() && this.rope.lets && this.rope.ripe) this.loose()
+		if (!this.ends() && this.rope.lets && this.rope.ripe) this.parts()
 	}
 
 	// Whether it is over by itself. What he lets go of later than that is taken back to where he did.
@@ -408,7 +408,7 @@ export class Hook {
 		const isAfter = this.available && this.rope.down < late && late < BACK
 		if (this.swings ? !this.rope.ripe : !isAfter) return
 		const steps = this.rope.rewind(late)
-		this.loose()
+		this.parts()
 		forRange(0, steps, nth => {
 			this.rope.wanted(steps - nth)
 			this.fighter.sampleEnv()
@@ -426,6 +426,12 @@ export class Hook {
 	loose() {
 		this.drop()
 		this.rope.loose()
+	}
+
+	// Let go by himself. Where he skims water he skips off it, or he would sink at once.
+	private parts() {
+		if (this.rope.skips) this.springs()
+		else this.loose()
 	}
 
 	private springs() {

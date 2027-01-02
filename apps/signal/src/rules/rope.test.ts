@@ -139,19 +139,6 @@ describe('a swing', () => {
 		assert.isAbove(one.speed, first * 1.05)
 	})
 
-	it('skims the water a low swing comes down to, and never goes under it', () => {
-		const low = oak(2.2, 20, 6)
-		const one = new Alone([low], {floor: bed, ground: bed, water: Function.flow(bed, y => (y < 0 ? -0.1 : -Infinity))})
-		one.run(HZ / 2)
-		one.catches(crown(low), 3)
-		const least = {y: Infinity}
-		forRange(0, 3 * HZ, () => {
-			one.run(1)
-			if (one.me.hook.swings) least.y = Number.min(least.y, one.me.place.y + one.me.alt)
-		})
-		assert.closeTo(least.y, 0, 0.11)
-	})
-
 	it('goes round a heavy enemy and past him, never into him', () => {
 		const one = new Alone()
 		one.game.join(FRIENDS, Option.some({x: 0, y: 0, yaw: Math.PI, z: 9}))
@@ -248,6 +235,37 @@ describe('a swing', () => {
 function energyOf(one: Alone) {
 	return one.speed ** 2 / 2 + one.me.feel.fall.gravity * (one.me.place.y + one.me.alt)
 }
+
+describe('over water', () => {
+	const low = oak(2.2, 20, 6)
+
+	function afloat(to: Vec) {
+		const one = new Alone([low], {floor: bed, ground: bed, water: Function.flow(bed, y => (y < 0 ? -0.1 : -Infinity))})
+		one.run(HZ / 2)
+		one.catches(to, 3)
+		return one
+	}
+
+	it('skims it where a low swing comes down to it, and never goes under it', () => {
+		const one = afloat(crown(low))
+		const least = {y: Infinity}
+		forRange(0, 3 * HZ, () => {
+			one.run(1)
+			if (one.me.hook.swings) least.y = Number.min(least.y, one.me.place.y + one.me.alt)
+		})
+		assert.closeTo(least.y, 0, 0.11)
+	})
+
+	it('skips off it when he lets go, with nothing but the speed he has', () => {
+		// Drawn to the far bank.
+		const one = afloat(new Vec(0, 0, 31))
+		one.runs(() => !one.me.hook.rope.skips)
+		const came: number = one.speed
+		one.ask(Word.Loose)
+		assert.isAbove(one.me.vy, 2)
+		assert.isAtMost(one.speed, came + 0.1)
+	})
+})
 
 describe('his weight on the rope', () => {
 	it('keeps what he has once it lets him go, up and down alike', () => {

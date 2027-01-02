@@ -458,6 +458,12 @@ export class Rope {
 		fighter.tell('jump', fighter.place, 1)
 	}
 
+	// His boots are on the sea.
+	get skips() {
+		const place: Vec = this.fighter.place
+		return this.skid > 0 && this.land.water(place.x, place.z) > place.y + 0.08
+	}
+
 	// Where it drew him he springs off: his boots turn some of how fast he goes upward.
 	springs() {
 		const more = Math.sqrt(larger(0, this.fast ** 2 - this.feel.tops.fast ** 2))
