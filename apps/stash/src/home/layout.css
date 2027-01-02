@@ -303,7 +303,7 @@
 		position: absolute;
 		inset: auto 0 100%;
 		min-height: 44px;
-		padding: 8px var(--space-16);
+		padding: var(--space-8) var(--space-16);
 		border-block-start: 1px solid var(--line);
 		justify-content: center;
 		background: var(--panel);
