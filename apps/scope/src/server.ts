@@ -1,4 +1,4 @@
-import {Array, DateTime, Effect, Function, Layer, Number, Option, Struct} from 'effect'
+import {Array, DateTime, Duration, Effect, Function, Layer, Number, Option, Ref, Struct, Tuple, pipe} from 'effect'
 
 import {Toolkit} from 'effect/ai'
 import {HttpClient, HttpClientRequest} from 'effect/http'
@@ -12,7 +12,7 @@ import {layerNotifications} from '@deslop/runtime/server/notifications'
 import {Origins} from '@deslop/runtime/server/origins'
 import {layerRpc} from '@deslop/runtime/server/rpc'
 import {layerWidget, widgetOf} from '@deslop/runtime/server/widget'
-import {ActiveFaults, DEPLOY_FAULTS_PATH} from '@deslop/runtime/shared/faults'
+import {ActiveFaults, DEPLOY_FAULTS_PATH, DEPLOY_LOCAL_PORT} from '@deslop/runtime/shared/faults'
 import {fetchDecoded, okJson} from '@deslop/runtime/shared/fetch'
 import {WallRpcs} from '@deslop/runtime/shared/wall'
 
@@ -48,6 +48,14 @@ const handlers = WallRpcs.admin.toLayer(
 	})
 )
 
+function fetchDeployFaults(http: HttpClient.HttpClient, url: string | URL) {
+	return fetchDecoded(HttpClientRequest.get(url), okJson(ActiveFaults), '2 seconds').pipe(
+		Effect.provideService(HttpClient.HttpClient, http),
+		// Never let Deploy being unreachable create a Scope trace or alert of its own.
+		Effect.withTracerEnabled(false)
+	)
+}
+
 runApp({
 	access: 'admin',
 	icon,
@@ -60,20 +68,34 @@ runApp({
 					const telemetry = yield* Telemetry
 					const domain = (yield* Origins).domain
 					const http = yield* machineClient
-					// Deploy's active alerts, if Deploy answers; when Deploy is down, Scope still alerts on everything it sees.
-					const deployFaults = Option.match(domain, {
-						onNone: () => Effect.succeedNone,
-						onSome: found =>
-							fetchDecoded(
-								HttpClientRequest.get(new URL(DEPLOY_FAULTS_PATH, found.deploy)),
-								okJson(ActiveFaults),
-								'2 seconds'
-							).pipe(
-								Effect.provideService(HttpClient.HttpClient, http),
-								// Never let Deploy being unreachable create a Scope trace or alert of its own.
-								Effect.withTracerEnabled(false),
-								Effect.option
+					const deployDownSince = yield* Ref.make(Option.none<DateTime.Utc>())
+					// Deploy's active faults, queried over loopback first so Scope still reaches Deploy when Caddy is down; when Deploy stays unreachable for two minutes, Scope alerts on Deploy too.
+					const deployStatus = Option.match(domain, {
+						onNone: () =>
+							Effect.succeed({deploy: Option.none<ActiveFaults>(), deployDown: Option.none<DateTime.Utc>()}),
+						onSome: Effect.fnUntraced(function* (target) {
+							const now = yield* DateTime.now
+							const local = yield* Effect.option(
+								fetchDeployFaults(http, `http://127.0.0.1:${DEPLOY_LOCAL_PORT}${DEPLOY_FAULTS_PATH}`)
 							)
+							const found = yield* Option.isSome(local)
+								? Effect.succeed(local)
+								: Effect.option(fetchDeployFaults(http, new URL(DEPLOY_FAULTS_PATH, target.deploy)))
+							if (Option.isSome(found)) {
+								yield* Ref.set(deployDownSince, Option.none())
+								return {deploy: found, deployDown: Option.none<DateTime.Utc>()}
+							}
+							const since = yield* Ref.modify(deployDownSince, before => {
+								const at = Option.getOrElse(before, Function.constant(now))
+								return Tuple.make(at, Option.some(at))
+							})
+							return {
+								deploy: Option.none<ActiveFaults>(),
+								deployDown: pipe(since, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(Duration.minutes(2)))
+									? Option.some(since)
+									: Option.none<DateTime.Utc>()
+							}
+						})
 					})
 					return layerNotifications({
 						access: 'admin',
@@ -81,10 +103,10 @@ runApp({
 						every: '1 minute',
 						// An alert waits for no count of the runs the screen draws.
 						read: Effect.map(
-							Effect.all([asTelemetryError(telemetry.incidents), DateTime.now, deployFaults], {
+							Effect.all([asTelemetryError(telemetry.incidents), DateTime.now, deployStatus], {
 								concurrency: 'unbounded'
 							}),
-							found => scopeNotices(found[0], found[1], found[2])
+							found => scopeNotices(found[0], found[1], found[2].deploy, found[2].deployDown)
 						),
 						when: health.turned
 					})

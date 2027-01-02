@@ -25,6 +25,7 @@ import {RANGE_DURATIONS} from '@deslop/components/range'
 import type {WallRange} from '@deslop/components/range'
 import {Wall} from '@deslop/components/wall'
 import {sharedRead} from '@deslop/runtime/server/shared-read'
+import {ActiveFaults, ActiveServiceFault} from '@deslop/runtime/shared/faults'
 import {detached} from '@deslop/runtime/shared/spans'
 import {watchWall} from '@deslop/runtime/shared/wall'
 
@@ -32,14 +33,14 @@ import {releaseReader} from './releases.ts'
 import {familyOf, pastOf, standsOf} from './tiles.ts'
 import type {Reads, Past} from './tiles.ts'
 import {assess, causeOf, troublesOf} from './trouble.ts'
-import type {Since} from './trouble.ts'
+import type {Since, Verdict} from './trouble.ts'
 
-import type {AppStarts} from '#inventory/contract.ts'
+import type {AppStarts, ItemId} from '#inventory/contract.ts'
 import {Inventory} from '#inventory/server.ts'
 import {CADDY_UNIT, OUT_OF_MEMORY, STOPPED_CLEAN, itemOwner} from '#inventory/shared.ts'
-import {DeployError} from '#machine/contract.ts'
 import {Metrics} from '#metrics/server.ts'
-import {crashesOf, deployAlerts, diskOutlook, fullIn, ramShortage} from '#push/policy.ts'
+import {addressSinceOf, crashesOf, deployAlerts, diskOutlook, fullIn, ramShortage} from '#push/policy.ts'
+import type {CrashLoop} from '#push/policy.ts'
 
 // Why each broken app stopped, where its last words say more than systemd does. One that ended as asked said nothing of it.
 const readCauses = Effect.fnUntraced(function* (log: Inventory['Service']['log'], rows: Reads['rows']) {
@@ -142,22 +143,74 @@ export class MachineHealth extends Context.Service<MachineHealth>()('@deslop/dep
 		})
 		const look = withHistory(day)
 		const reads = yield* sharedRead(Stream.mapEffect(Stream.tick('5 seconds'), () => look))
+		// Keeps address failure start times, last fresh service snapshots (so a stale unit scan never pauses RAM/disk alerts), and recently cleared faults for Scope's quiet tail.
+		const alertMemory = yield* Ref.make<{
+			readonly active: Readonly<Record<string, ActiveServiceFault>>
+			readonly addressSince: HashMap.HashMap<ItemId, DateTime.Utc>
+			readonly diskActive: boolean
+			readonly diskResolvedAt: Option.Option<DateTime.Utc>
+			readonly loops: readonly CrashLoop[]
+			readonly resolved: Readonly<Record<string, ActiveServiceFault>>
+			readonly rows: readonly Verdict[]
+		}>({
+			active: {},
+			addressSince: HashMap.empty(),
+			diskActive: false,
+			diskResolvedAt: Option.none(),
+			loops: [],
+			resolved: {},
+			rows: []
+		})
 		return {
-			// What Deploy alerts on and reports to Scope, failing if the journal or user services could not be read so receipts stay untouched.
+			// What Deploy alerts on and reports to Scope. Stale service scans reuse last fresh rows so RAM/disk alerts keep working and open receipts are never withdrawn.
 			alerts: Effect.gen(function* () {
 				const [short, found, now] = yield* Effect.all([pressure, current, DateTime.now], {concurrency: 'unbounded'})
-				const crashes = yield* Effect.fromResult(found.loops)
 				const managed = Array.filter(found.rows, row => Option.isSome(row.item.app) || row.item.name === CADDY_UNIT)
-				if (Array.isReadonlyArrayNonEmpty(managed) && Array.some(managed, Struct.get('stale'))) {
-					return yield* DeployError.make({message: 'User services could not be read'})
-				}
-				return deployAlerts({
+				const servicesFresh = !Array.isReadonlyArrayNonEmpty(managed) || !Array.some(managed, Struct.get('stale'))
+				const before = yield* Ref.get(alertMemory)
+				const rows = servicesFresh ? found.rows : before.rows
+				const crashes = Result.isSuccess(found.loops) ? found.loops.success : before.loops
+				const addressSince = servicesFresh ? addressSinceOf(rows, before.addressSince, now) : before.addressSince
+				const evaluated = deployAlerts({
 					...short,
-					causes: yield* readCauses(run => Cache.get(logs, run), found.rows),
+					addressSince,
+					causes: yield* readCauses(run => Cache.get(logs, run), rows),
 					crashes,
 					now,
-					rows: found.rows
+					rows
 				})
+				const nextActive = Record.fromIterableBy(evaluated.faults.apps, Struct.get('app'))
+				const keepAfter = DateTime.subtract(now, {minutes: 15})
+				const newlyResolved = pipe(
+					before.active,
+					Record.filter((_, app) => !Record.has(nextActive, app)),
+					Record.map(fault => ActiveServiceFault.make(Struct.assign(fault, {resolvedAt: Option.some(now)})))
+				)
+				const isFreshResolved = DateTime.isGreaterThan(keepAfter)
+				const resolved = Record.filter(
+					{...before.resolved, ...newlyResolved},
+					(fault, app) => !Record.has(nextActive, app) && Option.exists(fault.resolvedAt, isFreshResolved)
+				)
+				const diskBefore = before.diskActive ? Option.some(now) : Option.filter(before.diskResolvedAt, isFreshResolved)
+				const diskResolvedAt = evaluated.faults.disk ? Option.none<DateTime.Utc>() : diskBefore
+				yield* Ref.set(alertMemory, {
+					active: nextActive,
+					addressSince,
+					diskActive: evaluated.faults.disk,
+					diskResolvedAt,
+					loops: crashes,
+					resolved,
+					rows
+				})
+				return {
+					faults: ActiveFaults.make({
+						apps: [...evaluated.faults.apps, ...Record.values(resolved)],
+						disk: evaluated.faults.disk,
+						diskResolvedAt,
+						ram: evaluated.faults.ram
+					}),
+					notices: evaluated.notices
+				}
 			}),
 			current,
 			history: Effect.fn('MachineHealth.history')((range: Duration.Duration) => withHistory(metrics.read(range))),

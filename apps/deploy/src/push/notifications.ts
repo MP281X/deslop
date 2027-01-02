@@ -1,5 +1,5 @@
 import type {FileSystem, Path} from 'effect'
-import {Effect, Layer, Option, Struct} from 'effect'
+import {Effect, Layer, Option, Predicate, Redacted, Struct} from 'effect'
 
 import {HttpServerRequest, HttpServerResponse} from 'effect/http'
 
@@ -8,6 +8,7 @@ import {layerHttp} from '@deslop/runtime/server/http'
 import {isApp, machineKey} from '@deslop/runtime/server/machine'
 import {layerNotifications} from '@deslop/runtime/server/notifications'
 import {Origins} from '@deslop/runtime/server/origins'
+import {CLIENT_HEADER} from '@deslop/runtime/shared/auth'
 import {ActiveFaults, DEPLOY_FAULTS_PATH} from '@deslop/runtime/shared/faults'
 
 import {MachineHealth} from '#health/server.ts'
@@ -24,7 +25,15 @@ export const faultsHttp = layerHttp(
 				DEPLOY_FAULTS_PATH,
 				Effect.gen(function* () {
 					const request = yield* HttpServerRequest.HttpServerRequest
-					if (Option.isSome(origins.domain) && !Option.exists(yield* key, found => isApp(request.headers, found))) {
+					// Direct loopback requests have no CLIENT_HEADER (stripped by clientAddress); proxied requests from this machine pass isApp.
+					const localApp = Option.exists(
+						yield* key,
+						found =>
+							isApp(request.headers, found) ||
+							(Predicate.isUndefined(request.headers[CLIENT_HEADER]) &&
+								request.headers['authorization'] === `Bearer ${Redacted.value(found)}`)
+					)
+					if (Option.isSome(origins.domain) && !localApp) {
 						return HttpServerResponse.empty({status: 403})
 					}
 					return yield* Effect.matchEffect(health.alerts, {

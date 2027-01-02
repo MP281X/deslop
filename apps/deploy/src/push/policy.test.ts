@@ -5,10 +5,10 @@ import {Array, DateTime, Duration, HashMap, Number, Option, Predicate, Redacted,
 import {NoticeId, Registered, Step, noticePayload} from '@deslop/runtime/server/notifications'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 
-import {crashesOf, deployAlerts, deployNotices, diskOutlook, ramShortage} from './policy.ts'
+import {addressSinceOf, crashesOf, deployAlerts, deployNotices, diskOutlook, ramShortage} from './policy.ts'
 
 import {assess} from '#health/trouble.ts'
-import {InventoryItem, ItemId} from '#inventory/contract.ts'
+import {ExposureName, HttpsExposure, InventoryItem, ItemId} from '#inventory/contract.ts'
 import {CADDY_UNIT, OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
 import {MachineSample} from '#metrics/contract.ts'
 
@@ -296,4 +296,106 @@ it('alerts when an app or proxy stays down or unreachable, names the cause, and 
 			['service:proxy', 'passive', 'Proxy is back']
 		]
 	)
+})
+
+it('turns a shared Caddy exposure failure into one Proxy alert after the grace period, never one per app, and respects cooldown against flapping', () => {
+	const apps = ['trips', 'stash', 'scope', 'gateway'] as const
+	const items = [
+		...Array.map(apps, app =>
+			InventoryItem.make({
+				active: true,
+				app: Option.some(app),
+				id: ItemId.make(`user:deslop-${app}.service`),
+				kind: 'service',
+				name: `deslop-${app}.service`,
+				running: true,
+				state: 'running'
+			})
+		),
+		InventoryItem.make({
+			active: true,
+			id: ItemId.make(`user:${CADDY_UNIT}`),
+			kind: 'service',
+			name: CADDY_UNIT,
+			running: true,
+			state: 'running'
+		})
+	]
+	const exposures = Array.map(apps, (app, i) =>
+		HttpsExposure.make({
+			failure: Option.some('Caddy did not load the owned public exposures'),
+			id: ItemId.make(`exposure:${app}`),
+			name: ExposureName.make(app),
+			port: 5100 + i,
+			url: `https://${app}.example.test`
+		})
+	)
+	const rows = assess(
+		{errors: [], exposures, host: 'worker', items},
+		{now: NOW, releases: {}, starts: [], troubles: HashMap.empty()}
+	)
+	// Within the 1-minute grace period: zero active alerts.
+	const firstSeen = addressSinceOf(rows, HashMap.empty(), NOW)
+	const withinGrace = deployAlerts({
+		addressSince: firstSeen,
+		crashes: [],
+		disk: Option.none(),
+		disksRead: true,
+		now: DateTime.add(NOW, {seconds: 30}),
+		ram: Option.none(),
+		rows
+	})
+	assert.deepStrictEqual(withinGrace.faults.apps, [])
+
+	// After 1-minute grace: ONE Proxy alert (not 4 app alerts), with non-drifting `since = NOW`.
+	const later = DateTime.add(NOW, {seconds: 90})
+	const afterGrace = deployAlerts({
+		addressSince: addressSinceOf(rows, firstSeen, later),
+		crashes: [],
+		disk: Option.none(),
+		disksRead: true,
+		now: later,
+		ram: Option.none(),
+		rows
+	})
+	assert.deepStrictEqual(
+		Array.map(afterGrace.faults.apps, fault => [fault.app, fault.kind, fault.since]),
+		[['proxy', 'address', NOW]]
+	)
+	const active = Array.filter(afterGrace.notices, notice => !notice.replaces)
+	assert.deepStrictEqual(
+		Array.map(active, notice => [notice.id, notice.title]),
+		[['service:proxy', 'Proxy could not load exposures']]
+	)
+
+	// Flapping recovery + re-failure within Deploy's 30-minute cooldown does not buzz repeatedly.
+	const phone = Registered.make({
+		receipts: [],
+		session: Option.none(),
+		starts: Option.none(),
+		token: Redacted.make(ApnsToken.make(String.repeat('c', 64)))
+	})
+	const firstAlert = Registered.plan(phone, afterGrace.notices, later, {cooldown: '30 minutes'}).steps
+	const afterOpen = Registered.make(Struct.assign(phone, {receipts: Array.map(firstAlert, Struct.get('receipt'))}))
+	const healthyRows = assess(
+		{errors: [], exposures: [], host: 'worker', items},
+		{now: DateTime.add(later, {minutes: 1}), releases: {}, starts: [], troubles: HashMap.empty()}
+	)
+	const backTime = DateTime.add(later, {minutes: 1})
+	const backStep = Registered.plan(
+		afterOpen,
+		deployNotices({
+			crashes: [],
+			disk: Option.none(),
+			disksRead: true,
+			now: backTime,
+			ram: Option.none(),
+			rows: healthyRows
+		}),
+		backTime,
+		{cooldown: '30 minutes'}
+	).steps
+	const afterBack = Registered.make(Struct.assign(phone, {receipts: Array.map(backStep, Struct.get('receipt'))}))
+	const flapTime = DateTime.add(backTime, {minutes: 2})
+	assert.deepStrictEqual(Registered.plan(afterBack, afterGrace.notices, flapTime, {cooldown: '30 minutes'}).steps, [])
 })

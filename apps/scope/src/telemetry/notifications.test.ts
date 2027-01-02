@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Option, Record, Redacted, String, Struct} from 'effect'
+import {Array, DateTime, Option, Record, Redacted, Schema, String, Struct} from 'effect'
 
-import {NoticeId, Registered, Step} from '@deslop/runtime/server/notifications'
+import {NoticeId, Registered, Step, collapseOf, noticePayload} from '@deslop/runtime/server/notifications'
 import type {Receipt} from '@deslop/runtime/server/notifications'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 import {ActiveFaults, ActiveServiceFault} from '@deslop/runtime/shared/faults'
@@ -21,14 +21,16 @@ function makeIncident(
 	overrides: Omit<Partial<Incident>, 'service'> & {readonly name: string; readonly service: string}
 ) {
 	const service = ServiceName.make(overrides.service)
+	const failingSpan = overrides.failingSpan ?? overrides.name
 	return Incident.make({
 		chainEnd: at(250),
 		chainStart: at(0),
 		clean: 0,
 		error: Option.none(),
 		failedAt: at(250),
-		failingSpan: overrides.name,
+		failingSpan,
 		failures: 5,
+		firstSpan: overrides.firstSpan ?? failingSpan,
 		needed: 3,
 		open: true,
 		runtime: 'server',
@@ -126,10 +128,7 @@ it('replays 28 Dec sign-in outage (104 failures, 5 routes, 3 apps) as one alert 
 	const step1 = applyPlan(makePhone(), scopeNotices([tripsMcp], at(52)), at(52))
 	assert.strictEqual(step1.events.length, 1)
 	assert.isTrue(
-		String.startsWith(
-			step1.events[0] ?? '',
-			'active fault:shared:POST /api/identify:Data in an unexpected shape :: Trips: Data in an unexpected shape'
-		)
+		String.startsWith(step1.events[0] ?? '', 'active fault:shared:sign-in :: Trips: Data in an unexpected shape')
 	)
 
 	// Minute 2: Deploy joins — replaces the same notification passively without opening a second alert.
@@ -138,13 +137,15 @@ it('replays 28 Dec sign-in outage (104 failures, 5 routes, 3 apps) as one alert 
 	assert.isTrue(
 		String.startsWith(
 			step2.events[0] ?? '',
-			'passive fault:shared:POST /api/identify:Data in an unexpected shape :: POST /api/identify: Data in an unexpected shape'
+			'passive fault:shared:sign-in :: Sign-in checks: Data in an unexpected shape'
 		)
 	)
 
-	// Minute 3-4: Stash and both GET /* routes join (104 failures total) — still the same single alert, no extra push.
+	// Minute 3-4: Stash and both GET /* routes join (104 failures across 5 routes) — same single alert, no extra push.
 	const all5 = [tripsMcp, deployMcp, stashMcp, stashWeb, tripsWeb]
-	const step3 = applyPlan(step2.phone, scopeNotices(all5, at(260)), at(260))
+	const allNotices = scopeNotices(all5, at(260))
+	assert.isTrue(String.includes(allNotices[0]?.body ?? '', '104 runs across 5 routes'))
+	const step3 = applyPlan(step2.phone, allNotices, at(260))
 	assert.deepStrictEqual(step3.events, [])
 	assert.strictEqual(step3.phone.receipts.length, 1)
 
@@ -163,7 +164,7 @@ it('replays 28 Dec sign-in outage (104 failures, 5 routes, 3 apps) as one alert 
 	const passed = Array.map(all5, inc => Incident.make(Struct.assign(inc, {open: false, state: 'unproven' as const})))
 	const step5 = applyPlan(step4.phone, scopeNotices(passed, at(860)), at(860))
 	assert.deepStrictEqual(step5.events, [
-		'passive fault:shared:POST /api/identify:Data in an unexpected shape :: POST /api/identify works again | Deploy, Stash, Trips · passed since it last failed'
+		'passive fault:shared:sign-in :: Sign-in checks works again | Deploy, Stash, Trips · passed since it last failed'
 	])
 	assert.strictEqual(step5.phone.receipts.length, 1)
 })
@@ -208,6 +209,122 @@ it('replays 31 Dec Trips APNs outage (198 failures) as one alert and its recover
 	assert.strictEqual(recovered.phone.receipts.length, 1)
 })
 
+it('keeps alert ids stable when a failing span or error cause shifts mid-outage, and recovers cleanly', () => {
+	// Single route shifting from Media.command to Media.inspect in one chain keeps its firstSpan id.
+	const first = makeIncident({
+		error: Option.some('Command failed'),
+		failingSpan: 'Media.command',
+		firstSpan: 'Media.command',
+		name: 'Notes.organize',
+		service: '@deslop/stash-server'
+	})
+	const shifted = Incident.make(Struct.assign(first, {failingSpan: 'Media.inspect'}))
+	const p2 = applyPlan(
+		applyPlan(makePhone(), scopeNotices([first], at(60)), at(60)).phone,
+		scopeNotices([shifted], at(120)),
+		at(120)
+	)
+	assert.deepStrictEqual(p2.events, [])
+	const p3 = applyPlan(
+		p2.phone,
+		scopeNotices(
+			[Incident.make(Struct.assign(shifted, {open: false, state: 'unproven' as const, updated: true}))],
+			at(900)
+		),
+		at(900)
+	)
+	assert.deepStrictEqual(p3.events, [
+		'passive fault:app:stash:Media.command :: Stash may be fixed | Notes.organize · a newer release runs'
+	])
+
+	// Sign-in failures changing error cause (shape -> DNS -> HTTP 500) update the same alert passively with zero withdrawals.
+	const e1 = makeIncident({
+		error: Option.some('Missing key'),
+		failingSpan: 'POST /api/identify',
+		name: 'POST /mcp',
+		service: '@deslop/trips-server'
+	})
+	const s1 = applyPlan(makePhone(), scopeNotices([e1], at(60)), at(60))
+	const s2 = applyPlan(
+		s1.phone,
+		scopeNotices([Incident.make(Struct.assign(e1, {error: Option.some('ENOTFOUND')}))], at(120)),
+		at(120)
+	)
+	const s3 = applyPlan(
+		s2.phone,
+		scopeNotices([Incident.make(Struct.assign(e1, {error: Option.some('HTTP 500')}))], at(180)),
+		at(180)
+	)
+	assert.isTrue(String.startsWith(s1.events[0] ?? '', 'active fault:shared:sign-in'))
+	assert.isTrue(String.startsWith(s2.events[0] ?? '', 'passive fault:shared:sign-in'))
+	assert.isTrue(String.startsWith(s3.events[0] ?? '', 'passive fault:shared:sign-in'))
+	assert.strictEqual(s3.phone.receipts.length, 1)
+})
+
+it('does not let a rarely-used quiet route from yesterday hide a brand-new sign-in outage today', () => {
+	const yesterdayTrips = makeIncident({
+		chainEnd: at(250),
+		chainStart: at(0),
+		error: Option.some('Missing key'),
+		failedAt: at(250),
+		failingSpan: 'POST /api/identify',
+		name: 'POST /mcp',
+		open: false,
+		service: '@deslop/trips-server',
+		state: 'solved'
+	})
+	const yesterdayRare = makeIncident({
+		chainEnd: at(240),
+		chainStart: at(10),
+		error: Option.some('Missing key'),
+		failedAt: at(240),
+		failingSpan: 'POST /api/identify',
+		name: 'GET /rare',
+		open: false,
+		service: '@deslop/deploy-server',
+		state: 'failing'
+	})
+	// Yesterday opened, then trips passed and everything went quiet -> shared sign-in recovers so receipt closes.
+	const recovered = applyPlan(
+		applyPlan(
+			makePhone(),
+			scopeNotices(
+				[
+					Incident.make(Struct.assign(yesterdayTrips, {open: true, state: 'failing' as const})),
+					Incident.make(Struct.assign(yesterdayRare, {open: true, state: 'failing' as const}))
+				],
+				at(260)
+			),
+			at(260)
+		).phone,
+		scopeNotices([yesterdayTrips, yesterdayRare], at(900)),
+		at(900)
+	)
+	assert.isTrue(String.startsWith(recovered.events[0] ?? '', 'passive fault:shared:sign-in :: Sign-in checks'))
+
+	// Next day: new sign-in outage fires a fresh active alert.
+	const nextDay = DateTime.add(BASE, {hours: 24})
+	const todayTrips = makeIncident({
+		chainEnd: DateTime.add(nextDay, {seconds: 90}),
+		chainStart: nextDay,
+		error: Option.some('Missing key'),
+		failedAt: DateTime.add(nextDay, {seconds: 90}),
+		failingSpan: 'POST /api/identify',
+		name: 'POST /mcp',
+		open: true,
+		service: '@deslop/trips-server',
+		state: 'failing'
+	})
+	const fresh = applyPlan(
+		recovered.phone,
+		scopeNotices([yesterdayTrips, yesterdayRare, todayTrips], DateTime.add(nextDay, {seconds: 100})),
+		DateTime.add(nextDay, {seconds: 100})
+	)
+	assert.isTrue(
+		String.startsWith(fresh.events[0] ?? '', 'active fault:shared:sign-in :: Trips: Data in an unexpected shape')
+	)
+})
+
 it('keeps two unrelated faults at once as two separate alerts, even on the same app or generic route name', () => {
 	const tripsApns = makeIncident({
 		error: Option.some('APNs created no channel: 403'),
@@ -243,31 +360,26 @@ it('keeps two unrelated faults at once as two separate alerts, even on the same 
 	assert.strictEqual(scopeNotices([tripsApns, stashFetch], at(300)).length, 2)
 	assert.strictEqual(scopeNotices([tripsApns, tripsDb], at(300)).length, 2)
 	assert.strictEqual(scopeNotices([tripsRoot, stashRoot], at(300)).length, 2)
-
-	// Same shared step with two different non-outage causes also stays two alerts.
-	const shapeErr = makeIncident({
-		error: Option.some('Missing key'),
-		failingSpan: 'POST /api/identify',
-		name: 'POST /mcp',
-		service: '@deslop/trips-server'
-	})
-	const sslErr = makeIncident({
-		error: Option.some('SSL certificate problem'),
-		failingSpan: 'POST /api/identify',
-		name: 'POST /mcp',
-		service: '@deslop/stash-server'
-	})
-	assert.strictEqual(scopeNotices([shapeErr, sslErr], at(300)).length, 2)
 })
 
-it('suppresses Scope symptoms already covered by an active Deploy alert, never unrelated faults or when Deploy is down', () => {
-	const tripsRoute = makeIncident({
+it('suppresses only matching Deploy symptoms without swallowing unrelated same-app faults or firing late after recovery', () => {
+	const tripsConnRefused = makeIncident({
 		chainEnd: at(300),
 		chainStart: at(240),
 		error: Option.some('ECONNREFUSED'),
 		failedAt: at(300),
 		failingSpan: 'Flights.read',
 		name: 'GET /rides',
+		service: '@deslop/trips-server',
+		version: Option.some(ReleaseVersion.make('0.1.6503'))
+	})
+	const tripsApns403 = makeIncident({
+		chainEnd: at(300),
+		chainStart: at(100),
+		error: Option.some('APNs created no channel: 403'),
+		failedAt: at(300),
+		failingSpan: 'Apns.createChannel',
+		name: 'Push.round',
 		service: '@deslop/trips-server',
 		version: Option.some(ReleaseVersion.make('0.1.6503'))
 	})
@@ -279,16 +391,6 @@ it('suppresses Scope symptoms already covered by an active Deploy alert, never u
 		failingSpan: 'Sources.fetch',
 		name: 'Notes.organize',
 		service: '@deslop/stash-server',
-		version: Option.some(ReleaseVersion.make('0.1.6503'))
-	})
-	const preExistingTrips = makeIncident({
-		chainEnd: at(300),
-		chainStart: DateTime.subtract(BASE, {minutes: 30}),
-		error: Option.some('APNs created no channel: 403'),
-		failedAt: at(300),
-		failingSpan: 'Apns.createChannel',
-		name: 'Push.round',
-		service: '@deslop/trips-server',
 		version: Option.some(ReleaseVersion.make('0.1.6503'))
 	})
 	const deploy = ActiveFaults.make({
@@ -306,51 +408,100 @@ it('suppresses Scope symptoms already covered by an active Deploy alert, never u
 		ram: false
 	})
 
-	// Deploy covers tripsRoute (same app, overlapping time & release), NOT stashUnrelated or preExistingTrips (>10m earlier).
+	// Deploy covers tripsConnRefused (outage symptom on trips), NOT tripsApns403 (unrelated 403 even 2m earlier) or stashUnrelated.
 	assert.deepStrictEqual(
 		Array.map(
-			scopeNotices([tripsRoute, stashUnrelated, preExistingTrips], at(300), Option.some(deploy)),
+			scopeNotices([tripsConnRefused, tripsApns403, stashUnrelated], at(300), Option.some(deploy)),
 			Struct.get('id')
 		),
-		[NoticeId.make('fault:app:stash:Sources.fetch'), NoticeId.make('fault:app:trips:Apns.createChannel')]
+		[
+			NoticeId.make('fault:app:trips:Apns.createChannel'),
+			NoticeId.make('fault:app:stash:Sources.fetch'),
+			NoticeId.make('fault:app:deploy:unreachable')
+		]
 	)
 
 	// When Deploy is down (Option.none()), Scope suppresses nothing and alerts on all three.
-	assert.strictEqual(scopeNotices([tripsRoute, stashUnrelated, preExistingTrips], at(300), Option.none()).length, 3)
+	assert.strictEqual(scopeNotices([tripsConnRefused, tripsApns403, stashUnrelated], at(300), Option.none()).length, 3)
 
-	// When Gateway is down in Deploy, cascading POST /api/identify failures are covered by Deploy's Gateway alert.
-	const identify = makeIncident({
-		chainEnd: at(300),
-		chainStart: at(250),
+	// Gateway down t+0..t+3m, cleared at t+4m: old Scope failures ending at t+3m stay suppressed (no late alert after recovery).
+	const gwOld = makeIncident({
+		chainEnd: at(180),
+		chainStart: at(0),
 		error: Option.some('ResponseError (502 /api/identify)'),
-		failedAt: at(300),
+		failedAt: at(180),
 		failingSpan: 'POST /api/identify',
 		name: 'POST /mcp',
 		service: '@deslop/stash-server'
 	})
-	const gatewayDown = ActiveFaults.make({
+	const gwResolved = ActiveFaults.make({
 		apps: [
 			ActiveServiceFault.make({
 				app: 'gateway',
-				at: at(300),
+				at: at(180),
 				kind: 'down',
-				reason: 'Can’t open its database',
-				since: at(240),
-				version: Option.none()
+				reason: 'Exited with code 1',
+				resolvedAt: Option.some(at(240)),
+				since: at(0)
 			})
 		],
 		disk: false,
 		ram: false
 	})
-	assert.deepStrictEqual(scopeNotices([identify], at(300), Option.some(gatewayDown)), [])
-	// Once Gateway is back up in Deploy, if POST /api/identify still fails, Scope alerts immediately.
+	assert.deepStrictEqual(
+		Array.filter(scopeNotices([gwOld], at(250), Option.some(gwResolved)), notice => !notice.replaces),
+		[]
+	)
+	// A NEW failure after Deploy cleared (t+5m > resolvedAt + 30s) alerts immediately.
+	const gwAfter = Incident.make(Struct.assign(gwOld, {chainEnd: at(300), failedAt: at(300)}))
 	assert.strictEqual(
-		scopeNotices([identify], at(300), Option.some(ActiveFaults.make({apps: [], disk: false, ram: false}))).length,
+		Array.countBy(scopeNotices([gwAfter], at(310), Option.some(gwResolved)), notice => !notice.replaces),
 		1
+	)
+
+	// Exposures.lasting from Deploy is suppressed while Deploy owns the address/proxy fault.
+	const lasting = makeIncident({
+		chainEnd: at(300),
+		chainStart: at(240),
+		error: Option.some('trips: Port 5109 is held by another process'),
+		failedAt: at(300),
+		failingSpan: 'Exposures.lasting',
+		name: 'Exposures.reconcile',
+		service: '@deslop/deploy-server'
+	})
+	const addressFault = ActiveFaults.make({
+		apps: [
+			ActiveServiceFault.make({
+				app: 'trips',
+				at: at(300),
+				kind: 'address',
+				reason: 'Port 5109 is held by another process',
+				since: at(180)
+			})
+		],
+		disk: false,
+		ram: false
+	})
+	assert.deepStrictEqual(
+		Array.filter(scopeNotices([lasting], at(300), Option.some(addressFault)), notice => !notice.replaces),
+		[]
 	)
 })
 
-it('never leaks private tokens, URLs or emails into alert text', () => {
+it('alerts when Deploy stays unreachable and replaces that alert once Deploy answers again', () => {
+	const down = applyPlan(makePhone(), scopeNotices([], at(180), Option.none(), Option.some(at(0))), at(180))
+	assert.isTrue(
+		String.startsWith(down.events[0] ?? '', 'time-sensitive fault:app:deploy:unreachable :: Deploy is unreachable')
+	)
+	const back = applyPlan(
+		down.phone,
+		scopeNotices([], at(240), Option.some(ActiveFaults.make({apps: [], disk: false, ram: false})), Option.none()),
+		at(240)
+	)
+	assert.deepStrictEqual(back.events, ['passive fault:app:deploy:unreachable :: Deploy is back | Answering again.'])
+})
+
+it('never leaks private tokens, URLs or emails anywhere in the push payload including id and collapse id', () => {
 	const privateErr = makeIncident({
 		error: Option.some('Request to https://example.com/users/alice?api_key=secret123 failed for alice@example.com'),
 		failingSpan: 'GET /users/alice?token=secret123',
@@ -358,8 +509,9 @@ it('never leaks private tokens, URLs or emails into alert text', () => {
 		service: '@deslop/stash-server'
 	})
 	const [notice] = scopeNotices([privateErr], at(300))
-	const text = `${notice?.title ?? ''} ${notice?.body ?? ''}`
-	assert.isFalse(String.includes(text, 'secret123'))
-	assert.isFalse(String.includes(text, 'alice'))
-	assert.isFalse(String.includes(text, 'example.com'))
+	assert.isDefined(notice)
+	const wire = `${Schema.encodeSync(Schema.fromJsonString(Schema.Unknown))(noticePayload(notice))} ${collapseOf(notice.id)}`
+	assert.isFalse(String.includes(wire, 'secret123'))
+	assert.isFalse(String.includes(wire, 'alice'))
+	assert.isFalse(String.includes(wire, 'example.com'))
 })

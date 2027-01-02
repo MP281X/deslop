@@ -58,6 +58,8 @@ it.layer(layer)(test =>
 			assert.strictEqual(yield* ask({authorization: 'Bearer wrong', [CLIENT_HEADER]: '127.0.0.1'}), 403)
 			assert.strictEqual(yield* ask({authorization: 'Bearer machine-secret', [CLIENT_HEADER]: '203.0.113.5'}), 403)
 			assert.strictEqual(yield* ask({authorization: 'Bearer machine-secret', [CLIENT_HEADER]: '127.0.0.1'}), 200)
+			// Direct loopback call from Scope (bypasses Caddy, so CLIENT_HEADER is absent) is accepted with the machine key.
+			assert.strictEqual(yield* ask({authorization: 'Bearer machine-secret'}), 200)
 			MutableRef.set(broken, true)
 			assert.strictEqual(yield* ask({authorization: 'Bearer machine-secret', [CLIENT_HEADER]: '127.0.0.1'}), 503)
 		})

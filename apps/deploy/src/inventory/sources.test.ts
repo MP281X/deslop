@@ -51,3 +51,33 @@ it.effect(
 		assert.deepStrictEqual(yield* look('active'), ['one.service'])
 	})
 )
+
+it.effect(
+	'does not mark a unit left failed with SIGINT/SIGTERM exit code 130 or 143 as a failed service',
+	Effect.fnUntraced(function* () {
+		const failed = yield* Ref.make(HashSet.empty<string>())
+		const read = yield* units(
+			(_name, args) =>
+				Effect.succeed(
+					Array.contains(args, 'show')
+						? Array.join(
+								[
+									'Id=deslop-trips.service\nLoadState=loaded\nSlice=deslop.slice\nType=simple\nActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainCode=1\nExecMainStatus=143',
+									'Id=deslop-stash.service\nLoadState=loaded\nSlice=deslop.slice\nType=simple\nActiveState=failed\nSubState=failed\nResult=exit-code\nExecMainCode=1\nExecMainStatus=1'
+								],
+								'\n\n'
+							)
+						: '[]'
+				),
+			'user',
+			failed
+		)
+		assert.deepStrictEqual(
+			Array.map(read.rows, row => [row.name, row.failed]),
+			[
+				['deslop-trips.service', false],
+				['deslop-stash.service', true]
+			]
+		)
+	})
+)

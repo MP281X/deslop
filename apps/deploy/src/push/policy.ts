@@ -1,4 +1,4 @@
-import {Array, DateTime, Duration, Function, Number, Option, Record, String, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Function, HashMap, Number, Option, Record, String, Struct, Tuple, pipe} from 'effect'
 
 import {appTitle} from '@deslop/components/components'
 import {capacityOf, countOf, memoryOf, momentOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
@@ -13,6 +13,8 @@ import {CADDY_UNIT, OUT_OF_MEMORY, STOPPED_CLEAN, workloadTitle} from '#inventor
 import type {Disk, MachineSample, Sample} from '#metrics/contract.ts'
 
 const LOOP = {steady: Duration.minutes(30), window: Duration.minutes(10)} as const
+// A broken public address gets the same one-minute grace as a restart before alerting.
+const ADDRESS_GRACE = Duration.minutes(1)
 // RAM above this share for this long, or a disk that fills within a day, is the machine running out.
 export const PRESSURE = {disk: Duration.hours(24), ram: 90, sustained: Duration.minutes(10)} as const
 
@@ -164,8 +166,25 @@ function crashDetail(crash: CrashLoop, options: {readonly isOom: boolean; readon
 	return Option.map(crash.reason, String.uncapitalize)
 }
 
+// Tracks when each exposure address first started failing so transient reloads do not alert and `since` never drifts.
+export function addressSinceOf(
+	rows: readonly Verdict[],
+	previous: HashMap.HashMap<ItemId, DateTime.Utc>,
+	now: DateTime.Utc
+) {
+	return pipe(
+		rows,
+		Array.filter(row => !row.stale && Option.isSome(row.address)),
+		Array.map(row =>
+			Tuple.make(row.item.id, pipe(previous, HashMap.get(row.item.id), Option.getOrElse(Function.constant(now))))
+		),
+		HashMap.fromIterable
+	)
+}
+
 // The alerts Deploy owes now and the active faults it exposes to Scope, computed once so the two never disagree: one per app or proxy (covering crash loops, downtime and broken addresses) replaced in place when it recovers, and one per resource running out.
 export function deployAlerts(state: {
+	readonly addressSince?: HashMap.HashMap<ItemId, DateTime.Utc>
 	readonly causes?: Readonly<Record<ItemId, string>>
 	readonly crashes: readonly CrashLoop[]
 	readonly disk: ReturnType<typeof diskOutlook>
@@ -178,9 +197,49 @@ export function deployAlerts(state: {
 }) {
 	const causes = state.causes ?? {}
 	const now = state.now ?? DateTime.makeUnsafe(0)
+	const sinceMap = state.addressSince ?? HashMap.empty<ItemId, DateTime.Utc>()
+	const rows = state.rows ?? []
+	// An exposure failure shared by multiple apps (or named as Caddy's own refusal) is one Proxy fault, never one per app.
+	const lastingAddresses = pipe(
+		rows,
+		Array.map(row =>
+			pipe(
+				row.address,
+				Option.filter(() => !row.stale && Option.isSome(row.item.app)),
+				Option.flatMap(reason => {
+					const since = pipe(sinceMap, HashMap.get(row.item.id), Option.getOrElse(Function.constant(now)))
+					return pipe(since, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(ADDRESS_GRACE))
+						? Option.some({id: row.item.id, reason, since})
+						: Option.none()
+				})
+			)
+		),
+		Array.getSomes
+	)
+	const reasonCounts = pipe(
+		lastingAddresses,
+		Array.groupBy(Struct.get('reason')),
+		Record.map(found => found.length)
+	)
+	const proxyAddress = Array.findFirst(
+		lastingAddresses,
+		found =>
+			String.startsWith(found.reason, 'Caddy ') ||
+			pipe(
+				reasonCounts,
+				Record.get(found.reason),
+				Option.exists(n => n >= 2)
+			)
+	)
+	const appAddresses = pipe(
+		lastingAddresses,
+		Array.filter(found => !Option.exists(proxyAddress, shared => shared.reason === found.reason)),
+		Record.fromIterableBy(Struct.get('id'))
+	)
+
 	const crashByApp = Record.fromIterableBy(state.crashes, Struct.get('app'))
 	const managed = pipe(
-		state.rows ?? [],
+		rows,
 		Array.map(row =>
 			pipe(
 				row.item.app,
@@ -208,13 +267,20 @@ export function deployAlerts(state: {
 			title: appTitle(crash.app)
 		}))
 	)
-	const services = Array.map([...managed, ...extraCrashes], entry => {
-		const shared = {
-			id: NoticeId.make(`service:${entry.key}`),
-			path: entry.path,
-			reopen: Option.some(Duration.zero),
-			thread: 'crashes'
-		}
+	const extraProxy =
+		Option.isSome(proxyAddress) && !Record.has(seen, 'proxy')
+			? [
+					{
+						crash: Option.none<CrashLoop>(),
+						key: 'proxy',
+						path: Option.some(Tile.address(MACHINE)),
+						row: Option.none<Verdict>(),
+						title: 'Proxy'
+					}
+				]
+			: []
+	const services = Array.map([...managed, ...extraCrashes, ...extraProxy], entry => {
+		const shared = {id: NoticeId.make(`service:${entry.key}`), path: entry.path, thread: 'crashes'}
 		const version = Option.flatMap(entry.row, row => Option.map(row.release, Struct.get('version')))
 		const logCause = Option.flatMap(entry.row, row => Record.get(causes, row.item.id))
 
@@ -270,15 +336,26 @@ export function deployAlerts(state: {
 			})
 		)
 
-		const addressResult = pipe(
-			entry.row,
-			Option.flatMap(row => (row.stale ? Option.none() : row.address)),
-			Option.map(reason => ({
+		const addressResult = Option.map(
+			entry.key === 'proxy' ? proxyAddress : Option.flatMap(entry.row, row => Record.get(appAddresses, row.item.id)),
+			found => ({
 				fault: Option.some(
-					ActiveServiceFault.make({app: entry.key, at: now, kind: 'address', reason, since: now, version})
+					ActiveServiceFault.make({
+						app: entry.key,
+						at: now,
+						kind: 'address',
+						reason: found.reason,
+						since: found.since,
+						version
+					})
 				),
-				notice: Notice.make({...shared, body: reason, level: 'time-sensitive', title: `${entry.title} is unreachable`})
-			}))
+				notice: Notice.make({
+					...shared,
+					body: found.reason,
+					level: 'time-sensitive',
+					title: entry.key === 'proxy' ? 'Proxy could not load exposures' : `${entry.title} is unreachable`
+				})
+			})
 		)
 
 		const steady = Option.exists(entry.crash, Struct.get('steady'))

@@ -10,6 +10,7 @@ import {
 	Record,
 	Schema,
 	Struct,
+	Tuple,
 	flow,
 	pipe
 } from 'effect'
@@ -105,6 +106,8 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 		'updated',
 		'version'
 	]),
+	// The earliest failing span of this chain, stable even if another step fails later in the same outage.
+	firstSpan: Schema.String,
 	needed: Schema.Int,
 	// Whether it failed within the last ten minutes.
 	open: Schema.Boolean,
@@ -114,6 +117,9 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 // The incidents these steps failed in, as they stand now.
 export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 	const quiet = DateTime.subtractDuration(now, RULES.quiet)
+	const earliestOrder = Order.mapInput(Order.Tuple([DateTime.Order, Order.Number]), (step: StepFailures) =>
+		Tuple.make(step.since, step.step)
+	)
 	return pipe(
 		steps,
 		Array.groupBy(step => `${routeId(step)}:${step.chain}`),
@@ -122,6 +128,7 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 			const stands = Array.groupBy(chain, step => stateOf(step, quiet))
 			const worst = stands.failing ?? stands.unproven ?? chain
 			const newest = Array.max(worst, Order.mapInput(DateTime.Order, Struct.get('failedAt')))
+			const first = Array.min(chain, earliestOrder)
 			// The one furthest from its proof.
 			const least = Array.min(worst, Order.mapInput(Order.Number, provenOf))
 			return Incident.make({
@@ -143,6 +150,7 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 				// Past its proof nobody counts, and quiet runs are not even kept.
 				clean: Number.min(least.clean, neededOf(least)),
 				failures: pipe(worst, Array.map(Struct.get('failures')), Number.sumAll),
+				firstSpan: first.failingSpan,
 				needed: neededOf(least),
 				open: DateTime.isGreaterThan(newest.chainEnd, quiet),
 				state: stateOf(newest, quiet)

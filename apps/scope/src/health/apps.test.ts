@@ -47,6 +47,7 @@ function incident(from: number, until: number, more: Partial<Incident> = {}) {
 		failedAt: DateTime.makeUnsafe(until * SLOT),
 		failingSpan: 'INSERT notes',
 		failures: 3,
+		firstSpan: 'INSERT notes',
 		name: 'notes.capture',
 		needed: 3,
 		open: false,
