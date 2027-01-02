@@ -1,5 +1,5 @@
 // A remote friend as he is shown: what is over of him, from pose to pose, and a little beyond when news is late.
-import {Array, Function, Number, Option} from 'effect'
+import {Array, Function, Number, Option, Order, pipe} from 'effect'
 
 import {Act} from './act.ts'
 import type {ActorView} from './actor.ts'
@@ -329,7 +329,7 @@ export class Puppet {
 		const isAhead = nearest + dt * HZ > latest.tick && exactHypot(latest.velocity.x, latest.velocity.z) > 0.15
 		// Wait for forward progress before correcting a moving friend. A still
 		// one always matches the newest pose, so waiting would freeze it.
-		if (isAhead && this.coastSec < 6 * COASTS) {
+		if (isAhead && this.coastSec < 2 * COASTS) {
 			this.coast(latest, nearest + dt * HZ, dt)
 			return false
 		}
@@ -437,24 +437,36 @@ export class Puppet {
 		return to
 	}
 
-	// Off the walls, over and over for a corner. Whether that leaves a way: never further into one than he was.
-	private keepOff(walls: readonly Solid[], to: Vec, dt: number) {
+	// Off the walls, the nearest first, over and over for a corner. Whether that leaves a way: never further into one than he was.
+	private keepOff(near: readonly Solid[], to: Vec, dt: number) {
 		const at: Vec = to
-		const from: Vec = this.from
+		const ahead: Vec = this.ahead
+		const walls = pipe(
+			near,
+			Array.map(solid => ({solid, was: solid.away(this.from.x, this.from.z, PROBE).d})),
+			Array.sortWith(wall => wall.was, Order.Number),
+			Array.map(wall => {
+				const way = wall.solid.away(this.from.x, this.from.z, PROBE)
+				const met = wall.solid.away(ahead.x, ahead.z, MET)
+				const into = larger(0, BODY_RADIUS - met.d)
+				// He comes up to one in his way ever slower: he may have turned before it. Not to the next one along the same side.
+				const isMet = into > 1e-6 && met.x * way.x + met.z * way.z > 0.98
+				ahead.x += into * met.x
+				ahead.z += into * met.z
+				const free = isMet ? larger(0, way.d - BODY_RADIUS) * larger(0, 1 - 12 * dt) : 0
+				return {...wall, least: smaller(BODY_RADIUS, way.d) + free}
+			})
+		)
 		for (const wall of [...walls, ...walls, ...walls]) {
-			const way = wall.away(at.x, at.z, PROBE)
-			const into = (from.x - at.x) * way.x + (from.z - at.z) * way.z
-			const clearance = larger(0, way.d + into - BODY_RADIUS)
-			// He comes up to one in his way ever slower: he may have turned before it.
-			const isMet = wall.away(this.ahead.x, this.ahead.z, MET).d < BODY_RADIUS
-			const by = larger(0, into - (isMet ? smaller(1, 12 * dt) : 1) * clearance)
+			const way = wall.solid.away(at.x, at.z, PROBE)
+			const by = larger(0, wall.least - way.d)
 			at.x += by * way.x
 			at.z += by * way.z
 		}
-		return Array.every(walls, wall => {
-			const was = wall.away(from.x, from.z, MET).d
-			return wall.away(at.x, at.z, PROBE).d >= larger(0, smaller(BODY_RADIUS - 1e-3, was))
-		})
+		return Array.every(
+			walls,
+			wall => wall.was >= 0 && wall.solid.away(at.x, at.z, PROBE).d >= smaller(BODY_RADIUS - 1e-3, wall.was) - 1e-6
+		)
 	}
 
 	private show(tick: number) {
