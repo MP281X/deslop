@@ -497,6 +497,7 @@ export class Camera {
 		// Hard wall, floor or ceiling contact is never overridden by shortest or the soft brake limit.
 		const hard = this.room.stop * this.whole
 		const coming = this.room.flies || state.reset ? hard : smaller(hard, this.coming(hero, hard))
+		this.raise(this.pose.beside, this.pose.pitch)
 		if (!state.reset && this.tight > feel.camera.inside.from) {
 			const near: typeof feel.camera.inside = feel.camera.inside
 			this.clear = 0
@@ -540,6 +541,8 @@ export class Camera {
 			return smaller(least, fits + inside.in * t)
 		})
 		if (this.roofed < inside.from) return larger(inside.least, soon)
+		// While he stands and it leans, he does not step aside, and tilting the view does not tilt it.
+		if (this.bend.to !== 0 && Math.hypot(hero.velocity.x, hero.velocity.z) < 0.1) return larger(inside.least, soon)
 		const near = Array.reduce(inside.sides, this.whole, (least, by) => {
 			this.nearest.put(
 				this.room.at.x + Math.cos(this.pose.heading) * by,
@@ -549,13 +552,9 @@ export class Camera {
 			return smaller(least, this.fitting(0, 0) + inside.in * (Math.abs(by) / inside.steps))
 		})
 		this.nearest.set(this.room.at)
-		// While he stands and it leans, tilting the view does not tilt it.
-		const beside = Array.reduce(
-			this.bend.to !== 0 && Math.hypot(hero.velocity.x, hero.velocity.z) < 0.1 ? [] : inside.tilts,
-			near,
-			(least, by) => smaller(least, this.fitting(0, by) + inside.in * (Math.abs(by) / inside.swings))
+		const beside = Array.reduce(inside.tilts, near, (least, by) =>
+			smaller(least, this.fitting(0, by) + inside.in * (Math.abs(by) / inside.swings))
 		)
-		this.raise(this.pose.beside, this.pose.pitch)
 		return larger(inside.least, smaller(soon, beside))
 	}
 
