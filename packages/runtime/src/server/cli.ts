@@ -158,6 +158,8 @@ export type AppOptions<A, E, S = never, E2 = never> = {
 	readonly icon: string
 	// The largest RPC message the socket accepts, 1 MiB unless an app's payloads need more.
 	readonly maxFrameSize?: ByteSize.ByteSize
+	// Extra built HTML pages served at clean paths alongside the home page (e.g. `'/cv'` -> `cv.html`).
+	readonly pages?: readonly `/${string}`[]
 	// Scope receives every app's telemetry, so of its own it sends only what was slow or failed.
 	readonly receiver?: true
 	// What the app serves beside its icon and its web page.
@@ -172,7 +174,7 @@ export type AppOptions<A, E, S = never, E2 = never> = {
 function server<A, E, S, E2>(app: AppOptions<A, E, S, E2>) {
 	const frames = app.maxFrameSize ?? ByteSize.mebibytes(1)
 	const routes = Layer.provideMerge(
-		Layer.mergeAll(app.routes ?? Layer.empty, layerRoutes, layerIcon(app.icon), layerWeb),
+		Layer.mergeAll(app.routes ?? Layer.empty, layerRoutes, layerIcon(app.icon), layerWeb(app.pages)),
 		layerAppRouter
 	)
 	const callers: Layer.Layer<Callers, E2, Ground> = app.callers ?? Callers.layer
