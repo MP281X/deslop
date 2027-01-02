@@ -124,13 +124,17 @@ struct MarkPicture<Rest: View>: View {
         }
         let data = await PictureLoad.data(source, fetch: { [fetch, source] in
           if let fetch { return try await fetch.fetch(source) }
-          return try await PictureLoad.remote(url, asked: asked)
+          return try await PictureLoad.remote(url, asked: asked, keep: true)
         }, retry: retry)
         guard let data else { return }
         do {
           let decoded = try await RemoteImageView.draw(data, url: url, frame: frame, scale: scale, asked: asked)
           if !Task.isCancelled, asked == KeptPictures.cleared { loaded = (source, decoded) }
         } catch {
+          if fetch == nil, !url.isFileURL {
+            let name = KeptPictures.name(url.absoluteString)
+            await Task.detached(priority: .utility) { KeptPictures.drop(name) }.value
+          }
           if !Task.isCancelled { _ = retry(error) }
         }
       }

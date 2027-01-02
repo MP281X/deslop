@@ -23,6 +23,12 @@ public enum KeptPictures {
     return clears.withLock { $0.generation == asked } ? data : nil
   }
 
+  public static func drop(_ name: String) {
+    clears.withLock { _ in
+      try? FileManager.default.removeItem(at: file(name))
+    }
+  }
+
   // A full phone keeps none. `asked` is what `cleared` was when it was asked for.
   public static func keep(_ data: Data, as name: String, asked: Int) {
     clears.withLock { now in

@@ -123,14 +123,15 @@ import UIKit
     for listener in listeners.values { listener.finish() }
   }
 
-  static func remote(_ url: URL, asked: Int) async throws -> Data {
+  static func remote(_ url: URL, asked: Int, keep: Bool = false) async throws -> Data {
     if url.isFileURL {
       return try await Task.detached(priority: .userInitiated) {
         try Data(contentsOf: url)
       }.value
     }
-    let name = KeptPictures.name(url.absoluteString)
-    if let kept = await Task.detached(priority: .userInitiated, operation: { KeptPictures.read(name, asked: asked) }).value {
+    let name = keep ? KeptPictures.name(url.absoluteString) : nil
+    if let name,
+       let kept = await Task.detached(priority: .userInitiated, operation: { KeptPictures.read(name, asked: asked) }).value {
       return kept
     }
     let (data, response) = try await KeptPictures.data(from: url, asked: asked)
@@ -138,12 +139,16 @@ import UIKit
       if status == 404 || status == 410 { throw PictureGone() }
       guard (200...299).contains(status) else { throw URLError(.badServerResponse) }
     }
-    let valid = await Task.detached(priority: .userInitiated) {
-      guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return false }
-      return CGImageSourceGetCount(source) > 0
-    }.value
-    guard valid else { throw URLError(.cannotDecodeContentData) }
-    KeptPictures.keep(data, as: name, asked: asked)
+    if let name {
+      let kept = await Task.detached(priority: .userInitiated) {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              CGImageSourceGetCount(source) > 0
+        else { return false }
+        KeptPictures.keep(data, as: name, asked: asked)
+        return true
+      }.value
+      guard kept else { throw URLError(.cannotDecodeContentData) }
+    }
     return data
   }
 

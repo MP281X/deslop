@@ -104,7 +104,7 @@ export function chapterSubscriptions(model: Model) {
 			Subscription.make(
 				'chapter-fill',
 				[model.renderer, ChapterIdentity.format(activeChapter), isLive(model.catalogue)] as const,
-				() => fillChapter(fill)
+				() => Stream.map(fillChapter(fill), Message.CoverLost)
 			)
 	]
 }

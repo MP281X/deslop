@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option} from 'effect'
+import {Array, Function, Option} from 'effect'
 
 import {startPath} from './start.ts'
 
@@ -21,4 +21,8 @@ it('opens a tapped notification over a restart and a link', () => {
 it('opens home where nothing the app still answers was left', () => {
 	assert.strictEqual(startPath(none, answers), '/')
 	assert.strictEqual(startPath({...none, left: Option.some('/gone')}, answers), '/')
+	assert.strictEqual(
+		startPath({...none, left: Option.some('~/chapter'), link: Option.some('/ride')}, Function.constTrue),
+		'/ride'
+	)
 })

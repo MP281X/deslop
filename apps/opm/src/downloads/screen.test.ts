@@ -97,7 +97,7 @@ it('drops whole chapters in least-recently-used order while keeping the active c
 })
 
 it.effect(
-	'lets foreground requests ahead of background fill and never leaks a slot on interruption',
+	'lets foreground requests ahead of background fill, promotes queued background waiters, and never leaks a slot on interruption',
 	Effect.fnUntraced(function* () {
 		const gate = makePriorityGate(1)
 		const order = MutableRef.make(Array.empty<string>())
@@ -109,26 +109,36 @@ it.effect(
 			gate.run(Effect.andThen(Deferred.await(hold), record('first')), {background: true})
 		)
 		yield* Effect.yieldNow
+		const promote = MutableRef.make(Option.none<() => void>())
+		const promoted = yield* Effect.forkChild(
+			gate.run(record('promoted'), {
+				background: true,
+				onWaiter: fn => {
+					MutableRef.set(promote, Option.some(fn))
+				}
+			})
+		)
 		const bg = yield* Effect.forkChild(gate.run(record('bg'), {background: true}))
 		const cancelled = yield* Effect.forkChild(gate.run(record('cancelled'), {background: false}))
 		const fg = yield* Effect.forkChild(gate.run(record('fg'), {background: false}))
 		yield* Effect.yieldNow
+		Option.map(MutableRef.get(promote), fn => fn())
 		yield* Fiber.interrupt(cancelled)
 		yield* Deferred.succeed(hold, undefined)
-		yield* Fiber.joinAll([first, bg, fg])
-		assert.deepStrictEqual(MutableRef.get(order), ['first', 'fg', 'bg'])
+		yield* Fiber.joinAll([first, promoted, bg, fg])
+		assert.deepStrictEqual(MutableRef.get(order), ['first', 'fg', 'promoted', 'bg'])
 	})
 )
 
 it.live(
-	'fills a chapter in background without retrying pages refused by their host',
+	'fills a chapter in background and reports pages refused by their host without retrying them',
 	Effect.fnUntraced(function* () {
 		const calls = MutableRef.make(Array.empty<{readonly background: boolean; readonly src: string}>())
-		yield* fillChapter([
+		const refused = yield* fillChapter([
 			{chapter: CHAPTER, src: '253/1'},
 			{chapter: CHAPTER, src: '253/2'}
 		]).pipe(
-			Stream.runDrain,
+			Stream.runCollect,
 			Effect.provideService(PageDevice, {
 				drop: () => Effect.void,
 				open: (page, options) =>
@@ -143,5 +153,6 @@ it.live(
 			{background: true, src: '253/1'},
 			{background: true, src: '253/2'}
 		])
+		assert.deepStrictEqual(Array.fromIterable(refused), [{chapter: CHAPTER, gone: true, src: '253/2'}])
 	})
 )

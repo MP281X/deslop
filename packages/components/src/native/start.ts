@@ -1,4 +1,4 @@
-import {Array, Function, Option, pipe} from 'effect'
+import {Array, Function, Option, String, pipe} from 'effect'
 
 // Where a launch opens: a tapped notification goes over a restart into a newer version, which goes over a link.
 export function startPath(
@@ -11,7 +11,7 @@ export function startPath(
 ) {
 	return pipe(
 		Array.getSomes([from.tapped, from.left, from.link]),
-		Array.findFirst(answers),
+		Array.findFirst(path => String.startsWith(path, '/') && answers(path)),
 		Option.getOrElse(Function.constant('/'))
 	)
 }

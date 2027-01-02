@@ -3,6 +3,7 @@ import {
 	DateTime,
 	Deferred,
 	Effect,
+	Fiber,
 	Function,
 	HashSet,
 	MutableHashMap,
@@ -64,6 +65,14 @@ function chapterEntry(item: Directory, seen: MutableHashMap.MutableHashMap<strin
 	return {bytes: item.size ?? 0, dir: item, name: item.name, used}
 }
 
+type InFlight = {
+	readonly clearedAt: number
+	readonly deferred: Deferred.Deferred<string, PageDeviceError>
+	readonly fiber: MutableRef.MutableRef<Option.Option<Fiber.Fiber<boolean>>>
+	readonly promote: MutableRef.MutableRef<Option.Option<() => void>>
+	readonly waiters: MutableRef.MutableRef<number>
+}
+
 // Each chapter is kept in its own folder under `root`, and each page under its address hash.
 // Opening a page never waits for pruning; pruning runs in the background and drops whole chapters.
 export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
@@ -73,7 +82,7 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 	const digest = yield* Digest.Digest
 	const scope = yield* Effect.scope
 	const gate = makePriorityGate(CONCURRENCY)
-	const inFlight = MutableHashMap.empty<string, Deferred.Deferred<string, PageDeviceError>>()
+	const inFlight = MutableHashMap.empty<string, InFlight>()
 	const seen = MutableHashMap.empty<string, number>()
 	const dirtySeen = MutableHashSet.empty<string>()
 	const pruneQueue = yield* Queue.sliding<void>(1)
@@ -120,9 +129,11 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 		Effect.forkScoped
 	)
 
-	const fetchFile = Effect.fnUntraced(function* (dir: Directory, file: File, src: string) {
+	const fetchFile = Effect.fnUntraced(function* (dir: Directory, file: File, src: string, before: number) {
+		if (MutableRef.get(cleared) !== before) {
+			return yield* PageDeviceError.make({cause: 'The sign-in ended.', refused: false})
+		}
 		if (file.exists) return file.uri
-		const before = MutableRef.get(cleared)
 		yield* onDisk(() => dir.create({idempotent: true, intermediates: true}))
 		yield* Effect.tryPromise({
 			catch: cause => PageDeviceError.make({cause, refused: Predicate.isError(cause) && REFUSED.test(cause.message)}),
@@ -137,6 +148,27 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 		return file.uri
 	})
 
+	function removeIfCurrent(key: string, entry: InFlight) {
+		if (
+			pipe(
+				inFlight,
+				MutableHashMap.get(key),
+				Option.exists(current => current === entry)
+			)
+		) {
+			MutableHashMap.remove(inFlight, key)
+		}
+	}
+
+	function releaseWaiter(key: string, entry: InFlight) {
+		if (MutableRef.decrementAndGet(entry.waiters) > 0) return Effect.void
+		removeIfCurrent(key, entry)
+		return Option.match(MutableRef.get(entry.fiber), {
+			onNone: () => Effect.void,
+			onSome: fiber => Fiber.interrupt(fiber)
+		})
+	}
+
 	return PageDevice.of({
 		drop: Effect.fnUntraced(function* (uri: string) {
 			yield* Effect.ignore(
@@ -145,6 +177,7 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 			)
 		}),
 		open: Effect.fnUntraced(function* (page: PageRequest, options: {readonly background: boolean}) {
+			const before = MutableRef.get(cleared)
 			const folder = chapterFolder(page.chapter)
 			const name = `+${yield* digest.digestHex(Digest.md5, new TextEncoder().encode(page.src))}`
 			const dir = yield* onDisk(() => new Directory(root, folder))
@@ -157,25 +190,53 @@ export const pageDevice = Effect.fn('Downloads.pageDevice')(function* (
 				}
 			}
 			// Fast path: already on disk, return immediately without touching the network gate or pruning.
-			if (file.exists) return file.uri
+			if (file.exists && MutableRef.get(cleared) === before) return file.uri
 
 			const key = `${folder}/${name}`
-			const existing = MutableHashMap.get(inFlight, key)
-			if (Option.isSome(existing)) return yield* Deferred.await(existing.value)
+			const existing = pipe(
+				inFlight,
+				MutableHashMap.get(key),
+				Option.filter(entry => entry.clearedAt === before)
+			)
+			if (Option.isSome(existing)) {
+				MutableRef.increment(existing.value.waiters)
+				if (!options.background) Option.map(MutableRef.get(existing.value.promote), fn => fn())
+				return yield* Effect.ensuring(Deferred.await(existing.value.deferred), releaseWaiter(key, existing.value))
+			}
 
-			const deferred = Deferred.makeUnsafe<string, PageDeviceError>()
-			MutableHashMap.set(inFlight, key, deferred)
-			yield* Effect.forkIn(
-				gate.run(fetchFile(dir, file, page.src), options).pipe(
-					Effect.exit,
-					Effect.flatMap(exit => {
-						MutableHashMap.remove(inFlight, key)
-						return Deferred.done(deferred, exit)
-					})
-				),
+			const entry: InFlight = {
+				clearedAt: before,
+				deferred: Deferred.makeUnsafe<string, PageDeviceError>(),
+				fiber: MutableRef.make(Option.none<Fiber.Fiber<boolean>>()),
+				promote: MutableRef.make(Option.none<() => void>()),
+				waiters: MutableRef.make(1)
+			}
+			MutableHashMap.set(inFlight, key, entry)
+			const fiber = yield* Effect.forkIn(
+				gate
+					.run(
+						Effect.timeoutOrElse(fetchFile(dir, file, page.src, before), {
+							duration: '90 seconds',
+							orElse: () => Effect.fail(PageDeviceError.make({cause: 'The page timed out.', refused: false}))
+						}),
+						{
+							background: options.background,
+							onWaiter: fn => {
+								MutableRef.set(entry.promote, Option.some(fn))
+							}
+						}
+					)
+					.pipe(
+						Effect.exit,
+						Effect.flatMap(exit => {
+							removeIfCurrent(key, entry)
+							return Deferred.done(entry.deferred, exit)
+						})
+					),
 				scope
 			)
-			return yield* Deferred.await(deferred)
+			MutableRef.set(entry.fiber, Option.some(fiber))
+			return yield* Effect.ensuring(Deferred.await(entry.deferred), releaseWaiter(key, entry))
 		})
 	})
 })

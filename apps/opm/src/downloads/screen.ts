@@ -83,7 +83,6 @@ export function downloadPage(page: {chapter: ChapterKey; index: number; renderer
 	return Effect.serviceOption(PageDevice).pipe(
 		Effect.flatMap(Effect.fromOption),
 		Effect.flatMap(device => device.open({chapter: page.chapter, src: page.src}, {background: false})),
-		Effect.timeout('90 seconds'),
 		Effect.match({
 			onFailure: error => ({
 				gone: Predicate.isTagged(error, 'PageDeviceError') && error.refused,
@@ -97,35 +96,40 @@ export function downloadPage(page: {chapter: ChapterKey; index: number; renderer
 }
 
 // Downloads the open chapter's pages in the background at low concurrency so once opened with signal it reads to its last page offline.
+// Emits any page refused (404/410) by its host so the server is notified for repair before going offline.
 export function fillChapter(pages: readonly PageRequest[]) {
-	return Effect.serviceOption(PageDevice).pipe(
-		Effect.flatMap(
+	return Stream.unwrap(
+		Effect.map(
+			Effect.serviceOption(PageDevice),
 			Option.match({
-				onNone: () => Effect.void,
+				onNone: Function.constant(Stream.empty),
 				onSome: device =>
-					Effect.andThen(
-						Effect.sleep('50 millis'),
-						Effect.forEach(
-							pages,
+					Stream.fromEffect(Effect.sleep('50 millis')).pipe(
+						Stream.flatMap(() => Stream.fromIterable(pages)),
+						Stream.mapEffect(
 							page =>
 								device
 									.open(page, {background: true})
 									.pipe(
-										Effect.timeout('90 seconds'),
 										Effect.retry({
-											schedule: Schedule.spaced('2 seconds'),
-											times: 1,
+											schedule: Schedule.exponential('2 seconds'),
+											times: 3,
 											while: error => !(Predicate.isTagged(error, 'PageDeviceError') && error.refused)
 										}),
-										Effect.ignore({log: 'Warn', message: 'Could not keep a page offline'})
+										Effect.match({
+											onFailure: error =>
+												Predicate.isTagged(error, 'PageDeviceError') && error.refused
+													? Option.some({chapter: page.chapter, gone: true, src: page.src})
+													: Option.none<{chapter: ChapterKey; gone: boolean; src: string}>(),
+											onSuccess: Function.constant(Option.none<{chapter: ChapterKey; gone: boolean; src: string}>())
+										})
 									),
 							{concurrency: 2}
-						)
+						),
+						Stream.flatMap(found => Option.match(found, {onNone: Function.constant(Stream.empty), onSome: Stream.make}))
 					)
 			})
-		),
-		Stream.fromEffect,
-		Stream.drain
+		)
 	)
 }
 
@@ -170,7 +174,7 @@ export function chaptersToDrop(
 	return Array.getSomes(decisions)
 }
 
-// Low-concurrency gate where foreground page turns always dequeue ahead of background chapter fill.
+// Low-concurrency gate where foreground page turns always dequeue ahead of background chapter fill, and a queued background waiter can be promoted to foreground.
 export function makePriorityGate(limit: number) {
 	const active = MutableRef.make(0)
 	const urgent = MutableRef.make(Array.empty<Deferred.Deferred<void>>())
@@ -193,7 +197,10 @@ export function makePriorityGate(limit: number) {
 	}
 
 	return {
-		run: <A, E, R>(effect: Effect.Effect<A, E, R>, options: {readonly background: boolean}) =>
+		run: <A, E, R>(
+			effect: Effect.Effect<A, E, R>,
+			options: {readonly background: boolean; readonly onWaiter?: (promote: () => void) => void}
+		) =>
 			Effect.uninterruptibleMask(restore =>
 				Effect.gen(function* () {
 					if (
@@ -203,17 +210,27 @@ export function makePriorityGate(limit: number) {
 						MutableRef.increment(active)
 					} else {
 						const waiter = Deferred.makeUnsafe<void>()
-						const target = options.background ? later : urgent
-						MutableRef.update(target, list => [...list, waiter])
+						MutableRef.update(options.background ? later : urgent, list => [...list, waiter])
+						if (options.background) {
+							options.onWaiter?.(() => {
+								const current = MutableRef.get(later)
+								const next = Array.difference(current, [waiter])
+								if (next.length === current.length) return
+								MutableRef.set(later, next)
+								MutableRef.set(urgent, [...MutableRef.get(urgent), waiter])
+							})
+						}
 						yield* Effect.onInterrupt(
 							restore(Deferred.await(waiter)),
 							Function.constant(
 								Effect.sync(() => {
-									const before = MutableRef.get(target).length
-									const next = Array.difference(MutableRef.get(target), [waiter])
-									MutableRef.set(target, next)
+									const before = MutableRef.get(urgent).length + MutableRef.get(later).length
+									const nextUrgent = Array.difference(MutableRef.get(urgent), [waiter])
+									const nextLater = Array.difference(MutableRef.get(later), [waiter])
+									MutableRef.set(urgent, nextUrgent)
+									MutableRef.set(later, nextLater)
 									// Woken right as the fiber was interrupted: hand the slot on so it never leaks.
-									if (next.length === before) release()
+									if (nextUrgent.length + nextLater.length === before) release()
 								})
 							)
 						)
