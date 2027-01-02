@@ -445,8 +445,8 @@ def hood_at(t, f):
     x = wide * math.sin(math.pi / 2 * min(1, 1.28 * s)) ** 0.86
     x *= lerp(1, shut, smooth(0.52, 1, s))
     y = top - (top - low) * s ** 1.22
-    # The opening leans back from the brow to the chin; the tip hangs to one side.
-    z -= 0.062 * s ** 1.6 * (1 - smooth(0, 0.35, t))
+    # The opening is cut back below the brow, so that an eye shows from the side; the tip hangs to one side.
+    z -= (0.118 * smooth(0.12, 0.5, s) + 0.02 * s) * (1 - smooth(0, 0.35, t))
     lean = 0.055 * smooth(0.55, 1, t) ** 1.4
     fold = 0.006 * math.sin(9 * t + 4 * s) * smooth(0.15, 0.4, t) * (1 - smooth(0.8, 1, t))
     return np.array([math.copysign(x, f) + lean + (fold if f > 0 else -fold), y, z])

@@ -235,7 +235,7 @@ export const HERO_LOOK: Look = {
 			cols: 14,
 			drag: 2.4,
 			flat: 0.44,
-			hits: [2, 8, 9, 10],
+			hits: [2, 8, 9, 10, 11],
 			joint: [0, 1.28, -0.012],
 			rest: rest.hero.mantle,
 			rows: 5,

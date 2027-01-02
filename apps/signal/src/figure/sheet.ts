@@ -213,6 +213,7 @@ export class Sheet extends Knots {
 		// A limp body's hem hangs no more, and never into the ground.
 		if (this.cut.flat > 0 && air.slack < 1) {
 			this.hem(this.cut.flat * (1 - air.slack) - air.slack)
+			this.lie(capsules)
 			this.land(rig, 0)
 		}
 		for (const _ of PASSES) {

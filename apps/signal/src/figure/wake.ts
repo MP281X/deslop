@@ -11,9 +11,9 @@ import {Quat, Vec} from '#rules/vector.ts'
 
 // The twelve spare vec4s are the old hood spine (60–63) and the space after the skirt (233–240).
 const STROKES: readonly Stroke[] = [
-	{length: 1.1, offset: 0.7, row: 60, side: -1, width: 0.045},
-	{length: 1.4, offset: 2.4, row: 233, side: 0, width: 0.055},
-	{length: 0.85, offset: 4.1, row: 237, side: 1, width: 0.045}
+	{length: 1.1, lift: 0.26, offset: 0.7, row: 60, side: -1, width: 0.045},
+	{length: 1.4, lift: 0.14, offset: 2.4, row: 233, side: 0, width: 0.055},
+	{length: 0.85, lift: 0.25, offset: 4.1, row: 237, side: 1, width: 0.045}
 ]
 
 // Thin where it leaves the hood, full in the bend, and lifted at its end.
@@ -21,6 +21,8 @@ const WIDTHS = [0.6, 1.15, 0.8, 0] as const
 
 type Stroke = {
 	readonly length: number
+	// Metres its end flies over the cape.
+	readonly lift: number
 	readonly offset: number
 	readonly row: number
 	readonly side: number
@@ -75,9 +77,9 @@ export class Wake {
 			const drift = -0.27 + lerp(this.flow.x, this.tip.x, u) * 0.075
 			const x = side * (0.031 + u * 0.142) + u * (Math.cos(wave) * curl + u * drift)
 			const y =
-				1.535 -
-				side * (0.012 + 0.2 * u) +
-				u * (0.06 + lerp(this.flow.y, this.tip.y, u) * 0.018) +
+				1.575 -
+				side * 0.008 +
+				u * (stroke.lift + lerp(this.flow.y, this.tip.y, u) * 0.018) +
 				Math.sin(wave) * curl * u * 1.3
 			const z = -0.1 - u * (stroke.length + 0.05 + lerp(this.flow.z, this.tip.z, u) * 0.02)
 			this.spot.put(x, y, z)
