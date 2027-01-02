@@ -99,6 +99,9 @@ private struct Day {
                     .accessibilityHidden(index != open)
             }
         }
+        // iOS would melt one number into the next, and can stop halfway.
+        .contentTransition(.identity)
+        .transaction { $0.animation = nil }
     }
 
     // Green while there is time and on board, amber from when it is time to go, red when late or not running.
@@ -393,7 +396,7 @@ private struct Day {
         }
     }
 
-    private static let number: CGFloat = 17
+    private static let number: CGFloat = 16
 
     // One number over its small sign. Both ends of the Island are one of these in every state, so neither ever moves,
     // shrinks or changes size. Alone beside another app's, all outside a circle 30 points wide is cut: three figures fit
@@ -408,7 +411,7 @@ private struct Day {
                 .font(.system(size: 8, weight: .bold))
                 .frame(height: 8)
         }
-        .padding(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
+        .padding(EdgeInsets(top: 5, leading: 0, bottom: 3, trailing: 0))
     }
 
     private static let change = "arrow.left.arrow.right"

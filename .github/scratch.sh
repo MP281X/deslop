@@ -21,7 +21,7 @@ sheet() {
   sed 's/^private struct Day/struct Day/' $N/activities/JourneyActivity.swift > $RUNNER_TEMP/s/JourneyActivity.swift
   sed -e 's/^@main struct TripsWidgets/struct TripsWidgets/' -e 's/^private struct/struct/' -e 's/WidgetApp.tint/Color(light: "#0a7", dark: "#5cc8ff")/' -e 's/@Environment(.\.widgetFamily) private var family/var family: WidgetFamily = .systemSmall/' $N/activities/TripsWidget.swift > $RUNNER_TEMP/s/TripsWidget.swift
   echo 'func drawn(_ ride: RideScene.Ride, _ later: [RideScene.Ride], _ family: WidgetFamily) -> some View { Journey(ride: ride, later: later, family: family) }' >> $RUNNER_TEMP/s/TripsWidget.swift
-  xcrun swiftc -sdk $SDK -target $T -parse-as-library -O -default-isolation MainActor -module-name Sheet .github/island/Sheet.swift $L $RUNNER_TEMP/s/*.swift $P/AppInks.swift $P/widget/WidgetFrame.swift $P/widget/WidgetClient.swift $P/ShareUploads.swift -o $B/Sheet || return 1
+  xcrun swiftc -sdk $SDK -target $T -parse-as-library -O -swift-version 5 -module-name Sheet .github/island/Sheet.swift $L $RUNNER_TEMP/s/*.swift $P/AppInks.swift $P/widget/WidgetFrame.swift $P/widget/WidgetClient.swift $P/ShareUploads.swift -o $B/Sheet || return 1
   plist xyz.scratch.sheet Sheet Sheet APPL '<key>UILaunchScreen</key><dict/>' > $B/Info.plist; codesign -f -s - $B; xcrun simctl install $D $B
 }
 npm i -g agent-device@0.22.0 > /dev/null 2>&1

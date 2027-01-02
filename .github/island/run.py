@@ -75,7 +75,9 @@ if True:
     start('island', S['01-waiting']()); home(); time.sleep(3)
     for name in ['06-aboard', '04-late', '08-gate']:
         start('island', S[name]()); home()
-ad('swipe', '200', '1', '200', '620'); time.sleep(2); shot(f'{pose}-lock-{name}', pose); ad('swipe', '200', '670', '200', '100'); time.sleep(1)
+        ad('swipe', '200', '1', '200', '620'); time.sleep(2)
+        if name == '06-aboard': ad('press', '280', '573'); time.sleep(1.5)
+        shot(f'{pose}-lock-{name}', pose); ad('swipe', '200', '670', '200', '100'); time.sleep(1)
 for name, make in {**S, **{'day-' + k: v for k, v in DAY.items()}}.items():
     start('island', make()); home(); time.sleep(1.5); still(f'{pose}-{name}', pose)
 x, y = (os.environ.get('AT') or ('418 100' if pose == 'closed' else '903 62')).split()
