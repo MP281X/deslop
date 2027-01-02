@@ -84,24 +84,31 @@ const github = Effect.fnUntraced(function* (resource: string, options: string[])
 	return result.stdout
 })
 
+const succeeded = Effect.fnUntraced(function* (deployment: number) {
+	const statuses = yield* github(`/${deployment}/statuses`, ['--method', 'GET', '-f', 'per_page=1'])
+	return Array.some(yield* Schema.decodeEffect(Statuses)(statuses), status => status.state === 'success')
+})
+
 // Only the newest deployment counts, and only once it succeeded: a change taken back is released again, and so is one cut short.
 export const holds = Effect.fn('ReleaseSteps.holds')(function* (environment: string, fingerprint: string) {
 	const release = yield* Config.Int('RELEASE_NUMBER')
-	const newest = Array.head(
-		yield* Schema.decodeEffect(Deployments)(
-			yield* github('', ['--method', 'GET', '-f', `environment=${environment}`, '-f', 'per_page=1'])
-		)
+	const held = yield* Schema.decodeEffect(Deployments)(
+		yield* github('', ['--method', 'GET', '-f', `environment=${environment}`])
 	)
-	if (Option.isNone(newest)) return false
-	const statuses = yield* github(`/${newest.value.id}/statuses`, ['--method', 'GET', '-f', 'per_page=1'])
-	if (!Array.some(yield* Schema.decodeEffect(Statuses)(statuses), status => status.state === 'success')) return false
-	const unchanged = newest.value.payload.fingerprint === fingerprint
-	// A rerun of an older run never replaces a newer one's.
-	if (!unchanged && newest.value.payload.release <= release) return false
-	yield* appendTo(
-		'GITHUB_STEP_SUMMARY',
-		`- ${environment} ${unchanged ? 'unchanged since' : 'skipped for the newer'} run ${newest.value.payload.release}`
+	// A rerun of an older run never replaces what a newer one released.
+	const newer = yield* pipe(
+		held,
+		Array.filter(deployment => deployment.payload.release > release),
+		Effect.findFirst(deployment => succeeded(deployment.id))
 	)
+	if (Option.isSome(newer)) {
+		yield* appendTo('GITHUB_STEP_SUMMARY', `- ${environment} skipped: run ${newer.value.payload.release} is newer`)
+		return true
+	}
+	const newest = Array.head(held)
+	if (Option.isNone(newest) || newest.value.payload.fingerprint !== fingerprint) return false
+	if (!(yield* succeeded(newest.value.id))) return false
+	yield* appendTo('GITHUB_STEP_SUMMARY', `- ${environment} unchanged since run ${newest.value.payload.release}`)
 	return true
 })
 

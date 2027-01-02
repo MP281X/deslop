@@ -102,7 +102,7 @@ it.layer(
 				)
 				assert.strictEqual(
 					Option.getOrThrow(Array.head(yield* Ref.get(gh.calls))),
-					'gh api repos/owner/repo/deployments --method GET -f environment=npm-stash -f per_page=1'
+					'gh api repos/owner/repo/deployments --method GET -f environment=npm-stash'
 				)
 				return answer
 			})
@@ -113,6 +113,19 @@ it.layer(
 			// Cut short, or never released.
 			assert.isFalse(yield* held(yield* recorded('aaa', 9, [])))
 			assert.isFalse(yield* held(yield* recorded('bbb', 11, [])))
+			// A newer run failed after another newer one had released.
+			assert.isTrue(
+				yield* held([
+					ok(
+						yield* Schema.encodeEffect(Deployments)([
+							{id: 8, payload: {fingerprint: 'ccc', release: 12}},
+							{id: 7, payload: {fingerprint: 'bbb', release: 11}}
+						])
+					),
+					ok('[]'),
+					ok(yield* Schema.encodeEffect(Statuses)([{state: 'success'}]))
+				])
+			)
 			assert.isFalse(yield* held([ok('[]')]))
 			// GitHub did not answer.
 			assert.isTrue(Exit.isFailure(yield* Effect.exit(held([{code: 1, stderr: 'HTTP 502', stdout: ''}]))))
@@ -138,7 +151,7 @@ it.layer(
 				done,
 				done,
 				packed,
-				...(yield* recorded('bbb', 9, ['success'])),
+				...Array.take(yield* recorded('bbb', 9, []), 1),
 				done,
 				packed,
 				ok('8\n'),
@@ -163,7 +176,7 @@ it.layer(
 			)
 			assert.instanceOf(failure, ReleaseError)
 			assert.deepStrictEqual(Array.takeRight(yield* Ref.get(cli.calls), 6), [
-				'gh api repos/owner/repo/deployments/7/statuses --method GET -f per_page=1',
+				'gh api repos/owner/repo/deployments --method GET -f environment=npm-stash',
 				'npm pkg set version=0.1.10',
 				'vp pm pack --json --out /tmp/pack/package.tgz',
 				'gh api repos/owner/repo/deployments --jq .id -f ref=abc -f environment=npm-stash -F auto_merge=false -F required_contexts[] -f payload[fingerprint]=aaa -F payload[release]=10',
