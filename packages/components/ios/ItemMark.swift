@@ -112,22 +112,26 @@ struct MarkPicture<Rest: View>: View {
           loaded = (source, known)
           return
         }
-        while !Task.isCancelled {
-          do {
-            let decoded = try await RemoteImageView.picture(url, frame: frame, scale: scale, fetch: fetch?.fetch)
-            if !Task.isCancelled { loaded = (source, decoded) }
-            return
-          } catch {
-            if Task.isCancelled || error is CancellationError || known != nil { return }
-            // Asked for again for as long as it is on screen, unless the app, once told, says to wait or it is gone.
-            if fetch == nil {
-              lost?.tell(id, source, error is PictureGone)
-              if error is PictureGone { return }
-            } else {
-              missing = source
-            }
+        let asked = KeptPictures.cleared
+        @MainActor func retry(_ error: Error) -> Bool {
+          if error is CancellationError || known != nil { return false }
+          if fetch == nil {
+            lost?.tell(id, source, error is PictureGone)
+            return !(error is PictureGone)
           }
-          try? await Task.sleep(for: .seconds(10))
+          missing = source
+          return true
+        }
+        let data = await PictureLoad.data(source, fetch: { [fetch, source] in
+          if let fetch { return try await fetch.fetch(source) }
+          return try await PictureLoad.remote(url, asked: asked)
+        }, retry: retry)
+        guard let data else { return }
+        do {
+          let decoded = try await RemoteImageView.draw(data, url: url, frame: frame, scale: scale, asked: asked)
+          if !Task.isCancelled, asked == KeptPictures.cleared { loaded = (source, decoded) }
+        } catch {
+          if !Task.isCancelled { _ = retry(error) }
         }
       }
   }

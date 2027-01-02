@@ -62,6 +62,7 @@ enum Thumbnails {
 
   // `rest` is how long one not kept yet waits, so that one a scroll only passes is never fetched.
   static func data(_ address: String, rest: Duration = .zero) async throws -> Data {
+    let asked = KeptPictures.cleared
     let name = name(address)
     if let kept = try? Data(contentsOf: KeptPictures.file(name)) { return kept }
     guard address.hasPrefix("/api/"), let parts = URLComponents(string: address) else { throw URLError(.badURL) }
@@ -71,14 +72,14 @@ enum Thumbnails {
       guard at < .now else { throw URLError(.userAuthenticationRequired) }
       $0 = .now + 9
     }
-    let asked = KeptPictures.cleared
+    guard asked == KeptPictures.cleared else { throw CancellationError() }
     var request = try StashServer(app: .main).request(String(parts.path.dropFirst()), method: "GET")
     request.url?.append(queryItems: parts.queryItems ?? [])
     let (data, response) = try await withTaskCancellationHandler { try await StashServer.foreground.data(for: request) } onCancel: { askNow() }
     let status = (response as? HTTPURLResponse)?.statusCode
     asksAgain.withLock { $0 = status == 401 || status == 403 ? .now + 9 : nil }
     if status == 401 || status == 403 { throw URLError(.userAuthenticationRequired) }
-    if status == 502 || status == 503 || status == 504 { throw URLError(.cannotConnectToHost) }
+    if let status, (500...599).contains(status) { throw URLError(.cannotConnectToHost) }
     guard let answer = response as? HTTPURLResponse, status == 200, UIImage(data: data) != nil else { throw URLError(.badServerResponse) }
     guard answer.value(forHTTPHeaderField: "cache-control")?.contains("immutable") == true else { return data }
     KeptPictures.keep(data, as: name, asked: asked)
@@ -93,21 +94,17 @@ enum Thumbnails {
   // A picture for the viewer, decoded away from the screen's own thread.
   @MainActor static func image(_ address: String, longest: Int = viewer, rest: Duration = .zero, show: (UIImage?) -> Void) async {
     // Keep the fallback while a restart breaks the connection. Stop on a missing or unreadable file.
-    while !Task.isCancelled {
-      do {
-        let data = try await Self.data(address, rest: rest)
-        let image = await Task.detached(priority: .userInitiated) {
-          CGImageSourceCreateWithData(data as CFData, nil)?.thumbnail(CGFloat(longest), decode: true).map { UIImage(cgImage: $0) }
-        }.value
-        if !Task.isCancelled { show(image) }
-        return
-      } catch {
-        guard !Task.isCancelled else { return }
-        show(nil)
-        guard let error = error as? URLError, ![.badURL, .badServerResponse, .cancelled].contains(error.code) else { return }
-        try? await Task.sleep(for: .seconds(1))
-      }
+    let asked = KeptPictures.cleared
+    let data = await PictureLoad.data(address, fetch: { try await Self.data(address, rest: rest) }) { error in
+      show(nil)
+      guard let error = error as? URLError else { return false }
+      return ![.badURL, .badServerResponse, .cancelled].contains(error.code)
     }
+    guard let data else { return }
+    let image = await Task.detached(priority: .userInitiated) {
+      CGImageSourceCreateWithData(data as CFData, nil)?.thumbnail(CGFloat(longest), decode: true).map { UIImage(cgImage: $0) }
+    }.value
+    if !Task.isCancelled, asked == KeptPictures.cleared { show(image) }
   }
 }
 

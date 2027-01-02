@@ -12,10 +12,15 @@ export function layerOtlp(
 	serviceName: string,
 	url: string,
 	// Scope sends itself traces only: a log line for each export it receives would be one more export.
-	options: {readonly runtime: Runtime; readonly tracesOnly?: boolean; readonly version: string}
+	options: {
+		readonly attributes?: Readonly<Record<string, string>>
+		readonly runtime: Runtime
+		readonly tracesOnly?: boolean
+		readonly version?: string
+	}
 ) {
 	const resource = {
-		attributes: {'scope.runtime': options.runtime},
+		attributes: {'scope.runtime': options.runtime, ...options.attributes},
 		serviceName,
 		// A local build or Simulator run is 0.1.0, unreleased: without a version, Scope never takes it for an old release.
 		serviceVersion: Option.getOrUndefined(Option.liftPredicate(options.version, current => current !== '0.1.0'))

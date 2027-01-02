@@ -42,7 +42,6 @@ function telemetry(
 					exporter: Effect.succeed({layerOtlp: options.exporter ?? layerOtlp, otlpDrain: () => drain}),
 					layerFetch: Layer.empty,
 					onLeave: options.onLeave ?? (() => Effect.void),
-					runtime: 'web',
 					service: 'tests'
 				})
 			),
