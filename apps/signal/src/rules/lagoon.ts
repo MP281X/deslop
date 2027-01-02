@@ -4,6 +4,7 @@ import {Array, Effect, Function, MutableRef, Number, Option, Schema, Struct, Tup
 import {Country} from './country.ts'
 import {exactAtan2} from './exact.ts'
 import {GlbAccessor, GlbBufferView, GlbPrimitive, openGlb} from './glb.ts'
+import {MOOR} from './march.ts'
 import {openSaddle, outside} from './saddle.ts'
 
 import type {Land} from '#rules/land.ts'
@@ -162,6 +163,7 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		],
 		exposure: Function.constant(0),
 		floor,
+		fort: Option.none(),
 		ground,
 		near: (x, z, r) => Array.filter(solids, s => s.x0 < x + r && s.x1 > x - r && s.z0 < z + r && s.z1 > z - r),
 		places,
@@ -177,6 +179,9 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 	openSaddle(terrain, 51 * 51)
 	openSaddle(cards, 0)
 	const country = new Country(sand)
+	const highlands = country.land(land)
+	const x = MOOR.x + MOOR.radius + 55
+	const moor = {name: 'MOOR', spot: {x, y: highlands.ground(x, MOOR.z), yaw: -Math.PI / 2, z: MOOR.z}}
 	const edges = yield* reader.view(chart.ridges.edges)
 	const weld = yield* reader.view(chart.ridges.weld)
 	return {
@@ -184,7 +189,7 @@ export const readLagoon = Effect.fn('Lagoon.readLagoon')(function* (bytes: Array
 		falls: curtain,
 		foliage: cards,
 		image,
-		land: {...country.land(land), places, solids},
+		land: {...highlands, places: [...places, moor], solids},
 		ridges: {count: chart.ridges.count, edges, weld},
 		sand,
 		shore: chart.shore,

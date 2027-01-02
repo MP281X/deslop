@@ -154,6 +154,8 @@ const PROGRAMS = {
 	blade: {buffers: [ROOT], fragment: 'tuft', onto: 'paint', vertex: 'blade'},
 	card: {buffers: [MESH], fragment: 'leafCard', onto: 'paint', vertex: 'scene'},
 	cardShade: {buffers: [MESH], fragment: 'gaps', onto: 'shade', vertex: 'occluder'},
+	carriedShade: {buffers: [MESH, STAMP], onto: 'shade', vertex: 'carriedShade'},
+	carriedStone: {buffers: [MESH, STAMP], fragment: 'carriedPaint', onto: 'paint', vertex: 'carriedStone'},
 	crown: {buffers: [STAMP], fragment: 'canopy', onto: 'paint', vertex: 'treeCrown'},
 	earth: {buffers: [PLOT], fragment: 'hillside', onto: 'paint', vertex: 'earth'},
 	earthSeed: {buffers: [PLOT], fragment: 'depthOnly', onto: 'seed', vertex: 'earth'},

@@ -1,8 +1,9 @@
 // A remote friend as he is shown: what is over of him, from pose to pose, and a little beyond when news is late.
-import {Array, Function, Number, Option, Order, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import {Act} from './act.ts'
 import type {ActorView} from './actor.ts'
+import type {Citadel} from './citadel.ts'
 import {Chronicle} from './events.ts'
 import {exactExp, exactHypot} from './exact.ts'
 import {Fighter} from './fighter.ts'
@@ -47,6 +48,8 @@ export function lifeOf(mark: Mark, closed: ActorView): Life {
 }
 
 class Pose {
+	part = -1
+	readonly local = new Vec()
 	act = ''
 	gust = 0
 	life: Life = {down: false, immune: 0, life: 1}
@@ -288,6 +291,8 @@ export class Puppet {
 		pose.life = life
 		pose.towed = fighter.hook.towed
 		pose.place.set(fighter.place)
+		pose.part = fighter.rider.part
+		pose.local.set(fighter.rider.local)
 		pose.velocity.set(fighter.velocity)
 		// Nothing clears it here: it blows once as it rises.
 		pose.gust = fighter.gust > this.gust ? fighter.gust : 0
@@ -296,12 +301,38 @@ export class Puppet {
 		reelBody(fighter, this.reel)
 	}
 
-	sample(tick: number, dt: number) {
+	sample(tick: number, dt: number, where: Option.Option<Citadel> = Option.none()) {
 		this.on = this.ring.count > 0
 		if (!this.on) return
 		this.body.clock = tick / HZ
 		const latest = this.ring.newest
 		const target = this.converge(tick, dt)
+		const fort = Option.getOrUndefined(where)
+		if (fort?.active === true && this.carried(fort, smaller(target, latest.tick))) {
+			this.finish(dt)
+			return
+		}
+		this.free(target, latest, dt, tick)
+		this.finish(dt)
+	}
+	private carried(fort: Citadel, target: number) {
+		this.ring.around(target)
+		const from: Pose = this.ring.from
+		const to: Pose = this.ring.to
+		const joint = fort.joints[to.part]
+		if (from.part === to.part && Predicate.isNotUndefined(joint)) {
+			this.tick = target
+			this.coastSec = 0
+			this.off.put(0, 0, 0)
+			this.showBetween(from, to, this.ring.share)
+			const local = this.went.between(from.local, to.local, this.ring.share)
+			const at = joint.point(this.shift, local.x, local.y, local.z)
+			this.move(at.difference(at, this.body.place))
+			return true
+		}
+		return false
+	}
+	private free(target: number, latest: Pose, dt: number, tick: number) {
 		// Without news he goes on. Any news ends that, even if it is late itself: it may say that he turned or stopped.
 		if (target > latest.tick && (this.coastSec === 0 || this.tick === latest.tick)) {
 			this.coast(latest, target, dt)
@@ -310,7 +341,6 @@ export class Puppet {
 			this.show(this.tick)
 			this.bleed(dt)
 		}
-		this.finish(dt)
 	}
 
 	private converge(tick: number, dt: number) {

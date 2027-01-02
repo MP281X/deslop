@@ -8,6 +8,7 @@ export class ActorView {
 	hp = 100
 	immune = 0
 	move = 0
+	part = -1
 	on = false
 	returned = -1e9
 	ride = 0
@@ -28,6 +29,7 @@ export class ActorView {
 		this.vx = from.vx
 		this.vz = from.vz
 		this.move = from.move
+		this.part = from.part
 		this.returned = from.returned
 		this.ride = from.ride
 		this.t = from.t

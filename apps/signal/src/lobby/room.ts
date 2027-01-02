@@ -4,6 +4,7 @@ import {Array, Hash, Match, Number, Option, Predicate, Result, String, pipe} fro
 import {LobbyVisitor} from './contract.ts'
 import type {AdminAction} from './contract.ts'
 
+import type {Berth} from '#rules/carriage.ts'
 import {Commands, writeChanges} from '#rules/commands.ts'
 import type {Change} from '#rules/commands.ts'
 import type {SimEvent} from '#rules/events.ts'
@@ -42,6 +43,7 @@ export type Remembered = {
 	readonly key: string
 	readonly name: string
 	readonly played: boolean
+	readonly ride: Option.Option<Berth>
 	readonly wanted: string
 }
 
@@ -303,6 +305,11 @@ export class Lobby {
 				key: seat.key,
 				name: seat.name,
 				played: seat.played,
+				ride: pipe(
+					this.game.m.fighter(slot),
+					Option.filter(one => !one.dead && one.rider.part >= 0),
+					Option.map(one => one.rider.berth())
+				),
 				wanted: seat.wanted
 			}),
 			// A burst of unfinished arrivals must not evict anyone who played.

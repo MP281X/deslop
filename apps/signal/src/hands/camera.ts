@@ -75,7 +75,7 @@ export class Camera {
 
 	constructor(land: Land) {
 		this.room = new Room(land)
-		this.sight = new Sight(land, this.room, this.view)
+		this.sight = new Sight(this.room, this.view)
 		this.start = land.start.hero
 		this.track = new Tracking(this.sight, this.view, this.start.yaw)
 		this.face(this.start.yaw)
@@ -107,6 +107,17 @@ export class Camera {
 		] as const satisfies CameraTuple
 	}
 
+	private lookUp(one: Player, options: {readonly reset: boolean}) {
+		this.room.land = one.me.land
+		const close = Option.exists(one.me.land.fort, fort => fort.active && fort.deck.at.distance(one.me.place) < 105)
+		const rise = one.me.rider.part === 0 || one.me.rider.part === 3 ? -8 : -42
+		this.track.limit = (close ? rise : feel.camera.pitch.up) * RAD
+		this.track.pitch = larger(this.track.pitch, this.track.limit)
+		if (options.reset && close && one.me.rider.part < 0) {
+			this.track.pitch = -0.35
+		}
+	}
+
 	private follow(one: Player, dt: number, page: {readonly calm: boolean; readonly standing: readonly Standing[]}) {
 		const hero = this.local.read(one.me, page.standing)
 		const reset = !Option.contains(this.returned, hero.ground.returned)
@@ -114,6 +125,7 @@ export class Camera {
 			this.track.reset(one.me.yaw)
 			this.opening = 0.38
 		}
+		this.lookUp(one, {reset})
 		this.returned = Option.some(hero.ground.returned)
 		// Close before the last downed tick. Reopen only after the new pose
 		// and the new eye are together, never flying between the two places.
@@ -304,7 +316,7 @@ export class Camera {
 		this.shortest = lerp(feel.camera.arm.shortest, feel.camera.arm.tight, smooth(this.tight, 0, 1)) + wading * 1.32
 		const pitch = clamp(
 			this.track.pitch + this.swing.pitch + wading * 0.46,
-			feel.camera.pitch.up * RAD,
+			this.track.limit,
 			feel.camera.pitch.down * RAD
 		)
 		// Offset the boom, not the aim: movement and lock-on keep their bearings.

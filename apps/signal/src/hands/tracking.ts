@@ -56,6 +56,7 @@ export class Tracking {
 	private held = false
 	private following = 0
 	private turning = 0
+	limit = feel.camera.pitch.up * RAD
 	pitch = feel.camera.pitch.rest * RAD
 	// Radians it looks past the line to whom he is locked to, for there is a wall behind him.
 	aside = 0
@@ -107,8 +108,7 @@ export class Tracking {
 			this.under(rise + foe.top - feel.camera.height.above, distance)
 		)
 		this.pitch +=
-			(clamp(tilt, feel.camera.pitch.up * RAD, feel.camera.pitch.down * RAD) - this.pitch) *
-			share(turn, feel.lock.tilt.rate)
+			(clamp(tilt, this.limit, feel.camera.pitch.down * RAD) - this.pitch) * share(turn, feel.lock.tilt.rate)
 	}
 
 	// Exact solution of a critically damped spring: it sets out and arrives softly, however far round he is.
@@ -156,7 +156,7 @@ export class Tracking {
 		this.yaw = bearing(this.yaw - input.x * feel.camera.turn.way)
 		this.pitch = clamp(
 			this.pitch + input.y * feel.camera.turn.way * feel.camera.turn.tilt,
-			feel.camera.pitch.up * RAD,
+			this.limit,
 			feel.camera.pitch.down * RAD
 		)
 	}

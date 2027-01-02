@@ -199,7 +199,7 @@ export class Shown extends ActorView {
 		this.dead = now.down
 		this.immune = now.immune
 		this.jumps = false
-		if (moves) this.glide(known)
+		if (moves && this.part < 0) this.glide(known)
 		else this.height = 0
 	}
 
@@ -357,8 +357,11 @@ export class Phone {
 		}
 		for (const puppet of this.friends) {
 			const slot: number = puppet.body.slot
-			if (this.closed.v[slot]?.on === true && this.hears(slot)) puppet.sample(this.playback.tick, picture.dt)
-			else puppet.hide()
+			if (this.closed.v[slot]?.on === true && this.hears(slot)) {
+				puppet.sample(this.playback.tick, picture.dt, this.live.land.fort)
+			} else {
+				puppet.hide()
+			}
 		}
 		this.shown[this.slot]?.path.read(pictureMs)
 		forRange(FRIENDS, ACTORS, slot => {

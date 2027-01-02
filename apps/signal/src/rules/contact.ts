@@ -94,7 +94,7 @@ export class Contact extends Steering {
 
 	private stop(solid: Solid, nth: number) {
 		if (this.clearOf(solid, this.body.alt)) return
-		const way = solid.away(this.body.place.x, this.body.place.z, this.out)
+		const way = solid.side(this.body.place.x, this.body.place.y + this.body.alt, this.body.place.z, this.out)
 		if (way.d >= BODY_RADIUS + 0.015) return
 		if (way.d < BODY_RADIUS && !this.ducks(solid)) this.ease(way.x, way.z, BODY_RADIUS - way.d)
 		this.bang(way.x, way.z)

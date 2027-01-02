@@ -1,5 +1,3 @@
-// All that is drawn of the world but the fighters: the authored shore, the land around it and the sky. The engine asks for
-// it pass by pass.
 import {Array, Effect} from 'effect'
 
 import {groupOf} from './bindings.ts'
@@ -7,6 +5,9 @@ import blocks from './blocks.wgsl?raw'
 import {uploadBook, uploadLevels, uploadPlate} from './brushwork.ts'
 import {bufferOf} from './buffers.ts'
 import type {Cast} from './cast.ts'
+// All that is drawn of the world but the fighters: the authored shore, the land around it and the sky. The engine asks for
+// it pass by pass.
+import {Masonry} from './citadel.ts'
 import commonWgsl from './common.wgsl?raw'
 import {Cove} from './cove.ts'
 import type {Engine} from './engine.ts'
@@ -29,6 +30,7 @@ import sketchbook from './sketchbook.wgsl?raw'
 import {Soil} from './soil.ts'
 import {numbers} from './words.ts'
 
+import citadel from '#bin/citadel.bin?url'
 import groveParcel from '#bin/grove.bin?url'
 import parcel from '#bin/lagoon.bin?url'
 import quarter from '#bin/quarter.bin?url'
@@ -45,6 +47,7 @@ import {loadParcel} from '#stretch/loader.ts'
 declare const SIGNAL_PLANS: Plans
 
 export type SceneryParts = {
+	readonly citadel: ArrayBuffer
 	readonly cove: Cove
 	readonly engine: Engine
 	readonly environment: Environment
@@ -72,6 +75,7 @@ function airOf(parts: SceneryParts, soil: Soil) {
 }
 
 export class Scenery {
+	readonly masonry: Masonry
 	readonly paper: Paper
 	private readonly authored: Cove
 	readonly environment: Environment
@@ -82,6 +86,7 @@ export class Scenery {
 	private readonly air: ReturnType<typeof airOf>
 
 	constructor(parts: SceneryParts) {
+		this.masonry = new Masonry(parts.engine.device, parts.citadel)
 		this.authored = parts.cove
 		this.environment = parts.environment
 		this.land = parts.land
@@ -112,6 +117,10 @@ export class Scenery {
 		this.land.shade(pass, this.programs)
 	}
 
+	moving(pass: GPURenderPassEncoder) {
+		pass.setBindGroup(1, this.air.group)
+		this.masonry.draw(pass, this.programs, {shadow: true})
+	}
 	echo(pass: GPURenderPassEncoder) {
 		pass.setBindGroup(1, this.air.group)
 		this.authored.echo(pass, this.programs)
@@ -128,6 +137,7 @@ export class Scenery {
 		drawSheet(passes, page, 'scene', pass => {
 			cast.draw(pass)
 			pass.setBindGroup(1, this.air.group)
+			this.masonry.draw(pass, programs, {shadow: false})
 			if (this.land.cove) this.authored.solids(pass, programs)
 			this.land.solids(pass, programs)
 		})
@@ -164,6 +174,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 		{
 			asset: Effect.flatMap(loadParcel(parcel), readLagoon),
 			book: Effect.flatMap(loadParcel(book), bytes => uploadBook(device, bytes)),
+			citadel: loadParcel(citadel),
 			clouds: Effect.map(loadParcel(stratus), plate =>
 				uploadLevels(device, {format: 'r8unorm', height: 652, held: Held.Atlas, width: 4096}, [plate])
 			),
@@ -190,6 +201,7 @@ export const openScenery = Effect.fn('Signal.openScenery')(function* (engine: En
 	const environment = new Environment()
 	const vertices: Uint8Array = loaded.asset.terrain.vertices
 	const scenery = new Scenery({
+		citadel: loaded.citadel,
 		cove: new Cove(device, loaded.asset),
 		engine,
 		environment,

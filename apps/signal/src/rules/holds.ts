@@ -2,13 +2,16 @@
 // It follows from what stands there, so nothing is placed for it, and server and page find the same ones.
 import {Array, MutableHashMap, Number, Option, Struct, pipe} from 'effect'
 
+import {MovingStone} from './carriage.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
+import {Grip} from './grip.ts'
 import type {Land} from './land.ts'
 import {clamp, larger} from './math.ts'
 import type {Flat} from './math.ts'
 import type {Solid} from './solid.ts'
 import {structureOf} from './structures.ts'
 import {Vec} from './vector.ts'
+import {FLAGS} from './wire.ts'
 
 // Metres of air a hold needs under it, and over the boots of who throws.
 const AIR = 1.2
@@ -51,7 +54,7 @@ function round(post: Solid) {
 
 // What is less than half a metre wide on a side is no edge to throw at.
 function holdsOf(solid: Solid) {
-	if (!structureOf(solid).hides) return []
+	if (solid instanceof MovingStone || !structureOf(solid).hides) return []
 	if (solid.radius > 0) return round(solid)
 	const up = solid.axes[1]
 	return Array.flatMap(solid.outline, edge => {
@@ -134,6 +137,9 @@ export function codeOf(at: Vec) {
 
 // The hold that was meant, as the land has it. It is there wherever he has come to since.
 export function holdAt(land: Land, from: Vec, code: number, on: (solid: Solid) => readonly Hold[] = holdsOf) {
+	if (code >= FLAGS) {
+		return Option.flatMap(land.fort, fort => (fort.active ? Array.get(fort.grips, code - FLAGS) : Option.none()))
+	}
 	const flat = Math.floor(code / UPWARD.count)
 	const meant = new Vec(
 		back(Math.floor(flat / ACROSS.count), ACROSS, from.x),
@@ -165,19 +171,21 @@ export class Offer {
 	private readonly on: (solid: Solid) => readonly Hold[]
 
 	constructor(land: Land, hold: Hold, on: (solid: Solid) => readonly Hold[]) {
-		this.code = codeOf(hold.at)
+		this.code = hold instanceof Grip ? hold.code : codeOf(hold.at)
 		this.hold = hold
 		this.land = land
 		this.on = on
 	}
 
 	get answer() {
+		if (this.hold instanceof Grip) return Option.some(this.hold)
 		const answer = Option.getOrElse(this.known, () => holdAt(this.land, this.hold.at, this.code, this.on))
 		this.known = Option.some(answer)
 		return answer
 	}
 
 	get isOpen() {
+		if (this.hold instanceof Grip) return true
 		const open = Option.getOrElse(this.open, () => isOpen(this.land, this.hold))
 		this.open = Option.some(open)
 		return open
@@ -193,11 +201,13 @@ export class Offers {
 	private banks = MutableHashMap.empty<string, readonly Offer[]>()
 	private readonly land: Land
 	private left = 0
+	private readonly moving: readonly Offer[]
 	// By the solid itself: a hash would read all of it, and every vector of the game would be slower from then on.
 	private readonly solids = new WeakMap<Solid, readonly Offer[]>()
 
 	constructor(land: Land) {
 		this.land = land
+		this.moving = Array.map(Option.getOrUndefined(land.fort)?.grips ?? [], grip => new Offer(land, grip, this.on))
 	}
 
 	private readonly on = (solid: Solid) =>
@@ -213,6 +223,7 @@ export class Offers {
 		this.lacks = false
 		const banks = MutableHashMap.empty<string, readonly Offer[]>()
 		const near = [
+			Option.getOrUndefined(this.land.fort)?.carriage.nearby(from.x, from.z, options.reach) === true ? this.moving : [],
 			...Array.map(this.land.near(from.x, from.z, options.reach), solid =>
 				this.known(Option.fromUndefinedOr(this.solids.get(solid)), {
 					find: () => holdsOf(solid),

@@ -1139,3 +1139,48 @@ fn hash22(p:vec2f)->vec2f{
  let vein=1.-smoothstep(.04,.19,abs(i.climate.y));
  return sketch(i.w,n,select(.03,.24+.25*vein,leaf),select(WHITE,select(LEAF,SAND,i.kind>5.),leaf),edge*.32,select(.25,.65,leaf));
 }
+
+// A moving piece of masonry. Its stamp is an orthogonal frame (three rows, translation last).
+fn carried(p:vec3f,s:PropInst,weight:f32)->vec3f{
+ let v=vec4f(p,weight);
+ return vec3f(dot(s.posKind,v),dot(s.scaleSeed,v),dot(s.rotEnv,v));
+}
+fn onFrame(v:Vertex,s:PropInst)->vec3f{
+ var p=vec3f(v.p.xyz)/512.;
+ if(v.n.w>0.){
+  p.x+=v.n.w*(.53+.32*sin(frame.time*3.1+p.y*.85+p.z*.6))*run.moves;
+ }
+ return carried(p,s,1.);
+}
+@vertex fn carriedShade(v:Vertex,s:PropInst)->@builtin(position) vec4f{
+ return frame.lightVP*vec4f(onFrame(v,s),1.);
+}
+@vertex fn carriedStone(v:Vertex,s:PropInst,@builtin(instance_index) index:u32)->PropVertex{
+ let w=onFrame(v,s);
+ let n=carried(v.n.xyz,s,0.);
+ // The mortar and strokes stay on their stone, not in the air as it passes.
+ return PropVertex(frame.viewProj*vec4f(w,1.),w,n,v.uv*128.-48.,v.colour.r,2.,select(f32(v.p.w),-1.,index==23u&&v.p.y< -3000),vec2f(0.),vec2f(0.));
+}
+@fragment fn carriedPaint(i:PropVertex)->Sheet{
+ if(opens(i.w)){discard;}
+ let n=normalize(i.n)*sign(dot(i.n,frame.eye-i.w));
+ let shade=max(saturate(.429-.57*dot(n,frame.sun)-.16*n.y),shadowAt(i.w,n)*.69);
+ let k=i.kind;
+ if(k<0.){return sketch(i.w,n,.01,WHITE,0.,1.);}
+ if(k==21.||k==17.){return sketch(i.w,n,shade*.86,VERMILION,0.,.92);}
+ if(k==4.||k==24.){return sketch(i.w,n,shade,TIMBER,0.,.88);}
+ if(k==13.){return sketch(i.w,n,shade,AMBER,0.,.74);}
+ if(k==7.||k==16.||k==12.){return sketch(i.w,n,max(shade,.68),IRON,0.,.95);}
+ if(k==23.){return sketch(i.w,n,.08,FLAME,0.,.81);}
+ if(k==5.){return dyed(sketch(i.w,n,shade,DYED,0.,.84),vec4f(.28,.29,.37,1.));}
+ let block=i.uv*vec2f(.98,1.85);
+ let row=floor(block.y);
+ let cell=vec2f(block.x+.5*row,block.y);
+ let edge=abs(fract(cell)-.5);
+ let tooth=paperNoise(i.uv*.72);
+ let joint=smoothstep(.462,.51,max(edge.x,edge.y)+.034*(tooth-.5))*(1.-smoothstep(.05,.29,length(fwidth(cell))));
+ let tone=noise4((floor(cell)+.5)*.043).r;
+ let mortar=select(0.,joint*.55,k==2.||k==15.);
+ let wear=select(.13*(tone-.5),-.11,k==15.)+.09*(i.shade-.5);
+ return wall(dyed(sketch(i.w,n,saturate(shade+wear),DYED,mortar,.89),vec4f(vec3f(.79,.67,.52)+wear,1.)),n);
+}

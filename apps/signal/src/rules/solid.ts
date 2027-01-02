@@ -31,13 +31,15 @@ export class Way {
 
 // One side of an outline on the floor: where it starts, how long it is and which way is out.
 export class Edge {
-	readonly length: number
-	readonly nx: number
-	readonly nz: number
-	readonly x: number
-	readonly z: number
-
+	length = 0
+	nx = 0
+	nz = 0
+	x = 0
+	z = 0
 	constructor(from: Vec, to: Vec) {
+		this.place(from, to)
+	}
+	place(from: Vec, to: Vec) {
 		const x = to.x - from.x
 		const z = to.z - from.z
 		const length = exactHypot(x, z)
@@ -96,19 +98,22 @@ export type Room = Area & {readonly y0: number; readonly y1: number}
 export class Solid {
 	readonly axes: readonly [Vec, Vec, Vec]
 	readonly centre: Vec
-	readonly far: number
+	far: number
 	readonly half: Vec
 	readonly name: string
-	readonly outline: readonly Edge[]
+	protected readonly edges: readonly Edge[]
+	get outline() {
+		return this.edges
+	}
 	readonly polygon: boolean
 	readonly radius: number
 	readonly stand: boolean
-	readonly x0: number
-	readonly x1: number
-	readonly y0: number
-	readonly y1: number
-	readonly z0: number
-	readonly z1: number
+	x0: number
+	x1: number
+	y0: number
+	y1: number
+	z0: number
+	z1: number
 
 	constructor(placed: PlacedOptions) {
 		const [right, up, front] = placed.axes
@@ -139,7 +144,7 @@ export class Solid {
 			Order.mapInput(Number.Order, (point: Vec) => point.z)
 		)(corners)
 		const rim = placed.rim ?? [...halfHull(points), ...halfHull(Array.reverse(points))]
-		this.outline = Array.map(rim, (point, nth) => new Edge(point, rim[Number.increment(nth) % rim.length] ?? point))
+		this.edges = Array.map(rim, (point, nth) => new Edge(point, rim[Number.increment(nth) % rim.length] ?? point))
 		const flat = Array.map(placed.rim ?? corners, point => point.x)
 		const deep = Array.map(placed.rim ?? corners, point => point.z)
 		const high = Array.map(corners, corner => corner.y)
@@ -151,6 +156,9 @@ export class Solid {
 		this.z1 = mostOf(deep)
 	}
 
+	top(_x: number, _z: number) {
+		return this.y1
+	}
 	covers(x: number, z: number) {
 		if (this.polygon) return Array.every(this.outline, edge => edge.out(x, z) <= 1e-8)
 		const [right, , front] = this.axes
@@ -163,6 +171,10 @@ export class Solid {
 	beside(x: number, z: number, margin: number) {
 		if (x < this.x0 - margin || z < this.z0 - margin) return false
 		return x <= this.x1 + margin && z <= this.z1 + margin
+	}
+
+	side(x: number, _y: number, z: number, way: Way) {
+		return this.away(x, z, way)
 	}
 
 	// On the floor: how far a point is from the outline, negative inside.

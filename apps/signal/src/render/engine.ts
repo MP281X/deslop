@@ -12,6 +12,7 @@ import type {Times} from './chip-clock.ts'
 import {indexContacts} from './contacts.ts'
 import {openDevice} from './device.ts'
 import {FIGURE_PROGRAMS, buildFigurePrograms} from './figure-programs.ts'
+import type {CastView} from './figure.ts'
 import {FRAME, lightHour, projectEye} from './frame.ts'
 import type {Frame} from './frame.ts'
 import {hourOf} from './hour.ts'
@@ -26,6 +27,7 @@ import {Sunlight} from './sunlight.ts'
 import type {Look} from './sunlight.ts'
 import {Tear} from './tear.ts'
 
+import type {Citadel} from '#rules/citadel.ts'
 import {f32, smooth} from '#rules/math.ts'
 import type {Sky} from '#rules/weather.ts'
 import {timed} from '#stage/phases.ts'
@@ -65,6 +67,7 @@ export type Hold = {
 	// Metres over the ground.
 	readonly alt: number
 	readonly calm: boolean
+	readonly fort: Option.Option<Citadel>
 	readonly hero: readonly [x: number, y: number, z: number, cloak: number]
 	readonly punch: number
 	readonly seals: readonly number[]
@@ -215,9 +218,13 @@ export class Engine {
 		this.sunlight.aim(this.frame, look.eye, {cove: scenery.land.cove, hour: hourOf(options.sky)})
 		this.tell(options, picture.colour, look, page)
 		aimSoil(this.frame, look.eye)
-		this.pose(passes, look)
+		const view = this.sight(look)
+		passes.compute('skin', pass => {
+			this.cast.compute(pass, view)
+		})
 		this.tread(scenery.environment.contacts, time)
 		this.device.queue.writeBuffer(this.frameBuffer, 0, this.words)
+		scenery.masonry.prepare(options.state.fort, view)
 		scenery.begin(page)
 		this.sunlight.shade(passes, this.eyeGroup, {cast: this.cast, scenery})
 		scenery.ground(passes, this.eyeGroup)
@@ -266,25 +273,23 @@ export class Engine {
 		this.tear.step(frame.viewProj, look, paint)
 	}
 
-	private pose(passes: Passes, look: Look) {
+	private sight(look: Look) {
 		const view = this.frame.viewProj
 		const mx = Math.hypot(1, 1 / (Math.tan(look.angle * 0.5) * look.aspect))
 		const my = Math.hypot(1, 1 / Math.tan(look.angle * 0.5))
-		passes.compute('skin', pass => {
-			this.cast.compute(pass, {
-				eye: look.eye,
-				// Whether a ball, from the eye, is in the picture.
-				sees(dx, dy, dz, r) {
-					const depth = f32(view, 3) * dx + f32(view, 7) * dy + f32(view, 11) * dz
-					return (
-						depth + r > 0.1 &&
-						Math.abs(f32(view, 0) * dx + f32(view, 8) * dz) < depth + mx * r &&
-						Math.abs(f32(view, 1) * dx + f32(view, 5) * dy + f32(view, 9) * dz) < depth + my * r
-					)
-				},
-				zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))
-			})
-		})
+		return {
+			eye: look.eye,
+			// Whether a ball, from the eye, is in the picture.
+			sees(dx, dy, dz, r) {
+				const depth = f32(view, 3) * dx + f32(view, 7) * dy + f32(view, 11) * dz
+				return (
+					depth + r > 0.1 &&
+					Math.abs(f32(view, 0) * dx + f32(view, 8) * dz) < depth + mx * r &&
+					Math.abs(f32(view, 1) * dx + f32(view, 5) * dy + f32(view, 9) * dz) < depth + my * r
+				)
+			},
+			zoom: Math.hypot(f32(view, 1), f32(view, 5), f32(view, 9))
+		} satisfies CastView
 	}
 
 	// Which soles and wet steps touch which patch of ground.

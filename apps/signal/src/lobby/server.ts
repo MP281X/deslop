@@ -4,6 +4,7 @@ import {gunzipSync, gzipSync} from 'node:zlib'
 import {
 	Array,
 	Clock,
+	Config,
 	Context,
 	Duration,
 	Effect,
@@ -235,7 +236,9 @@ export class WorldLobby extends Context.Service<WorldLobby>()('@deslop/signal/lo
 		lagoon.country.map.plans = yield* Schema.decodeEffect(Schema.fromJsonString(Plans))(
 			yield* fs.readFileString(`${import.meta.dirname}/plans.json`)
 		)
-		return yield* makeWorldLobby(yield* openWorld(() => lagoon.land))
+		const lobby = yield* openWorld(() => lagoon.land)
+		lobby.game.byFort = yield* Config.withDefault(Config.Boolean('SIGNAL_MOOR'), false)
+		return yield* makeWorldLobby(lobby)
 	})
 }) {
 	static readonly layer = Layer.effect(this, this.make)

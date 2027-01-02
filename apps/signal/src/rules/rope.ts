@@ -12,7 +12,7 @@ import {shoulderOf} from './passage.ts'
 import type {Passage} from './passage.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {DT} from './wire.ts'
+import {DT, LAND} from './wire.ts'
 
 // What is kept of each step: where he was, how he went and how the ground lay under him, or what he could step over then
 // would be a wall now.
@@ -187,7 +187,8 @@ export class Rope {
 		const short = this.round ? this.feel.shortRound : this.feel.short
 		const place: Vec = this.fighter.place
 		const clear = this.at.y - larger(place.y, this.land.water(place.x, place.z)) - 1.45 - this.feel.clears
-		const goal = larger(short, this.round ? far * 0.86 : clear)
+		const fixed = larger(short, this.round ? far * 0.86 : clear)
+		const goal = this.fighter.hook.who === LAND && this.fighter.hook.moving >= 0 ? short : fixed
 		if (this.length > goal) {
 			this.length = larger(goal, this.length - this.feel.takes * dt)
 		} else if (!this.round && far >= this.length) {
