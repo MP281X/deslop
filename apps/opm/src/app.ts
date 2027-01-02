@@ -1,5 +1,5 @@
 import type {DateTime} from 'effect'
-import {Array, Equal, Function, Option, Predicate, Record, Struct, pipe} from 'effect'
+import {Array, Equal, Function, Option, Predicate, Record, String, Struct, pipe} from 'effect'
 
 import {Command, Component, Router} from 'effect/ui'
 
@@ -187,7 +187,12 @@ const Screen = Component.define({
 				? recordPage($, replaced(resized))
 				: $.set(resized)
 		},
-		Search: ($, next) => $.evolve({query: next.query}),
+		Search: ($, next) => {
+			const search = {query: Option.liftPredicate(next.query, String.isNonEmpty)}
+			return $.evolve({query: next.query}).run(
+				Command.asNoop(Router.patchSearch(OpmRoute, libraryOf($.model.route), search, {scroll: false}))
+			)
+		},
 		Settled: $ => recordPage($, settled($.model)),
 		Turned: ($, next) => {
 			const model = settleTurn($.model, next)
