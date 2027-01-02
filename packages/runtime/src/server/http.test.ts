@@ -261,9 +261,9 @@ it('takes every address but the home and declared pages for a stray, also one th
 		Array.filter(['/', '//', '/?from=a.link', '/index.html', ...strays], url => isStray(url)),
 		strays
 	)
-	const cvStrays = ['/cv/', '/cv/more', '/cv2', '//cv', '/nope?next=/cv']
+	const cvStrays = ['/cv//', '/cv/more', '/cv2', '//cv', '/nope?next=/cv']
 	assert.deepStrictEqual(
-		Array.filter(['/', '/cv', '/cv?print=1', ...cvStrays], url => isStray(url, ['/cv'])),
+		Array.filter(['/', '/cv', '/cv/', '/CV', '/cv?print=1', ...cvStrays], url => isStray(url, ['/cv'])),
 		cvStrays
 	)
 })

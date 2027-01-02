@@ -243,9 +243,10 @@ export function FestivalPage(h: WebHost) {
 						.children(
 							h.picture.children(
 								h.source.attrs({
+									height: '887',
 									media: '(max-width: 470px)',
-									sizes: '118vw',
-									srcset: '/src/festival/festa-sm.avif 1000w, /src/festival/festa.avif 1774w'
+									srcset: '/src/festival/festa-sm.avif',
+									width: '1313'
 								}),
 								h.img.attrs({
 									alt: 'Illustrazione della chiesa di Santa Maria Assunta a Martignacco: sul sagrato la gente si ritrova attorno a una tavola imbandita.',

@@ -49,8 +49,15 @@ const compressedFiles = HttpRouter.middleware(
 // Whether an address asks for a page other than the home or a declared clean path, which answers in its place. Read as typed: as a URL, `//` is none.
 export function isStray(url: string, pages: readonly `/${string}`[] = []) {
 	if (Option.isSome(String.match(url, /^\/+(?:index\.html)?(?:\?|$)/u))) return false
-	const pathname = Option.getOrElse(Array.head(String.split(url, '?')), () => url)
-	return !Array.some(pages, page => pathname === page)
+	const normalized = pipe(
+		url,
+		String.split('?'),
+		Array.head,
+		Option.getOrElse(() => url),
+		String.replace(/\/$/u, ''),
+		String.toLowerCase
+	)
+	return !Array.some(pages, page => normalized === String.toLowerCase(page))
 }
 
 // How long a browser stays the same guest.
