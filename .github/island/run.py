@@ -54,7 +54,9 @@ def cards(name, keys, **env):
         f = pathlib.Path(O, f'card-{k}'); f.write_text(json.dumps({**S, **DAY}[k]())); files.append(str(f))
     sheet(name, CARDS=','.join(files), **env)
 W = sorted(str(f.resolve()) for f in pathlib.Path('.github/island/widget').glob('*.json'))
-ad('open', 'com.apple.Preferences'); ad('fold', pose); time.sleep(2)
+for _ in range(6):
+    ad('open', 'com.apple.Preferences', t=150); ad('fold', pose); time.sleep(2); shot('lit', pose)
+    if os.path.exists(f'{O}/lit.png') and os.path.getsize(f'{O}/lit.png') > 60000: break
 K = list(S); n = 3
 for i in range(0, len(K), n): cards(f'{pose}-cards-{i // n}', K[i:i + n])
 cards(f'{pose}-cards-big', K[3:6], BIG='1')

@@ -8,7 +8,7 @@ jobs:
     if: inputs.client == ''
     strategy: {fail-fast: false, matrix: {pose: [closed, open]}}
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v7
       - run: bash .github/scratch.sh
@@ -20,7 +20,7 @@ jobs:
     if: inputs.client != ''
     strategy: {fail-fast: false, matrix: {pose: [closed, open]}}
     runs-on: xcode-27
-    timeout-minutes: 35
+    timeout-minutes: 50
     env: {GH_TOKEN: "${{ github.token }}", CLIENT: "${{ inputs.client }}", POSES: "${{ matrix.pose }}"}
     steps:
       - uses: actions/checkout@v7
@@ -29,7 +29,7 @@ jobs:
       - uses: voidzero-dev/setup-vp@v1.23.2
         with: {node-version: '26', working-directory: src}
       - run: bash .github/app.sh
-        timeout-minutes: 30
+        timeout-minutes: 45
       - uses: actions/upload-artifact@v7
         if: always()
         with: {name: "app-${{ matrix.pose }}", path: "${{ runner.temp }}/out", retention-days: 2}

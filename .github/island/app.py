@@ -19,6 +19,9 @@ serve('aboard')
 sh('xcrun', 'simctl', 'launch', D, B); time.sleep(45); shot('00-first'); ad('snapshot')
 sh('xcrun', 'simctl', 'terminate', D, B); sh('xcrun', 'simctl', 'launch', D, B); time.sleep(20); shot('01-second')
 for pose in os.environ['POSES'].split(','):
-    ad('open', B); ad('fold', pose); time.sleep(3)
+    for _ in range(6):
+        ad('open', B, t=150); ad('fold', pose); time.sleep(3); shot('lit')
+        n = f"{O}/lit-{'fold' if pose == 'closed' else 'open'}.png"
+        if os.path.exists(n) and os.path.getsize(n) > 60000: break
     for s in ['aboard', 'waiting', 'go', 'late', 'change', 'tight', 'missed', 'last', 'flight', 'before', 'stale', 'cancelled', 'empty']:
         serve(s); sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, B); time.sleep(9); shot(f'{pose}-{s}')
