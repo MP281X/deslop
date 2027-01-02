@@ -146,8 +146,8 @@ const shipServer = Effect.fnUntraced(function* (root: string, folder: string) {
 			`bin.${path.basename(folder)}=dist/server.js`,
 			'engines.node=>=26',
 			'files[]=dist',
-			// The programs Deploy and Stash unpack.
-			'files[]=bin',
+			// Native tools, licenses and Signal’s maps.
+			'files[]=src/bin',
 			'publishConfig.access=public',
 			'repository.type=git',
 			'repository.url=git+https://github.com/MP281X/deslop.git',

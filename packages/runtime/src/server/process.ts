@@ -95,7 +95,7 @@ export const executeProcess = Effect.fn('Process.execute')(function* (
 	)
 }, Effect.scoped)
 
-// The app's native tools ship zstd-compressed in its `bin/`; the first use in a release unpacks one into the data directory. It replaces the earlier release's at the same path, so a service installed from there always finds one to start.
+// The app's native tools ship zstd-compressed in its `src/bin/`; the first use in a release unpacks one into the data directory. It replaces the earlier release's at the same path, so a service installed from there always finds one to start.
 const tool = Effect.fnUntraced(function* (name: string) {
 	yield* Effect.annotateCurrentSpan('tool', name)
 	const fs = yield* FileSystem.FileSystem
@@ -113,7 +113,7 @@ const tool = Effect.fnUntraced(function* (name: string) {
 		Effect.gen(function* () {
 			const temporary = path.join(yield* fs.makeTempDirectoryScoped({directory: tools}), name)
 			yield* pipe(
-				fs.stream(path.join(packageRoot, 'bin', `${name}.zst`)),
+				fs.stream(path.join(packageRoot, 'src', 'bin', `${name}.zst`)),
 				NodeStream.pipeThroughSimple(() => createZstdDecompress()),
 				Stream.run(fs.sink(temporary))
 			)

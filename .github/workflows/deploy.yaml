@@ -63,9 +63,9 @@ jobs:
 
   # GitHub requires Verify on the PR merge commit, not on the branch or main.
   verify:
-    name: ${{ github.event_name == 'pull_request' && 'Verify' || 'Checked' }}
+    name: Verify
     needs: parts
-    if: always()
+    if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-26.04
     timeout-minutes: 5
     permissions: {}
@@ -74,9 +74,9 @@ jobs:
 
   release:
     name: Release
-    needs: verify
+    needs: parts
     if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' &&
+      ${{ !cancelled() && needs.parts.result == 'success' &&
       github.ref == 'refs/heads/main' && (github.event_name != 'workflow_dispatch' || inputs.servers) }}
     concurrency:
       group: npm
@@ -115,9 +115,9 @@ jobs:
           node tools/build/src/release.ts publish
 
   testflight:
-    needs: verify
+    needs: parts
     if: >-
-      ${{ !cancelled() && needs.verify.result == 'success' &&
+      ${{ !cancelled() && needs.parts.result == 'success' &&
       (github.event_name == 'push' ||
       github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && !inputs.servers) }}
     # A slow check can finish last. Keep the newest commit's place even then; only that commit builds.

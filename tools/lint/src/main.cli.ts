@@ -65,7 +65,7 @@ function appPlacement(file: string) {
 		return 'Remove the app build file. Installation sets up TypeScript and tools/build builds from the manifest and src.'
 	}
 	if (String.startsWith(relative, 'bin/')) {
-		return 'Put tool binaries and notices in src/bin; tools/build publishes bin/.'
+		return 'Put tool binaries and notices in src/bin; tools/build publishes it directly.'
 	}
 	const native = nativePlacement(relative, groups['name'] ?? 'template-app')
 	if (Predicate.isNotUndefined(native)) return native
