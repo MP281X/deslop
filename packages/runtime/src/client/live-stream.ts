@@ -231,17 +231,17 @@ export function isOutOfReach(error: AuthError) {
 // A reconnect asks only for what changed. A new sign-in must never send a revision from before the wipe.
 export function revisions<A extends {readonly revision: string}, B, E, R>(
 	reopened: MutableRef.MutableRef<Option.Option<A>>,
-	generation: number,
+	read: {readonly generation: number; readonly latest: Option.Option<A>},
 	open: (request: {held: Option.Option<string>}) => Stream.Stream<B, E, R>,
 	apply: (before: Option.Option<A>, event: B) => A
 ) {
-	const held = MutableRef.make(generation === 0 ? MutableRef.get(reopened) : Option.none())
-	return Stream.map(
-		Stream.suspend(() => open({held: Option.map(MutableRef.get(held), Struct.get('revision'))})),
-		event => {
-			const value = apply(MutableRef.get(held), event)
-			MutableRef.set(held, Option.some(value))
-			return value
+	const held = Option.orElse(read.latest, () => (read.generation === 0 ? MutableRef.get(reopened) : Option.none<A>()))
+	return Stream.mapAccum(
+		open({held: Option.map(held, Struct.get('revision'))}),
+		() => held,
+		(before, event) => {
+			const value = apply(before, event)
+			return [Option.some(value), [value]]
 		}
 	)
 }

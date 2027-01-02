@@ -66,10 +66,10 @@ const makeReads = Effect.fnUntraced(function* () {
 	yield* outbox.change(owner.get(shell.credentials), Function.identity)
 
 	const reopened = MutableRef.make(Option.none<Catalogue>())
-	const library = yield* shell.stream(Client, Library, (call, _, generation) =>
+	const library = yield* shell.stream(Client, Library, (call, _, generation, latest) =>
 		revisions(
 			reopened,
-			generation,
+			{generation, latest},
 			request => call('chapters.events', request),
 			(before, event) =>
 				Option.match(event.entries, {

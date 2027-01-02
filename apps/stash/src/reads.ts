@@ -182,10 +182,10 @@ const makeReads = Effect.fnUntraced(function* () {
 	// What this launch reopened.
 	const reopened = MutableRef.make(Option.none<List>())
 	// The list outlives a dropped connection and the app: opened again, it says which one it holds. Another account starts over.
-	const listing = yield* shell.stream(Client, Notes, (call, _, generation) =>
+	const listing = yield* shell.stream(Client, Notes, (call, _, generation, latest) =>
 		revisions(
 			reopened,
-			generation,
+			{generation, latest},
 			request => call('notes.events', request),
 			(before, event) => {
 				const notes = Option.match(before, {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})

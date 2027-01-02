@@ -1,4 +1,4 @@
-import {Context, Effect, Function, Schema} from 'effect'
+import {Array, Context, Effect, Function, Option, Schema} from 'effect'
 
 import {McpApps, Tool, Toolkit} from 'effect/ai'
 import type {View} from 'effect/ui'
@@ -69,7 +69,7 @@ addEventListener('error', ({target}) => {
 export const VIEW_META = 'deslop/view'
 
 export class McpFragment extends Schema.Class<McpFragment, {readonly brand: unique symbol}>('runtime/McpFragment')({
-	html: Schema.String
+	html: Schema.OptionFromOptionalKey(Schema.String)
 }) {}
 
 // A tool name as MCP allows it, safe to write into the page's script.
@@ -127,7 +127,8 @@ export function renderMcp(view: (h: WebHost) => View.Input<never>) {
 		view: h => h.div.class('ui-mcp').children(view(h))
 	})
 	return Effect.map(HtmlServer.renderToHtml(content, {}, {static: true}), rendered =>
-		McpFragment.make({html: rendered.html})
+		// The renderer already logged the failure. Even a failed root leaves HTML comments.
+		McpFragment.make({html: Option.liftPredicate(rendered.html, () => Array.isReadonlyArrayEmpty(rendered.failures))})
 	)
 }
 

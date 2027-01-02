@@ -1,4 +1,4 @@
-import {Effect, Layer, Option, Predicate} from 'effect'
+import {Cause, Effect, Layer, Option, Predicate} from 'effect'
 
 import type {Component, Renderer, Router, View} from 'effect/ui'
 import {BrowserHost, BrowserRouter, Html, HtmlHydrate, HtmlServer} from 'effect/ui/html'
@@ -26,10 +26,11 @@ export function drawPublicWeb<Name extends string, Model, Msg, Events, R, V exte
 		elements: WebVocabulary
 	) => Component.Members<Name, object, Model, Msg, Events, R, V, unknown> & BrowserHost.HtmlRoot<V>
 ) {
-	return Effect.map(HtmlServer.renderToHtml(app(Html.vocabulary), {}, {static: true}), page => ({
-		html: page.html,
-		state: HtmlServer.serializeState(page.state)
-	}))
+	return Effect.map(HtmlServer.renderToHtml(app(Html.vocabulary), {}, {static: true}), page => {
+		const [failure] = page.failures
+		if (Predicate.isNotUndefined(failure)) throw Cause.squash(failure.cause)
+		return {html: page.html, state: HtmlServer.serializeState(page.state)}
+	})
 }
 
 // Shows a public page in `root`, without the apps' keys: with the state the server drew it with, takes over what stands there and keeps its scroll, selection and focus; otherwise replaces it.
