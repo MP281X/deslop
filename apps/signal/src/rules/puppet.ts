@@ -17,7 +17,7 @@ import {Ring} from './ring.ts'
 import {Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Quat, Vec} from './vector.ts'
-import {HZ} from './wire.ts'
+import {BLOCK, HZ} from './wire.ts'
 
 // Poses kept of him: at sixty a second, over two seconds.
 const POSES = 128
@@ -334,7 +334,8 @@ export class Puppet {
 			return false
 		}
 		// One who now walks slowly may be shown too far ahead to wait for: he walks on from there, and is drawn back as he does.
-		const matched = isAhead ? smaller(tick, latest.tick) - dt * HZ : nearest
+		// At the speed of the newest poses, not as he still ran where the playback is.
+		const matched = isAhead ? latest.tick - 2 * BLOCK - dt * HZ : nearest
 		const next = matched + dt * HZ
 		this.show(matched)
 		this.off.put(
@@ -454,7 +455,7 @@ export class Puppet {
 				ahead.x += into * met.x
 				ahead.z += into * met.z
 				const free = isMet ? larger(0, way.d - BODY_RADIUS) * larger(0, 1 - 12 * dt) : 0
-				return {...wall, least: smaller(BODY_RADIUS, way.d) + free}
+				return {...wall, least: smaller(BODY_RADIUS, way.d) + free, out: {x: way.x, z: way.z}}
 			})
 		)
 		for (const wall of [...walls, ...walls, ...walls]) {
@@ -463,10 +464,11 @@ export class Puppet {
 			at.x += by * way.x
 			at.z += by * way.z
 		}
-		return Array.every(
-			walls,
-			wall => wall.was >= 0 && wall.solid.away(at.x, at.z, PROBE).d >= smaller(BODY_RADIUS - 1e-3, wall.was) - 1e-6
-		)
+		return Array.every(walls, wall => {
+			const way = wall.solid.away(at.x, at.z, PROBE)
+			const isBehind = way.x * wall.out.x + way.z * wall.out.z < 0
+			return wall.was >= 0 && !isBehind && way.d >= smaller(BODY_RADIUS - 1e-3, wall.was) - 1e-6
+		})
 	}
 
 	private show(tick: number) {
