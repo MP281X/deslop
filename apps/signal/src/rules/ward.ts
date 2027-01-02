@@ -1024,16 +1024,25 @@ function crossGateEnd(m: Mason, options: WardOptions, gate: EndGate) {
 	gateTowers(m, options.crown, gate, {u: u0 + 0.9, v: gate.v, y: gate.y + gateH})
 }
 
+// How much of a street's width the wall that holds it takes.
+function heldBy(options: WardOptions, row: number) {
+	return row > 0 ? options.rise * HOLD : 0
+}
+
 function crossGateRow(m: Mason, options: WardOptions, at: {readonly left: boolean; readonly row: number}) {
 	const y = options.y + at.row * options.rise * STOREY
-	const inset = at.row > 0 ? options.rise * HOLD : 0
+	const inset = heldBy(options, at.row)
+	const held = inset > 0
 	const v = rowAt(at.row) + STREET / 2 + inset / 2
-	const span = STREET - inset + (inset > 0 ? 1.8 : 1.4)
-	const depth = at.row > 0 ? options.rise * STOREY + 1.8 : 2.2
-	const ends = options.river === 'none' ? [0, 1] : [1 - options.river]
+	const span = STREET - inset + (held ? 1.8 : 1.4)
+	const depth = held ? STOREY + 1.8 : 2.2
 	const towerEnd = at.left ? 0 : 1
+	// By the water the third street lets out onto the stairs along the wall, the top one onto the bridge.
+	const ends = at.row > 1 && options.river !== 'none' ? [1 - options.river] : [0, 1]
 	for (const end of ends) {
-		crossGateEnd(m, options, {depth, end, row: at.row, span, tower: at.row === 0 && end === towerEnd, v, y})
+		const wet = end === options.river
+		const tower = at.row === 0 && (wet || end === towerEnd)
+		crossGateEnd(m, options, {depth: wet ? depth + 4 : depth, end, row: at.row, span, tower, v, y})
 	}
 }
 
@@ -1131,7 +1140,7 @@ function pine(m: Mason, options: WardOptions, way: Lot, row: number) {
 
 function contourRow(m: Mason, options: WardOptions, ways: Ways, row: number) {
 	const y = options.y + row * options.rise * STOREY
-	const inset = row > 0 ? options.rise * HOLD : 0
+	const inset = heldBy(options, row)
 	const vMid = rowAt(row) + STREET / 2 + inset / 2
 	const clearW = STREET - inset
 	const next = ways[row] ?? Array.lastNonEmpty(ways)

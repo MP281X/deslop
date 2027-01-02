@@ -10,7 +10,7 @@ import {Facing, Frame, Mason} from './mason.ts'
 import {forRange, larger, lerp, smaller, smooth} from './math.ts'
 import {EATEN, TREAD, streamAt} from './splitwater.ts'
 import {noise, REALM, survey} from './survey.ts'
-import {Site} from './ward.ts'
+import {arch, Site, turret} from './ward.ts'
 
 const MARGIN = 36
 const ROWS = 3
@@ -179,6 +179,12 @@ export function clearing(falls: Falls, x: number, z: number) {
 }
 
 function bridge(m: Mason, top: number) {
+	// Its gate stands on the bank of the town: the goal at the end of the top street, and a frame for the far bank.
+	const gate = {u: BRIDGE.half + 0.9, v: BRIDGE.v, y: top}
+	arch(m, gate, Facing.On, [6.4, 8])
+	turret(m, {...gate, y: top + 8}, 9, 3.6)
+	m.put('pier', {...gate, y: top - 5}, Facing.Down, [1.8, 5, 6.4])
+	m.solid({u0: gate.u - 0.9, u1: gate.u + 0.9, v0: gate.v - 3.2, v1: gate.v + 3.2, y0: top - 5, y1: top}, 'pier')
 	forRange(0, 2, k => {
 		const u0 = -BRIDGE.half + k * BRIDGE.half
 		m.put('span', {u: u0 + BRIDGE.half / 2, v: BRIDGE.v, y: top - 4.2}, Facing.Down, [BRIDGE.half, 4.2, 3.2])

@@ -38,25 +38,21 @@ export type Bare = {
 	readonly read: (x: number, z: number) => {readonly bed: number; readonly fall: number; readonly water: number}
 }
 
+// Where its gates let out: both ends of the lowest street, the foot of the avenue and its head.
 function endsOf(site: Site) {
-	return [
-		{x: site.frame.east(0, STREET / 2), y: site.options.y, z: site.frame.south(0, STREET / 2)},
-		{
-			x: site.frame.east(site.options.length, STREET / 2),
-			y: site.options.y,
-			z: site.frame.south(site.options.length, STREET / 2)
-		},
-		{
-			x: site.frame.east(site.options.length / 2, 0),
-			y: site.options.y,
-			z: site.frame.south(site.options.length / 2, 0)
-		},
-		{
-			x: site.frame.east(site.options.length / 2, rowAt(site.options.rows) + STREET),
-			y: site.options.y + site.options.rows * site.options.rise * STOREY,
-			z: site.frame.south(site.options.length / 2, rowAt(site.options.rows) + STREET)
-		}
-	]
+	const ways = streets(site.options)
+	const foot = Array.headNonEmpty(ways)
+	const head = Array.lastNonEmpty(ways)
+	const top = site.options.y + site.options.rows * site.options.rise * STOREY
+	return Array.map(
+		[
+			{u: -1.8, v: STREET / 2, y: site.options.y},
+			{u: site.options.length + 1.8, v: STREET / 2, y: site.options.y},
+			{u: foot.u + foot.width / 2, v: -FORECOURT, y: site.options.y},
+			{u: head.u + head.width / 2, v: rowAt(site.options.rows) + STREET + 2.2, y: top}
+		],
+		at => ({x: site.frame.east(at.u, at.v), y: at.y, z: site.frame.south(at.u, at.v)})
+	)
 }
 
 // Build one paved vaulted link bridge across the short hinge gap between two adjacent wards of one town.
