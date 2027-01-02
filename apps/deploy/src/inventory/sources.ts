@@ -23,6 +23,7 @@ import {InventoryItem, ItemId, Timer} from './contract.ts'
 import type {ServiceScope} from './contract.ts'
 import {appOf, failureOf, momentOf, readRows, unitProperties} from './parse.ts'
 import type {Properties, Read} from './parse.ts'
+import {isRequestedStop} from './runs.ts'
 import {alwaysListed} from './shared.ts'
 
 import {DeployError} from '#machine/contract.ts'
@@ -74,9 +75,15 @@ const PROPERTIES = Array.join(
 	','
 )
 
-// A unit waiting out its restart after a crash is in trouble, as a failed one is.
+// A unit waiting out its restart after a crash is in trouble, as a failed one is, unless it stopped on request.
 function isFailing(row: Unit) {
 	return row.active === 'failed' || row.sub === 'auto-restart'
+}
+
+function isRequestedUnitStop(unit: Properties) {
+	return isRequestedStop(Option.fromUndefinedOr(unit['Result']), Number.parse(unit['ExecMainStatus'] ?? ''), {
+		stopped: false
+	})
 }
 
 const JsonRows = Schema.fromJsonString(Schema.Array(Schema.Unknown))
@@ -153,25 +160,24 @@ export const units = Effect.fn('Sources.units')(function* (
 		rows: Array.map(read.listed.rows, row => {
 			const unit = about[row.unit] ?? {}
 			const next = Record.get<string, Option.Option<DateTime.Utc>>(read.scheduled, row.unit)
+			const active = row.active === 'active'
+			const failing = isFailing(row) && !isRequestedUnitStop(unit)
 			return InventoryItem.make({
-				active: row.active === 'active',
+				active,
 				app: Option.filter(appOf(unit), () => scope === 'user'),
 				// A unit waiting out its restart after a crash is in trouble, not stopped: it stays listed between its runs.
-				failed: isFailing(row),
+				failed: failing,
 				// The system's units are described after they were listed: one that failed in between says so at the next look.
-				failure: Option.filter(failureOf(unit), () => isFailing(row)),
+				failure: Option.filter(failureOf(unit), () => failing),
 				id: ItemId.make(`${scope}:${row.unit}`),
 				kind: 'service',
 				name: row.unit,
 				next: Option.flatten(next),
 				packaged: scope === 'system' || String.startsWith(unit['FragmentPath'] ?? '', '/usr/'),
-				running:
-					row.active === 'activating' ||
-					row.active === 'deactivating' ||
-					(row.active === 'active' && row.sub === 'running'),
+				running: (active && row.sub === 'running') || Array.contains(['activating', 'deactivating'], row.active),
 				scheduled: Option.isSome(next),
-				started: Option.filter(momentOf(unit['ActiveEnterTimestamp'] ?? ''), () => row.active === 'active'),
-				state: row.active === 'active' || row.active === row.sub ? row.sub : `${row.active} · ${row.sub}`
+				started: Option.filter(momentOf(unit['ActiveEnterTimestamp'] ?? ''), () => active),
+				state: active || row.active === row.sub ? row.sub : `${row.active} · ${row.sub}`
 			})
 		}),
 		// Nothing is failing, which can be forgiven without a word, or on its way to another state.

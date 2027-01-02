@@ -161,6 +161,14 @@ it('says how each run of the hour ended, the newest first, and calls one that wa
 			entry(exited, 600, 'update', {status: 130}),
 			entry(failed, 600, 'update', {result: 'exit-code'}),
 			entry(stopped, 601, 'update'),
+			// A self-update or requested restart can exit 130/143 without a STOPPED record before Restart=always fires.
+			entry(started, 602, 'self-restart'),
+			entry(exited, 605, 'self-restart', {status: 130}),
+			entry(failed, 605, 'self-restart', {result: 'exit-code'}),
+			entry(started, 606, 'sigterm-stop'),
+			entry(exited, 609, 'sigterm-stop', {status: 15}),
+			entry(failed, 609, 'sigterm-stop', {result: 'signal'}),
+			entry(stopped, 609, 'sigterm-stop'),
 			entry(started, 610, 'crash'),
 			entry(exited, 700, 'crash', {status: 1}),
 			entry(failed, 700, 'crash', {result: 'exit-code'}),
@@ -177,6 +185,8 @@ it('says how each run of the hour ended, the newest first, and calls one that wa
 		]),
 		[
 			[700, 'Exited with code 1', undefined, 90],
+			[609, 'Stopped', undefined, 3],
+			[605, 'Stopped', undefined, 3],
 			[600, 'Stopped', undefined, 190],
 			[400, OUT_OF_MEMORY, 390e6, 300]
 		]
@@ -214,11 +224,13 @@ it('distinguishes a failed start from a process exit and retains when it failed'
 it('reads why a unit waiting out its restart stopped, but not a running one or one that recovered', () => {
 	const failures = failuresOf(
 		'ActiveState=activating\nSubState=auto-restart\nResult=exit-code\nExecMainCode=1\nExecMainStatus=1',
+		'ActiveState=activating\nSubState=auto-restart\nResult=exit-code\nExecMainCode=1\nExecMainStatus=130',
 		'ActiveState=activating\nSubState=start\nResult=exit-code\nExecMainCode=1\nExecMainStatus=1',
 		'ActiveState=active\nResult=success\nExecMainCode=0\nExecMainStatus=0'
 	)
 	assert.deepStrictEqual(Array.map(failures, Option.map(Struct.get('reason'))), [
 		Option.some('Exited with code 1'),
+		Option.none(),
 		Option.none(),
 		Option.none()
 	])
