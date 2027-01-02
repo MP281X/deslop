@@ -13,8 +13,7 @@ import {byApp, byModel, costsOver} from './shared.ts'
 import {keysView, useView} from './web.ts'
 
 import {AiMetering} from '#ai-metering/server.ts'
-import {AiProvider, KeyState, providerKeys} from '#ai-proxy/contract.ts'
-import {AiProxy} from '#ai-proxy/server.ts'
+import {AiProvider, KeyState} from '#ai-proxy/contract.ts'
 
 const listAiKeys = Tool.make('list_ai_keys', {
 	dependencies: [CurrentUser],
@@ -40,10 +39,7 @@ const readAiUse = Tool.make('read_ai_use', {
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
-export const gatewayTools = Toolkit.merge(
-	viewed(listAiKeys, {dependencies: [CurrentUser], title: 'AI keys'}),
-	viewed(readAiUse, {title: 'AI use'})
-)
+export const gatewayTools = Toolkit.make(viewed(listAiKeys, {title: 'AI keys'}), viewed(readAiUse, {title: 'AI use'}))
 
 function countCalls(group: ReturnType<typeof byModel>[number]) {
 	return {...group, calls: Number.sumAll(Array.map(group.calls, Struct.get('calls')))}
@@ -51,20 +47,16 @@ function countCalls(group: ReturnType<typeof byModel>[number]) {
 
 export const gatewayToolHandlers = gatewayTools.toLayer(
 	Effect.gen(function* () {
-		const ai = yield* AiProxy
 		const metering = yield* AiMetering
 		const wall = yield* GatewayWall
 		return gatewayTools.of({
 			list_ai_keys: Effect.fnUntraced(function* () {
-				return {
-					keys: Array.map(providerKeys(yield* ai.keys((yield* CurrentUser).id)), row =>
-						Struct.pick(row, ['name', 'provider', 'state'])
-					)
+				const found = yield* wall.keys((yield* CurrentUser).id)
+				if (Option.isSome(found.tiles)) {
+					const tiles = found.tiles.value
+					yield* renderMcp(h => keysView(h, tiles))
 				}
-			}),
-			list_ai_keys_view: Effect.fnUntraced(function* () {
-				const tiles = yield* wall.keys((yield* CurrentUser).id)
-				return yield* renderMcp(h => keysView(h, tiles))
+				return {keys: Array.map(found.keys, row => Struct.pick(row, ['name', 'provider', 'state']))}
 			}),
 			read_ai_use: Effect.fnUntraced(function* (input) {
 				const now = yield* DateTime.now
@@ -85,7 +77,7 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 					elapsed: {end: Option.isSome(input.until) ? DateTime.subtractDuration(until, '1 millis') : now, start},
 					hours: Math.ceil(Duration.toHours(span))
 				})
-				return {
+				const result = {
 					...input,
 					apps: Array.map(byApp(calls), app =>
 						AppSpend.make({
@@ -97,8 +89,9 @@ export const gatewayToolHandlers = gatewayTools.toLayer(
 					),
 					costsUsd: costsOver(calls, input.range, span)
 				}
-			}),
-			read_ai_use_view: input => renderMcp(h => useView(h, input.result))
+				yield* renderMcp(h => useView(h, result))
+				return result
+			})
 		})
 	})
 )

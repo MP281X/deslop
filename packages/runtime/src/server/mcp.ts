@@ -1,4 +1,4 @@
-import {Array, Context, Effect, Layer, MutableHashMap, Ref, Option, Record, Schema, Struct, flow, pipe} from 'effect'
+import {Array, Context, Effect, Layer, Option, Record, Ref, Schema, Struct, flow} from 'effect'
 
 import {McpProtocol, McpSchema, McpServer} from 'effect/ai'
 import type {Tool, Toolkit} from 'effect/ai'
@@ -6,7 +6,7 @@ import {HttpBody, HttpRouter, HttpServerRequest, HttpServerResponse} from 'effec
 
 import {httpAuth} from '#server/auth.ts'
 import {heldOpen} from '#server/held-open.ts'
-import {McpFragment, VIEW_META, ViewOf, ViewTitle, viewPage} from '#server/mcp-app.ts'
+import {Picture, VIEW_META, ViewTitle, viewPage} from '#server/mcp-app.ts'
 import {Origins} from '#server/origins.ts'
 import {appName, packageMetadata} from '#server/package.ts'
 import {AppRouter} from '#server/router.ts'
@@ -15,16 +15,14 @@ import type {MemberAccess} from '#shared/auth.ts'
 import {MCP_PATH} from '#shared/schema.ts'
 import {answered, answersHere} from '#shared/spans.ts'
 
-// Private to one call and its view. The drawing may need samples which must never enter structuredContent.
-const missing: Effect.Effect<McpFragment> = Effect.die('No picture prepared')
-export const Picture = Context.Reference<Ref.Ref<Effect.Effect<McpFragment>>>('@deslop/runtime/server/mcp/Picture', {
-	defaultValue: () => Ref.makeUnsafe(missing)
-})
-
 const refusedTool = McpSchema.CallToolResult.make({
 	content: [McpSchema.TextContent.make({text: noAccess.message})],
 	isError: true
 })
+
+function answerInvalidParams(error: McpSchema.InternalError | McpSchema.InvalidParams) {
+	return Schema.is(McpSchema.InvalidParams)(error) ? answersHere(answered(error)) : Effect.void
+}
 
 // Mark the HTTP owner, not just the protocol child: its lifetime includes the open subscription. Read after the sign-in check, so a stranger's message never is.
 const McpStream = HttpRouter.middleware()(app =>
@@ -44,56 +42,37 @@ const McpStream = HttpRouter.middleware()(app =>
 	})
 )
 
-// Who may call each tool. A tool's picture goes with the tool, and one left out is the admin's alone.
-export type ToolAccess<Name extends string> = Readonly<
-	Record<Name extends `${string}_view` ? never : Name, MemberAccess>
->
+// Who may call each tool; one left out is the admin's alone.
+export type ToolAccess<Name extends string> = Readonly<Record<Name, MemberAccess>>
 
-// Keep TextContent alongside structuredContent so MCP clients that read only content[] still receive results. A viewed tool brings the page its picture is drawn in, and each of its results the picture. Arguments a tool cannot read are the caller's mistake.
+// Keep TextContent alongside structuredContent so MCP clients that read only content[] still receive results. A viewed tool brings the page its picture is drawn in, and each of its successful results the picture. Arguments a tool cannot read are the caller's mistake.
 export function layerStructuredTools(access: Readonly<Record<string, MemberAccess>>) {
 	return Layer.effect(
 		McpServer.McpServer,
 		Effect.gen(function* () {
 			const registry = yield* McpServer.McpServer
-			const drawings = MutableHashMap.empty<string, Parameters<typeof registry.addTool>[0]['handle']>()
 			return McpServer.McpServer.of({
 				...registry,
 				addTool: Effect.fnUntraced(function* (options) {
 					if (options.tool.outputSchema?.['type'] !== 'object') {
 						return yield* Effect.die(`Own MCP tool ${options.tool.name} must declare an object success schema`)
 					}
-					const drawsFor = Context.getOption(options.annotations, ViewOf)
-					if (Option.isSome(drawsFor)) {
-						MutableHashMap.set(drawings, drawsFor.value, options.handle)
-						return
-					}
-					const answer = flow(
-						options.handle,
-						Effect.flatMap(
-							Effect.fnUntraced(function* (result) {
-								const draw = MutableHashMap.get(drawings, options.tool.name)
-								if (!Schema.is(McpSchema.CallToolResult)(result) || result.isError === true || Option.isNone(draw)) {
-									return result
-								}
-								const picture = yield* draw.value({result: result.structuredContent})
-								const drawn = pipe(picture, Schema.decodeUnknownOption(Schema.Struct({structuredContent: McpFragment})))
-								// The model keeps its answer, and the card says its picture failed.
-								if (Option.isNone(drawn)) {
-									yield* Effect.logError(`The picture of ${options.tool.name} failed`, picture)
-									return result
-								}
-								if (Option.isNone(drawn.value.structuredContent.html)) return result
-								return McpSchema.CallToolResult.make({
-									...Struct.pick(result, ['content', 'isError', 'structuredContent']),
-									_meta: {[VIEW_META]: drawn.value.structuredContent.html.value}
-								})
-							})
-						),
-						Effect.provideServiceEffect(Picture, Ref.make(missing)),
-						Effect.tapError(error =>
-							Schema.is(McpSchema.InvalidParams)(error) ? answersHere(answered(error)) : Effect.void
-						)
-					)
+					const title = Context.getOption(options.annotations, ViewTitle)
+					const answer = Effect.fnUntraced(function* (input: Parameters<typeof options.handle>[0]) {
+						const picture = Option.isSome(title) ? Option.some(yield* Ref.make(Option.none<string>())) : Option.none()
+						const result = yield* options
+							.handle(input)
+							.pipe(Effect.provideService(Picture, picture), Effect.tapError(answerInvalidParams))
+						if (!Schema.is(McpSchema.CallToolResult)(result) || result.isError === true || Option.isNone(picture)) {
+							return result
+						}
+						const html = yield* Ref.get(picture.value)
+						if (Option.isNone(html)) return result
+						return McpSchema.CallToolResult.make({
+							...Struct.pick(result, ['content', 'isError', 'structuredContent']),
+							_meta: {[VIEW_META]: html.value}
+						})
+					})
 					yield* registry.addTool({
 						...options,
 						handle: Effect.fnUntraced(function* (input: Parameters<typeof options.handle>[0]) {
@@ -102,7 +81,6 @@ export function layerStructuredTools(access: Readonly<Record<string, MemberAcces
 							return yield* answer(input)
 						})
 					})
-					const title = Context.getOption(options.annotations, ViewTitle)
 					if (Option.isSome(title)) {
 						yield* viewPage(options.tool.name, title.value).pipe(
 							Layer.build,

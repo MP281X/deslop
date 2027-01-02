@@ -10,6 +10,7 @@ import {
 	Record,
 	Schema,
 	Struct,
+	Tuple,
 	flow,
 	pipe
 } from 'effect'
@@ -22,6 +23,15 @@ import {DateTimeUtcFromFiniteMillis} from '@deslop/runtime/shared/time'
 import {FailedStep, HeardBuild, ReleaseVersion, RowIds, Span, StoredFailure, StoredPass, TraceId} from './contract.ts'
 import type {Runtime, ServiceName} from './contract.ts'
 import {buildOf} from './senders.ts'
+import {causeOf, publicText} from './shared.ts'
+
+// Sign-in and guest-check steps that call Gateway from every app.
+export const GATEWAY_STEPS = HashSet.fromIterable([
+	'POST /api/identify',
+	'GET /api/identify/changes',
+	'POST /api/guests',
+	'Auth.user'
+])
 
 // A route fails with three failures half a minute apart or more within ten, goes on failing while failures follow each other within ten minutes, and is quiet after ten minutes without one.
 export const RULES = {apart: Duration.seconds(30), failures: 3, quiet: Duration.minutes(10)} as const
@@ -42,7 +52,7 @@ export function routeId(route: {readonly name: string; readonly runtime: Runtime
 
 // One step that failed in one incident, and what ran of it since.
 export class StepFailures extends Schema.Class<StepFailures, {readonly brand: unique symbol}>('scope/StepFailures')({
-	...Struct.pick(FailedStep.fields, ['name', 'runtime', 'service']),
+	...Struct.pick(FailedStep.fields, ['name', 'runtime', 'sender', 'service']),
 	// Its runs that passed after it last failed.
 	again: Schema.Int,
 	// The newest it failed in.
@@ -98,28 +108,50 @@ export class Incident extends Schema.Class<Incident, {readonly brand: unique sym
 		'failures',
 		'name',
 		'runtime',
+		'sender',
 		'service',
 		'trace',
 		'updated',
 		'version'
 	]),
+	// The earliest failing span of this chain, stable even if another step fails later in the same outage.
+	firstSpan: Schema.String,
 	needed: Schema.Int,
 	// Whether it failed within the last ten minutes.
 	open: Schema.Boolean,
 	state: FailureState
 }) {}
 
-// The incidents these steps failed in, as they stand now.
+function stepCauseKey(step: StepFailures) {
+	const span = publicText(step.failingSpan)
+	return HashSet.has(GATEWAY_STEPS, span) ? 'shared:sign-in' : causeOf({error: step.error, span})
+}
+
+// The incidents these steps failed in, as they stand now. Chains with two or more distinct causes that each met the threshold split by cause so unrelated faults on one route never collapse or flip alert ids.
 export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 	const quiet = DateTime.subtractDuration(now, RULES.quiet)
+	const earliestOrder = Order.mapInput(Order.Tuple([DateTime.Order, Order.Number]), (step: StepFailures) =>
+		Tuple.make(step.since, step.step)
+	)
 	return pipe(
 		steps,
 		Array.groupBy(step => `${routeId(step)}:${step.chain}`),
 		Record.values,
+		Array.flatMap(chain => {
+			const qualifying = Array.filter(chain, step => step.failures >= RULES.failures)
+			if (!Array.isReadonlyArrayNonEmpty(qualifying)) return [chain]
+			const byCause = Array.groupBy(qualifying, stepCauseKey)
+			if (Record.keys(byCause).length <= 1) return [chain]
+			const fallback = stepCauseKey(Array.min(qualifying, earliestOrder))
+			return Record.values(
+				Array.groupBy(chain, step => (Record.has(byCause, stepCauseKey(step)) ? stepCauseKey(step) : fallback))
+			)
+		}),
 		Array.map(chain => {
 			const stands = Array.groupBy(chain, step => stateOf(step, quiet))
 			const worst = stands.failing ?? stands.unproven ?? chain
 			const newest = Array.max(worst, Order.mapInput(DateTime.Order, Struct.get('failedAt')))
+			const first = Array.min(chain, earliestOrder)
 			// The one furthest from its proof.
 			const least = Array.min(worst, Order.mapInput(Order.Number, provenOf))
 			return Incident.make({
@@ -131,6 +163,7 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 					'failingSpan',
 					'name',
 					'runtime',
+					'sender',
 					'service',
 					'trace',
 					'version'
@@ -139,6 +172,7 @@ export function incidentsOf(steps: readonly StepFailures[], now: DateTime.Utc) {
 				// Past its proof nobody counts, and quiet runs are not even kept.
 				clean: Number.min(least.clean, neededOf(least)),
 				failures: pipe(worst, Array.map(Struct.get('failures')), Number.sumAll),
+				firstSpan: first.failingSpan,
 				needed: neededOf(least),
 				open: DateTime.isGreaterThan(newest.chainEnd, quiet),
 				state: stateOf(newest, quiet)
@@ -220,7 +254,7 @@ export function incidentReads(sql: SqlClient.SqlClient) {
 						) FROM ${passes} WHERE step = failed.step AND at >= failed.since
 					) AS passed FROM failed
 				)
-				SELECT ${route}, counted.build, counted.chain, counted.step, counted.failures,
+				SELECT ${route}, steps.sender, counted.build, counted.chain, counted.step, counted.failures,
 					steps.noted, counted.since, CAST(counted.chainStart AS INTEGER) AS chainStart, CAST(counted.chainEnd AS INTEGER) AS chainEnd,
 					CAST(counted.failedAt AS INTEGER) AS failedAt, steps.step AS failingSpan, last.error, last.version,
 					(SELECT lower(hex(traceId)) FROM traces WHERE traceId = last.trace) AS trace,

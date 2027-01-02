@@ -1,11 +1,11 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Number, Option, Predicate, Redacted, String, Struct} from 'effect'
+import {Array, DateTime, Duration, Number, Option, Predicate, Redacted, String, Struct, pipe} from 'effect'
 
-import {NoticeId, Registered, noticePayload} from '@deslop/runtime/server/notifications'
+import {NoticeId, Registered, Step, noticePayload} from '@deslop/runtime/server/notifications'
 import {ApnsToken} from '@deslop/runtime/shared/apns'
 
-import {crashesOf, deployNotices, diskOutlook, ramShortage} from './policy.ts'
+import {crashesOf, deployAlerts, diskOutlook, ramShortage} from './policy.ts'
 
 import {OUT_OF_MEMORY, STOPPED_CLEAN} from '#inventory/shared.ts'
 import {MachineSample} from '#metrics/contract.ts'
@@ -55,10 +55,11 @@ it('opens no alert for clean restarts, and calls no app that is down stable', ()
 			[{app: 'trips', at: Array.map(ago, minutes => DateTime.subtract(NOW, {minutes})), crashes: [], stops}],
 			NOW
 		)
-		return Array.map(deployNotices({crashes, disk: Option.none(), disksRead: true, ram: Option.none()}), notice => [
-			notice.title,
-			notice.replaces
-		])
+		return pipe(
+			deployAlerts({crashes, disk: Option.none(), disksRead: true, ram: Option.none()}).notices,
+			Array.filter(notice => String.startsWith(notice.id, 'crash:')),
+			Array.map(notice => [notice.title, notice.replaces])
+		)
 	}
 	const crashes = [end(31, OUT_OF_MEMORY), end(35, OUT_OF_MEMORY), end(39, OUT_OF_MEMORY)]
 	assert.deepStrictEqual(noticed([1, 5, 9], [end(1, STOPPED_CLEAN), end(5, STOPPED_CLEAN), end(9, STOPPED_CLEAN)]), [])
@@ -120,13 +121,13 @@ it('says when the disks fill only for growth that lasts', () => {
 it('words a crash loop as time-sensitive, and its all-clear as a passive replacement', () => {
 	const crash = {
 		app: 'trips',
-
 		memory: Option.some(390e6),
 		reason: Option.some(OUT_OF_MEMORY),
 		restarts: 4,
+		since: DateTime.subtract(NOW, {minutes: 5}),
 		steady: false
 	}
-	const [loop] = deployNotices({crashes: [crash], disk: Option.none(), disksRead: true, ram: Option.none()})
+	const [loop] = deployAlerts({crashes: [crash], disk: Option.none(), disksRead: true, ram: Option.none()}).notices
 	if (Predicate.isUndefined(loop)) return assert.fail('Expected a notice')
 	assert.deepStrictEqual(noticePayload(loop), {
 		aps: {
@@ -138,22 +139,22 @@ it('words a crash loop as time-sensitive, and its all-clear as a passive replace
 		id: NoticeId.make('crash:trips'),
 		path: '/?tile=trips'
 	})
-	const [steady] = deployNotices({
+	const [steady] = deployAlerts({
 		crashes: [{...crash, steady: true}],
 		disk: Option.none(),
 		disksRead: true,
 		ram: Option.none()
-	})
+	}).notices
 	assert.deepStrictEqual(
 		[steady?.id, steady?.level, steady?.replaces, steady?.title],
 		[loop.id, 'passive', true, 'Trips is stable again']
 	)
-	const machine = deployNotices({
+	const machine = deployAlerts({
 		crashes: [],
 		disk: Option.some({grew: 18e9, left: Duration.hours(9), share: 92}),
 		disksRead: true,
 		ram: Option.some({share: 93, total: 16e9})
-	})
+	}).notices
 	assert.deepStrictEqual(
 		Array.map(machine, notice => [notice.id, notice.level, notice.title, notice.body]),
 		[
@@ -163,7 +164,7 @@ it('words a crash loop as time-sensitive, and its all-clear as a passive replace
 	)
 })
 
-it('keeps a disk alert that stands until the disks are read after a start, and opens none meanwhile', () => {
+it('keeps a disk alert that stands until the disks are read after a start, then withdraws it once room returns', () => {
 	const disk = Option.some({grew: 18e9, left: Duration.hours(9), share: 92})
 	const phone = Registered.make({
 		receipts: [],
@@ -172,7 +173,7 @@ it('keeps a disk alert that stands until the disks are read after a start, and o
 		token: Redacted.make(ApnsToken.make(String.repeat('a', 64)))
 	})
 	function owed(device: Registered, state: {disk: typeof disk; disksRead: boolean}) {
-		const notices = deployNotices({...state, crashes: [], ram: Option.none()})
+		const notices = deployAlerts({...state, crashes: [], ram: Option.none()}).notices
 		return Registered.plan(device, notices, NOW, {cooldown: '30 minutes'}).steps
 	}
 	const [sent] = owed(phone, {disk, disksRead: true})
@@ -180,7 +181,35 @@ it('keeps a disk alert that stands until the disks are read after a start, and o
 	const alerted = Registered.make(Struct.assign(phone, {receipts: [sent.receipt]}))
 	assert.deepStrictEqual(owed(phone, {disk: Option.none(), disksRead: false}), [])
 	assert.deepStrictEqual(owed(alerted, {disk: Option.none(), disksRead: false}), [])
-	assert.deepStrictEqual(Array.map(owed(alerted, {disk: Option.none(), disksRead: true}), Struct.get('_tag')), [
-		'Withdraw'
-	])
+	assert.deepStrictEqual(
+		Array.map(
+			owed(alerted, {disk: Option.none(), disksRead: true}),
+			Step.match({Send: s => [s.notice.id, s.notice.title], Withdraw: () => ['withdraw']})
+		),
+		[['withdraw']]
+	)
+})
+
+it('shares active crash faults and clears them once the app is steady', () => {
+	const since = DateTime.subtract(NOW, {minutes: 5})
+	const crash = {
+		app: 'trips',
+		memory: Option.some(390e6),
+		reason: Option.some(OUT_OF_MEMORY),
+		restarts: 4,
+		since,
+		steady: false
+	}
+	const active = deployAlerts({crashes: [crash], disk: Option.none(), disksRead: true, ram: Option.none()})
+	assert.deepStrictEqual(
+		Array.map(active.faults.apps, fault => [fault.app, fault.since]),
+		[['trips', since]]
+	)
+	const steady = deployAlerts({
+		crashes: [{...crash, steady: true}],
+		disk: Option.none(),
+		disksRead: true,
+		ram: Option.none()
+	})
+	assert.deepStrictEqual(steady.faults.apps, [])
 })

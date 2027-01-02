@@ -86,14 +86,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 		Result: Row,
 		execute: () => sql`SELECT ${itemColumns}, NULL AS lessons FROM notes ORDER BY ${NEWEST}`
 	})
-	const rowsOf = SqlSchema.findAll({
-		Request: Schema.Array(NoteId),
-		Result: Row,
-		execute: ids => sql`
-				SELECT ${itemColumns}, lessons FROM notes WHERE id IN ${sql.in(ids)}
-				ORDER BY instr(${Array.join(ids, ' ')}, id)
-			`
-	})
 	const matchingRows = SqlSchema.findAll({
 		Request: Schema.Struct({...Search.fields, limit: Schema.Int, offset: Schema.Natural}),
 		Result: Row,
@@ -134,8 +126,6 @@ export function listingQueries(sql: SqlClient.SqlClient) {
 			Result: Schema.Struct({count: Schema.Int}),
 			execute: search => sql`SELECT count(*) AS count FROM ${searched(search).source}`
 		}),
-		// The notes with these ids, in their order.
-		itemsOf: (ids: readonly NoteId[]) => Effect.map(rowsOf(ids), Array.getSomes),
 		// The notes a search finds, the best match of its words first, else the newest.
 		matching: (request: Parameters<typeof matchingRows>[0]) => Effect.map(matchingRows(request), Array.getSomes),
 		// What a note says as it opens.

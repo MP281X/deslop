@@ -4,6 +4,7 @@ import {appTitle} from '@deslop/components/components'
 import {capacityOf, memoryOf, percentOf, spanOf, timesOf, windowOf} from '@deslop/components/format'
 import {Tile} from '@deslop/components/wall'
 import {Notice, NoticeId} from '@deslop/runtime/server/notifications'
+import {ActiveFault, ActiveFaults} from '@deslop/runtime/shared/faults'
 
 import type {Release} from '#health/trouble.ts'
 import {MACHINE} from '#inventory/contract.ts'
@@ -91,6 +92,7 @@ export function crashesOf(starts: AppStarts, now: DateTime.Utc, releases: Readon
 					memory: Option.flatMap(Array.head(crashes), Struct.get('memory')),
 					reason: Option.map(Array.head(crashes), Struct.get('reason')),
 					restarts: app.at.length,
+					since: stop.at,
 					steady:
 						pipe(last, DateTime.distance(now), Duration.isGreaterThanOrEqualTo(LOOP.steady)) &&
 						!pipe(
@@ -128,8 +130,8 @@ function machineNotice(resource: string, title: string, state: {readonly read: b
 	)
 }
 
-// The notices Deploy owes now: one per crashing app, replaced by a passive all-clear once it is steady, and one per resource running out, at most daily.
-export function deployNotices(state: {
+// The alerts Deploy owes now and the active faults it shares with Scope: one per crashing app (replaced passively once steady), and one per resource running out.
+export function deployAlerts(state: {
 	readonly crashes: ReturnType<typeof crashesOf>
 	readonly disk: ReturnType<typeof diskOutlook>
 	// False until the disks were read once since Deploy started.
@@ -137,53 +139,64 @@ export function deployNotices(state: {
 	readonly ram: ReturnType<typeof ramShortage>
 	readonly ramRead?: boolean
 }) {
-	return [
-		...Array.map(state.crashes, crash => {
-			const id = NoticeId.make(`crash:${crash.app}`)
-			const path = Option.some(Tile.address(crash.app))
-			if (crash.steady) {
-				return Notice.make({
-					body: `No restart for ${spanOf(LOOP.steady)}.`,
-					id,
-					level: 'passive',
-					path,
-					replaces: true,
-					thread: 'crashes',
-					title: `${appTitle(crash.app)} is stable again`
-				})
-			}
-			// Out of memory, how much it held says more than the reason.
-			const stopped = pipe(
-				Option.filter(crash.memory, () => Option.contains(crash.reason, OUT_OF_MEMORY)),
-				Option.map(bytes => `killed at ${memoryOf(bytes / 1e6)}`),
-				Option.orElse(() => Option.map(crash.reason, String.uncapitalize))
-			)
-			return Notice.make({
-				body: Array.join([`${String.capitalize(timesOf(crash.restarts))} this hour`, ...Option.toArray(stopped)], ', '),
-				id,
-				level: 'time-sensitive',
-				path,
-				thread: 'crashes',
-				title: `${appTitle(crash.app)} keeps restarting`
-			})
+	return {
+		faults: ActiveFaults.make({
+			apps: Array.flatMap(state.crashes, crash =>
+				crash.steady ? [] : [ActiveFault.make({app: crash.app, since: crash.since})]
+			),
+			disk: Option.isSome(state.disk)
 		}),
-		...machineNotice(
-			'ram',
-			`RAM above ${percentOf(PRESSURE.ram)}`,
-			{read: state.ramRead !== false},
-			Option.map(
-				state.ram,
-				ram => `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`
+		notices: [
+			...Array.map(state.crashes, crash => {
+				const id = NoticeId.make(`crash:${crash.app}`)
+				const path = Option.some(Tile.address(crash.app))
+				if (crash.steady) {
+					return Notice.make({
+						body: `No restart for ${spanOf(LOOP.steady)}.`,
+						id,
+						level: 'passive',
+						path,
+						replaces: true,
+						thread: 'crashes',
+						title: `${appTitle(crash.app)} is stable again`
+					})
+				}
+				// Out of memory, how much it held says more than the reason.
+				const stopped = pipe(
+					Option.filter(crash.memory, () => Option.contains(crash.reason, OUT_OF_MEMORY)),
+					Option.map(bytes => `killed at ${memoryOf(bytes / 1e6)}`),
+					Option.orElse(() => Option.map(crash.reason, String.uncapitalize))
+				)
+				return Notice.make({
+					body: Array.join(
+						[`${String.capitalize(timesOf(crash.restarts))} this hour`, ...Option.toArray(stopped)],
+						', '
+					),
+					id,
+					level: 'time-sensitive',
+					path,
+					thread: 'crashes',
+					title: `${appTitle(crash.app)} keeps restarting`
+				})
+			}),
+			...machineNotice(
+				'ram',
+				`RAM above ${percentOf(PRESSURE.ram)}`,
+				{read: state.ramRead !== false},
+				Option.map(
+					state.ram,
+					ram => `${percentOf(ram.share)} of ${gigabytes(ram.total)} in use for ${spanOf(PRESSURE.sustained)}.`
+				)
+			),
+			...machineNotice(
+				'disk',
+				'Disk filling up',
+				{read: state.disksRead},
+				Option.map(
+					state.disk,
+					disk => `${fullIn(disk.left)} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`
+				)
 			)
-		),
-		...machineNotice(
-			'disk',
-			'Disk filling up',
-			{read: state.disksRead},
-			Option.map(
-				state.disk,
-				disk => `${fullIn(disk.left)} · ${percentOf(disk.share)} used · grew ${gigabytes(disk.grew)} today`
-			)
-		)
-	]
+		]
+	}
 }

@@ -19,7 +19,7 @@ import {countOf} from '@deslop/components/format'
 
 import {ItemId, ProcessIdFromString} from './contract.ts'
 import type {AppLifecycleEvent, AppStarts} from './contract.ts'
-import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, stopsOf, within} from './runs.ts'
+import {RESTART_SCHEDULED, STARTED, entryTime, failureReason, isRequestedStop, stopsOf, within} from './runs.ts'
 import type {HourSpan} from './runs.ts'
 import {CADDY_UNIT, STOPPED_CLEAN, ipv4Reachable} from './shared.ts'
 
@@ -90,15 +90,16 @@ export function momentOf(text: string) {
 	)
 }
 
-// Why a failed unit stopped and when. One that recovered between its listing and this read is no longer failed, so it has no reason.
+// Why a failed unit stopped and when. One that recovered between its listing and this read, or stopped on request, is no failure.
 export function failureOf(unit: Properties) {
 	const result = unit['Result'] ?? ''
 	return pipe(
 		Number.parse(unit['ExecMainStatus'] ?? ''),
 		Option.filter(
-			() =>
+			status =>
 				(unit['ActiveState'] === 'failed' || unit['SubState'] === 'auto-restart') &&
-				!Array.contains(['', 'success'], result)
+				!Array.contains(['', 'success'], result) &&
+				!isRequestedStop(Option.some(result), Option.some(status), {stopped: false})
 		),
 		Option.map(status => ({
 			at: momentOf(unit['StateChangeTimestamp'] ?? ''),
