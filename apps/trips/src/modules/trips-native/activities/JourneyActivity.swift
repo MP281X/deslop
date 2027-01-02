@@ -335,18 +335,18 @@ private struct Day {
         now { leg, window in
             tinted(leg, window) {
                 if let asks = asks(leg, window) {
-                    Slot { Image(systemName: asks.symbol).accessibilityLabel(asks.words) } sign: { Image(systemName: leg.glyph).accessibilityLabel(leg.title) }
+                    slot { Image(systemName: asks.symbol).accessibilityLabel(asks.words) } sign: { Image(systemName: leg.glyph).accessibilityLabel(leg.title) }
                 } else {
                     ZStack {
                         counted(leg, window) { late in
-                            Slot {
+                            slot {
                                 Text(late < 100 ? "+\(late)" : "+\(late / 60)h").accessibilityLabel("\(late) minutes late")
                             } sign: {
                                 Image(systemName: "clock.fill").accessibilityLabel(leg.title)
                             }
                         } left: {
-                            Slot {
-                                minutes(leg, window, size: Slot<Text, Text>.size, alignment: .center)
+                            slot {
+                                minutes(leg, window, size: Self.number, alignment: .center)
                             } sign: {
                                 goes(leg, window).accessibilityLabel(leg.title)
                             }
@@ -361,7 +361,7 @@ private struct Day {
     var place: some View {
         now { leg, window in
             let post = post(leg, window)
-            Slot {
+            slot {
                 if post.isBroken, window.moment == .aboard {
                     Image(systemName: "exclamationmark").accessibilityLabel("Check connection")
                 } else {
@@ -373,6 +373,24 @@ private struct Day {
             .foregroundStyle(Self.ink(post))
             .accessibilityElement(children: .combine)
         }
+    }
+
+    private static let number: CGFloat = 17
+
+    // One number over its small sign. Both ends of the Island are one of these in every state, so neither ever moves,
+    // shrinks or changes size: three digits wide, which an hour and a half or a gate takes.
+    private func slot<Value: View, Sign: View>(@ViewBuilder _ value: () -> Value, @ViewBuilder sign: () -> Sign) -> some View {
+        VStack(spacing: 0) {
+            value()
+                .font(.system(size: Self.number, weight: .bold).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+                .frame(height: 20)
+            sign()
+                .font(.system(size: 9, weight: .bold))
+                .frame(height: 11)
+        }
+        .frame(minWidth: 34)
     }
 
     private static let change = "arrow.left.arrow.right"
@@ -399,29 +417,6 @@ private struct Day {
         case "Bay": Image(systemName: "signpost.right.fill").accessibilityLabel(post.label)
         default: Rails().stroke(lineWidth: 1.5).frame(width: 11, height: 9).accessibilityLabel(post.label).accessibilityElement()
         }
-    }
-}
-
-// One number over its small sign. Both ends of the Island are one of these in every state, so neither ever moves, shrinks
-// or changes size: three digits wide, which an hour and a half or a gate takes.
-private struct Slot<Value: View, Sign: View>: View {
-    static var size: CGFloat { 17 }
-
-    @ViewBuilder let value: Value
-    @ViewBuilder let sign: Sign
-
-    var body: some View {
-        VStack(spacing: 0) {
-            value
-                .font(.system(size: Self.size, weight: .bold).monospacedDigit())
-                .lineLimit(1)
-                .fixedSize()
-                .frame(height: 20)
-            sign
-                .font(.system(size: 9, weight: .bold))
-                .frame(height: 11)
-        }
-        .frame(minWidth: 34)
     }
 }
 
