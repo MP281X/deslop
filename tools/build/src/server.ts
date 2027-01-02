@@ -21,8 +21,8 @@ const buildApp = Effect.gen(function* () {
 	yield* (yield* fs.exists('src/web'))
 		? buildClient(manifest.config)
 		: fs.remove('dist/client', {force: true, recursive: true})
+	// Remove the generated copy left by older builds.
 	yield* fs.remove('bin', {force: true, recursive: true})
-	if (yield* fs.exists('src/bin')) yield* fs.copy('src/bin', 'bin')
 	yield* Effect.tryPromise({
 		catch: cause => BuildError.make({cause, message: 'Server pack failed'}),
 		try: () =>

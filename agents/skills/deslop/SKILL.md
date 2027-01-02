@@ -5,6 +5,10 @@ description: 'Load to run, test, release or add an app of the Deslop repository.
 
 # Deslop
 
+## Tests
+
+Run from the repository root, e.g. `vp test apps/signal`, so Signal uses native Node and the project timeout.
+
 ## Run an app
 
 After `vp run build`: `node apps/<app>/dist/server.js`. It answers on its port plus 20000 (Stash 25108; `--port` for another), keeps its data in the checkout's `.deslop/<app>` and never touches the installed apps. Every caller is the developer. To click through it: `preview` with `APP=<app>`.

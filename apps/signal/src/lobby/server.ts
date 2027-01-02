@@ -229,7 +229,7 @@ export const makeWorldLobby = Effect.fnUntraced(function* (lobby: Lobby) {
 export class WorldLobby extends Context.Service<WorldLobby>()('@deslop/signal/lobby/server/WorldLobby', {
 	make: Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem
-		const plan = yield* fs.readFile(`${import.meta.dirname}/../bin/lagoon.bin`)
+		const plan = yield* fs.readFile(`${import.meta.dirname}/../src/bin/lagoon.bin`)
 		const bytes = Uint8Array.from(gunzipSync(plan)).buffer
 		const lagoon = yield* readLagoon(bytes)
 		lagoon.country.map.plans = yield* Schema.decodeEffect(Schema.fromJsonString(Plans))(

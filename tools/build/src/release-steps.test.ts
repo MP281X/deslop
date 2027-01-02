@@ -167,7 +167,11 @@ it.layer(
 			const calls = yield* Ref.get(npm.calls)
 			assert.isFalse(Array.some(calls, String.includes('sandbox')))
 			assert.isTrue(Array.some(calls, String.startsWith('npm view @deslop/stash ')))
-			assert.isTrue(Array.some(calls, String.startsWith('npm publish ')))
+			assert.deepStrictEqual(Array.takeRight(calls, 3), [
+				'npm pkg set version=0.1.10',
+				'vp pm pack --out /tmp/pack/package.tgz',
+				'npm publish --loglevel=warn /tmp/pack/package.tgz'
+			])
 			assert.deepStrictEqual(yield* Ref.get(summary), [
 				'- @deslop/lint already has 0.1.10\n',
 				'- @deslop/sandbox private\n',
@@ -216,11 +220,15 @@ it.effect(
 const held = Effect.fnUntraced(function* (payload: {readonly fingerprint: string; readonly release: number}) {
 	const stdout = yield* Schema.encodeEffect(Uploads)([{payload}])
 	const github = yield* scripted([{code: 0, stderr: '', stdout}])
-	return yield* Effect.provideService(
+	const uploaded = yield* Effect.provideService(
 		inTestFlight(Build.make({app: 'stash', fingerprint: 'aaa'})),
 		ChildProcessSpawner.ChildProcessSpawner,
 		github.spawner
 	)
+	assert.deepStrictEqual(yield* Ref.get(github.calls), [
+		'gh api repos/owner/repo/deployments --method GET -f environment=testflight-stash -f per_page=1'
+	])
+	return uploaded
 })
 
 it.layer(

@@ -7,6 +7,7 @@ import {Errand} from './errand.ts'
 import type {Field} from './field.ts'
 import {Game} from './game.ts'
 import {STEP_HEIGHT} from './land.ts'
+import type {Land} from './land.ts'
 import {forRange} from './math.ts'
 import {Passage, RING_SEARCH} from './passage.ts'
 import {Shelf, squares} from './shelf.ts'
@@ -86,31 +87,21 @@ it('runs over the meadow seam in both directions', () => {
 	assert.isAbove(me.z, 21)
 })
 
-it('builds continuous dry treads across the channel in either direction', () => {
-	for (const seed of [1655, 42_046, 777]) {
-		const country = new Country(Function.constant(1), seed)
-		const land = country.land(createTestLand())
-		const crossings = {count: 0}
-		for (const i of Array.range(-12, 12)) {
-			forRange(-12, 13, j => {
-				const treads = Array.filter(country.field(i, j).features, f => f.solid.name === 'causeway')
-				if (Array.isArrayEmpty(treads)) return
-				crossings.count += 1
-				Array.forEach(treads, (tread, k) => {
-					assert.isAbove(tread.solid.y1, land.water(tread.solid.centre.x, tread.solid.centre.z))
-					for (const corner of tread.solid.outline) {
-						assert.isAbove(tread.solid.y1, land.ground(corner.x, corner.z))
-						assert.isAbove(tread.solid.y1, land.water(corner.x, corner.z))
-					}
-					const previous = treads[Number.decrement(k)]?.solid.y1 ?? tread.solid.y1
-					assert.isAtMost(Math.abs(tread.solid.y1 - previous), STEP_HEIGHT)
-					assert.strictEqual(land.floor(tread.solid.centre.x, tread.solid.centre.z, previous), tread.solid.y1)
-				})
-			})
+function checkCrossing(field: Field, land: Land) {
+	const treads = Array.filter(field.features, f => f.solid.name === 'causeway')
+	if (Array.isArrayEmpty(treads)) return false
+	Array.forEach(treads, (tread, k) => {
+		assert.isAbove(tread.solid.y1, land.water(tread.solid.centre.x, tread.solid.centre.z))
+		for (const corner of tread.solid.outline) {
+			assert.isAbove(tread.solid.y1, land.ground(corner.x, corner.z))
+			assert.isAbove(tread.solid.y1, land.water(corner.x, corner.z))
 		}
-		assert.isAbove(crossings.count, 0)
-	}
-})
+		const previous = treads[Number.decrement(k)]?.solid.y1 ?? tread.solid.y1
+		assert.isAtMost(Math.abs(tread.solid.y1 - previous), STEP_HEIGHT)
+		assert.strictEqual(land.floor(tread.solid.centre.x, tread.solid.centre.z, previous), tread.solid.y1)
+	})
+	return true
+}
 
 // Two hoops over a gap. Those of a tower lead up, not from one to the other.
 function isGap(field: Field) {
@@ -120,15 +111,17 @@ function isGap(field: Field) {
 	)
 }
 
-it('reserves both flights and dry landings, including the lip above a plunge', () => {
+it('builds continuous dry crossings and reserves both flights and dry landings, including the lip above a plunge', () => {
 	const counts = {flights: 0, rims: 0}
 	for (const seed of [1655, 42_046, 777]) {
 		const country = new Country(Function.constant(1), seed)
 		const land = country.land(createTestLand())
 		const passage = new Passage(land)
+		const crossings = {count: 0}
 		for (const i of Array.range(-12, 12)) {
 			forRange(-12, 13, j => {
 				const field = country.field(i, j)
+				if (checkCrossing(field, land)) crossings.count += 1
 				assert.isFalse(Array.some(field.features, f => f.solid.name === 'timber'))
 				// The hoops of a tower lead up, not from one to the other.
 				if (!isGap(field)) return
@@ -152,6 +145,7 @@ it('reserves both flights and dry landings, including the lip above a plunge', (
 				})
 			})
 		}
+		assert.isAbove(crossings.count, 0)
 	}
 	assert.isAbove(counts.flights, 100)
 	assert.isAbove(counts.rims, 0)
