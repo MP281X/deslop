@@ -167,62 +167,64 @@ export const HERO_LOOK: Look = {
 			to: Option.some({bone: 4, x: 0, y: 0.08, z: -0.02}),
 			width: 0.042
 		},
+		// Along the bone, where the cape lies on it.
 		{
-			from: {bone: 2, x: 0.2, y: 0.16, z: -0.02},
-			length: 0.4,
+			from: {bone: 5, x: 0, y: -0.1, z: 0},
+			length: 0.33,
 			name: 'armL',
 			phase: 1,
 			to: Option.some({bone: 7, x: 0, y: -0.11, z: 0}),
 			width: 0.042
 		},
 		{
-			from: {bone: 2, x: -0.2, y: 0.16, z: -0.02},
-			length: 0.4,
+			from: {bone: 6, x: 0, y: -0.1, z: 0},
+			length: 0.33,
 			name: 'armR',
 			phase: 2.2,
 			to: Option.some({bone: 8, x: 0, y: -0.11, z: 0}),
 			width: 0.042
 		},
 		{
-			from: {bone: 2, x: 0.05, y: 0.03, z: -0.05},
-			length: 0.24,
+			from: {bone: 2, x: 0.03, y: 0.05, z: -0.04},
+			length: 0.36,
 			name: 'waist',
 			phase: 3,
-			to: Option.some({bone: 0, x: -0.05, y: 0.08, z: 0.03}),
-			// Wide enough to read as his middle from where one plays.
-			width: 0.17
+			to: Option.some({bone: 0, x: -0.06, y: 0.02, z: -0.02}),
+			// Slack, so that it winds through the air between chest and belt.
+			width: 0.04
 		},
 		{
-			from: {bone: 0, x: 0.1, y: -0.08, z: 0},
-			length: 0.54,
+			from: {bone: 0, x: 0.1, y: -0.06, z: 0},
+			length: 0.63,
 			name: 'legL',
 			phase: 4,
-			to: Option.some({bone: 13, x: 0, y: -0.2, z: -0.02}),
-			width: 0.09
+			to: Option.some({bone: 13, x: 0, y: -0.2, z: -0.006}),
+			width: 0.056
 		},
 		{
-			from: {bone: 0, x: -0.1, y: -0.08, z: 0},
-			length: 0.54,
+			from: {bone: 0, x: -0.1, y: -0.06, z: 0},
+			length: 0.63,
 			name: 'legR',
 			phase: 5.3,
-			to: Option.some({bone: 14, x: 0, y: -0.2, z: -0.02}),
-			width: 0.09
+			to: Option.some({bone: 14, x: 0, y: -0.2, z: -0.006}),
+			width: 0.056
 		},
 		{
-			from: {bone: 2, x: 0.1, y: 0.14, z: -0.12},
-			length: 1.2825,
+			from: {bone: 1, x: 0.07, y: 0.02, z: -0.07},
+			length: 1.5,
 			name: 'tailA',
 			phase: 6,
 			to: Option.none(),
-			width: 0.048
+			// Both leave through the open waist, under the cape and over the belt.
+			width: 0.09
 		},
 		{
-			from: {bone: 0, x: -0.08, y: 0.06, z: -0.12},
-			length: 1.08,
+			from: {bone: 0, x: -0.09, y: 0.03, z: -0.1},
+			length: 1.25,
 			name: 'tailB',
 			phase: 7.7,
 			to: Option.none(),
-			width: 0.042
+			width: 0.075
 		}
 	],
 	cage: Option.none(),
@@ -232,12 +234,12 @@ export const HERO_LOOK: Look = {
 			closed: true,
 			cols: 14,
 			drag: 2.4,
-			flat: 0.16,
+			flat: 0.44,
 			hits: [2, 8, 9, 10],
 			joint: [0, 1.28, -0.012],
 			rest: rest.hero.mantle,
 			rows: 5,
-			stray: 0.17
+			stray: 0.13
 		},
 		skirt: {
 			bone: 0,

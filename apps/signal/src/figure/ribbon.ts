@@ -112,7 +112,8 @@ export class Ribbon extends Knots {
 		const keep = this.keeps(3.2, air)
 		const square = air.dt * air.dt
 		const live = square * (1 - air.slack)
-		const fall = (3.2 + 6.6 * air.slack) * square
+		// What is loose drifts like ink in water; what holds two pieces together hangs between them.
+		const fall = ((this.tied ? 3.2 : 0.9) + 6.6 * air.slack) * square
 		const slow = air.time * 3.1 + this.band.phase
 		const quick = air.time * 2.3 + this.band.phase * 2
 		const flutter = live * Math.abs(air.wind.x)

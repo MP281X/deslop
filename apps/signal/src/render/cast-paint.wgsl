@@ -117,7 +117,10 @@ fn painted(i:Seen,a:vec4f)->vec4f{
 // gauntlets and each crease still comes from the original posed mesh.
 fn castSheet(w:vec3f,n:vec3f,c:vec4f,accent:bool,weight:f32)->Sheet{
  let value=luminance(c.rgb);
- let crease=.38*smoothstep(.15,.55,length(vec2f(dpdx(value),dpdy(value))));
+ return penned(w,n,c,accent,weight,.38*smoothstep(.15,.55,length(vec2f(dpdx(value),dpdy(value)))));
+}
+// `crease` is how much of it is ink that somebody drew.
+fn penned(w:vec3f,n:vec3f,c:vec4f,accent:bool,weight:f32,crease:f32)->Sheet{
  var sheet=sketch(w,n,c.a,select(25.,26.,accent),crease,1.);
  sheet.dye=pack4x8unorm(vec4f(c.rgb,saturate(weight)));
  return sheet;
@@ -183,7 +186,9 @@ fn fire(i:Pane)->vec3f{
  let rim=((i.k.x>>8u)&255u)==1u;
  let clean=select((1.-smoothstep(.44,.56,a.a))*(1.-smoothstep(.15,.45,a.b)),0.,rim);
  let dye=mix(colour,vec4f(PAPER,0.),max(0.,i.fade));
- return castSheet(i.w,normalize(i.n),dye,cloak,clean);
+ // Folds, rips, cracks and the border of the hem are drawn on him, in both media.
+ let drawn=a.r*(1.-max(0.,i.fade));
+ return penned(i.w,normalize(i.n),vec4f(mix(dye.rgb,GRAPHITE,drawn*.94),dye.a),cloak,clean*(1.-drawn),drawn);
 }
 @fragment fn echo(i:Seen)->@location(0) vec4f{return vec4f(painted(i,textureSample(art,artSampler,i.uv)).rgb,1.);}
 var<private> creaseRow:u32;
@@ -201,16 +206,15 @@ fn turn(b:u32,p:vec4f)->vec3f{return vec3f(dot(bones[creaseRow+b*3u],p),dot(bone
 // ---- the ribbons that hold it all together
 @vertex fn ribbon(@builtin(vertex_index) v:u32,@builtin(instance_index) r:u32)->Band{return band(v,r,projection());}
 fn cloth(i:Band)->vec3f{
- let u=i.st.x;let s=i.st.y;let seed=f32(i.id&255u)*13.7;
+ let u=i.st.x;let s=i.st.y;let seed=f32(i.id)*13.7;
  let dry=noise4(vec2f(u*5.+seed,s*13.+seed)).r;let nick=noise4(vec2f(u*38.+seed,sign(s)*9.+seed)).g;
  if(abs(s)>1.-.20*smoothstep(.74,.86,nick)){discard;}
- let loose=select(0.,1.,(i.id&255u)>5u);
+ let loose=select(0.,1.,i.id>5u);
  let away=smoothstep(mix(.955,.86,loose),1.,u);if(dry<away*1.1-.16){discard;}
  let near=1.-smoothstep(0.,.035,u);if(dry<near*.9-.2){discard;}
  let face=abs(dot(i.n,frame.sun));
- let base=select(ribbonBlack(face),ownerColour(i.id>>8u),i.id>=256u);
  let lip=pencil(u*128.,(1.-abs(s))/max(.001,fwidth(s)),distance(i.w,frame.eye),seed,.94);
- return mix(gouache(base,face,i.w),GRAPHITE,lip);
+ return mix(gouache(ribbonBlack(face),face,i.w),GRAPHITE,lip);
 }
-@fragment fn ribbonInk(i:Band)->Sheet{return castSheet(i.w,i.n,vec4f(cloth(i),.76),false,1.);}
+@fragment fn ribbonInk(i:Band)->Sheet{return penned(i.w,i.n,vec4f(cloth(i),.42),false,1.,.86);}
 @fragment fn echoBand(i:Band)->@location(0) vec4f{return vec4f(cloth(i),1.);}

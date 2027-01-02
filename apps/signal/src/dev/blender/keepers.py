@@ -74,5 +74,6 @@ def pack(module):
     return dict(corners=len(corners), points=len(points), strokes=len(strokes))
 
 
-counts = {module.__name__: pack(module) for module in (sentinel, stalker)}
-(HERE.parents[1] / 'figure' / 'carvings.json').write_text(json.dumps(counts, indent="\t") + "\n")
+told = HERE.parents[1] / 'figure' / 'carvings.json'
+counts = json.loads(told.read_text()) | {module.__name__: pack(module) for module in (sentinel, stalker)}
+told.write_text(json.dumps(counts, indent="\t") + "\n")

@@ -30,6 +30,10 @@ The reader accepts the recipe's interleaved KHR_mesh_quantization layout, not ar
 
 Run `blender -b --factory-startup --python-exit-code 1 -P apps/signal/src/dev/blender/keepers.py` from the repository root with Blender 4.3. Keep the two compressed bodies and their counts in `src/figure/carvings.json` together. The recipe packs each smooth vertex with its rigid joint and wash, and records the two adjacent normals of each ink crease. Joint numbers follow `Rig.bones`; the rest positions in `src/figure/keeper-bind.ts` are in metres, Y up, Z forward.
 
+### Sewing the hero
+
+Run `python3 src/dev/blender/hero.py` from `apps/signal`; it needs numpy and Pillow, which Blender's own Python has too. It writes his body, his painted sheet and the slimmer body of a friend (`src/figure/hero.bin`, `slim.bin`), the cloth at rest (`rest.json`) and the counts (`carvings.json`): keep them together. Cloth is told in columns and rows of its solver, everything else in metres beside the joint that carries it.
+
 ### Painting a stretch
 
 Use the same 20-byte vertex layout and 4×4 atlas as the Lagoon. The Blender recipe packs the supplied CC0 sheets in reading order: `art/atlas.webp` (cedar, granite, moss, pool) into slots 0–3, `art/nature.webp` (falls, crown, meadow, petals) into 14, 15, 10, 8. Slots count from the top left. Sample those colours with `swatch` in metres, not stretched over each triangle. Its inset and mirrored gradients keep adjacent tiles out of the mip footprint.

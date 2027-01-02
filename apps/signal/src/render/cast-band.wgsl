@@ -31,6 +31,5 @@ fn band(vi:u32,r:u32,vp:mat4x4f)->Band{
  let brush=1.+.16*sin(u*19.+f32(id)*5.);
  let w=p.w*.5*mix(.50,1.20,smoothstep(.05,.7,lean))*brush;
  let q=p.xyz+S*side*w;
- let dye=select(u32(bones[row+TONES+2u].w),0u,hood);
- return Band(vp*vec4f(q,1.),q,vec3f(u,side,p.w),id|(dye<<8u),normalize(cross(S,T)));
+ return Band(vp*vec4f(q,1.),q,vec3f(u,side,p.w),id,normalize(cross(S,T)));
 }

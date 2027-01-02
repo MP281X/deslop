@@ -25,7 +25,7 @@ A browser game for me and up to seven friends: one endless painted country to wa
 
 ## Hero
 
-- Red hood, bone mask, nobody inside (`art/hero.webp`): stone gauntlets and boots, red mantle and torn skirt, living ink ribbons holding the pieces together. His model and his mix of motions stay.
+- Red pointed hood, bone mask, nobody inside (`art/hero.webp`): small stone boots and gauntlets on long ink limbs, a wide torn cape that reads from behind, an open waist, living ink ribbons holding the pieces together. He reads by his shape alone, from every side. His mix of motions stays.
 - Moves made by us, with weight and contact worked out live: feet plant and climb cleanly, nothing passes through solids or cloak.
 
 ## Fight
