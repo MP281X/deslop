@@ -311,7 +311,7 @@ export class Device extends Context.Service<
 		// Lets go of a queued save Stash has not taken, so it is never sent again.
 		readonly discardShare: (id: ShareId) => Effect.Effect<void, NotesError>
 		readonly drop: (available: boolean) => Stream.Stream<string>
-		// The saves Stash refused or couldn’t take, after the ones it took are let go.
+		// The saves Stash has not taken, at once: those it took are let go, and each that waits is sent again on its own.
 		readonly settleShares: Effect.Effect<readonly Refused[], NotesError>
 	}
 >()('@deslop/stash/reads/Device') {}

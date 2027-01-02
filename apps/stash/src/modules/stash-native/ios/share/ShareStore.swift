@@ -4,7 +4,7 @@ import Foundation
 #endif
 
 struct StashServer: Sendable {
-  static let foreground = RedirectGuard.foreground(resource: 60)
+  static let foreground = RedirectGuard.foreground()
   private let origin: URL
   private let session: KeychainSession
 

@@ -52,6 +52,18 @@ private struct NotHandedOver: LocalizedError {
   var errorDescription: String? { "The app you shared from did not hand it over. Try again." }
 }
 
+extension ShareUploads {
+  // Lets a share go, landed or deleted: its body, what was answered and said of it, and any upload iOS still holds, which would bring a deleted one back.
+  public func drop(_ body: URL, answer: URL) throws {
+    for file in [body, answer] {
+      do { try FileManager.default.removeItem(at: file) } catch CocoaError.fileNoSuchFile {}
+    }
+    let id = Self.id(body)
+    ShareFailure.settled(id)
+    Task { await ShareSessions.shared.cancel(id, uploads: self) }
+  }
+}
+
 // Tells of a queued share that did not arrive, once its share menu is long gone: whichever process iOS gives the answer to says it, and the app lists the share until it is settled.
 public enum ShareFailure {
   // For an app that asks for alerts for no other reason; iOS puts the question once.
