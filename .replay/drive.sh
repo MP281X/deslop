@@ -23,7 +23,7 @@ d() { echo "\$ $*"; "$RUNNER_TEMP/ad/node_modules/.bin/agent-device" "$@" --plat
 # The runner's Simulator answers late now and then.
 r() { local i; for i in 1 2 3; do d "$@" > "$RUNNER_TEMP/last"; grep -q "^Error" "$RUNNER_TEMP/last" || break; sleep 6; done; cat "$RUNNER_TEMP/last"; }
 # The question iOS puts at the first launch covers everything after it.
-allow() { local i; for i in 1 2 3 4 5 6; do d snapshot -i > "$RUNNER_TEMP/last"; if grep -q '"Allow"' "$RUNNER_TEMP/last"; then r press 'label="Allow"'; sleep 3; return; fi; sleep 5; done; echo 'no question'; }
+allow() { local i; for i in 1 2 3 4; do d snapshot -i > "$RUNNER_TEMP/last"; if grep -q '"Allow"' "$RUNNER_TEMP/last"; then r press 'label="Allow"'; sleep 3; return; fi; sleep 5; done; echo 'no question'; }
 shot() { d screenshot "$out/$1.png" > /dev/null; }
 d settings appearance dark; time d prepare ios-runner
 curl -s -o /dev/null -w 'bundle %{http_code} %{size_download}\n' "http://127.0.0.1:$metro/src/iphone/main.bundle?platform=ios&dev=true" ; curl -s "http://127.0.0.1:$metro/status"; curl -s -o /dev/null -w ' server %{http_code}\n' "http://127.0.0.1:$port/"
