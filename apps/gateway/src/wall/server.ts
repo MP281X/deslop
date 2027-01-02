@@ -6,6 +6,7 @@ import {
 	Effect,
 	Function,
 	Layer,
+	Number,
 	Option,
 	Predicate,
 	Redacted,
@@ -48,10 +49,24 @@ function asWallError(message: string) {
 	)
 }
 
-// Read again whenever `keys` change, and each minute, as hours pass and sessions run out without a word. What changes during a read or the second after it is read once.
-function live<A>(keys: Parameters<typeof Reactivity.stream>[1], read: Effect.Effect<A, AuthError>) {
+const HOUR = Duration.toMillis(Duration.hours(1))
+
+// Fires at the start of each clock hour after now.
+const clockHours = DateTime.now.pipe(
+	Effect.map(DateTime.toEpochMillis),
+	Effect.flatMap(at => Effect.sleep(Duration.millis(Number.increment(Math.floor(at / HOUR)) * HOUR - at))),
+	Stream.fromEffect,
+	Stream.forever
+)
+
+// Read again whenever `keys` change, and on `ticks`, as hours pass or sessions run out without a word. What changes during a read or the second after it is read once.
+function live<A>(
+	keys: Parameters<typeof Reactivity.stream>[1],
+	read: Effect.Effect<A, AuthError>,
+	ticks: Stream.Stream<void> = Stream.drop(Stream.tick(Duration.minutes(1)), 1)
+) {
 	return Reactivity.stream(Effect.void, keys).pipe(
-		Stream.merge(Stream.drop(Stream.tick(Duration.minutes(1)), 1)),
+		Stream.merge(ticks),
 		Stream.buffer({capacity: 1, strategy: 'sliding'}),
 		Stream.flatMap(() => Stream.concat(Stream.fromEffect(read), Stream.fromEffectDrain(Effect.sleep('1 second'))))
 	)
@@ -161,7 +176,7 @@ export class GatewayWall extends Context.Service<GatewayWall>()('@deslop/gateway
 			// `secret` is the asking browser's own session, whose tile says so.
 			watch: (member: Member, secret: Option.Option<string>) =>
 				pipe(
-					live({aiKeys: [member.id], aiUsage: [member.id]}, use(member.id)),
+					live({aiKeys: [member.id], aiUsage: [member.id]}, use(member.id), clockHours),
 					// Apart, as every use of a signed-in browser changes this one and none of the thirty days of calls.
 					Stream.zipLatestWith(live({sessions: []}, devices(member.id, secret)), (found, browsers) => ({
 						browsers,

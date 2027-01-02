@@ -4,6 +4,7 @@ import {assert, it} from '@effect/vitest'
 import {
 	Array,
 	ConfigProvider,
+	DateTime,
 	Duration,
 	Effect,
 	Equivalence,
@@ -15,13 +16,16 @@ import {
 	Redacted,
 	Stream,
 	String,
-	Struct
+	Struct,
+	pipe
 } from 'effect'
 
 import {FetchHttpClient} from 'effect/http'
+import {Reactivity} from 'effect/reactivity'
 import {TestClock} from 'effect/testing'
 
 import {PASTE, TileActionId} from '@deslop/components/wall'
+import type {Wall} from '@deslop/components/wall'
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
 import {IDLE_DAYS, Member, UserId} from '@deslop/runtime/shared/auth'
@@ -101,6 +105,23 @@ it.layer(
 
 const reads = MutableRef.make(0)
 
+function wallSnapshot(shown: Wall) {
+	return {
+		browsers: pipe(
+			shown.tiles,
+			Array.filter(tile => Option.isSome(tile.removal)),
+			Array.map(Struct.get('figure'))
+		),
+		latestHour: pipe(
+			shown.tiles,
+			Array.findFirst(tile => tile.id === keyTile('anthropic')),
+			Option.flatMap(tile => Array.last(tile.hours)),
+			Option.flatMap(Struct.get('at')),
+			Option.map(DateTime.toEpochMillis)
+		)
+	}
+}
+
 it.layer(
 	GatewayWall.layer.pipe(
 		Layer.provideMerge(People.layer),
@@ -166,6 +187,58 @@ it.layer(
 
 			yield* sessions.forget(secret)
 			assert.deepStrictEqual(yield* Queue.take(browsers), [])
+		})
+	)
+
+	test.effect(
+		'an idle open wall reads thirty days once a clock hour, and at once when usage or a key changes',
+		Effect.fnUntraced(function* () {
+			const wall = yield* GatewayWall
+			const sessions = yield* Sessions
+			const reactivity = yield* Reactivity.Reactivity
+			const browser = {address: Option.none(), browser: 'Safari', name: 'owner-login', unclaimed: false, userId: OWNER}
+			// Opened 37 minutes into the hour: the first idle read waits 23 minutes for the clock-hour boundary.
+			yield* TestClock.setTime(Duration.toMillis(Duration.minutes(37)))
+			const secret = yield* sessions.create(browser)
+			const snapshots = yield* Queue.unbounded<ReturnType<typeof wallSnapshot>>()
+			const before = MutableRef.get(reads)
+			yield* wall.watch(ADMIN, Option.none()).pipe(
+				Stream.map(wallSnapshot),
+				Stream.runForEach(snapshot => Queue.offer(snapshots, snapshot)),
+				Effect.forkScoped
+			)
+			assert.deepStrictEqual(yield* Queue.take(snapshots), {browsers: ['Now'], latestHour: Option.some(0)})
+			assert.strictEqual(MutableRef.get(reads) - before, 1)
+
+			// Browser ages still move every minute, without rereading thirty days of calls.
+			yield* TestClock.adjust('2 minutes')
+			assert.deepStrictEqual(yield* Queue.take(snapshots), {browsers: ['1'], latestHour: Option.some(0)})
+			yield* TestClock.adjust('20 minutes')
+			assert.strictEqual(MutableRef.get(reads) - before, 1)
+
+			// Crossing the clock-hour boundary triggers one idle read and advances the hour bars.
+			yield* TestClock.adjust('1 minute')
+			assert.strictEqual(MutableRef.get(reads) - before, 2)
+			const latest = Array.last(yield* Queue.takeAll(snapshots))
+			assert.deepStrictEqual(
+				Option.flatMap(latest, Struct.get('latestHour')),
+				Option.some(Duration.toMillis(Duration.hours(1)))
+			)
+
+			// Another full idle hour triggers exactly one more read.
+			yield* TestClock.adjust('1 hour')
+			assert.strictEqual(MutableRef.get(reads) - before, 3)
+
+			// Usage and key changes read at once.
+			yield* TestClock.adjust('2 seconds')
+			yield* reactivity.invalidate({aiUsage: [OWNER]})
+			yield* TestClock.adjust('2 seconds')
+			assert.strictEqual(MutableRef.get(reads) - before, 4)
+			yield* reactivity.invalidate({aiKeys: [OWNER]})
+			yield* TestClock.adjust('2 seconds')
+			assert.strictEqual(MutableRef.get(reads) - before, 5)
+
+			yield* sessions.forget(secret)
 		})
 	)
 

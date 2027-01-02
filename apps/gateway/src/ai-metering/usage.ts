@@ -1,4 +1,4 @@
-import {Array, Effect, Function, Option, Schema, String, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Number, Option, Schema, String, Struct, pipe} from 'effect'
 
 import type {ClaudeModel} from '@deslop/runtime/shared/ai'
 
@@ -14,6 +14,7 @@ const CLAUDE_INPUT_USD: Record<ClaudeModel, {readonly base: number; readonly lon
 }
 
 const Count = Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0)))
+const OptionalCount = Schema.OptionFromNullishOr(Schema.Finite).pipe(Schema.withDecodingDefaultKey(Effect.undefined))
 
 const Message = Schema.fromJsonString(
 	Schema.Struct({
@@ -32,13 +33,13 @@ const Generated = Schema.fromJsonString(
 	Schema.Struct({
 		modelVersion: Schema.OptionFromOptionalKey(AiModelId),
 		usageMetadata: Schema.Struct({
-			candidatesTokenCount: Count,
+			candidatesTokenCount: OptionalCount,
 			cost: Schema.OptionFromOptionalKey(Schema.Finite),
 			opencode: Schema.OptionFromOptionalKey(
 				Schema.Struct({billing_source: Schema.String, estimated: Schema.OptionFromOptional(Schema.Boolean)})
 			),
-			promptTokenCount: Count,
-			thoughtsTokenCount: Count
+			promptTokenCount: OptionalCount,
+			thoughtsTokenCount: OptionalCount
 		})
 	})
 )
@@ -83,19 +84,25 @@ const messageUse = Effect.fnUntraced(function* (answer: string) {
 
 const generatedUse = Effect.fnUntraced(function* (answer: string) {
 	const generated = yield* Schema.decodeEffect(Generated)(answer)
-	return Option.map(generated.usageMetadata.opencode, billing => ({
-		costUncertain:
-			Option.isNone(generated.usageMetadata.cost) ||
-			billing.billing_source === 'byok' ||
-			Option.contains(billing.estimated, true),
-		costUsd: Option.getOrElse(generated.usageMetadata.cost, Function.constant(0)),
-		model: generated.modelVersion,
-		tokens:
-			generated.usageMetadata.promptTokenCount +
-			generated.usageMetadata.candidatesTokenCount +
-			generated.usageMetadata.thoughtsTokenCount,
-		tokensUncertain: false
-	}))
+	const counts = Array.getSomes([
+		generated.usageMetadata.promptTokenCount,
+		generated.usageMetadata.candidatesTokenCount,
+		generated.usageMetadata.thoughtsTokenCount
+	])
+	return pipe(
+		generated.usageMetadata.opencode,
+		Option.filter(billing => String.isNonEmpty(String.trim(billing.billing_source))),
+		Option.map(billing => ({
+			costUncertain:
+				Option.isNone(generated.usageMetadata.cost) ||
+				String.trim(billing.billing_source) === 'byok' ||
+				Option.contains(billing.estimated, true),
+			costUsd: Option.getOrElse(generated.usageMetadata.cost, Function.constant(0)),
+			model: generated.modelVersion,
+			tokens: Number.sumAll(counts),
+			tokensUncertain: Option.isNone(generated.usageMetadata.promptTokenCount)
+		}))
+	)
 })
 
 // What an answer says its call used, none for one nobody is billed for.

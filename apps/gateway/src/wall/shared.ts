@@ -105,7 +105,7 @@ function shareOf(cost: number, whole: number) {
 // Thirty days of calls as one number over its days, the oldest first, the one that cost most at full height.
 export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
 	const byDay = Array.groupBy(calls, call => `${Math.floor(call.ago / HOURS)}`)
-	const days = Array.reverse(Array.makeBy(MONTH_HOURS / HOURS, ago => byDay[`${ago}`] ?? []))
+	const days = Array.reverse(Array.makeBy(MONTH_HOURS / HOURS, ago => byDay[`${ago}`] ?? Array.empty<AiHour>()))
 	const costs = Array.map(days, day => UseSum.combineAll(day).costUsd)
 	const most = Array.reduce(costs, 0, Number.max)
 	const peakAt = Hour.peakIndex(Array.map(costs, Option.some))
@@ -116,7 +116,19 @@ export function monthOf(calls: readonly AiHour[], now: DateTime.Utc) {
 			const cost = costs[at] ?? 0
 			const isPeak = Option.contains(peakAt, at)
 			// These 24 hours touch two dates: the peak names the one of its dearest hour, any other that of its middle.
-			const dearest = Array.last(Array.sortWith(isPeak ? day : [], Struct.get('costUsd'), Order.Number))
+			const dearest = isPeak
+				? pipe(
+						day,
+						Array.groupBy(call => `${call.ago}`),
+						Record.values,
+						Array.map(found => ({ago: Array.headNonEmpty(found).ago, costUsd: UseSum.combineAll(found).costUsd})),
+						Array.sortBy(
+							Order.mapInput(Order.Number, Struct.get('costUsd')),
+							Order.mapInput(Order.flip(Order.Number), Struct.get('ago'))
+						),
+						Array.last
+					)
+				: Option.none()
 			const middle = (Number.decrement(days.length) - at) * HOURS + 12
 			return Hour.make({
 				// Floored to the clock hour so idle walls stay equal.
