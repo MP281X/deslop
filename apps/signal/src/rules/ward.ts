@@ -36,7 +36,7 @@ const RIM_MODE: Readonly<Record<Crown, RimMode>> = {
 	stronghold: 'balconies'
 }
 // A climb is a stair one could hold a feast on in one town, a lane between leaning houses in the next.
-const WIDER: Readonly<Record<Crown, number>> = {abbey: 0, bastion: 1, citadel: -1.2, spire: 2.4, stronghold: -3.4}
+const WIDER: Readonly<Record<Crown, number>> = {abbey: 0, bastion: 1, citadel: -1.2, spire: 2.4, stronghold: -2.4}
 const TRADES: readonly [Trade, ...Trade[]] = ['home', 'store', 'forge', 'weaver', 'bakery', 'tavern', 'chapel', 'home']
 const FLIGHT = {rise: 10 * RISE, run: 3.2}
 // Depth of the raised summit plinth reserved at the top of a landmark ward.
@@ -1057,17 +1057,19 @@ export const FORECOURT = 4
 function footGate(m: Mason, options: WardOptions, way: Lot, towerSide: typeof Dir.Type) {
 	const mid = way.u + way.width / 2
 	const high = {comb: 9.8, open: 8.8, root: 9.2, split: 9.6}[options.style] * m.roll(0.94, 1.08)
-	const plot = {u0: way.u, u1: way.u + way.width, v0: -FORECOURT, v1: 0}
+	// Before a lane it is wider than the lane, so that whoever turns around in it keeps a view.
+	const width = larger(way.width, 7.4)
+	const plot = {u0: mid - width / 2, u1: mid + width / 2, v0: -FORECOURT, v1: 0}
 	m.deck({...plot, y0: options.y - 1.6, y1: options.y})
 	m.solid({...plot, y0: options.y - 4.2, y1: options.y - 1.6}, 'rampart')
 	const v = 0.9 - FORECOURT
-	arch(m, {u: mid, v, y: options.y}, Facing.Up, [way.width, high])
+	arch(m, {u: mid, v, y: options.y}, Facing.Up, [width, high])
 	for (const side of [-1, 1]) {
-		const u = mid + side * (way.width * 0.42)
+		const u = mid + side * width * 0.42
 		m.put('post', {u, v: v - 1.25, y: options.y}, Facing.Down, [0.28, 3.4, 0.28])
 		m.put('lamp', {u, v: v - 1.4, y: options.y + 3}, Facing.Down, [0.76, 0.98, 0.76])
 	}
-	turret(m, {u: mid + towerSide * way.width * 0.34, v, y: options.y + high}, m.roll(6.2, 9.4), 3.5)
+	turret(m, {u: mid + towerSide * width * 0.34, v, y: options.y + high}, m.roll(6.2, 9.4), 3.5)
 }
 
 // Halfway up, flush with the fronts of the houses so that it never stands in the street that crosses.
