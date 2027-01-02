@@ -18,6 +18,7 @@ def serve(name):
 serve('aboard')
 sh('xcrun', 'simctl', 'launch', D, B); time.sleep(45); shot('00-first'); ad('snapshot')
 sh('xcrun', 'simctl', 'terminate', D, B); sh('xcrun', 'simctl', 'launch', D, B); time.sleep(20); shot('01-second')
+ad('open', B, t=150); ad('alert', 'dismiss'); time.sleep(1); shot('02-alone')
 for pose in os.environ['POSES'].split(','):
     for _ in range(6):
         ad('open', B, t=150); ad('fold', pose); time.sleep(3); shot('lit')
@@ -25,3 +26,11 @@ for pose in os.environ['POSES'].split(','):
         if os.path.exists(n) and os.path.getsize(n) > 150000: break
     for s in ['aboard', 'waiting', 'go', 'late', 'change', 'tight', 'missed', 'last', 'flight', 'before', 'stale', 'cancelled', 'empty', 'overdue', 'tronco']:
         serve(s); sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, B); time.sleep(9); shot(f'{pose}-{s}')
+    sh('xcrun', 'simctl', 'ui', D, 'content_size', 'accessibility-extra-extra-extra-large')
+    for s in ['aboard', 'waiting']:
+        serve(s); sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, B); time.sleep(9); shot(f'{pose}-big-{s}')
+    sh('xcrun', 'simctl', 'ui', D, 'content_size', 'large')
+    serve('aboard'); sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, B); time.sleep(9)
+    if pose == 'open':
+        ad('orientation', 'portrait'); time.sleep(3); shot('open-portrait'); ad('orientation', 'landscape-left'); time.sleep(3)
+    ad('fold', 'half-open'); time.sleep(3); shot(f'{pose}-half'); ad('fold', 'closed' if pose == 'open' else 'open'); time.sleep(4); shot(f'{pose}-turned'); ad('fold', pose); time.sleep(4); shot(f'{pose}-back')
