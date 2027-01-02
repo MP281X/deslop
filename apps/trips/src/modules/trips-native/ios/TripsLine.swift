@@ -265,8 +265,8 @@ struct RideStretch: View {
   private func lit(_ ride: LineRide) -> Bool { beside.map { $0 == ride.id } ?? (ride.open != nil) }
   // The open ride under way already said this change, its platforms and its time.
   private var told: Bool { beside == nil && before?.open != nil && before?.aboard == true }
-  // Once it is reached, the station where the open ride leaves says it alone.
-  private var reached: Bool { open && before?.over == true && !ride.elsewhere }
+  // What comes next names the station it changes at, and when the ride before gets in.
+  private var reached: Bool { open && ride.step != nil && !ride.elsewhere }
   // Its own station stands on the line where it opens the day, and where the ride before it ends at another one.
   private var stands: Bool { !told && (before == nil || ride.elsewhere) || open && ride.step == nil }
 
@@ -412,7 +412,7 @@ struct StepBlock: View {
         Text(left.text).font(.figure(wait)).monospacedDigit().foregroundStyle(Ink.of(left.tone)).lineLimit(1).minimumScaleFactor(0.4)
       }
       sides.padding(.top, 8)
-      if step.from != nil || step.to?.post != nil { platforms.padding(.top, 22) }
+      if step.from?.post != nil || step.to?.post != nil { platforms.padding(.top, 22) }
     }
     .frame(maxWidth: .infinity, alignment: .leading)
   }

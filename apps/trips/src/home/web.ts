@@ -526,8 +526,14 @@ function wayOf<M>(
 	step: Step,
 	trains: {readonly from: Option.Option<LineRide>; readonly to: Option.Option<LineRide>}
 ) {
-	const posted = Option.exists(step.to, side => Option.isSome(side.post))
-	if (Option.isNone(step.from) && !posted) return
+	if (
+		!Array.some(
+			[step.from, step.to],
+			Option.exists(side => Option.isSome(side.post))
+		)
+	) {
+		return
+	}
 	const ink = pipe(step.wait, Option.flatMap(Struct.get('tone')), Option.getOrElse(Function.constant('rest')))
 	return h.div
 		.class('app-platforms')
@@ -615,11 +621,8 @@ function openStretch<M>(
 		readonly next: Option.Option<LineRide>
 	}
 ) {
-	// Once it is reached, the station it leaves says it alone.
-	const arrives =
-		(ride.elsewhere || !Option.exists(options.before, before => before.ride.over)) &&
-		!told(options.before) &&
-		changeRow(h, options.before)
+	// What comes next names the station it changes at, and when the ride before gets in.
+	const arrives = (ride.elsewhere || Option.isNone(ride.step)) && !told(options.before) && changeRow(h, options.before)
 	return Option.match(ride.step, {
 		onNone: () => [
 			arrives,

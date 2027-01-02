@@ -174,14 +174,10 @@ function stepOf(
 		return {
 			from: pipe(
 				leg.incoming,
-				Option.filter(
-					change =>
-						!change.elsewhere &&
-						pipe(change.startsAt, DateTime.distance(leg.departsAt), Duration.isLessThanOrEqualTo(COUNTED)) &&
-						Option.isSome(change.feeder.alights)
-				),
+				// Where the ride before it gets in, which stands here alone.
+				Option.filter(change => !change.elsewhere),
 				Option.map(change => ({
-					post: Option.some(postedAt(change.feeder.post, change.feeder.alights)),
+					post: Option.as(change.feeder.alights, postedAt(change.feeder.post, change.feeder.alights)),
 					time: change.feeder.arrives,
 					was: change.feeder.arrivesWas
 				}))
