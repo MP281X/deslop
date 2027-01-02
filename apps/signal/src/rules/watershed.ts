@@ -241,6 +241,10 @@ function stationed(legs: readonly Leg[]) {
 	})
 }
 
+function partWay(leg: Leg, t: number) {
+	return {x: leg.x + leg.dx * t, y: leg.y + leg.dy * t, z: leg.z + leg.dz * t}
+}
+
 function bridged(map: Watershed, legs: readonly Leg[]) {
 	// Short landing stones stay on the bank.
 	const high = Array.map(
@@ -248,11 +252,9 @@ function bridged(map: Watershed, legs: readonly Leg[]) {
 		leg =>
 			leg.length2 > 36 &&
 			Array.some([0, 0.2, 0.4, 0.6, 0.8, 1], t => {
-				const x = leg.x + leg.dx * t
-				const z = leg.z + leg.dz * t
-				const y = leg.y + leg.dy * t
-				const under = map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH))
-				return y > under.bed + 4 || (Math.abs(survey(x, z, map.seed).axis) < 3.5 && y > under.water + 1.2)
+				const at = partWay(leg, t)
+				const under = map.raw(Math.floor(at.x / PITCH), Math.floor(at.z / PITCH))
+				return at.y > under.bed + 4 || (Math.abs(survey(at.x, at.z, map.seed).axis) < 3.5 && at.y > under.water + 1.2)
 			})
 	)
 	// Beyond its end where the next one goes on over the water.
@@ -446,6 +448,8 @@ type Exit = {
 	readonly site: Site
 }
 type Route = Exit & {readonly legs: readonly Leg[]}
+// No road climbs more than a town's stairs do.
+const STEEPEST = 0.55
 // From a gate into the court of a site through the middle of its nearest side, unless a river stands too high on the way
 // or another road is in it.
 function approach(map: Watershed, way: Exit) {
@@ -473,12 +477,16 @@ function chosen(map: Watershed, way: Exit) {
 		legs,
 		leg =>
 			Array.every([0, 0.25, 0.5, 0.75, 1], t => {
-				const x = leg.x + leg.dx * t
-				const z = leg.z + leg.dz * t
-				const y = leg.y + leg.dy * t
-				return map.raw(Math.floor(x / PITCH), Math.floor(z / PITCH)).water < y + 0.25
+				const at = partWay(leg, t)
+				// Houses stand around the court of every other place.
+				const other = map.districts.of(Math.floor(at.x / DISTRICT), Math.floor(at.z / DISTRICT))
+				return (
+					map.raw(Math.floor(at.x / PITCH), Math.floor(at.z / PITCH)).water < at.y + 0.25 &&
+					(Predicate.isUndefined(other) || other === way.site || exactHypot(other.x - at.x, other.z - at.z) >= 24)
+				)
 			}) &&
 			(leg === legs[0] || clearOfTown(map, leg)) &&
+			Math.abs(leg.dy) <= STEEPEST * Math.sqrt(leg.length2) &&
 			!map.isCrossed(leg)
 	)
 		? Option.some({...way, legs})
