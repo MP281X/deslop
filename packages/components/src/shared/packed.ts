@@ -15,7 +15,8 @@ export type Stand = {readonly columns: number; readonly height: number; readonly
 
 // How many columns a page has, and how large its picture stands in them; never more than it has to say. A wide picture takes more of them.
 export function standOf(room: Room, page: {readonly cells: number; readonly shape: Option.Option<number>}): Stand {
-	const fits = Number.max(1, Math.floor((room.width - GAP) / (COLUMN.minimum + GAP)))
+	// On a very wide screen they stand in its middle, near enough to be read as one page.
+	const fits = Number.clamp(Math.floor((room.width - GAP) / (COLUMN.minimum + GAP)), {maximum: 5, minimum: 1})
 	function widthOf(columns: number) {
 		return Number.min((room.width - GAP) / columns - GAP, columns === 1 ? Infinity : COLUMN.maximum)
 	}
