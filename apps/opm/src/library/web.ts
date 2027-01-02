@@ -12,7 +12,7 @@ import type {OpmScreen} from '#app.ts'
 import {CHAPTERS, NO_CHAPTERS, chapterPath, coverSizes} from './screen.ts'
 import type {ChapterRow} from './screen.ts'
 
-// Every chapter as a panel of a manga page, read from the right: the one being read first and large, with how far, or else the newest; then what is new; then the rest, dimmed once read. The shelf comes first, as `h.lazy` tells its calls apart; the grid stays as drawn while the reader over it turns pages.
+// Every chapter as a panel of a manga page, read from the right: the one being read first and large, or else the newest; then what is new; then the rest. What was read of each goes dark. The shelf comes first, as `h.lazy` tells its calls apart; the grid stays as drawn while the reader over it turns pages.
 function shelfTiles(h: WebHost, shelf: OpmScreen['shelf'], row: OpmScreen['row'], reading: string) {
 	return Tiles(h, {
 		key: shelf.searched ? 'found' : shelf.section,
@@ -22,7 +22,6 @@ function shelfTiles(h: WebHost, shelf: OpmScreen['shelf'], row: OpmScreen['row']
 		rows: Array.map(shelf.rows, chapter => ({chapter, id: chapter.id})),
 		tile: (found: {readonly chapter: ChapterRow; readonly id: string}) => ({
 			badge: found.chapter.badge,
-			dimmed: found.chapter.state === 'read',
 			fresh: found.chapter.fresh,
 			href: chapterPath(found.chapter.identity, shelf.section),
 			label: found.chapter.spoken,

@@ -1,4 +1,4 @@
-import {Array, Number, Option, Struct, Tuple, pipe} from 'effect'
+import {Array, Number, Option, Predicate, Struct, Tuple, pipe} from 'effect'
 
 // A manga page of slanted panels, read from the right. Everything is a share of the page's width, so one drawing serves every size.
 // The page is cut into bands, a band into slabs about as wide as a phone, and a slab into panels. Neighbours share their corners, so the gutter between them is even everywhere.
@@ -100,6 +100,32 @@ function side(from: Point, to: Point, slab: number) {
 	const by = Math.hypot(from.y, to.y) < 0.000001 ? 0 : (0.01 * slab) / Math.hypot(to.x - from.x, to.y - from.y)
 	const [across, down] = [(from.y - to.y) * by, (to.x - from.x) * by]
 	return Tuple.make({x: from.x + across, y: from.y + down}, {x: to.x + across, y: to.y + down})
+}
+
+// Where what was read of a panel ends, from its right: across its box, at the top and the foot. It leans as the panel's sides do, least near them so a small share still shows.
+export function readEdge(
+	panel: {readonly corners: readonly {readonly x: number; readonly y: number}[]},
+	share: number
+) {
+	const [topLeft, topRight, bottomRight, bottomLeft] = panel.corners
+	if (
+		Predicate.isUndefined(topLeft) ||
+		Predicate.isUndefined(topRight) ||
+		Predicate.isUndefined(bottomRight) ||
+		Predicate.isUndefined(bottomLeft)
+	) {
+		return {bottom: 1 - share, top: 1 - share}
+	}
+	const lean = (topLeft.x + topRight.x < bottomLeft.x + bottomRight.x ? -0.28 : 0.28) * share * (1 - share)
+	// Less of a side that is higher is as much of the panel.
+	const [right, left] = [bottomRight.y - topRight.y, bottomLeft.y - topLeft.y]
+	const middle = share - (share * (1 - share) * (right - left)) / (right + left)
+	const top = along([topRight, topLeft], middle - lean)
+	const bottom = along([bottomRight, bottomLeft], middle + lean)
+	function across(y: number) {
+		return rounded(along([top, bottom], (y - top.y) / (bottom.y - top.y)).x)
+	}
+	return {bottom: across(1), top: across(0)}
 }
 
 // Cuts a slab, or a part of one, into its panels.

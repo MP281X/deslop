@@ -153,7 +153,7 @@ struct TileOutline: Shape, Equatable {
   func path(in rect: CGRect) -> Path {
     // Core Animation rounds this one by itself, where any other outline is a mask.
     if !isSlanted { return RoundedRectangle.tile.path(in: rect) }
-    // From the right, turning left along the top. The clip and both strokes follow the same corners through a fold.
+    // From the right, turning left along the top. The clip follows the same corners through a fold.
     let points = [corners.first.second, corners.first.first, corners.second.second, corners.second.first].map { point($0, in: rect) }
     func near(_ corner: CGPoint, toward end: CGPoint) -> CGPoint {
       let dx = end.x - corner.x
@@ -167,6 +167,46 @@ struct TileOutline: Shape, Equatable {
         if at == 0 { path.move(to: start) } else { path.addLine(to: start) }
         path.addQuadCurve(to: near(corner, toward: points[(at + 1) % 4]), control: corner)
       }
+      path.closeSubpath()
+    }
+  }
+}
+
+// What was read of a tile, from its right, as `readEdge` cuts it on the web. It reaches past the tile on the other sides, which cut it themselves, so no light line is left along them.
+struct ReadShare: Shape {
+  var outline: TileOutline
+  let share: CGFloat
+  private var lean: CGFloat
+
+  init(outline: TileOutline, share: CGFloat) {
+    self.outline = outline
+    self.share = share
+    let (top, foot) = (outline.corners.first, outline.corners.second)
+    lean = (top.first.first + top.second.first < foot.first.first + foot.second.first ? -0.28 : 0.28) * share * (1 - share)
+  }
+
+  var animatableData: AnimatablePair<TileOutline.AnimatableData, CGFloat> {
+    get { AnimatablePair(outline.animatableData, lean) }
+    set { (outline.animatableData, lean) = (newValue.first, newValue.second) }
+  }
+
+  func path(in rect: CGRect) -> Path {
+    if share >= 1 { return Path(rect) }
+    func along(_ from: TileOutline.Corner, _ to: TileOutline.Corner, _ part: CGFloat) -> CGPoint {
+      CGPoint(x: from.first + (to.first - from.first) * part, y: from.second + (to.second - from.second) * part)
+    }
+    // Less of a side that is higher is as much of the tile.
+    let right = outline.corners.second.first.second - outline.corners.first.second.second
+    let left = outline.corners.second.second.second - outline.corners.first.first.second
+    let middle = share - share * (1 - share) * (right - left) / (right + left)
+    let top = along(outline.corners.first.second, outline.corners.first.first, middle - lean)
+    let foot = along(outline.corners.second.first, outline.corners.second.second, middle + lean)
+    func across(_ y: CGFloat) -> CGFloat { rect.minX + (top.x + (foot.x - top.x) * (y - top.y) / (foot.y - top.y)) * rect.width }
+    return Path { path in
+      path.addLines([
+        CGPoint(x: across(0), y: rect.minY), CGPoint(x: rect.maxX + rect.width, y: rect.minY),
+        CGPoint(x: rect.maxX + rect.width, y: rect.maxY), CGPoint(x: across(1), y: rect.maxY)
+      ])
       path.closeSubpath()
     }
   }

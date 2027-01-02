@@ -16,7 +16,7 @@ struct TileContent: Decodable, Equatable, Identifiable {
   // A few letters small on its corner, after their symbol.
   var value: String?
   var symbol: String?
-  // How far it was read.
+  // How much of it was read, from 0 to 1.
   var progress: Double?
   // What VoiceOver reads in place of the title.
   var label: String?
@@ -27,7 +27,6 @@ struct TileContent: Decodable, Equatable, Identifiable {
   var fresh: Bool?
   // `error` puts its value on red.
   var tone: String?
-  var dimmed: Bool?
   // A write on it is in flight.
   var pending: Bool?
 }
@@ -474,7 +473,7 @@ private struct PictureFace: View {
   let outline: TileOutline
   let mark: CGPoint
 
-  private var faded: Bool { content.dimmed == true || content.pending == true }
+  private var faded: Bool { content.pending == true }
 
   // What stands on a picture brings its own ground, as the picture may be of any colour.
   private var badge: (ink: Color, ground: AnyShapeStyle) {
@@ -486,6 +485,10 @@ private struct PictureFace: View {
     picture
       .frame(maxWidth: .infinity, maxHeight: .infinity)
       .background(Color(uiColor: .secondarySystemGroupedBackground))
+      .overlay {
+        // Lighter than black, which would not show on a black cover, and the same over a cover on its way.
+        if let progress = content.progress { ReadShare(outline: outline, share: progress).fill(Color(white: 0.2).opacity(0.76)) }
+      }
       .overlay(alignment: outline.isSlanted ? .topTrailing : .topLeading) {
         if let value = content.value {
           HStack(spacing: 4) {
@@ -499,13 +502,6 @@ private struct PictureFace: View {
           .foregroundStyle(badge.ink)
           .background(badge.ground, in: .capsule)
           .padding(.top, mark.y).padding(outline.isSlanted ? .trailing : .leading, mark.x)
-        }
-      }
-      .overlay {
-        if let progress = content.progress {
-          // The clip leaves the inner four points of each stroke.
-          outline.stroke(Color(uiColor: .systemGray), lineWidth: 8)
-          outline.trim(from: 0, to: progress).stroke(tint, lineWidth: 8)
         }
       }
       .foregroundStyle(.primary)

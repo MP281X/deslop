@@ -81,10 +81,6 @@
 	display: none;
 	transition: display 300ms allow-discrete;
 }
-/* It would show through one. */
-.ui-tile[data-dimmed] .ui-tile-wait {
-	transition: none;
-}
 
 /* A picture that is missing leaves what it is. */
 .ui-tile-words {
@@ -103,13 +99,6 @@
 		-webkit-box-orient: vertical;
 		-webkit-line-clamp: 3;
 	}
-}
-
-.ui-tile[data-dimmed] img {
-	opacity: 0.3;
-}
-.ui-tile[data-dimmed] .ui-tile-words {
-	color: var(--muted);
 }
 
 /* What stands on a picture brings its own ground, as the picture may be of any colour. */
@@ -224,6 +213,13 @@
 		z-index: -1;
 	}
 
+	/* What was read of it, the same over a cover on its way. */
+	.ui-tile-read {
+		position: absolute;
+		inset: 0;
+		background: var(--read);
+	}
+
 	/* A face is mostly in a cover's upper half. */
 	.ui-tile-cover > img {
 		object-position: 50% 25%;
@@ -245,26 +241,6 @@
 		line-height: 1.5rem;
 	}
 
-	/* The panel clips away the outer half of each stroke. */
-	.ui-tile-cover > svg {
-		position: absolute;
-		inset: 0;
-		width: 100%;
-		height: 100%;
-		fill: none;
-		stroke: var(--accent);
-		stroke-width: calc(8px / 100cqw);
-		z-index: 2;
-		pointer-events: none;
-
-		> polygon:first-child {
-			stroke: color-mix(in srgb, var(--ink) 50%, var(--panel));
-		}
-	}
-
-	.ui-tile > a:focus-visible > .ui-tile-cover:has(> svg) {
-		--read: 4px;
-	}
 	.ui-tile > a:focus-visible > .ui-tile-cover::before,
 	.ui-tile > a:focus-visible > .ui-tile-cover::after {
 		content: '';
@@ -274,12 +250,12 @@
 		border: 0;
 		outline: 0;
 		background: var(--panel);
-		/* Cut the panel back out of the focus ring, leaving the reading line above it. */
-		padding: calc(4px + var(--read, 0px));
+		/* Cut the panel back out of the focus ring. */
+		padding: 4px;
 		clip-path: content-box polygon(evenodd, -10px -10px, 120% -10px, 120% 120%, -10px 120%, -10px -10px, var(--outline));
 	}
 	.ui-tile > a:focus-visible > .ui-tile-cover::after {
 		background: var(--ink);
-		padding: calc(4px / 2 + var(--read, 0px));
+		padding: calc(4px / 2);
 	}
 }

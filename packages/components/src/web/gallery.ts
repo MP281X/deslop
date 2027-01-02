@@ -104,13 +104,12 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 									symbol: note.id === '2' ? 'scroll' : undefined,
 									tone: note.id === '5' ? 'error' : undefined
 								},
-								dimmed: note.id === '9',
 								fresh: note.id === '2' || note.id === '3',
 								href: `#${note.id}`,
 								label: `Chapter ${note.id}`,
 								lost: still,
 								open: Function.identity,
-								progress: note.id === '0' ? 0.4 : undefined,
+								progress: {0: 0.4, 6: 0.05, 7: 0.95, 9: 1}[note.id],
 								src: Option.liftPredicate(COVER, () => note.id !== '4'),
 								title: `Chapter ${note.id}`
 							}),
