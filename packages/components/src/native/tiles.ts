@@ -124,7 +124,6 @@ export type TileActOptions = {
 export type TileOptions = {
 	readonly acts?: readonly TileActOptions[] | undefined
 	readonly copyLink?: string | undefined
-	readonly dimmed?: boolean | undefined
 	// Its `value` stands in the app's tint.
 	readonly fresh?: boolean | undefined
 	readonly id: string
@@ -133,7 +132,7 @@ export type TileOptions = {
 	readonly mark?: ItemMarkOptions | undefined
 	// A write on it is in flight: it waits, dimmed.
 	readonly pending?: boolean | undefined
-	// How far it was read, from 0 to 1.
+	// How much of it was read, from 0 to 1: that share of it goes dark, from the right.
 	readonly progress?: number | undefined
 	// Before its `value`.
 	readonly symbol?: SFSymbol | undefined

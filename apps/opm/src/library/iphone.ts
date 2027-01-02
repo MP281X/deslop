@@ -15,9 +15,8 @@ import type {ChapterRow} from './screen.ts'
 
 const FILTER_SYMBOLS = {chapters: 'books.vertical', manga: 'book.closed', webcomic: 'scroll'} as const
 
-// A cover, dimmed once read and its number in the app's colour while new; the ones begun show how far.
+// A cover, dark as far as it was read, and its number in the app's colour while new.
 const tile = tilesOf((chapter: ChapterRow) => ({
-	dimmed: chapter.state === 'read',
 	fresh: chapter.fresh,
 	id: chapter.id,
 	label: chapter.spoken,

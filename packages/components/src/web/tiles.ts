@@ -32,7 +32,7 @@ import {RowLink} from './menu.ts'
 import {MASONRY_GAP, masonry, masonryAfter, masonryFoot} from '#src/shared/masonry.ts'
 import type {Placed} from '#src/shared/masonry.ts'
 import type {Press, TileBadgeOptions} from '#src/shared/model.ts'
-import {panelPage} from '#src/shared/panels.ts'
+import {panelPage, readEdge} from '#src/shared/panels.ts'
 import {STATE_SYMBOLS} from '#src/shared/sections.ts'
 
 // Tiles are drawn and left out in runs of so many.
@@ -51,8 +51,6 @@ export type Drawn = {readonly columns: number; readonly top: number}
 // One tile: its picture and nothing under it.
 export type TileOptions<M> = {
 	readonly badge?: TileBadgeOptions | undefined
-	// Done with, such as a chapter read.
-	readonly dimmed?: boolean | undefined
 	// New to the person: its badge stands in the app's colour.
 	readonly fresh?: boolean | undefined
 	// Where it leads, which a plain click opens in place through `open`.
@@ -64,7 +62,7 @@ export type TileOptions<M> = {
 	// Over the title where there is no picture, such as a site's icon.
 	readonly mark?: View.Input<M>
 	readonly open: (link: ReturnType<typeof RowLink<M>>) => ReturnType<typeof RowLink<M>>
-	// How far along it is, from 0 to 1, around the picture from its top right.
+	// How much of it was read, from 0 to 1: that share of its panel goes dark, from the right.
 	readonly progress?: number | undefined
 	// The same picture in several widths, as `srcset` lists them, of which the browser takes the one its panel needs.
 	readonly sizes?: string | undefined
@@ -281,83 +279,63 @@ function drawTile<M>(
 	tile: TileOptions<M>,
 	place: TilePlaceOptions & {readonly count: number; readonly id: string; readonly index: number}
 ) {
-	// Measure the actual slants, not a unit square. Start at the top right and read left.
-	const panel: TilePlaceOptions['panel'] = place.panel
-	const line = Predicate.isNotUndefined(panel) &&
-		Predicate.isNotUndefined(tile.progress) && {
-			points: pipe(
-				panel.corners,
-				Array.reverse,
-				Array.rotate(2),
-				Array.map(p => `${p.x * panel.box.width} ${p.y * panel.box.height}`),
-				Array.join(' ')
-			),
-			share: tile.progress,
-			viewBox: `0 0 ${panel.box.width} ${panel.box.height}`
-		}
+	const read = Predicate.isNotUndefined(place.panel) &&
+		Predicate.isNotUndefined(tile.progress) && {edge: readEdge(place.panel, tile.progress), whole: tile.progress === 1}
 	return h.div
 		.class('ui-tile')
 		.attrs({
 			// Those left out still count.
 			'aria-posinset': `${Number.increment(place.index)}`,
 			'aria-setsize': `${place.count}`,
-			'data-dimmed': tile.dimmed === true ? '' : undefined,
 			'data-fresh': tile.fresh === true ? '' : undefined,
 			'data-id': place.id,
 			'data-tile': `${place.index}`,
 			role: 'listitem'
 		})
 		.children(
-			tile
-				.open(RowLink(h, Option.some(tile.href)).attrs({'aria-label': tile.label, 'data-row-link': ''}))
-				.children(
-					h.span
-						.class('ui-tile-cover')
-						.children(
-							...Option.match(tile.src, {
-								onNone: () => [
-									h.span
-										.class('ui-tile-words')
-										.children(
-											Predicate.isUndefined(tile.waits) ? tile.mark : Icon(h, STATE_SYMBOLS.picture, 20),
-											Predicate.isNotUndefined(tile.title) && h.span.children(tile.title)
-										)
-								],
-								onSome: src => [
-									tile.waits !== true &&
-										tile.lost(
-											h.img
-												.key(src)
-												.attrs({
-													alt: '',
-													decoding: 'async',
-													loading: 'lazy',
-													referrerpolicy: 'no-referrer',
-													sizes: Predicate.isUndefined(tile.sizes) ? undefined : `${Math.ceil(place.wide * 100)}vw`,
-													src,
-													srcset: tile.sizes
-												}),
-											'error'
-										),
-									Predicate.isNotUndefined(tile.waits) && waiting(h).key('wait')
-								]
-							}),
-							Predicate.isNotUndefined(tile.badge) &&
-								h.b
-									.attr('data-tone', tile.badge.tone)
-									.children(
-										Predicate.isNotUndefined(tile.badge.symbol) && Icon(h, tile.badge.symbol, 16),
-										tile.badge.label
-									),
-							line !== false &&
-								h.svg
-									.attrs({'aria-hidden': 'true', preserveAspectRatio: 'none', viewBox: line.viewBox})
-									.children(
-										h.polygon.attr('points', line.points),
-										h.polygon.attrs({pathLength: '1', points: line.points, 'stroke-dasharray': `${line.share} 1`})
-									)
-						)
+			tile.open(RowLink(h, Option.some(tile.href)).attrs({'aria-label': tile.label, 'data-row-link': ''})).children(
+				h.span.class('ui-tile-cover').children(
+					...Option.match(tile.src, {
+						onNone: () => [
+							h.span
+								.class('ui-tile-words')
+								.children(
+									Predicate.isUndefined(tile.waits) ? tile.mark : Icon(h, STATE_SYMBOLS.picture, 20),
+									Predicate.isNotUndefined(tile.title) && h.span.children(tile.title)
+								)
+						],
+						onSome: src => [
+							tile.waits !== true &&
+								tile.lost(
+									h.img
+										.key(src)
+										.attrs({
+											alt: '',
+											decoding: 'async',
+											loading: 'lazy',
+											referrerpolicy: 'no-referrer',
+											sizes: Predicate.isUndefined(tile.sizes) ? undefined : `${Math.ceil(place.wide * 100)}vw`,
+											src,
+											srcset: tile.sizes
+										}),
+									'error'
+								),
+							Predicate.isNotUndefined(tile.waits) && waiting(h).key('wait')
+						]
+					}),
+					read !== false &&
+						h.span.class('ui-tile-read').style({
+							// Past the panel on its other sides, which cut it themselves, so no light line is left along them.
+							clipPath: read.whole
+								? 'none'
+								: `polygon(${read.edge.top * 100}% 0%, 200% 0%, 200% 100%, ${read.edge.bottom * 100}% 100%)`
+						}),
+					Predicate.isNotUndefined(tile.badge) &&
+						h.b
+							.attr('data-tone', tile.badge.tone)
+							.children(Predicate.isNotUndefined(tile.badge.symbol) && Icon(h, tile.badge.symbol, 16), tile.badge.label)
 				)
+			)
 		)
 }
 

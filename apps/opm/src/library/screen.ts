@@ -130,7 +130,8 @@ function rowOf(
 		name: named ? name : title,
 		// When it came out, which orders the two series in one list.
 		posted: entry.postedAt,
-		progressRatio: progress?.ratio,
+		// How much of it was read, all of it once finished.
+		progressRatio: done ? 1 : progress?.ratio,
 		// When it was last read, which chooses the chapter to pick up.
 		readAt: Option.map(point, Struct.get('readAt')),
 		// What VoiceOver and the web's link say for the row: the chapter once, then its line.
