@@ -1,6 +1,6 @@
 import './system.css'
 
-import {Equal, Function, Option, Predicate, Struct, pipe} from 'effect'
+import {Equal, Function, Option, Predicate, Struct} from 'effect'
 
 import type {View} from 'effect/ui'
 import type {Html} from 'effect/ui/html'
@@ -139,24 +139,31 @@ export function crumbs<M>(
 	]
 }
 
-// What a bar says of a page that may not be current. Its words open under it, with Retry; an Update stands in the bar itself.
+// What a bar says of a page that may not be current. A warning's words open under it, with Retry; a version mismatch stands there whole, with Update once it can help.
 export function noticeParts<M>(h: Html.H<M>, notice: Notice, press: Press) {
+	const symbol = Icon(h, 'exclamationmark.triangle', 14)
+	if (!Equal.equals(notice.act, Option.some(RETRY))) {
+		return [
+			h.span
+				.key('version')
+				.class('ui-version')
+				.attr('role', 'status')
+				.children(
+					symbol,
+					h.span.children(notice.text),
+					...Option.toArray(Option.map(notice.act, act => ActButton(h, act, press)))
+				)
+		]
+	}
 	return [
 		h.button
 			.key('warning')
 			.attrs({'aria-label': notice.text, popovertarget: NOTICE, title: notice.text, type: 'button'})
-			.children(Icon(h, 'exclamationmark.triangle', 14), h.span.attr('aria-hidden', 'true').children(notice.text)),
+			.children(symbol, h.span.attr('aria-hidden', 'true').children(notice.text)),
 		h.span
 			.key('words')
 			.attrs({id: NOTICE, popover: 'auto', role: 'status'})
-			.children(notice.text, Equal.equals(notice.act, Option.some(RETRY)) && ActButton(h, RETRY, press)),
-		...Option.toArray(
-			pipe(
-				notice.act,
-				Option.filter(act => !Equal.equals(act, RETRY)),
-				Option.map(act => ActButton(h, act, press).key('act'))
-			)
-		)
+			.children(notice.text, ActButton(h, RETRY, press))
 	]
 }
 
