@@ -23,6 +23,11 @@ function side(round: number) {
 // An arm as it is asked: metres beside him, and radians round him and down.
 type Posed = {readonly beside: number; readonly orbit: number; readonly pitch: number}
 
+// What leaning so far from where he looks costs.
+function shies(by: {readonly pitch: number; readonly yaw: number}) {
+	return Math.abs(by.pitch) * feel.camera.bend.shy.pitch + Math.abs(by.yaw) * feel.camera.bend.shy.yaw
+}
+
 export class Camera {
 	readonly view = new Framing()
 	readonly track: Tracking
@@ -382,20 +387,20 @@ export class Camera {
 			Option.isSome(this.track.lock) ? [0] : ways.turns,
 			Array.flatMap(turn => Array.map(ways.tilts, tilt => ({pitch: tilt * RAD - way.pitch, yaw: turn * RAD}))),
 			Array.reduce({...held, strain: this.strain(way, held) - ways.better}, (best, one) => {
+				// What is too far from where he looks is not worth a look.
+				if (shies(one) >= best.strain) return best
 				const strain = this.strain(way, one)
 				return strain < best.strain ? {...one, strain} : best
 			})
 		)
 	}
 
-	// The share of the arm that is missing there, or on the way there, and how far that is from where he looks.
+	// The share of the arm that is missing there, or on the way there, and how far that is.
 	private strain(way: Posed, by: {readonly pitch: number; readonly yaw: number}) {
 		const ways: typeof feel.camera.bend = feel.camera.bend
 		const through = this.leaned(way, (by.yaw + this.bend.yaw) / 2, (by.pitch + this.bend.pitch) / 2) + ways.passes
 		const free = smaller(this.leaned(way, by.yaw, by.pitch), through)
-		return (
-			larger(0, ways.least - free) / ways.least + Math.abs(by.pitch) * ways.shy.pitch + Math.abs(by.yaw) * ways.shy.yaw
-		)
+		return larger(0, ways.least - free) / ways.least + shies(by)
 	}
 
 	// Metres of the arm that fit, leaned by so much.

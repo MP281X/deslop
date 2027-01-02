@@ -159,8 +159,10 @@ export class Room {
 
 	// Share of [from, to] that stays CLEARANCE away from nearby walls.
 	private freeSpan(from: Vec, to: Vec, options: {readonly skipPassing: boolean; readonly start: number}) {
+		// The corner of a wall that stands askew reaches further.
+		this.ray.set(from, to, 2 * CLEARANCE)
 		return Array.reduce(this.close, options.start, (free, wall) => {
-			if ((options.skipPassing && this.passes(wall)) || !large(wall)) return free
+			if (!this.ray.touches(wall) || (options.skipPassing && this.passes(wall)) || !large(wall)) return free
 			const away = apart(wall, from)
 			if (away <= 0) return free
 			const grow = smaller(CLEARANCE, larger(0, away - 0.005))
