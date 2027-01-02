@@ -162,7 +162,7 @@ const PackedPage = Mount.makeStream('PackedPage', {args: {}}, (sheet: HTMLElemen
 				return {
 					height: cell.offsetHeight,
 					least: cell.offsetHeight - row / 4,
-					most: cell.offsetHeight + row / 2,
+					most: cell.offsetHeight + row / 8,
 					wide: cell.hasAttribute('data-wide')
 				}
 			})

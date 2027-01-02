@@ -21,7 +21,7 @@ import {UiSchema} from 'effect/ui'
 // A banner or a long page is cut, and shown whole once it is opened.
 const SHAPES = {maximum: 2.4, minimum: 9 / 16}
 // How wide a row of pictures is for its height before it ends, and where more than a dozen are left, which then stand smaller.
-const ROW = {few: 1.5, many: 3}
+const ROW = {few: 1.5, many: 2}
 // What a line of code or a row of a table takes, in letters.
 const LINE_LETTERS = 44
 
@@ -349,6 +349,16 @@ export function cellsOf(text: string, options: CellOptions) {
 	}
 	const cells = pipe(
 		blocksOf(text),
+		// A long list goes on in the next cell.
+		Array.flatMap(block =>
+			Block.is('List')(block) && lettersOf(block) > 500
+				? pipe(
+						block.lines,
+						Array.chunksOf(5),
+						Array.map(lines => Block.List({lines}))
+					)
+				: [block]
+		),
 		Array.chop(left => {
 			const [together, rest] = Array.span(left, isPictures)
 			return Array.isReadonlyArrayEmpty(together)

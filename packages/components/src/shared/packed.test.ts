@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Number, Option} from 'effect'
+import {Array, Option} from 'effect'
 
-import {GAP, packedPage, standOf} from './packed.ts'
+import {packedPage, standOf} from './packed.ts'
 
 const DUO = {height: 669, width: 951}
 
@@ -23,21 +23,18 @@ it('makes no more columns than it has words for', () => {
 	assert.strictEqual(standOf(DUO, {cells: 1, shape: Option.none()}).columns, 1)
 })
 
-it('packs blocks close, none over another', () => {
-	const heights = [220, 90, 340, 160, 120, 260, 180]
-	const page = packed(DUO, heights, Option.some(1.5))
-	Array.forEach(heights, (height, at) => {
-		const isClear = Array.every(
-			heights,
-			(other, beside) =>
-				at === beside ||
-				page.columns[at] !== page.columns[beside] ||
-				(page.tops[at] ?? 0) + height + GAP <= (page.tops[beside] ?? 0) ||
-				(page.tops[beside] ?? 0) + other + GAP <= (page.tops[at] ?? 0)
-		)
-		assert.isTrue(isClear)
-	})
-	assert.isBelow(Array.reduce(page.ends, 0, Number.max) - Array.reduce(page.ends, Infinity, Number.min), 120)
+it('reads down each column in turn and ends them nearly level', () => {
+	const page = packed(DUO, [90, 150, 120, 160, 100, 140, 110], Option.none())
+	assert.deepStrictEqual(page.columns, [0, 0, 1, 1, 2, 2, 2])
+	assert.deepStrictEqual(page.tops, [20, 130, 20, 160, 20, 140, 300])
+	assert.isBelow(page.length, 480)
+})
+
+it('starts beside the picture, and a screen further down where one is full', () => {
+	assert.deepStrictEqual(
+		packed(DUO, [300, 250, 500, 60, 400, 400, 300], Option.some(0.6)).columns,
+		[1, 1, 2, 2, 0, 1, 2]
+	)
 })
 
 it('grows the picture into what a few words leave', () => {

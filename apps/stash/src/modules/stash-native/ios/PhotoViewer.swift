@@ -414,7 +414,7 @@ private struct RowLayout: Layout {
   func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
     let width = proposal.width ?? 0
     let own = own(width)
-    return CGSize(width: width, height: proposal.height.map { min(max($0, own * 0.75), own * 1.5) } ?? own)
+    return CGSize(width: width, height: proposal.height.map { min(max($0, own * 0.75), own * 1.125) } ?? own)
   }
 
   func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {

@@ -152,6 +152,10 @@ it('cuts a text at its headings and after the pictures its words are about', () 
 			['# B', '2', 'list 2']
 		]
 	)
+	assert.deepStrictEqual(cellsIn(`# A\n${String.repeat(`- ${String.repeat('x', 150)}\n`, 7)}`, {pictures: 0}), [
+		['# A', 'list 5'],
+		['list 2']
+	])
 	assert.deepStrictEqual(cellsIn(`# A\n${String.repeat('x', 500)}\n\n${String.repeat('y', 500)}`, {pictures: 0}), [
 		['# A', 'xxxxx'],
 		['yyyyy']
@@ -167,7 +171,12 @@ it('shows each picture once: not the one over the text, and the ones it leaves o
 
 it('fills each row of pictures', () => {
 	assert.deepStrictEqual(cellsIn('', {pictures: 7, shape: 0.5625}), [['0 1 2'], ['3 4 5 6']])
-	assert.deepStrictEqual(cellsIn('', {pictures: 14, shape: 0.5625}), [['0 1 2 3 4 5'], ['6 7 8 9 10 11 12 13']])
+	assert.deepStrictEqual(cellsIn('', {pictures: 14, shape: 0.5625}), [
+		['0 1 2 3'],
+		['4 5 6 7'],
+		['8 9 10 11'],
+		['12 13']
+	])
 })
 
 it('keeps literal hashes and picture examples in code', () => {

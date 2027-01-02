@@ -2,7 +2,7 @@ internal import DeslopComponents
 import SwiftUI
 
 // How a save lies on the page it has, as `packed.ts` of the components packs it on the web: its picture large over the first columns, and the blocks of what it
-// says in the column that ends highest, closing up around it.
+// says down each column in turn, closing up around it.
 struct SavePack {
   // Between two blocks, both ways, and around the page.
   static let gap: CGFloat = 16
@@ -10,13 +10,9 @@ struct SavePack {
   private static let alone: CGFloat = 0.6
   private static let beside: CGFloat = 0.82
   // How much taller or shorter than itself the large picture may be cut, to leave less empty.
-  private static let cuts: [CGFloat] = [1, 0.96, 0.92, 0.88, 0.84, 1.04, 1.08, 1.12]
+  private static let cuts: [CGFloat] = [1, 0.96, 0.92, 0.88, 0.84, 1.04]
   // The least of a tall picture that a page with few words shows, to fill what they leave.
   private static let shown: CGFloat = 0.5
-  // How far under the highest place a block may go, so that the page is still read from its top.
-  private static let below: CGFloat = 160
-  // How many ends the last blocks are tried in.
-  private static let tries = 512
   // What the large picture may leave empty beside a column before it grows.
   private static let empty: CGFloat = 160
 
@@ -92,9 +88,11 @@ struct SavePack {
   }
 
   private init(_ room: Room, _ stand: Stand, _ blocks: [Block], natural: CGFloat) {
-    var search = Search(blocks: blocks, ends: (0..<stand.columns).map { $0 < stand.span ? stand.height - room.over + Self.gap : Self.gap })
-    search.place(0)
-    let (columns, tops, ends) = (search.best.columns, search.best.tops, search.best.ends)
+    // About a screen at a time, and so much of it that the columns end level. Some of it always fits.
+    let screen = max(room.size.height, 200)
+    let seats = (4...24).map { Seats(blocks, stand, top: max(stand.height - room.over, 0) + Self.gap, screen: screen * CGFloat($0) / 16) }
+      .min { $0.score < $1.score }!
+    let (columns, tops, ends) = (seats.columns, seats.tops, seats.ends)
     // Pictures at the foot of a column give or take a little, so that all end on one line.
     let last = blocks.indices.map { !blocks[$0].wide && ends[columns[$0]] == tops[$0] + blocks[$0].height + Self.gap }
     var spare = ends
@@ -102,62 +100,59 @@ struct SavePack {
     let length = spare.max() ?? 0
     heights = blocks.indices.map { last[$0] ? min(max(length - Self.gap - tops[$0], blocks[$0].least), blocks[$0].most) : blocks[$0].height }
     let grown = heights.reduce(0, +) - blocks.reduce(0) { $0 + $1.height }
-    left = max(length, room.size.height) * CGFloat(stand.columns) - ends.reduce(0, +) - grown + search.best.over
-    uneven = left + abs(stand.height - natural) / 2
+    left = max(length, room.size.height) * CGFloat(stand.columns) - ends.reduce(0, +) - grown + seats.over
+    uneven = left + seats.uneven + abs(stand.height - natural) / 2
     self.stand = stand
     self.columns = columns
     self.tops = tops
     self.length = max(length, stand.height - room.over)
   }
 
-  // Each block in the place that is highest. The last ones also try those a little under it, and end as level as they can.
-  private struct Search {
-    struct Way {
-      var columns: [Int] = []
-      var tops: [CGFloat] = []
-      var ends: [CGFloat]
-      // How far blocks stand over the one before them, and what wide ones leave empty over them.
-      var above: CGFloat = 0
-      var over: CGFloat = 0
+  // The blocks down each column in turn, beside the picture first and then under it, so that they are read in their order. Where the last
+  // column is full they go on under the one that ends highest.
+  private struct Seats {
+    var columns: [Int] = []
+    var tops: [CGFloat] = []
+    var ends: [CGFloat]
+    // What wide blocks leave empty over them.
+    var over: CGFloat = 0
+    private var band = 1
 
-      // The longest column counts, then that the page is read in its order.
-      var score: CGFloat { (ends.max() ?? 0) + (above + over) / 4 }
+    // How far apart the columns end.
+    var uneven: CGFloat { (ends.max() ?? 0) - (ends.min() ?? 0) }
+    // Long columns count the most, then how level they end, then that few are begun anew.
+    var score: CGFloat {
+      let long = ends.reduce(0) { $0 + pow($1, 4) }
+      return pow(long, 0.25) + uneven / 2 + over / 4 + CGFloat(band) * 100
     }
 
-    let blocks: [Block]
-    var way: Way
-    var best: Way
-    private var found = false
-
-    init(blocks: [Block], ends: [CGFloat]) {
-      self.blocks = blocks
-      way = Way(ends: ends)
-      best = way
-    }
-
-    mutating func place(_ at: Int) {
-      guard at < blocks.count else {
-        if !found || way.score < best.score { best = way }
-        found = true
-        return
-      }
-      let count = way.ends.count
-      let span = blocks[at].wide ? min(2, count) : 1
-      let places = (0...(count - span))
-        .map { (column: $0, top: way.ends[$0..<($0 + span)].max() ?? 0) }
-        .sorted { ($0.top, $0.column) < ($1.top, $1.column) }
-      let tried = pow(Double(count), Double(blocks.count - at)) > Double(SavePack.tries)
-      let before = way
-      for place in tried ? places.prefix(1) : places.filter({ $0.top <= places[0].top + SavePack.below })[...] {
-        way.above += max(0, (before.tops.last ?? 0) - place.top)
-        for column in place.column..<(place.column + span) {
-          way.over += place.top - way.ends[column]
-          way.ends[column] = place.top + blocks[at].height + SavePack.gap
+    init(_ blocks: [Block], _ stand: Stand, top: CGFloat, screen: CGFloat) {
+      let count = stand.columns
+      ends = (0..<count).map { $0 < stand.span ? top : SavePack.gap }
+      var order = (0..<count).map { ($0 + stand.span) % count }
+      var at = 0
+      for block in blocks {
+        let wide = block.wide && count > 1
+        while true {
+          let first = wide ? min(order[at], count - 2) : order[at]
+          let under = first...(wide ? first + 1 : first)
+          let top = ends[under].max() ?? 0
+          let end = top + block.height + SavePack.gap
+          if end <= screen * CGFloat(band) || count == 1 {
+            for column in under {
+              over += top - ends[column]
+              ends[column] = end
+            }
+            columns.append(first)
+            tops.append(top)
+            break
+          }
+          at += 1
+          guard at == count else { continue }
+          at = 0
+          band += 1
+          order = (0..<count).sorted { (ends[$0], $0) < (ends[$1], $1) }
         }
-        way.columns.append(place.column)
-        way.tops.append(place.top)
-        self.place(at + 1)
-        way = before
       }
     }
   }
