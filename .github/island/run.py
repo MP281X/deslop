@@ -1,27 +1,49 @@
 import json, os, subprocess, time, pathlib
 D, O = os.environ['UDID'], os.environ['O']
 def sh(*a, env=None, t=60):
-    r = subprocess.run(a, capture_output=True, text=True, env={**os.environ, **(env or {})}, timeout=t)
-    print('$', ' '.join(a)[:120], r.returncode, (r.stdout + r.stderr)[-400:], flush=True); return r
-def ad(*a, t=90):
-    try: return sh('agent-device', *a, '--platform', 'ios', '--udid', D, t=t)
-    except subprocess.TimeoutExpired: print('timeout', a, flush=True)
-def shot(name): sh('xcrun', 'simctl', 'io', D, 'screenshot', '--mask=black', f'{O}/{name}.png')
+    b=time.time()
+    try: r = subprocess.run(a, capture_output=True, text=True, env={**os.environ, **(env or {})}, timeout=t)
+    except subprocess.TimeoutExpired: print('timeout', a, flush=True); return
+    print('$', ' '.join(a)[:150], r.returncode, round(time.time()-b,1), (r.stdout + r.stderr)[-300:], flush=True); return r
+def ad(*a, t=90): return sh('agent-device', *a, '--platform', 'ios', '--udid', D, t=t)
+def shot(name, pose): sh('xcrun', 'simctl', 'io', D, 'screenshot', '--display=' + ('1' if pose == 'closed' else '3'), '--mask=black', f'{O}/{name}.png')
 def start(app, props):
-    f = pathlib.Path(O, f'{app}.json'); f.write_text(json.dumps(props))
+    f = pathlib.Path(O, f'{app}.json'); f.write_text(json.dumps(props)); log = pathlib.Path(str(f) + '.log'); log.unlink(missing_ok=True)
     sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, f'xyz.scratch.{app}', env={'SIMCTL_CHILD_PROPS': str(f)})
-    time.sleep(2); print(pathlib.Path(str(f) + '.log').read_text() if pathlib.Path(str(f) + '.log').exists() else 'no log', flush=True)
-def home(): sh('xcrun', 'simctl', 'launch', D, 'com.apple.Preferences'); time.sleep(2)
-now = time.time() * 1000
+    for _ in range(40):
+        if log.exists(): break
+        time.sleep(.25)
+    print(log.read_text() if log.exists() else 'no log', flush=True)
+def home(): sh('xcrun', 'simctl', 'launch', D, 'com.apple.Preferences'); time.sleep(1.5)
 def leg(a, b, **k):
+    now = time.time() * 1000
     return {**dict(arrives='16:27', arrivesAt=now + b * 60000, departs='14:40', departsAt=now + a * 60000, **{'from': 'Udine'}, glyph='tram.fill',
-        goAt=now + (a - 15) * 60000, paces=dict(going='warning', waiting='healthy'), post=dict(label='Platform', value='3'), title='FR 9729', to='Venezia'), **k}
-p = dict(done=dict(glyph='tram.fill', verb='Arrived'), legs=[leg(21, 128), leg(150, 220, title='RV 3921')], phase='gate')
-start('island', p); home(); shot('a-first')
-ad('open', 'com.apple.Preferences')
+        goAt=now + (a - 15) * 60000, paces=dict(going='warning', waiting='healthy'), post=dict(label='Platform', value='3'), title='FR 9729', to='Venezia', coach='4', seat='12A'), **k}
+T = dict(glyph='tram.fill', verb='Arrived')
+red = dict(going='error', waiting='error')
+def p(*legs, done=T, **k): return dict(done=done, legs=list(legs), phase='gate', **k)
+after = lambda **k: leg(65, 138, title='RV 3921', post=dict(label='Platform', value='2'), to='Rimini', changes=True, **{'from': 'Venezia'}, **k)
+S = {
+ '01-waiting': lambda: p(leg(42, 90, post=dict(label='Platform', value='5'))),
+ '02-go': lambda: p(leg(12, 90, post=dict(label='Platform', value='5'))),
+ '03-unknown': lambda: p(leg(112, 190, post=dict(label='Platform'))),
+ '04-late': lambda: p(leg(58, 190, late=14, departsWas='14:26', paces=red, post=dict(label='Platform', value='5'))),
+ '05-late-go': lambda: p(leg(9, 190, late=114, departsWas='14:26', paces=red, post=dict(label='Platform', value='11', was='9'))),
+ '06-aboard': lambda: p(leg(-30, 44, onward=dict(text='21 min', tone='healthy')), after()),
+ '07-change': lambda: p(leg(21, 90, changes=True, post=dict(label='Platform', value='3'))),
+ '08-gate': lambda: p(leg(188, 290, glyph='airplane', title='BA 553', to='London', post=dict(label='Gate', value='E38'), **{'from': 'Roma'})),
+ '09-last': lambda: p(leg(-30, 104, alights='2 Tronco')),
+ '10-arrived': lambda: p(leg(-90, -1, alights='12')),
+ '11-missed': lambda: p(leg(21, 90, problem='Check connection', paces=red)),
+ '12-moved-stale': lambda: p(leg(21, 90, post=dict(label='Platform', value='14', last=True))),
+}
 for pose in ['closed', 'open']:
-    ad('fold', pose); time.sleep(2); shot(f'b-{pose}')
-    start('beside', p); home(); shot(f'c-{pose}-two')
-    sh('xcrun', 'simctl', 'terminate', D, 'xyz.scratch.beside')
-ad('snapshot', '-i')
-sh('xcrun', 'simctl', 'io', D, 'enumerate')
+    if pose == 'open' or True: ad('open', 'com.apple.Preferences'); ad('fold', pose); time.sleep(2)
+    for name, make in S.items():
+        start('island', make()); home(); shot(f'{pose}-{name}', pose)
+        if name[:2] in ('01', '04', '06', '11'):
+            x, y = (28, 60) if pose == 'closed' else (334, 30)
+            ad('longpress', str(x), str(y), '1200', t=40); shot(f'{pose}-{name}-held', pose); home()
+    start('beside', S['06-aboard']()); start('island', S['01-waiting']()); home(); shot(f'{pose}-two', pose)
+    sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, 'xyz.scratch.beside')
+    time.sleep(1)

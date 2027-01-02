@@ -22,11 +22,11 @@ struct JourneyActivity: Widget {
                         .padding(.leading, 6)
                 }
             } compactLeading: {
-                day?.glyph
+                day?.time
             } compactTrailing: {
-                day?.ring()
+                day?.place
             } minimal: {
-                day?.ring(beside: true)
+                day?.time
             }
             .widgetURL(URL(string: context.attributes.url))
         }
@@ -127,21 +127,88 @@ private struct Day {
 
     // The minutes left, which VoiceOver hears with how late the ride leaves.
     private func minutes(_ leg: Leg, _ window: Window, size: CGFloat, alignment: TextAlignment) -> some View {
-        Minutes(goal: goal(leg, window), size: size, alignment: alignment).accessibilityLabel { minutes in
+        Minutes(goal: window.moment == .aboard ? leg.arrivesAt : leg.departsAt, size: size, alignment: alignment).accessibilityLabel { minutes in
             minutes
             if window.moment == .waiting, let late = leg.late { Text("\(late) \(late == 1 ? "minute" : "minutes") late") }
         }
     }
 
+    // MARK: How long and where
+
+    // Where to stand for what comes next: this ride's platform until it leaves, then the next one's, one step ahead, and
+    // where the last one gets in.
+    private struct Post {
+        var label: String
+        var value: String?
+        var was: String?
+        var isLast = false
+        // The ride it is for will not run or cannot be reached.
+        var isBroken = false
+    }
+
+    private func post(_ leg: Leg, _ window: Window) -> Post {
+        func board(_ leg: Leg) -> Post {
+            Post(
+                label: leg.post?.label ?? Self.label(leg), value: leg.post?.value, was: leg.post?.was,
+                isLast: stale || leg.post?.last == true, isBroken: leg.problem != nil)
+        }
+        if window.moment == .waiting { return board(leg) }
+        if window.moment == .aboard, props.legs.indices.contains(window.leg + 1) { return board(props.legs[window.leg + 1]) }
+        return Post(label: Self.label(leg), value: leg.alights)
+    }
+
+    private static func label(_ leg: Leg) -> String {
+        switch leg.glyph {
+        case "airplane", "airplane.arrival": "Gate"
+        case "bus": "Bay"
+        default: "Platform"
+        }
+    }
+
+    private static func ink(_ post: Post) -> Color {
+        post.isBroken ? .broken : post.value == nil || post.isLast ? .secondary : post.was != nil ? .odd : .primary
+    }
+
+    // A platform longer than a gate keeps its number and the first letter of each word: "2 Tronco" is "2T".
+    private static func short(_ value: String) -> String {
+        let words = value.split(separator: " ")
+        guard value.count > 4, let first = words.first else { return value }
+        return String((first + words.dropFirst().map { $0.prefix(1) }.joined()).prefix(4))
+    }
+
+    // What is asked of whoever looks when no time is left to count.
+    private func asks(_ leg: Leg, _ window: Window) -> (symbol: String, words: String)? {
+        if let problem = leg.problem { return ("exclamationmark", problem) }
+        guard window.moment == .over || props.held != nil else { return nil }
+        return (Self.asking.contains(props.done.glyph) ? "exclamationmark" : "checkmark", props.done.verb)
+    }
+
+    // How the day ends when there is still something to check.
+    private static let asking = ["exclamationmark.triangle.fill", "figure.walk"]
+
+    // Until it is time to go, a ride that leaves late says by how much; from then on the minutes that are left.
+    @ViewBuilder
+    private func counted<Late: View, Left: View>(
+        _ leg: Leg, _ window: Window, @ViewBuilder late: (Int) -> Late, @ViewBuilder left: () -> Left
+    ) -> some View {
+        if window.moment == .waiting, let minutes = leg.late {
+            if leg.goAt > .now { late(minutes).mask { Clock.between(nil, leg.goAt) } }
+            left().mask { Clock.between(leg.goAt, nil) }
+        } else {
+            left()
+        }
+    }
+
     // MARK: Held open, and the Lock Screen
 
+    // The same two numbers on the same two sides as closed, over the ride they are about.
     var card: some View {
         now(.top) { leg, window in
             VStack(spacing: 0) {
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(leg.title).layoutPriority(1)
+                    tinted(leg, window) { hero(leg, window) }.layoutPriority(1)
                     Spacer(minLength: 0)
-                    tinted(leg, window) { hero(leg, window) }
+                    stand(post(leg, window))
                 }
                 .font(.system(size: 32, weight: .bold))
                 tinted(leg, window) { line(leg, window) }.padding(.top, 8).padding(.bottom, 5)
@@ -164,16 +231,29 @@ private struct Day {
 
     @ViewBuilder
     private func hero(_ leg: Leg, _ window: Window) -> some View {
-        if let problem = leg.problem {
-            Text(problem)
-        } else if window.moment == .over || props.held != nil {
-            Text(props.done.verb)
+        if let asks = asks(leg, window) {
+            Text(asks.words)
         } else {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                minutes(leg, window, size: 32, alignment: .trailing)
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                minutes(leg, window, size: 32, alignment: .leading)
                 Text("min").accessibilityHidden(true)
+                if window.moment == .waiting, let late = leg.late {
+                    Text("+\(late)").font(.system(size: 20, weight: .bold)).accessibilityHidden(true)
+                }
             }
         }
+    }
+
+    private func stand(_ post: Post) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Group {
+                Text(post.isLast && post.value != nil ? "Last \(post.label.lowercased())" : post.label)
+                if let was = post.was { Text(was).strikethrough().accessibilityLabel("was \(was)") }
+            }
+            .font(.subheadline).foregroundStyle(.secondary)
+            Text(post.value ?? "–").foregroundStyle(Self.ink(post))
+        }
+        .accessibilityElement(children: .combine)
     }
 
     // Whole while waiting, filling from one station to the other on board.
@@ -217,159 +297,148 @@ private struct Day {
         .accessibilityElement(children: .combine)
     }
 
-    // Where to stand and sit; on board, the coming change first (length and next platform once known), then the next service.
+    // The ride and where to sit; on board, the ride after it and the time there is to change.
     private func facts(_ leg: Leg, _ window: Window) -> some View {
-        HStack(alignment: .firstTextBaseline, spacing: 6) {
+        HStack(alignment: .firstTextBaseline, spacing: 12) {
             if window.moment == .aboard, props.legs.indices.contains(window.leg + 1), let onward = leg.onward {
                 let next = props.legs[window.leg + 1]
-                if onward.tone == "error" {
-                    Text(onward.text).font(.system(size: 20, weight: .bold)).foregroundStyle(Self.ink(onward.tone, else: .primary))
-                } else {
-                    fact("Change", onward.text, tone: onward.tone)
+                HStack(alignment: .firstTextBaseline, spacing: 5) {
+                    Image(systemName: Self.change).font(.system(size: 13, weight: .bold)).accessibilityLabel("Change")
+                    Text(onward.text).font(.system(size: 20, weight: .bold))
                 }
-                if let post = next.post, post.value != nil {
-                    Spacer(minLength: 0)
-                    self.post(post)
-                }
+                .foregroundStyle(Self.ink(onward.tone, else: .primary))
+                .layoutPriority(1)
                 Spacer(minLength: 0)
-                let label = next.from == leg.to ? next.title : "\(next.from) · \(next.title)"
-                Text(label).font(.subheadline).foregroundStyle(.secondary)
+                Text(next.from == leg.to ? next.title : "\(next.from) · \(next.title)").font(.system(size: 20, weight: .bold))
             } else {
-                let post = window.moment == .waiting ? leg.post : nil
-                if let post { self.post(post).layoutPriority(1) }
-                ForEach([("Coach", leg.coach), ("Seat", leg.seat)].filter { $0.1 != nil }, id: \.0) { label, value in
-                    if post != nil || label == "Seat" && leg.coach != nil { Spacer(minLength: 0) }
-                    fact(label, value ?? "")
-                }
+                Text(leg.title).font(.system(size: 20, weight: .bold)).layoutPriority(1)
+                Spacer(minLength: 0)
+                if let coach = leg.coach { fact("Coach", coach) }
+                if let seat = leg.seat { fact("Seat", seat) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func post(_ post: JourneyProps.Post) -> some View {
-        let last = stale || post.last == true
-        return fact(last ? "Last \(post.label.lowercased())" : post.label, post.value ?? "–", was: post.was, quiet: last)
-    }
-
-    private func fact(_ label: String, _ value: String, was: String? = nil, quiet: Bool = false, tone: String? = nil) -> some View {
+    private func fact(_ label: String, _ value: String) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 5) {
             Text(label).font(.subheadline).foregroundStyle(.secondary)
-            if let was {
-                Text(was).font(.subheadline).strikethrough().foregroundStyle(.secondary).accessibilityLabel("was \(was)")
-            }
-            Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(quiet ? .secondary : was != nil ? Color.odd : Self.ink(tone, else: .primary))
+            Text(value).font(.system(size: 20, weight: .bold))
         }
         .accessibilityElement(children: .combine)
     }
 
     // MARK: Closed
 
-    var glyph: some View {
+    // How long, at the end the Island reads first, and alone beside another app's activity.
+    var time: some View {
         now { leg, window in
             tinted(leg, window) {
-                Image(systemName: window.moment == .over ? props.done.glyph : leg.glyph).accessibilityLabel(leg.title)
-            }
-        }
-        .font(.system(size: 17, weight: .bold))
-    }
-
-    // The minutes left in a ring that empties with them: over the last hour before it leaves, over the ride on board.
-    // Each step takes some 3.5 KB of the 2 MB, so the finest are for the moment underway and the next one, and an update
-    // refines the others. Beside another app's activity it is never the finest.
-    func ring(beside: Bool = false) -> some View {
-        let turn = windows.lazy.compactMap(\.closes).first { $0 > .now }
-        return now { leg, window in
-            tinted(leg, window) {
-                if leg.problem != nil || window.moment == .over || props.held != nil {
-                    Ring().overlay {
-                        Image(systemName: leg.problem == nil && !Self.asking.contains(props.done.glyph) ? "checkmark" : "exclamationmark")
-                            .font(.system(size: 13, weight: .bold))
-                            .accessibilityLabel(leg.problem ?? props.done.verb)
-                    }
+                if let asks = asks(leg, window) {
+                    Slot { Image(systemName: asks.symbol).accessibilityLabel(asks.words) } sign: { Image(systemName: leg.glyph).accessibilityLabel(leg.title) }
                 } else {
-                    let goal = goal(leg, window)
-                    let from = window.moment == .aboard ? leg.departsAt : goal.addingTimeInterval(-3600)
-                    let soon = window.opens.map { $0 <= turn ?? $0 } ?? true
-                    Ring(time: DateInterval(start: min(from, goal), end: goal), isFine: soon && !beside).overlay {
-                        // A number that opens with three digits is smaller.
-                        let most = goal.timeIntervalSince(max(window.opens ?? .now, .now))
-                        minutes(leg, window, size: most < 99.5 * 60 ? 13 : 9, alignment: .center)
-                    }
-                }
-            }
-        }
-        .progressViewStyle(.circular)
-        .tint(.white)
-        .foregroundStyle(.white)
-    }
-
-    // How the day ends when there is still something to check.
-    private static let asking = ["exclamationmark.triangle.fill", "figure.walk"]
-
-    private func goal(_ leg: Leg, _ window: Window) -> Date {
-        window.moment == .aboard ? leg.arrivesAt : leg.departsAt
-    }
-}
-
-// The time left, or a whole ring. It empties in steps, each at its moment: the system's own ring is drawn again for every
-// frame, all day long.
-private struct Ring: View {
-    var time: DateInterval?
-    var isFine = false
-
-    var body: some View {
-        // The system's empty one gives the size and the track.
-        ProgressView(value: 0).overlay {
-            GeometryReader { proxy in
-                let width = proxy.size.width / 10
-                Circle().inset(by: width / 2).stroke(lineWidth: width).mask {
-                    if let time {
-                        Clock.threshold {
-                            Color.white
-                            gaps(time, in: proxy.size)
+                    ZStack {
+                        counted(leg, window) { late in
+                            Slot {
+                                Text(late < 100 ? "+\(late)" : "+\(late / 60)h").accessibilityLabel("\(late) minutes late")
+                            } sign: {
+                                Image(systemName: "clock.fill").accessibilityLabel(leg.title)
+                            }
+                        } left: {
+                            Slot {
+                                minutes(leg, window, size: Slot<Text, Text>.size, alignment: .center)
+                            } sign: {
+                                goes(leg, window).accessibilityLabel(leg.title)
+                            }
                         }
-                    } else {
-                        Color.white
                     }
                 }
             }
         }
+    }
+
+    // Where, at the other end.
+    var place: some View {
+        now { leg, window in
+            let post = post(leg, window)
+            Slot {
+                if post.isBroken, window.moment == .aboard {
+                    Image(systemName: "exclamationmark").accessibilityLabel("Check connection")
+                } else {
+                    Text(post.value.map(Self.short) ?? "–").accessibilityLabel(post.value ?? "not known yet")
+                }
+            } sign: {
+                sign(post)
+            }
+            .foregroundStyle(Self.ink(post))
+            .accessibilityElement(children: .combine)
+        }
+    }
+
+    private static let change = "arrow.left.arrow.right"
+
+    // What the minutes are for: to leave, to change or to arrive.
+    private func goes(_ leg: Leg, _ window: Window) -> some View {
+        HStack(spacing: 1) {
+            if window.moment == .aboard {
+                Image(systemName: "flag.fill")
+            } else if leg.changes == true {
+                Image(systemName: Self.change)
+            } else {
+                Image(systemName: leg.glyph)
+                Image(systemName: "arrow.right")
+            }
+        }
+        .accessibilityElement(children: .ignore)
     }
 
     @ViewBuilder
-    private func gaps(_ time: DateInterval, in size: CGSize) -> some View {
-        let steps = isFine ? 30.0 : 6.0
-        let now = Date.now
-        // The first two fine steps go together, as one alone is hidden by the ring's round ends. The last step leaves a dot.
-        let gaps = (0..<(isFine ? 29 : 6)).map { left in
-            (left: Double(left) / steps, from: time.end.addingTimeInterval(-time.duration * (Double(left) + 0.5) / steps))
-        }
-        if let gone = gaps.first(where: { $0.from <= now }) { Gap(left: gone.left, until: 1).fill(.black) }
-        ForEach(gaps.filter { $0.from > now }, id: \.left) { gap in
-            Clock.bar(gap.from, in: size).tint(.black).clipShape(Gap(left: gap.left, until: min(gap.left + 2 / steps, 1)))
+    private func sign(_ post: Post) -> some View {
+        switch post.label {
+        case "Gate": Image(systemName: "door.left.hand.open").accessibilityLabel(post.label)
+        case "Bay": Image(systemName: "signpost.right.fill").accessibilityLabel(post.label)
+        default: Rails().stroke(lineWidth: 1.5).frame(width: 11, height: 9).accessibilityLabel(post.label).accessibilityElement()
         }
     }
+}
 
-    // What a step takes away, around the round ends of what stays.
-    private struct Gap: Shape {
-        let left: Double
-        let until: Double
+// One number over its small sign. Both ends of the Island are one of these in every state, so neither ever moves, shrinks
+// or changes size: three digits wide, which an hour and a half or a gate takes.
+private struct Slot<Value: View, Sign: View>: View {
+    static var size: CGFloat { 17 }
 
-        func path(in rect: CGRect) -> Path {
-            let center = CGPoint(x: rect.midX, y: rect.midY)
-            func end(_ turn: Double) -> Path {
-                let angle = Angle.degrees(turn * 360 - 90).radians
-                let middle = CGPoint(x: center.x + rect.width * 0.45 * cos(angle), y: center.y + rect.width * 0.45 * sin(angle))
-                return Path(ellipseIn: CGRect(origin: middle, size: .zero).insetBy(dx: -rect.width / 20, dy: -rect.width / 20))
-            }
-            var path = Path()
-            path.move(to: center)
-            path.addArc(
-                center: center, radius: rect.width, startAngle: .degrees(left * 360 - 90), endAngle: .degrees(until * 360 - 90),
-                clockwise: false)
-            path.closeSubpath()
-            return path.subtracting(end(left)).subtracting(end(0))
+    @ViewBuilder let value: Value
+    @ViewBuilder let sign: Sign
+
+    var body: some View {
+        VStack(spacing: 0) {
+            value
+                .font(.system(size: Self.size, weight: .bold).monospacedDigit())
+                .lineLimit(1)
+                .fixedSize()
+                .frame(height: 20)
+            sign
+                .font(.system(size: 9, weight: .bold))
+                .frame(height: 11)
         }
+        .frame(minWidth: 34)
+    }
+}
+
+// Rails seen from the platform's edge.
+private struct Rails: Shape {
+    func path(in rect: CGRect) -> Path {
+        var path = Path()
+        for side in [-1.0, 1.0] {
+            path.move(to: CGPoint(x: rect.midX + side * rect.width * 0.16, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.midX + side * rect.width * 0.42, y: rect.maxY))
+        }
+        for (down, half) in [(0.25, 0.26), (0.6, 0.38), (0.95, 0.5)] {
+            let y = rect.minY + rect.height * down
+            path.move(to: CGPoint(x: rect.midX - rect.width * half, y: y))
+            path.addLine(to: CGPoint(x: rect.midX + rect.width * half, y: y))
+        }
+        return path
     }
 }
 
