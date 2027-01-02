@@ -81,9 +81,8 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 				const read = yield* pipe(
 					Effect.all(
 						{
-							items: queries.matching({limit: input.limit, offset: input.offset, ...search}),
-							tags: Effect.map(listTags(), Array.map(Struct.get('name'))),
-							total: Effect.map(queries.countMatching(search), Struct.get('count'))
+							page: queries.matching({limit: input.limit, offset: input.offset, ...search}),
+							tags: Effect.map(listTags(), Array.map(Struct.get('name')))
 						},
 						{concurrency: 1}
 					),
@@ -102,7 +101,10 @@ export class Listing extends Context.Service<Listing>()('@deslop/stash/listing/s
 						})
 					)
 				}
-				return {...read, next: Option.liftPredicate(input.offset + input.limit, offset => offset < read.total)}
+				return {
+					...read.page,
+					next: Option.liftPredicate(input.offset + input.limit, offset => offset < read.page.total)
+				}
 			}),
 			// What a note says, and again each time that changes; nothing once it is gone.
 			page: (id: NoteId) =>

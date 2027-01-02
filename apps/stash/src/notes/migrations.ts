@@ -3,6 +3,7 @@ import {Effect, Option, Schema, String, pipe} from 'effect'
 import {SqlClient, SqlSchema} from 'effect/sql'
 
 import {NoteId} from './contract.ts'
+import {indexNotes} from './indexing.ts'
 import {captureKey, captureUrl, isShortLink, targetKey} from './shared.ts'
 
 // The wide tags every note is filed under, in the order the wall's bar shows them.
@@ -189,5 +190,43 @@ export const migrations = {
 		yield* sql`UPDATE notes SET standsAlone = 1`
 		yield* sql`DROP INDEX notes_by_identity`
 		yield* sql`ALTER TABLE notes DROP COLUMN identity`
+	}),
+	// Search long transcripts once, not again for every field boost and possible spelling.
+	'0040_search': Effect.gen(function* () {
+		const sql = yield* SqlClient.SqlClient
+		yield* sql`DROP TRIGGER notes_delete`
+		yield* sql`DROP TABLE note_search`
+		yield* sql`CREATE VIRTUAL TABLE note_search USING fts5(title, summary, rules, note, tags, byline, prefix = '3 4')`
+		yield* sql`CREATE VIRTUAL TABLE note_posts USING fts5(title, summary, rules, note, tags, byline, post, tokenize = 'porter unicode61')`
+		yield* sql`CREATE TABLE note_words (hit INTEGER, tagged INTEGER, word TEXT, PRIMARY KEY (hit, tagged, word)) STRICT, WITHOUT ROWID`
+		yield* sql`CREATE INDEX note_words_by_word ON note_words (word)`
+		// A spelling and its single-letter deletions, once per distinct word, not per document.
+		yield* sql`CREATE TABLE note_guesses (fragment TEXT, word TEXT, PRIMARY KEY (fragment, word)) STRICT, WITHOUT ROWID`
+		yield* sql`CREATE INDEX guesses_by_word ON note_guesses (word)`
+		yield* sql`CREATE TRIGGER words_insert AFTER INSERT ON note_words
+			WHEN NOT EXISTS (SELECT 1 FROM note_guesses WHERE word = new.word) BEGIN
+			INSERT OR IGNORE INTO note_guesses
+				WITH RECURSIVE spelling(text) AS (
+					SELECT new.word UNION SELECT substr(new.word, 1, length(new.word)-1) WHERE new.word LIKE '%s'
+				), position(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM position WHERE i < length(new.word))
+				SELECT new.word, new.word UNION ALL
+				SELECT substr(text, 1, i-1) || substr(text, i+1), new.word FROM spelling, position;
+		END`
+		yield* sql`CREATE TRIGGER words_delete AFTER DELETE ON note_words
+			WHEN NOT EXISTS (SELECT 1 FROM note_words WHERE word = old.word) BEGIN
+			DELETE FROM note_guesses WHERE word = old.word;
+		END`
+		yield* sql`CREATE TRIGGER notes_delete AFTER DELETE ON notes BEGIN
+			DELETE FROM note_words WHERE hit = old.rowid;
+			DELETE FROM note_posts WHERE rowid = old.rowid;
+			DELETE FROM note_search WHERE rowid = old.rowid;
+		END`
+		// One post at a time: an entire linked document can be several MB.
+		const rows = yield* SqlSchema.findAll({
+			Request: Schema.Void,
+			Result: Schema.Struct({rowid: Schema.Int}),
+			execute: () => sql`SELECT rowid FROM notes`
+		})()
+		for (const row of rows) yield* indexNotes(sql, sql`rowid = ${row.rowid}`)
 	})
 }
