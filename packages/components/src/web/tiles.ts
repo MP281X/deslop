@@ -260,8 +260,8 @@ const TilesInput = Mount.makeStream('DeslopTilesInput', {args: {}}, (node: HTMLE
 				reading.restore()
 				if (Option.isNone(reading.first())) reading.remember()
 			} else if (
-				scroller.scrollTop > 0 &&
-				!Option.exists(reading.first(), element => element.isConnected && element.hasAttribute('data-tile'))
+				!Option.exists(reading.first(), element => element.isConnected && element.hasAttribute('data-tile')) &&
+				scroller.scrollTop > 0
 			) {
 				reading.remember()
 			}

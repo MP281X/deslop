@@ -7,6 +7,7 @@ import {
 	Function,
 	Hash,
 	Layer,
+	MutableHashMap,
 	MutableHashSet,
 	MutableRef,
 	Number,
@@ -408,6 +409,8 @@ const makeReads = Effect.fnUntraced(function* () {
 		}
 	)
 	MutableRef.set(reopened, Option.map(saved.reopened, Struct.get('list')))
+	// Pages fetched in the current session before their batch commits to `Copy`, so an interrupted gather never asks the server twice.
+	const fetched = MutableHashMap.empty<NoteId, {readonly generation: number; readonly item: Gathered}>()
 	const ahead = Effect.fnUntraced(function* (tile: NoteTile, generation: number) {
 		// What was wanted for one account is never asked as the next, and one already asked for is skipped.
 		if (generation !== registry.get(shell.credentials) || MutableHashSet.has(asking, tile.id)) {
@@ -418,13 +421,23 @@ const makeReads = Effect.fnUntraced(function* () {
 		if (Predicate.isNotUndefined(held) && sameTile(held.tile, tile)) {
 			return Array.empty<Gathered>()
 		}
+		const cached = pipe(
+			fetched,
+			MutableHashMap.get(tile.id),
+			Option.filter(entry => entry.generation === generation && sameTile(entry.item.tile, tile)),
+			Option.map(Struct.get('item')),
+			Option.getOrUndefined
+		)
+		if (Predicate.isNotUndefined(cached)) return [cached]
 		MutableHashSet.add(asking, tile.id)
 		const page = yield* Effect.ensuring(
 			shell.ask(Client, call => Stream.runHead(call('notes.page', {id: tile.id}))),
 			Effect.sync(() => MutableHashSet.remove(asking, tile.id))
 		)
 		if (Option.isNone(page)) return Array.empty<Gathered>()
-		return [{page: page.value, tile}]
+		const item = {page: page.value, tile}
+		if (generation === registry.get(shell.credentials)) MutableHashMap.set(fetched, tile.id, {generation, item})
+		return [item]
 	})
 	// Gets what the open note and the newest ones say, a few at a time, so that each opens at once on a slow connection or none.
 	const gather = Stream.unwrap(
@@ -494,6 +507,7 @@ const makeReads = Effect.fnUntraced(function* () {
 		),
 		Stream.runForEach(found =>
 			Effect.sync(() => {
+				for (const item of found.items) MutableHashMap.remove(fetched, item.tile.id)
 				registry.set(gatheredAtom, joined(registry.get(gatheredAtom), found))
 			})
 		),
