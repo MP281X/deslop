@@ -25,12 +25,29 @@ import {stashWidget} from './widget.ts'
 
 import {Capture, NoteId} from '#notes/contract.ts'
 import type {NoteTile, NotesError, NotesEvent} from '#notes/contract.ts'
+import {indexNotes} from '#notes/indexing.ts'
 import {Runs} from '#notes/runs.ts'
 import {Notes} from '#notes/server.ts'
 
 const FIRST = NoteId.make('11111111-1111-4111-8111-111111111111')
 const SECOND = NoteId.make('22222222-2222-4222-8222-222222222222')
 const THIRD = NoteId.make('33333333-3333-4333-8333-333333333333')
+
+const saves = Array.flatMap(
+	['Lisbon', 'Vienna', 'London', 'Naples', 'Madrid', 'Prague', 'Berlin', 'Dublin', 'Zurich', 'Athens'],
+	place =>
+		Array.map(
+			[
+				{author: 'Wayfinder', detail: 'timetable', subject: 'tram'},
+				{author: 'Daybreak', detail: 'sourdough', subject: 'bakery'},
+				{author: 'Footprint', detail: 'exhibition', subject: 'museum'},
+				{author: 'Wanderer', detail: 'reservation', subject: 'hotel'},
+				{author: 'Sketchbook', detail: 'landscape', subject: 'garden'},
+				{author: 'Skyline', detail: 'boarding', subject: 'airport'}
+			],
+			topic => ({...topic, place})
+		)
+)
 
 const fixture = Layer.provide(
 	Layer.unwrap(
@@ -219,6 +236,68 @@ it.layer(fixture)(test =>
 			assert.deepStrictEqual(Array.map((yield* listing.widget).items, Struct.get('id')), [
 				'00000000-0000-4000-8000-000000000080'
 			])
+		})
+	)
+)
+
+// A word alone always has at least six plausible answers. Cross two independently varied clues,
+// then change how one is remembered, without using the ranker to decide the intended result.
+it.layer(fixture)(test =>
+	test.effect(
+		'finds the intended save across 600 ways of remembering overlapping posts',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqliteClient.SqliteClient
+			const listing = yield* Listing
+			for (const save of Array.map(saves, (entry, index) => ({...entry, index}))) {
+				const id = NoteId.make(`00000000-0000-4000-8000-${String.padStart(`${save.index}`, 12, '0')}`)
+				yield* sql`INSERT INTO notes (id, createdAt, source, status, title, summary, author, document)
+					VALUES (${id}, ${save.index}, 'Note', 'ready', ${`${save.place} ${save.subject} guide`}, ${save.detail}, ${save.author},
+					${`A weekend in ${save.place}: ${save.detail} information for visitors.`})`
+			}
+			yield* indexNotes(sql, sql`1`)
+			for (const save of saves) {
+				for (const query of [
+					`${save.place} ${save.subject}`,
+					`${save.subject} ${save.place}`,
+					`${save.place} ${String.slice(save.detail, 0, 3)}`,
+					`${save.place} ${String.slice(save.detail, 1)}`,
+					`${save.place} ${save.detail}s`,
+					`${save.author} ${save.place}`,
+					`${save.place} ${save.detail} visitors`,
+					`${save.detail} ${save.place}`,
+					`guida ${save.place} ${save.subject}`,
+					`${save.place} bicycle ${save.subject}`
+				]) {
+					const page = yield* listing.list({limit: 1, offset: 0, query, status: Option.none()})
+					assert.strictEqual(page.items[0]?.title, `${save.place} ${save.subject} guide`, query)
+				}
+			}
+		})
+	)
+)
+
+it.layer(fixture)(test =>
+	test.effect(
+		'keeps the subject ahead of question words and finds the original spelling even after a new capture',
+		Effect.fnUntraced(function* () {
+			const listing = yield* Listing
+			const notes = yield* Notes
+			const title = 'Nine quiet habits of people who finish large projects'
+			yield* notes.capture(
+				Capture.make({id: FIRST, text: `${title}. Sourdough, gradient, organization, accessibility, glaciers.`})
+			)
+			yield* notes.capture(Capture.make({id: SECOND, text: 'The best way to learn how to do a large project'}))
+			const found = Effect.fnUntraced(function* (query: string) {
+				return Array.map(
+					(yield* listing.list({limit: 5, offset: 0, query, status: Option.none()})).items,
+					Struct.get('id')
+				)
+			})
+			for (const query of [title, 'how to do sourdough', 'gradeint', 'organiz', 'accessib', 'glaceir']) {
+				assert.strictEqual((yield* found(query))[0], FIRST, query)
+			}
+			yield* notes.capture(Capture.make({id: THIRD, text: 'Gradeint'}))
+			assert.deepStrictEqual(yield* found('gradeint'), [THIRD, FIRST])
 		})
 	)
 )
