@@ -724,7 +724,8 @@ function crownSilhouette(
 	if (options.crown === 'citadel') {
 		turret(m, {u: leftCorner, v: at.v1 - 2.2, y: at.plinthY}, 18, 4.4)
 		turret(m, {u: rightCorner, v: at.v0 + 2.4, y: at.plinthY}, 12.5, 3.6)
-		turret(m, {u: at.keepU + at.keepWidth - 1.4, v: at.keepV + 4.1, y: at.crownTop + 6.2}, 9.5, 3.6)
+		// It grows out of the eaves: higher up the roof has drawn in and it would hang beside it.
+		turret(m, {u: at.keepU + at.keepWidth - 1.4, v: at.keepV + 4.1, y: at.crownTop + 3.3}, 12.4, 3.6)
 	} else if (options.crown === 'spire') {
 		turret(m, {u: leftCorner, v: at.v1 - 2.6, y: at.plinthY}, 21, 4.1)
 		m.put('mast', {u: rightCorner, v: at.v0 + 2.2, y: at.plinthY}, Facing.Down, [1.4, 12, 1.4])
@@ -739,7 +740,7 @@ function crownSilhouette(
 			},
 			'mast'
 		)
-		turret(m, {u: at.uMid, v: at.keepV + 4.1, y: at.crownTop + 6.5}, 11, 3.4)
+		turret(m, {u: at.uMid, v: at.keepV + 4.9, y: at.crownTop + 5.3}, 12.2, 3.4)
 	} else if (options.crown === 'bastion') {
 		// Grand summit portal at the foot of the frontal stairs, framing the ascent and keep cleanly.
 		arch(m, {u: at.uMid, v: at.v0 - 0.6, y: at.topY}, Facing.Down, [larger(9.8, at.headWidth), 10.6])
