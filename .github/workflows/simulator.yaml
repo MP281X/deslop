@@ -32,6 +32,7 @@ jobs:
     timeout-minutes: 45
     permissions:
       contents: read
+      actions: read
     strategy:
       fail-fast: false
       matrix:
@@ -43,24 +44,17 @@ jobs:
       - uses: voidzero-dev/setup-vp@v1.23.2
         with:
           node-version: '26'
-      - env:
-          APPLE_TEAM_ID: 99K7MQUK7F
-          DESLOP_SIMULATOR: 1
-        run: |
-          source .github/iphone.sh
-          cd "apps/$APP"
-          export DESLOP_RUNTIME_VERSION=$(vp exec deslop-iphone native | tail -n 1)
-          prepare_iphone
-          for file in ios/*/*.entitlements ios/.targets/*Share/generated.entitlements; do
-            case $file in *Widget*) continue;; esac
-            /usr/libexec/PlistBuddy -c "Delete :com.apple.security.application-groups" "$file" || true
-            /usr/libexec/PlistBuddy -c "Add :com.apple.security.application-groups array" -c "Add :com.apple.security.application-groups:0 string group.xyz.mp281x.scratch.$APP" "$file"
-            echo "$file"; cat "$file"
-          done
-          build_simulator_app "$RUNNER_TEMP/derived"
-          (cd "$products" && tar -czf "$RUNNER_TEMP/client.tar.gz" *.app)
-      - uses: actions/upload-artifact@v7
+      - uses: actions/download-artifact@v8
         with:
           name: scratch-share-${{ matrix.app }}
-          path: ${{ runner.temp }}/client.tar.gz
-          compression-level: 0
+          run-id: 53280523259
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/download
+      - run: |
+          mkdir "$RUNNER_TEMP/client"; tar -xzf "$RUNNER_TEMP/download/client.tar.gz" -C "$RUNNER_TEMP/client"
+          bash .replay/drive.sh
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: drive-${{ matrix.app }}
+          path: ${{ runner.temp }}/out
