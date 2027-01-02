@@ -26,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [C]
+        part: [A, B, C, D]
     permissions:
       contents: read
     steps:
@@ -39,5 +39,5 @@ jobs:
           node-version: '26'
       - run: |
           mkdir "$RUNNER_TEMP/replay"; cp -r .replay/* "$RUNNER_TEMP/replay/"
-          git clone -q . "$RUNNER_TEMP/replay/clone"; git -C "$RUNNER_TEMP/replay/clone" reset -q --hard 156310b41a3c809f1b43cef503215b0c35b48832
+          git clone -q . "$RUNNER_TEMP/replay/clone"; git -C "$RUNNER_TEMP/replay/clone" reset -q --hard 6f044776ebe1cee149cc2d3643ea2aecdb852de4
           env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL bash "$RUNNER_TEMP/replay/run.sh" ${{ matrix.part }}

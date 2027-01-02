@@ -14,4 +14,4 @@ if m:
 elif val('ref'):
     e={'id':len(d)+1,'environment':val('environment'),'state':None,'payload':{'fingerprint':val('payload[fingerprint]'),'release':int(val('payload[release]'))}}
     d.append(e); json.dump(d,open(f,'w')); print(e['id'])
-else: print(json.dumps([x for x in d if x['environment']==val('environment')][::-1][:1]))
+else: print(json.dumps([x for x in d if x['environment']==val('environment')][::-1][:30]))
