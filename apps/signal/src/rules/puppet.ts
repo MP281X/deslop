@@ -17,7 +17,7 @@ import {Ring} from './ring.ts'
 import {Way} from './solid.ts'
 import type {Solid} from './solid.ts'
 import {Quat, Vec} from './vector.ts'
-import {BLOCK, HZ} from './wire.ts'
+import {HZ} from './wire.ts'
 
 // Poses kept of him: at sixty a second, over two seconds.
 const POSES = 128
@@ -242,6 +242,8 @@ export class Puppet {
 	private readonly shift = new Vec()
 	private readonly from = new Vec()
 	private readonly ahead = new Vec()
+	private readonly posed = new Vec()
+	private readonly went = new Vec()
 
 	constructor(slot: number, land: Land) {
 		this.land = land
@@ -334,10 +336,10 @@ export class Puppet {
 			return false
 		}
 		// One who now walks slowly may be shown too far ahead to wait for: he walks on from there, and is drawn back as he does.
-		// At the speed of the newest poses, not as he still ran where the playback is.
-		const matched = isAhead ? latest.tick - 2 * BLOCK - dt * HZ : nearest
+		const matched = isAhead ? smaller(tick, latest.tick) - dt * HZ : nearest
 		const next = matched + dt * HZ
 		this.show(matched)
+		this.posed.set(this.body.place)
 		this.off.put(
 			this.coastAt.x - this.body.place.x,
 			this.coastAt.y + this.coastAlt - (this.body.place.y + this.body.alt + this.body.ground.ride),
@@ -502,13 +504,21 @@ export class Puppet {
 	}
 
 	private bleed(dt: number) {
+		const went = this.went.difference(this.body.place, this.posed)
+		this.posed.set(this.body.place)
 		const far = this.off.length()
 		// Never glide there after a rescue or from far away.
 		if (!Number.between(far, {maximum: 6, minimum: 1e-4}) || this.body.ground.returned !== this.steps.returned) {
 			this.off.put(0, 0, 0)
 			return
 		}
-		const most = smaller(BLEEDS, this.speed > 0.15 ? this.speed * dt * 0.45 : 0.005)
+		const usual = smaller(BLEEDS, this.speed > 0.15 ? this.speed * dt * 0.45 : 0.005)
+		// Shown ahead of a dash that is over by now: what it still goes beyond his newest speed brings it to him, not him on.
+		const newest: Vec = this.ring.newest.velocity
+		const step = exactHypot(went.x, went.z)
+		const over = larger(0, step - larger(exactHypot(newest.x, newest.z) * dt, step / 10))
+		const along = step === 0 ? 0 : (went.x * this.off.x + went.z * this.off.z) / (step * far)
+		const most = larger(usual, over * along)
 		this.off.scale((far - smaller(far, most)) / far)
 		this.move(this.off)
 	}
