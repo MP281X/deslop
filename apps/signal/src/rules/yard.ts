@@ -34,6 +34,10 @@ export class Yard extends Mason {
 			name
 		)
 	}
+	// Only shafts must touch ground. The rest of the curve spans air.
+	pillar(at: Mark, half: readonly [number, number], level: readonly [number, number]) {
+		this.box(at, half, level)
+	}
 	// A court or a paved street comes with a surveyed floor. On
 	// open land the bank must first find a seat under the whole base.
 	readonly footing: (
@@ -72,7 +76,7 @@ export class Yard extends Mason {
 		}
 		for (const k of bays) {
 			const at = shifted(middle, k * BAY)
-			const y = this.footing({...at, y: level}, facing, [BAY, 4.2, 0.7], {passage: true})
+			const y = this.footing({...at, y: level}, facing, [BAY, 4.2, 0.98], {passage: true})
 			this.put(this.roll() < 0.35 ? 'cloister_ivy' : 'cloister', {...at, y}, facing, [BAY, 4.2, 0.7])
 			for (const side of [-1.2, 1.2]) {
 				this.box(shifted(at, side), way.jamb, [y - 0.6, y + 3.2])
@@ -84,7 +88,7 @@ export class Yard extends Mason {
 	ribs(v: number, y: number, hands: readonly number[]) {
 		for (const hand of hands) {
 			this.put('vault_rib', {u: hand * -3, v, y: y - 0.1}, hand === 1 ? Facing.Up : Facing.Down, [6, 6.5, 0.8])
-			this.box({u: hand * -5.61, v}, [0.39, 0.4], [y - 2.1, y + 2.8])
+			this.pillar({u: hand * -5.61, v}, [0.39, 0.4], [y - 2.1, y + 2.8])
 			this.box({u: hand * -4.9, v}, [0.5, 0.31], [y + 2.8, y + 4.6])
 			this.box({u: hand * -3.4, v}, [1.1, 0.31], [y + 4.4, y + 5.9])
 			this.box({u: hand * -1.2, v}, [1.2, 0.31], [y + 5.4, y + 6.4], 'perch')

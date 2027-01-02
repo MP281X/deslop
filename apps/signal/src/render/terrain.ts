@@ -1,4 +1,4 @@
-import {Array, Number, Schema} from 'effect'
+import {Array, Number, Option, Schema} from 'effect'
 
 import type {Extent} from './bounds.ts'
 import {MATERIAL} from './materials.ts'
@@ -12,7 +12,7 @@ import {Way} from '#rules/solid.ts'
 import type {Solid} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
 import {FIELD, PITCH, scatter} from '#rules/survey.ts'
-import {trailAt} from '#rules/watershed.ts'
+import {distanceToRoad, trailAt} from '#rules/watershed.ts'
 
 // Bare slate: neither grass nor bush roots where the grove reads below this.
 const BARE = -1.2
@@ -107,6 +107,7 @@ function crownAt(
 class Ground {
 	private readonly country: Country
 	private readonly cover: readonly Solid[]
+	private readonly bridges: Parameters<typeof trailAt>[0]
 	private readonly roads: Parameters<typeof trailAt>[0]
 	private readonly step: number
 	private readonly way = new Way()
@@ -131,6 +132,9 @@ class Ground {
 					)
 				: []
 		this.roads = field?.roads ?? []
+		// The field at the midpoint owns the mesh, but the road is
+		// known on both banks. Mask the landing beyond the field line.
+		this.bridges = Array.filter(this.roads, leg => Option.isSome(leg.spans))
 		this.step = step
 		this.x = x
 		this.z = z
@@ -142,6 +146,7 @@ class Ground {
 		const x = u + PITCH * 0.5
 		const z = v + PITCH * 0.5
 		const reach = PITCH * Math.SQRT1_2
+		if (Array.isReadonlyArrayNonEmpty(this.bridges) && distanceToRoad(this.bridges, x, z) < 2.4 + reach) return true
 		return Array.some(this.cover, wall => wall.beside(x, z, reach) && wall.away(x, z, this.way).d <= reach)
 	}
 

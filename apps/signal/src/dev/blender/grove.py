@@ -338,9 +338,10 @@ def build_rock(name, seed, bed=False):
             angles = [(b, r) for b, r in angles if abs(b - a) > width * 1.12 or r]
             angles.extend([(a - width, 0), (a, depth), (a + width * .62, 0)])
         angles.sort()
+    # Fold the buried end of a river stone towards its centre, where it is seated.
     profile = ([(-.35, .76), (-.21, .96), (.04, 1), (.26, .97), (.42, 1.01), (.49, .99), (.535, .90),
                 (.588, .97), (.72, .975), (.873, .944), (.962, .84), (1, .64), (.998, .28)] if bed else
-               [(-.45, .64), (-.27, .91), (.12, 1), (.6, .95), (.68, .84), (.73, .93), (.93, .86), (1, .62)])
+               [(-.92, .21), (-.27, .91), (.12, 1), (.6, .95), (.68, .84), (.73, .93), (.93, .86), (1, .62)])
     outline = [uniform(.95, 1.05) for _ in angles]
 
     def shape(t):

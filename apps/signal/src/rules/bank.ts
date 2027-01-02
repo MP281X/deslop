@@ -71,6 +71,14 @@ export class Bank extends Yard {
 		return range.high - y < 0.13 && y - range.low < 0.05
 	}
 
+	// Even a deep drop can leave a whole shaft overhead. In that case
+	// try the next shoulder rather than stretching the arch over the void.
+	override pillar(at: Mark, half: readonly [number, number], level: readonly [number, number]) {
+		const foot = this.locate({...at, y: level[0]}, Facing.Down)
+		if (relief(this.land, {...foot, size: [half[0] * 2, 0, half[1] * 2]}).low < level[0]) this.fits = false
+		super.pillar(at, half, level)
+	}
+
 	// Broken masonry has a fixed crown, not a loose base. Run the existing
 	// shaft down to the bank, without moving the ledge or adding a plinth.
 	override embed(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {

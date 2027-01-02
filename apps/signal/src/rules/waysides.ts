@@ -41,7 +41,7 @@ const BUILDERS = {
 	arch(m: Yard, ground: Ground) {
 		const y = larger(smaller(ground(-3.7, 0), ground(3.7, 0)), ground(0, 0) - 0.7)
 		m.put('root_arch', {u: 0, v: 0, y: y - 0.2}, Facing.Down, [10.4, 5.2, 2.4])
-		for (const side of [-1, 1]) m.box({u: side * 3.7, v: 0}, [1.1, 0.9], [y - 3.6, y + 3.4])
+		for (const side of [-1, 1]) m.pillar({u: side * 3.7, v: 0}, [1.1, 0.9], [y - 3.6, y + 3.4])
 		m.box({u: 0, v: 0}, [2.6, 0.85], [y + 3.5, y + 4.9], 'perch')
 	},
 	// Over the road, which runs along v. It came later than the watercourse, and went between two of its piers.
