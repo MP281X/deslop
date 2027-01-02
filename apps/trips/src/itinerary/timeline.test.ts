@@ -408,6 +408,11 @@ it('replays a flight after a train with the 30-minute tight threshold and Gate l
 		[Option.map(step.wait, wait => [wait.text, wait.tone]), postOn(step.to)],
 		[Option.some(['25\u00A0min', Option.some('warning')]), Option.some('Gate E38')]
 	)
+	// The Island marks the ride that is changed onto, never the first.
+	assert.deepStrictEqual(
+		Array.map([firstIslandLeg(flightAfterTrain, 0), firstIslandLeg(flightAfterTrain, 1)], Struct.get('changes')),
+		[Option.none(), Option.some(true)]
+	)
 	assert.deepStrictEqual(firstOnward(flightAfterTrain), {
 		next: 'BA 553',
 		platform: Option.some('Gate E38'),
