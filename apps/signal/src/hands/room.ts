@@ -10,7 +10,7 @@ import type {Solid} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
 import {Vec} from '#rules/vector.ts'
 
-const CLEARANCE = 0.22
+const CLEARANCE = 0.24
 const SAMPLES = Array.range(1, 14)
 const WAY = new Way()
 const CUT = new Cut()
@@ -41,15 +41,6 @@ function cushion(gap: number) {
 
 function apart(wall: Solid, at: Vec) {
 	return wall.gap(at.x, at.y, at.z, WAY).d
-}
-
-function turnTo(
-	head: Vec,
-	frame: {readonly bx: number; readonly bz: number; readonly cx: number; readonly cz: number}
-) {
-	const wantYaw = Math.atan2(head.x - frame.cx, head.z - frame.cz)
-	const curYaw = Math.atan2(-frame.bx, -frame.bz)
-	return Math.atan2(Math.sin(wantYaw - curYaw), Math.cos(wantYaw - curYaw))
 }
 
 // Temporary groups used during one camera step. Keep their backing stores for the next picture.
@@ -139,7 +130,6 @@ export class Room {
 
 	private readonly sample = new Vec()
 	stop = 1
-	soon = 1
 	private groundLimit = 1
 	// Metres the ground lifts the lens, and the seconds of this picture.
 	private lifted = 0
@@ -151,9 +141,6 @@ export class Room {
 	flies = false
 	private slip = 0
 	private raised = 0
-	private closeLift = 0
-	private closeSide = 1
-	private closeSlip = 0
 
 	private passes(wall: Solid) {
 		return this.flies && larger(wall.x1 - wall.x0, wall.z1 - wall.z0) < feel.camera.rope.slips.narrow
@@ -304,77 +291,6 @@ export class Room {
 		return span.lo
 	}
 
-	// If a wall pressed the eye right against the hero, lift smoothly clear above his hood (or step smoothly aside under low ceilings).
-	raiseClose(eye: Vec, head: Vec, delta: Vec, dt: number) {
-		const need = eye.distance(head) < 0.58 ? larger(0, head.y + 0.58 - eye.y) : 0
-		this.closeLift = need > this.closeLift ? need : this.closeLift * Math.exp(-dt * 6)
-		if (this.closeLift > 0.005) {
-			this.closeLift = this.liftClear(eye, smaller(this.closeLift, this.ceilingClear(eye)))
-			eye.put(eye.x, eye.y + this.closeLift, eye.z)
-		}
-		return this.stepAside(eye, head, delta, dt)
-	}
-
-	private liftClear(eye: Vec, free: number) {
-		if (free <= 0.005) return 0
-		if (this.eyeClear(eye.x, eye.y + free, eye.z)) return free
-		const span = {hi: free, lo: 0}
-		while (span.hi - span.lo > 0.02) {
-			const mid = (span.lo + span.hi) * 0.5
-			if (this.eyeClear(eye.x, eye.y + mid, eye.z)) span.lo = mid
-			else span.hi = mid
-		}
-		return span.lo
-	}
-
-	private stepAside(eye: Vec, head: Vec, delta: Vec, dt: number) {
-		const flat = larger(1e-6, Math.hypot(delta.x, delta.z))
-		const [bx, bz] = [delta.x / flat, delta.z / flat]
-		const [rx, rz] = [-bz, bx]
-		if (eye.distance(head) < 0.49) {
-			const needSide = Math.sqrt(larger(0.09, 0.52 * 0.52 - (eye.y - head.y) ** 2))
-			return this.pickAside(eye, head, {bx, bz, dists: [needSide, 0.52, 0.42], rx, rz})
-		}
-		if (Math.abs(this.closeSlip) <= 0.005) return 0
-		this.closeSlip *= Math.exp(-dt * 6)
-		const cx = eye.x + rx * this.closeSlip
-		const cz = eye.z + rz * this.closeSlip
-		if (eye.y >= this.land.ground(cx, cz) + CLEARANCE && this.eyeClear(cx, eye.y, cz)) {
-			eye.put(cx, eye.y, cz)
-			return turnTo(head, {bx, bz, cx, cz})
-		}
-		this.closeSlip = 0
-		return 0
-	}
-
-	private pickAside(
-		eye: Vec,
-		head: Vec,
-		basis: {
-			readonly bx: number
-			readonly bz: number
-			readonly dists: readonly number[]
-			readonly rx: number
-			readonly rz: number
-		}
-	) {
-		const tries = Array.flatMap(basis.dists, d => [
-			{d, sign: this.closeSide},
-			{d, sign: -this.closeSide}
-		])
-		for (const next of tries) {
-			const cx = eye.x + next.sign * basis.rx * next.d
-			const cz = eye.z + next.sign * basis.rz * next.d
-			if (eye.y >= this.land.ground(cx, cz) + CLEARANCE && this.eyeClear(cx, eye.y, cz)) {
-				this.closeSide = next.sign
-				this.closeSlip = next.sign * next.d
-				eye.put(cx, eye.y, cz)
-				return turnTo(head, {bx: basis.bx, bz: basis.bz, cx, cz})
-			}
-		}
-		return 0
-	}
-
 	// Maximum vertical lift at eye without entering an overhead solid or rising straight over the hero's head.
 	private liftCap(eye: Vec) {
 		const flat = Math.hypot(eye.x - this.at.x, eye.z - this.at.z)
@@ -434,7 +350,6 @@ export class Room {
 	reach(delta: Vec, next: Vec, dt: number) {
 		this.passed = dt
 		const soonSoft = this.fits(this.before(next), delta)
-		this.soon = this.stop
 		const later = this.groundLimit
 		const now = this.fits(this.at, delta)
 		// High on a lip it goes on to the edge and sinks behind him.
@@ -477,6 +392,12 @@ export class Room {
 		const earth = this.stop
 		this.stop = stop
 		return this.freeSpan(this.at, end, {skipPassing: false, start: earth})
+	}
+
+	// The same from where he will be: no further than the next wall.
+	ahead(next: Vec, delta: Vec) {
+		const from = this.before(next)
+		return this.freeSpan(from, this.end.sum(from, delta), {skipPassing: false, start: 1})
 	}
 
 	// He gets no further than the next wall.

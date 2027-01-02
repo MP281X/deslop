@@ -6,6 +6,9 @@ import {Camera} from './camera.ts'
 import {bearing} from './framing.ts'
 import {zonesOf} from './glass.ts'
 import type {Edges} from './glass.ts'
+import {Grab, isClear} from './grab.ts'
+import {Lens} from './lens.ts'
+import type {Seen} from './lens.ts'
 import {large} from './room.ts'
 import {Touch} from './touch.ts'
 
@@ -22,6 +25,7 @@ import type {Solid} from '#rules/solid.ts'
 import {REALM} from '#rules/survey.ts'
 import {terrain} from '#rules/terrain.ts'
 import type {Floor} from '#rules/terrain.ts'
+import {Vec} from '#rules/vector.ts'
 import type {Site} from '#rules/ward.ts'
 import {FRIENDS, HZ, Word} from '#rules/wire.ts'
 import {createTestLand} from '#test/land.ts'
@@ -308,6 +312,8 @@ it('keeps the camera clear of walls, slabs and ceilings up and down generated bu
 		const player = {foe: (slot: number) => game.m.fighter(slot), land, me, untilRise: Infinity}
 		const camera = new Camera(land)
 		camera.face(initYaw)
+		const prevTurn = MutableRef.make(Option.none<number>())
+		const moved = {jumps: 0, total: 0, was: new Vec()}
 		const segments = pipe(path, Array.dropRight(1), Array.zip(Array.drop(path, 1)))
 		for (const pair of segments) {
 			const [from, to] = pair
@@ -328,21 +334,55 @@ it('keeps the camera clear of walls, slabs and ceilings up and down generated bu
 				me.rig.head.at.put(x, y + 1.62, z)
 				camera.track.turn({held: true, toggle: false, wheel: 0, x: 2.2 / (HZ * 0.0072), y: 0})
 				camera.step(1 / HZ, Option.some(player), {aspect: 466 / 678, calm: false, standing: []})
+				const turn = bearing(camera.view.yaw - camera.track.yaw)
+				Option.map(prevTurn.current, was => {
+					assert.isBelow(Math.abs(bearing(turn - was)), 15 * RAD)
+				})
+				MutableRef.set(prevTurn, Option.some(turn))
 				const blockers = Array.filter(
 					land.near(camera.view.eye.x, camera.view.eye.z, 5),
 					s => large(s) && s.name !== 'rail'
 				)
 				for (const s of blockers) {
-					assert.isAtLeast(s.gap(camera.view.eye.x, camera.view.eye.y, camera.view.eye.z, way).d, 0.18)
+					assert.isAtLeast(s.gap(camera.view.eye.x, camera.view.eye.y, camera.view.eye.z, way).d, 0.22)
 					assert.isFalse(
 						cut.through(s, me.rig.head.at, camera.view.eye) && cut.through(s, me.rig.chest.at, camera.view.eye)
 					)
 				}
-				assert.isTrue(camera.view.seen(me.rig.chest.at) || camera.view.seen(me.rig.head.at))
+				// With no room at all the lens is at his hood, and he is drawn open.
+				assert.isTrue(
+					camera.view.seen(me.rig.chest.at) ||
+						camera.view.seen(me.rig.head.at) ||
+						camera.view.eye.distance(me.rig.chest.at) < 0.7
+				)
+				const eye: Vec = camera.view.eye
+				const yaw: number = camera.track.yaw
+				const [dx, dz] = [eye.x - x, eye.z - z]
+				const offset = new Vec(
+					dx * Math.cos(yaw) - dz * Math.sin(yaw),
+					eye.y - y,
+					dx * Math.sin(yaw) + dz * Math.cos(yaw)
+				)
+				moved.total += 1
+				if (moved.total > 20 && offset.distance(moved.was) > 0.5) moved.jumps += 1
+				moved.was.set(offset)
 			})
 		}
+		assert.isBelow(moved.jumps / moved.total, 0.003)
 	}
 })
+
+// Everything in the world lies at one point of this glass.
+class PointLens extends Lens {
+	private readonly point: Seen
+	constructor(size: Edges, point: Seen) {
+		super({...size, corner: size.top}, new Float32Array(16))
+		this.point = point
+	}
+	override project() {
+		return this.point
+	}
+}
 
 function verifyTouchLayout(size: Edges, options: {readonly leftHand: boolean}) {
 	const zones = zonesOf(size, options)
@@ -383,6 +423,12 @@ function verifyTouchLayout(size: Edges, options: {readonly leftHand: boolean}) {
 	flick.move({at: 30, id: 4, x: fx, y: fy - 42})
 	flick.tick(30)
 	assert.isTrue(Array.some(flick.glass.hear(), said => said.word === Word.Parry))
+
+	// Hook button stays clear above the fight patch, and hook targets stay clear above the walk patch.
+	const grab = new Grab(() => size)
+	assert.isAtMost(grab.place.y + 64, zones.fight.y0)
+	const lens = new PointLens(size, {far: 10, x: (zones.walk.x0 + zones.walk.x1) / 2, y: zones.walk.y0})
+	assert.isFalse(isClear(lens, new Vec(), {kept: true, quiet: false}))
 }
 
 it('starts camera drags at resting thumb height while keeping corner attacks reliable across phone sizes', () => {

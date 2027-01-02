@@ -32,7 +32,7 @@ function within(lens: Lens, point: Vec) {
 }
 
 // Do not point at anything hidden behind a thumb, the life bar or the frame.
-export function visible(lens: Lens, point: Vec, options: {readonly kept: boolean; readonly quiet: boolean}) {
+export function isClear(lens: Lens, point: Vec, options: {readonly kept: boolean; readonly quiet: boolean}) {
 	const at = within(lens, point)
 	const k = options.kept ? 12 : 0
 	const corner =

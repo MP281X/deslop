@@ -11,7 +11,7 @@ import {Cord, CordStrokes} from './cord.ts'
 import type {Held} from './cord.ts'
 import cordCode from './cord.wgsl?raw'
 import {feel} from './feel.ts'
-import {Grab, visible} from './grab.ts'
+import {Grab, isClear} from './grab.ts'
 import {Input} from './input.ts'
 import {Lens} from './lens.ts'
 import {Marks, heldOf, livesOf} from './marks.ts'
@@ -317,7 +317,7 @@ export class Hands {
 				eye: scene.eye.at,
 				lock: scene.lock,
 				pitch: scene.eye.pitch,
-				shows: (point, options) => visible(lens, point, {...options, quiet: how.quiet}),
+				shows: (point, options) => isClear(lens, point, {...options, quiet: how.quiet}),
 				yaw: scene.eye.yaw
 			})
 			this.strokes.chalk.put(this.grab.button(player.me, how), scene.at)
