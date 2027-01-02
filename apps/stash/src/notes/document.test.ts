@@ -4,7 +4,7 @@ import {DateTime, Option} from 'effect'
 
 import {newNote} from './changes.ts'
 import {Note, NoteId} from './contract.ts'
-import {documentOf, writtenOf} from './document.ts'
+import {documentOf, wholePictures, writtenOf} from './document.ts'
 
 const DOCUMENT = '> do not publish\n\n# Post\n\nThe body, worth a look.'
 const READ = {
@@ -64,4 +64,31 @@ it('keeps extra addresses in the opening quote without repeating it', () => {
 	const text = 'Look https://example.com/post and https://example.com/other'
 	const expected = '> Look and https://example.com/other\n\n# Post'
 	assert.strictEqual(shown(text, {document: Option.some(expected)}), expected)
+})
+
+it('keeps the first caption per picture and appends unplaced positions without making up captions', () => {
+	const markdown = '![last](picture:8) ![first](picture:3) ![again](picture:3)'
+	assert.deepStrictEqual(wholePictures(markdown, [0, 3, 5, 8], 100)[0]?.pictures, [
+		{label: 'first', position: 3},
+		{label: 'last', position: 8},
+		{label: '', position: 0},
+		{label: '', position: 5}
+	])
+	assert.deepStrictEqual(wholePictures('', [7], 10)[0]?.pictures, [{label: '', position: 7}])
+})
+
+it('keeps pictures on their first text page, including a cursor that goes back to zero', () => {
+	assert.deepStrictEqual(
+		wholePictures('![a](picture:8) first paragraph ![b](picture:8) ![c](picture:3)', [0, 3, 8], 16),
+		[
+			{offset: 0, pictures: [{label: 'a', position: 8}]},
+			{
+				offset: 32,
+				pictures: [
+					{label: 'c', position: 3},
+					{label: '', position: 0}
+				]
+			}
+		]
+	)
 })

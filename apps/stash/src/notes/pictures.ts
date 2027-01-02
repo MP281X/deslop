@@ -241,6 +241,7 @@ export const pictureFiles = Effect.fnUntraced(function* (sql: SqlClient.SqlClien
 
 	return {
 		discard,
+		listPictures,
 		// `hold` keeps the note's folder from being replaced or removed while it is read or written, never while a small copy is drawn, which one request does for all that ask.
 		read: Effect.fnUntraced(function* (key: PictureKey, asked: Asked, hold: Hold) {
 			if (Option.isNone(asked.draw)) return (yield* hold(find(key, asked))).shown

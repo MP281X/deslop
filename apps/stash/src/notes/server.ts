@@ -1,4 +1,5 @@
 import {
+	Array,
 	ByteSize,
 	Context,
 	Effect,
@@ -188,6 +189,9 @@ export class Notes extends Context.Service<Notes>()('@deslop/stash/notes/server/
 			named: Effect.fn('Notes.named')((link: string) => asNotesError(writes.findNamed(captureKey(link)))),
 			picture: Effect.fn('Notes.picture')((id: NoteId, position: number, asked: Asked = WHOLE) =>
 				asNotesError(files.read({noteId: id, position}, asked, effect => publication(id, effect)))
+			),
+			positions: Effect.fn('Notes.positions')((id: NoteId) =>
+				Effect.map(asNotesError(files.listPictures(id)), Array.map(Struct.get('position')))
 			),
 			read: Effect.fn('Notes.read')(
 				(
