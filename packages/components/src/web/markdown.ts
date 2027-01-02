@@ -8,7 +8,8 @@ import type {Html} from 'effect/ui/html'
 
 import {Failed} from './feedback.ts'
 
-import {Block, Inline, inlinesOf, partsOf} from '#src/shared/markdown.ts'
+import {Block, Inline, cellsOf, inlinesOf, isWide} from '#src/shared/markdown.ts'
+import type {CellOptions, Picture} from '#src/shared/markdown.ts'
 import type {Press} from '#src/shared/model.ts'
 import {PaneRead, paneProblem} from '#src/shared/panes.ts'
 
@@ -33,18 +34,15 @@ function inline<M>(h: Html.H<M>, text: string): readonly View.Input<M>[] {
 	)
 }
 
-export type MarkdownOptions<M> = {
-	// A picture the text places, `small` beside its words.
-	readonly picture: (
-		picture: {readonly label: string; readonly position: number},
-		options: {readonly small: boolean}
-	) => View.Input<M>
+export type MarkdownOptions<M> = CellOptions & {
+	// One of a row that is as wide as its words; `small` where others share it.
+	readonly picture: (picture: Picture, options: {readonly small: boolean}) => View.Input<M>
 	readonly read: PaneRead
 	readonly retry: Press
 	readonly text: string
 }
 
-// A text an AI wrote in Markdown, its pictures where it places them; bones until it is here, or why it is not. A wide table scrolls by itself, never the page.
+// A text an AI wrote in Markdown, in cells its page packs, its pictures with the words they are about; bones until it is here, or why it is not. A wide table scrolls by itself, never the page.
 export function Markdown<M>(h: Html.H<M>, options: MarkdownOptions<M>) {
 	const block = Block.match({
 		Code: code => h.pre.children(h.code.children(code.text)),
@@ -63,7 +61,16 @@ export function Markdown<M>(h: Html.H<M>, options: MarkdownOptions<M>) {
 				)
 			),
 		Paragraph: paragraph => h.p.children(...inline(h, paragraph.text)),
-		Picture: picture => options.picture(picture, {small: false}),
+		Pictures: row =>
+			h.div
+				.class('ui-markdown-row')
+				.children(
+					...Array.map(row.pictures, picture =>
+						h.div
+							.style({'--shape': `${picture.shape}`})
+							.children(options.picture(picture, {small: row.pictures.length > 1}))
+					)
+				),
 		Quote: quote => h.blockquote.children(...inline(h, quote.text)),
 		Swatches: swatches =>
 			h.ul
@@ -111,20 +118,21 @@ export function Markdown<M>(h: Html.H<M>, options: MarkdownOptions<M>) {
 						.key('text')
 						.class('ui-markdown')
 						.children(
-							...Array.map(partsOf(options.text), part =>
+							...Array.map(cellsOf(options.text, options), cell =>
 								h.section
-									.attr('data-aside', Option.isSome(part.aside) ? '' : undefined)
-									.children(
-										...Array.map(Option.toArray(part.aside), picture => options.picture(picture, {small: true})),
-										h.div.children(...Array.map(part.blocks, block))
-									)
+									.attrs({'data-cell': '', 'data-wide': isWide(cell) ? '' : undefined})
+									.children(...Array.map(cell, block))
 							)
 						)
 				: h.div
 						.key('bones')
 						.class('ui-markdown-bones')
-						.attrs({'aria-label': 'Loading', role: 'status'})
+						.attrs({'aria-label': 'Loading', 'data-cell': '', role: 'status'})
 						.children(...Array.makeBy(4, at => h.i.key(`${at}`))),
-		onSome: problem => Failed(h, problem, options.retry)
+		onSome: problem =>
+			h.div
+				.key('failed')
+				.attr('data-cell', '')
+				.children(Failed(h, problem, options.retry))
 	})
 }

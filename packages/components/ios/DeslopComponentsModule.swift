@@ -105,6 +105,7 @@ import WidgetKit
     ExpoUIView(TileListView.self)
     ExpoUIView(SidebarPageView.self)
     ExpoUIView(PagePartView.self)
+    ExpoUIView(CellView.self)
     ExpoUIView(TableView.self)
 
     // Never unregistered: after an update reload the old module is destroyed after the new one registered, and would remove it.

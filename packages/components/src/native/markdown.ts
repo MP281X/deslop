@@ -8,7 +8,8 @@ import type {Leaf} from './pane.ts'
 import {system} from './swift-ui.ts'
 import type {RowAlignment} from './swift-ui.ts'
 
-import {Block, Inline, inlinesOf, partsOf} from '#src/shared/markdown.ts'
+import {Block, Inline, cellsOf, inlinesOf, isWide} from '#src/shared/markdown.ts'
+import type {CellOptions, Picture} from '#src/shared/markdown.ts'
 
 // As many colours as stand in one row beside a small picture, most palettes' own number.
 const COLOURS = 5
@@ -87,16 +88,13 @@ function line<M>(
 		.children(...children)
 }
 
-export type MarkdownOptions<M> = {
-	// A picture the text places, `small` beside its words.
-	readonly picture: (
-		picture: {readonly label: string; readonly position: number},
-		options: {readonly small: boolean}
-	) => Leaf<M>
+export type MarkdownOptions<M> = CellOptions & {
+	// Pictures of one height that fill the width of their words.
+	readonly row: (pictures: readonly Picture[]) => Leaf<M>
 	readonly text: string
 }
 
-// A text an AI wrote in Markdown, its pictures where it places them and a hairline between its parts.
+// A text an AI wrote in Markdown, in cells its page packs, its pictures with the words they are about.
 export function markdown<M>(options: MarkdownOptions<M>) {
 	const block = Block.match({
 		Code: code =>
@@ -149,7 +147,7 @@ export function markdown<M>(options: MarkdownOptions<M>) {
 				)
 			),
 		Paragraph: paragraph => words<M>(paragraph.text, 'subheadline'),
-		Picture: picture => options.picture(picture, {small: false}),
+		Pictures: row => options.row(row.pictures),
 		Quote: quote =>
 			words<M>(quote.text, 'subheadline', [
 				font('subheadline'),
@@ -228,15 +226,14 @@ export function markdown<M>(options: MarkdownOptions<M>) {
 					)
 				)
 	})
-	return column<M>(
-		14,
-		Array.flatMap(partsOf(options.text), part => [
-			system.Divider<M>(),
-			line<M>('top', [
-				...Array.map(Option.toArray(part.aside), picture => options.picture(picture, {small: true})),
-				column<M>(10, Array.map(part.blocks, block))
-			])
-		])
+	return system.Group<M>().children(
+		...Array.map(cellsOf(options.text, options), cell =>
+			system
+				.Cell<M>()
+				.prop('grows', Option.exists(Array.last(cell), Block.is('Pictures')))
+				.prop('wide', isWide(cell))
+				.children(...Array.map(cell, block))
+		)
 	)
 }
 

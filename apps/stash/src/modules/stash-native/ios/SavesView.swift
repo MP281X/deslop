@@ -33,9 +33,11 @@ struct OpenedSave: Decodable, Equatable, Identifiable {
 final class NotePartProps: UIBaseViewProps {
   // The save whose note it is; else the wall itself.
   @Field var save = ""
+  // While what it says is on the way.
+  @Field var waits = false
 }
 
-// What a save says, drawn by the app's JavaScript and placed by the viewer.
+// What a save says, in blocks drawn by the app's JavaScript and placed by the viewer.
 struct NotePartView: ExpoSwiftUI.View {
   @ObservedObject var props: NotePartProps
 

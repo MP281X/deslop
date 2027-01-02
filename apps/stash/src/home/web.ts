@@ -7,6 +7,7 @@ import {
 	MutableRef,
 	Number,
 	Option,
+	Order,
 	Predicate,
 	Record,
 	Schema,
@@ -27,9 +28,9 @@ import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
 import {Badge, IconButton, StepButton} from '@deslop/components/web/controls'
 import {Empty, Question} from '@deslop/components/web/feedback'
-import {hasModifier, watch} from '@deslop/components/web/layout'
+import {hasModifier, keepReading, scrollerOf, watch} from '@deslop/components/web/layout'
 import {Markdown} from '@deslop/components/web/markdown'
-import {Hidden, IconLink, MediaImage, PictureButton, Thumbnail, Viewer} from '@deslop/components/web/media'
+import {Hidden, IconLink, MediaImage, PictureButton, Viewer} from '@deslop/components/web/media'
 import {ROW_OPEN, RowLink} from '@deslop/components/web/menu'
 import type {WebHost} from '@deslop/components/web/page'
 import {Screen, Shell} from '@deslop/components/web/shell'
@@ -40,11 +41,14 @@ import {Heading, textStyle} from '@deslop/components/web/type'
 
 import type {StashScreen} from '#app.ts'
 
+import {GAP, packedPage, standOf} from './pack.ts'
 import {SAVES, kindPath, savePath, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
 // How long after the viewer opens a second click still belongs to the double click that opened it.
 const DOUBLE_CLICK_MS = 500
+// The shape of most pictures, where its own is not known.
+const USUAL_SHAPE = 0.75
 const TURNS: Readonly<Record<string, number>> = {ArrowLeft: -1, ArrowRight: 1}
 
 // Where the viewer stands: the slot that fills its strip, counted from 1.
@@ -73,7 +77,7 @@ function scrollsPage(event: KeyboardEvent, page: HTMLElement) {
 }
 
 function pictureIndex(frame: HTMLElement) {
-	return Option.getOrElse(Number.parse(frame.dataset['frame'] ?? frame.dataset['placed'] ?? ''), Function.constant(0))
+	return Option.getOrElse(Number.parse(frame.dataset['placed'] ?? ''), Function.constant(0))
 }
 
 // Whether a press on a slide missed its picture.
@@ -89,10 +93,10 @@ function isBeside(target: Element, event: MouseEvent) {
 // A double tap or click zooms a picture to its own size around that spot, and back. One not there yet stays as it is.
 function zoom(event: MouseEvent) {
 	if (!(event.target instanceof HTMLImageElement)) return
-	const slide = event.target.closest('[data-slide]')
-	const whole = slide?.querySelector<HTMLImageElement>('img:not([data-small])')
-	if (Predicate.isNullish(slide) || Predicate.isNullish(whole) || whole.naturalWidth === 0) return
-	const box = drawn(event.target)
+	const whole = event.target
+	const slide = whole.closest('[data-slide]')
+	if (Predicate.isNull(slide) || whole.naturalWidth === 0) return
+	const box = drawn(whole)
 	const across = (event.clientX - box.left) / box.width
 	const down = (event.clientY - box.top) / box.height
 	slide.toggleAttribute('data-zoomed')
@@ -130,88 +134,180 @@ function retry(dialog: HTMLDialogElement) {
 	}
 }
 
-// The viewer opens on the picture tapped; ← and →, its buttons or a tap on a small picture turn the pictures, a double tap or click zooms one to its full size over the page and back, and a click on the black around a picture closes it as Escape does.
+// What stands on the page, in the order it is read: the facts, then each cell of what it says.
+function cellsIn(sheet: HTMLElement) {
+	return Array.fromIterable(sheet.querySelectorAll<HTMLElement>('[data-cell]'))
+}
+
+// The cell read now: the one whose middle is nearest that of the screen.
+function cellRead(page: Element, sheet: HTMLElement) {
+	const middle = page.getBoundingClientRect().top + page.clientHeight / 2
+	return pipe(
+		cellsIn(sheet),
+		Array.map(cell => {
+			const box = cell.getBoundingClientRect()
+			return {away: Math.abs(box.top + box.height / 2 - middle), cell}
+		}),
+		Array.sortWith(Struct.get('away'), Order.Number),
+		Array.take(1),
+		Array.map(Struct.get('cell'))
+	)
+}
+
+// Packs what the save says around its picture, again whenever the page's width, its words or their height change, before that is painted. What is read stays in sight.
+const PackedPage = Mount.makeStream('PackedPage', {args: {}}, (sheet: HTMLElement) =>
+	watch<never>(() => {
+		const page = scrollerOf(sheet)
+		const laid = MutableRef.make({draw: Function.constVoid, from: Array.empty<unknown>()})
+		const sized = new ResizeObserver(lay)
+		function lay() {
+			const cells = cellsIn(sheet)
+			const room = {height: page.clientHeight, width: page.clientWidth}
+			if (room.width === 0) return
+			const picture = sheet.querySelector<HTMLElement>('[data-lead]')
+			const shape = pipe(
+				Option.fromNullOr(picture),
+				Option.map(() => Option.getOrElse(Number.parse(sheet.dataset['shape'] ?? ''), Function.constant(USUAL_SHAPE)))
+			)
+			const stand = standOf(room, {cells: cells.length, shape})
+			sheet.style.setProperty('--layout-column', `${stand.width}px`)
+			sheet.style.setProperty('--layout-gap', `${GAP}px`)
+			sheet.toggleAttribute('data-columns', stand.columns > 1)
+			const sizes = Array.map(cells, cell => {
+				cell.style.height = ''
+				const height = cell.offsetHeight
+				const row = cell.querySelector<HTMLElement>(':scope > .ui-markdown-row:last-child')?.offsetHeight ?? 0
+				return {height, least: height - row / 4, most: height + row / 2, wide: cell.hasAttribute('data-wide')}
+			})
+			// While its words are on the way the picture waits as it will stand with many.
+			const whole = Predicate.isNull(sheet.querySelector('[role="status"]'))
+			const from = [room.height, room.width, whole, ...Array.map(sizes, Struct.get('height')), ...cells]
+			const before = MutableRef.get(laid)
+			if (from.length === before.from.length && Array.every(from, (part, at) => part === before.from[at])) {
+				before.draw()
+				return
+			}
+			const packed = packedPage(room, {cells: sizes, shape, whole}, stand)
+			const {columns, height, span, width} = packed.stand
+			const step = width + GAP
+			// Fewer columns than there is room for stand in the middle.
+			const start = Number.max(0, (room.width - GAP - columns * step) / 2)
+			function draw() {
+				if (Predicate.isNotNull(picture)) {
+					picture.style.translate = `${start}px 0`
+					picture.style.width = `${span * step + (span === columns ? GAP : 0)}px`
+					picture.style.height = `${height}px`
+				}
+				Array.forEach(cells, (cell, at) => {
+					cell.style.height = `${packed.heights[at] ?? 0}px`
+					cell.style.translate = `${start + GAP + (packed.columns[at] ?? 0) * step}px ${packed.tops[at] ?? 0}px`
+				})
+				sheet.style.height = `${Number.max(height, packed.length)}px`
+			}
+			MutableRef.set(laid, {draw, from})
+			draw()
+		}
+		function heed() {
+			lay()
+			sized.disconnect()
+			sized.observe(page)
+			for (const cell of cellsIn(sheet)) sized.observe(cell)
+		}
+		heed()
+		const reading = keepReading(page, () => cellRead(page, sheet))
+		const changed = new MutationObserver(() => {
+			heed()
+			reading.restore()
+		})
+		changed.observe(sheet, {characterData: true, childList: true, subtree: true})
+		return () => {
+			sized.disconnect()
+			changed.disconnect()
+			reading.stop()
+		}
+	})
+)
+
+// A picture tapped on the page, or ← → there, opens whole over it. Then ← and → or its buttons turn to the next, a double tap or click zooms one to its full size and back, and Escape, ✕ or a click on the black around a picture leads back to the page.
 const LightboxPlace = Mount.makeStream(
 	'PhotoLightboxPlace',
 	{args: {connected: Schema.Boolean, index: Schema.Int}},
 	(dialog: HTMLDialogElement, initial, changes) =>
 		watch<never>(() => {
-			const found = dialog.querySelector<HTMLElement>('[data-strip]')
-			const place = dialog.querySelector<HTMLElement>('[data-place]')
 			const content = dialog.querySelector<HTMLElement>('[data-page]')
-			if (Predicate.isNull(found) || Predicate.isNull(content)) return Function.constVoid
+			if (Predicate.isNull(content)) return Function.constVoid
 			const page = content
-			// Every handler below turns this strip, found once as the viewer opens.
-			const strip = found
 			const openedAt = performance.now()
-			// The page takes the shape of the picture it opens on, which its tile has mostly drawn already, and keeps it, so that no other picture moves the page.
-			function fit() {
-				const small = strip.querySelector<HTMLImageElement>('img[data-small]')
-				if (Predicate.isNull(small) || String.isNonEmpty(dialog.style.getPropertyValue('--layout-shape'))) return
-				for (const image of document.images) {
-					if (image.src === small.src && image.naturalHeight > 0) {
-						const shape = image.naturalWidth / image.naturalHeight
-						dialog.style.setProperty('--layout-shape', `${Number.clamp(shape, {maximum: 2.2, minimum: 0.46})}`)
-						dialog.toggleAttribute('data-wide', shape > 1.2)
-						return
-					}
-				}
-				small.addEventListener('load', fit, {once: true})
-			}
-			fit()
-			// The picture it is headed for: where a key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
+			// The picture it is headed for: where a tap, key or button sends it, and where a swipe settles, so a resize mid-turn lands on a whole picture.
 			const aim = MutableRef.make(initial.index)
-			// Whether a picture stood zoomed over the page, which it then stops.
+			// Its pictures may come while the save is open.
+			function stage() {
+				const over = dialog.querySelector<HTMLDialogElement>('[data-whole]')
+				const strip = over?.querySelector<HTMLElement>('[data-strip]')
+				return Predicate.isNullish(over) || Predicate.isNullish(strip) ? Option.none() : Option.some({over, strip})
+			}
+			// Whether a picture stood zoomed, which it then stops.
 			function rest() {
-				const zoomed = strip.querySelector('[data-zoomed]')
+				const zoomed = dialog.querySelector('[data-zoomed]')
 				zoomed?.removeAttribute('data-zoomed')
 				return Predicate.isNotNull(zoomed)
 			}
-			function settle(behavior: ScrollBehavior) {
+			function settle(strip: HTMLElement, behavior: ScrollBehavior) {
 				strip.scrollTo({behavior, left: MutableRef.get(aim) * strip.clientWidth})
+			}
+			// Where it stands among the pictures there now; the others stay out of reach of a screen reader.
+			function mark() {
+				Option.map(stage(), ({over, strip}) => {
+					const slides = Array.fromIterable(strip.children)
+					const at = Number.decrement(shown(strip))
+					const words = `${Number.increment(at)} of ${slides.length}`
+					const place = over.querySelector('[data-place]')
+					// Nothing stands before the first picture or after the last.
+					for (const button of over.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
+						button.disabled = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
+					}
+					// Read out as it changes, so the same words are not written again.
+					if (Predicate.isNotNull(place) && slides.length > 1 && place.textContent !== words) place.textContent = words
+					Array.forEach(slides, (slide, index) => {
+						if (index === at) slide.removeAttribute('aria-hidden')
+						else slide.setAttribute('aria-hidden', 'true')
+						// The neighbours load with the one shown, so a turn never waits on its picture.
+						if (Math.abs(index - at) < 2) slide.querySelector('img')?.setAttribute('loading', 'eager')
+					})
+				})
+			}
+			function open(at: number) {
+				Option.map(stage(), ({over, strip}) => {
+					MutableRef.set(aim, at)
+					over.showModal()
+					settle(strip, 'instant')
+					mark()
+				})
 			}
 			// A turn to the picture beside the one it is headed for: the slot itself, so a swipe, a key and a button move one way.
 			function turn(step: number) {
-				if (strip.clientWidth <= 0) return
-				const zoomed = rest()
-				MutableRef.set(
-					aim,
-					Number.clamp(MutableRef.get(aim) + step, {maximum: Number.decrement(strip.children.length), minimum: 0})
-				)
-				settle(zoomed || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
+				Option.map(stage(), ({over, strip}) => {
+					const to = Number.clamp(MutableRef.get(aim) + step, {
+						maximum: Number.decrement(strip.children.length),
+						minimum: 0
+					})
+					if (!over.open) {
+						open(to)
+						return
+					}
+					const zoomed = rest()
+					MutableRef.set(aim, to)
+					settle(strip, zoomed || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
+				})
 			}
-			function settled() {
-				MutableRef.set(aim, Number.decrement(shown(strip)))
-			}
-			const marked = MutableRef.make('')
-			// Where it stands among the pictures there now; the others stay out of reach of a screen reader.
-			function mark() {
-				const slides = Array.fromIterable(strip.children)
-				const at = Number.decrement(shown(strip))
-				const words = `${Number.increment(at)} of ${slides.length}`
-				if (words === MutableRef.get(marked)) return
-				MutableRef.set(marked, words)
-				// Nothing stands before the first picture or after the last. A button that goes quiet under the keyboard hands its focus to the page, where the arrows still turn.
-				for (const button of dialog.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
-					const ends = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
-					if (ends && button === document.activeElement) page.focus({preventScroll: true})
-					button.disabled = ends
+			function settled(event: Event) {
+				if (
+					event.target instanceof HTMLElement &&
+					event.target.matches('[data-strip]') &&
+					event.target.clientWidth > 0
+				) {
+					MutableRef.set(aim, Number.decrement(shown(event.target)))
 				}
-				// Read out as it changes, so the same words are not written again.
-				if (Predicate.isNotNull(place) && slides.length > 1 && place.textContent !== words) place.textContent = words
-				Array.forEach(slides, (slide, index) => {
-					if (index === at) slide.removeAttribute('aria-hidden')
-					else slide.setAttribute('aria-hidden', 'true')
-				})
-				// The small pictures are one stop for Tab, at the one shown, which the keyboard's focus follows.
-				const small = Array.fromIterable(dialog.querySelectorAll<HTMLElement>('[data-frame]'))
-				const within = Array.some(small, frame => frame === document.activeElement)
-				Array.forEach(small, (frame, index) => {
-					frame.setAttribute('tabindex', index === at ? '0' : '-1')
-					if (index === at) frame.setAttribute('aria-current', 'true')
-					else frame.removeAttribute('aria-current')
-					if (index === at && within) frame.focus({preventScroll: true})
-				})
 			}
 			// Also with the focus on nothing, as after a button that went.
 			function keydown(event: KeyboardEvent) {
@@ -220,7 +316,7 @@ const LightboxPlace = Mount.makeStream(
 				if (event.key === 'Escape' && rest()) event.preventDefault()
 				if (hasModifier(event) || event.shiftKey) return
 				// What scrolls does so from the buttons at the foot too: the browser moves what has the focus.
-				if (scrollsPage(event, page)) return
+				if (!Option.exists(stage(), ({over}) => over.open) && scrollsPage(event, page)) return
 				const direction = Option.getOrUndefined(Record.get(TURNS, event.key))
 				if (Predicate.isUndefined(direction)) return
 				// A wide table with the focus scrolls sideways itself.
@@ -229,51 +325,40 @@ const LightboxPlace = Mount.makeStream(
 				turn(direction)
 			}
 			function click(event: MouseEvent) {
-				if (!(event.target instanceof Element)) return
+				// The second click of a double one on its tile is none on the page.
+				if (!(event.target instanceof Element) || event.timeStamp - openedAt < DOUBLE_CLICK_MS) return
 				const step = event.target.closest<HTMLElement>('[data-turn]')
 				if (Predicate.isNotNull(step)) {
 					turn(Option.getOrElse(Number.parse(step.dataset['turn'] ?? ''), Function.constant(0)))
 					return
 				}
-				const frame = event.target.closest<HTMLElement>('[data-frame], [data-placed]')
-				if (Predicate.isNotNull(frame)) {
-					// It shows large at once, in sight also where the page had scrolled past it.
-					MutableRef.set(aim, pictureIndex(frame))
-					settle('instant')
-					strip.scrollIntoView({behavior: 'instant', block: 'nearest'})
+				const placed = event.target.closest<HTMLElement>('[data-placed]')
+				if (Predicate.isNotNull(placed)) {
+					open(pictureIndex(placed))
 					return
 				}
-				// The black around a picture closes the viewer, as Escape does; the page's controls do their own work.
-				if (event.timeStamp - openedAt < DOUBLE_CLICK_MS) return
-				if (event.target === strip || (strip.contains(event.target) && isBeside(event.target, event))) {
-					dialog.dispatchEvent(new Event('cancel', {cancelable: true}))
+				const isBack = Predicate.isNotNull(event.target.closest('[data-back]'))
+				const isAround = Predicate.isNotNull(event.target.closest('[data-strip]')) && isBeside(event.target, event)
+				if (isBack || isAround) {
+					rest()
+					Option.map(stage(), ({over}) => {
+						over.close()
+					})
 				}
 			}
-			function doubleClick(event: MouseEvent) {
-				if (event.timeStamp - openedAt >= DOUBLE_CLICK_MS) zoom(event)
-			}
+			// A new size keeps the picture it was headed for, whole.
+			const resized = new ResizeObserver(() => {
+				Option.map(stage(), ({strip}) => {
+					settle(strip, 'instant')
+				})
+			})
+			resized.observe(page)
 			document.addEventListener('keydown', keydown)
 			dialog.addEventListener('click', click)
-			dialog.addEventListener('dblclick', doubleClick)
-			strip.addEventListener('scroll', mark, {passive: true})
-			strip.addEventListener('scrollend', settled)
-			// A window resized mid-turn keeps the picture it was headed for, whole.
-			const resized = new ResizeObserver(() => settle('instant'))
-			resized.observe(strip)
-			// Pictures that land after it opens, or anew at other addresses, take their place in the count and out of a screen reader's reach.
-			const arrivals = new MutationObserver(() => {
-				fit()
-				MutableRef.set(marked, '')
-				mark()
-			})
-			arrivals.observe(strip, {childList: true})
-			// It opens on the picture tapped, already in place, never sliding there.
-			const frame = requestAnimationFrame(() => {
-				settle('instant')
-				mark()
-			})
+			dialog.addEventListener('dblclick', zoom)
+			dialog.addEventListener('scroll', mark, {capture: true, passive: true})
+			dialog.addEventListener('scrollend', settled, {capture: true})
 			return () => {
-				cancelAnimationFrame(frame)
 				// Its tile takes the focus once the viewer closes, so a keyboard carries on from it, also after a reload.
 				requestAnimationFrame(() => {
 					if (dialog.isConnected || document.activeElement !== document.body) return
@@ -281,11 +366,10 @@ const LightboxPlace = Mount.makeStream(
 				})
 				document.removeEventListener('keydown', keydown)
 				dialog.removeEventListener('click', click)
-				dialog.removeEventListener('dblclick', doubleClick)
-				strip.removeEventListener('scroll', mark)
-				strip.removeEventListener('scrollend', settled)
+				dialog.removeEventListener('dblclick', zoom)
+				dialog.removeEventListener('scroll', mark, {capture: true})
+				dialog.removeEventListener('scrollend', settled, {capture: true})
 				resized.disconnect()
-				arrivals.disconnect()
 			}
 		}).pipe(
 			Stream.merge(Stream.switchMap(changes, state => (state.connected ? attempts : everySecond))),
@@ -327,19 +411,24 @@ function pictureOf(screen: StashScreen, save: Save) {
 
 type OpenedSave = Option.Option.Value<StashScreen['opened']>
 
-function facts(h: WebHost, screen: StashScreen, save: OpenedSave) {
+// Where it is from and since when, at the foot beside what it offers.
+function origin(h: WebHost, screen: StashScreen, save: OpenedSave) {
+	return h.p
+		.class('app-lightbox-origin')
+		.attrs(textStyle('secondary'))
+		.children(
+			saveMark(h, screen, save, {large: false}),
+			Predicate.isNotUndefined(save.site) && Hidden(h).children(`${save.site}, `),
+			h.span.children(save.origin)
+		)
+}
+
+function facts(h: WebHost, save: OpenedSave) {
 	return RowLink(h, Option.some(savePath(save)))
 		.class('app-lightbox-facts')
 		.attr('data-link', 'quiet')
-		.attrs({draggable: 'false', tabindex: '-1'})
+		.attrs({'data-cell': '', draggable: 'false', tabindex: '-1'})
 		.children(
-			h.p
-				.class('app-lightbox-origin')
-				.children(
-					saveMark(h, screen, save, {large: false}),
-					Predicate.isNotUndefined(save.site) && Hidden(h).children(`${save.site}, `),
-					h.span.children(save.origin)
-				),
 			Heading(h, 'title').children(save.title),
 			Option.getOrUndefined(Option.map(save.reason, reason => h.p.attrs(textStyle('highlight')).children(reason))),
 			String.isNonEmpty(save.summary) && h.p.children(save.summary),
@@ -351,25 +440,76 @@ function facts(h: WebHost, screen: StashScreen, save: OpenedSave) {
 		)
 }
 
-// Every picture small, the shown one marked.
-function frames(h: WebHost, save: Save) {
-	return h.div
-		.class('app-lightbox-frames')
-		.attr('data-many', save.pictures.length > 12 ? '' : undefined)
+// A picture by its place, as a press that shows it whole over the page.
+function picture(h: WebHost, options: {readonly at: number; readonly label: string; readonly src: string}) {
+	return PictureButton(h)
+		.attrs({'aria-label': options.label, 'data-placed': `${options.at}`})
 		.children(
-			Array.map(save.pictures, (picture, at) =>
-				Thumbnail(h, {label: `Picture ${Number.increment(at)} of ${save.pictures.length}`, src: wallPicture(picture)})
-					.attr('data-frame', `${at}`)
-					.key(picture)
-			)
+			MediaImage(h).attrs({alt: '', decoding: 'async', fetchpriority: 'low', loading: 'lazy', src: options.src})
 		)
 }
 
-// A save opened over everything: black, its pictures one at a time at their whole shape, a swipe or ← → turning to the next and a pinch zooming in, and beside or under them what it is, what it says, and every picture small with the shown one marked. What it offers and ✕ sit at its foot; Escape, ✕ or a click on the black around a picture closes it.
+// The large picture a save opens on: its tile's copy at once, and the whole one over it.
+function lead(h: WebHost, screen: StashScreen, save: OpenedSave) {
+	return pipe(
+		save.pictures,
+		Array.get(save.opens),
+		Option.map(src =>
+			PictureButton(h)
+				.class('app-lightbox-lead')
+				.attrs({'aria-label': save.title, 'data-lead': '', 'data-placed': `${save.opens}`})
+				.children(
+					// Stands where a picture did not come.
+					saveMark(h, screen, save, {large: true}),
+					...Array.map(Option.toArray(pictureOf(screen, save)), small =>
+						MediaImage(h).attrs({alt: '', 'data-small': '', src: small})
+					),
+					MediaImage(h).attrs({alt: '', decoding: 'async', src})
+				)
+		),
+		Option.getOrUndefined
+	)
+}
+
+// Every picture whole, one at a time over the page: a swipe or ← → turns to the next, a double tap or click zooms in, and ✕, Escape or a click beside it leads back.
+function whole(h: WebHost, screen: StashScreen, save: OpenedSave) {
+	return Viewer(h, 'cinema')
+		.attrs({'aria-label': save.title, 'data-whole': ''})
+		.children(
+			Hidden(h).attrs({'aria-live': 'polite', 'data-place': ''}),
+			h.div
+				.class('app-lightbox-strip')
+				.attr('data-focus', 'silent')
+				// ← and → turn it from anywhere, so it is no stop of its own.
+				.attrs({'data-strip': '', tabindex: '-1'})
+				.children(
+					Array.map(save.pictures, src =>
+						h.div
+							.class('app-lightbox-slide')
+							.attr('data-slide', '')
+							.key(src)
+							.children(
+								saveMark(h, screen, save, {large: true}),
+								MediaImage(h).attrs({alt: save.title, decoding: 'async', loading: 'lazy', src})
+							)
+					)
+				),
+			save.pictures.length > 1 &&
+				h.div
+					.class('app-lightbox-turns')
+					.children(
+						StepButton(h, {forward: false, label: 'Previous picture'}).attr('data-turn', '-1'),
+						StepButton(h, {forward: true, label: 'Next picture'}).attr('data-turn', '1')
+					),
+			h.footer
+				.class('app-lightbox-foot')
+				.attr('data-action-bar', '')
+				.children(IconButton(h, {label: 'Close picture', symbol: 'xmark'}).attr('data-back', ''))
+		)
+}
+
+// A save opened over everything, on black: its picture large with what it is beside it, and what it says packed around and under them. What it offers and ✕ sit at its foot; Escape or ✕ closes it.
 function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: readonly View.Input<never>[]) {
-	const small = pictureOf(screen, save)
-	const href = savePath(save)
-	const several = save.pictures.length > 1
 	return screen.selection
 		.back(
 			Viewer(h, 'cinema')
@@ -379,96 +519,45 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 				.onMount(LightboxPlace({connected: screen.canWrite, index: save.opens})),
 			'cancel'
 		)
-		.attrs({'aria-label': save.title, 'data-app': 'stash', 'data-opened': href})
+		.attrs({'aria-label': save.title, 'data-app': 'stash', 'data-opened': savePath(save)})
 		.children(
 			h.div
 				.class('app-lightbox-page')
-				.attr('data-divided', Array.isReadonlyArrayNonEmpty(save.pictures) ? 'landscape' : undefined)
 				.attr('data-focus', 'silent')
 				// It takes focus as the viewer opens, so ← and → turn at once and no ring lands on a button.
 				.attrs({autofocus: '', 'data-page': '', tabindex: '-1'})
 				.children(
-					h.div.class('app-lightbox-picture').children(
-						Hidden(h).attrs({'aria-live': 'polite', 'data-place': ''}),
-						h.div
-							.class('app-lightbox-strip')
-							.attrs({'data-focus': 'silent', 'data-surface': 'canvas'})
-							// ← and → turn it from anywhere, so it is no stop of its own.
-							.attrs({'data-strip': '', tabindex: '-1'})
-							.children(
-								Array.map(save.pictures, (src, at) =>
-									RowLink(h, Option.some(href))
-										.class('app-lightbox-slide')
-										.attr('data-link', 'picture')
-										.attrs({'data-slide': '', draggable: 'false', tabindex: '-1'})
-										.key(src)
-
-										.children(
-											// Stands where a picture did not come.
-											saveMark(h, screen, save, {large: true}),
-											at === save.opens &&
-												Array.map(Option.toArray(small), picture =>
-													MediaImage(h).attrs({alt: save.title, 'data-small': '', draggable: 'false', src: picture})
-												),
-											MediaImage(h).attrs({
-												// Without a word of its own, one that never comes leaves the small one alone.
-												alt: at === save.opens && Option.isSome(small) ? '' : save.title,
-												decoding: 'async',
-												draggable: 'false',
-												// The neighbours load with the one shown, so a turn never waits on its picture.
-												loading: Math.abs(at - save.opens) <= 1 ? 'eager' : 'lazy',
-												src
-											})
-										)
-								)
-							),
-						several &&
-							h.div
-								.class('app-lightbox-turns')
-								.children(
-									StepButton(h, {forward: false, label: 'Previous picture'}).attr('data-turn', '-1'),
-									StepButton(h, {forward: true, label: 'Next picture'}).attr('data-turn', '1')
-								)
-					),
-					facts(h, screen, save),
-					h.div.class('app-lightbox-words').children(
-						Markdown(h, {
-							picture: (picture, placed) =>
-								pipe(
-									save.pictures,
-									Array.get(picture.position),
-									Option.map(key =>
-										PictureButton(h)
-											.attrs({
-												'aria-label': picture.label,
-												'data-placed': `${picture.position}`,
-												'data-small': placed.small ? '' : undefined
-											})
-											.style({
-												'--layout-shape': `${pipe(save.page.shapes, Record.get(`${picture.position}`), Option.getOrElse(Function.constant(1)))}`
-											})
-											.children(
-												MediaImage(h).attrs({
-													alt: '',
-													fetchpriority: 'low',
-													loading: 'lazy',
-													src: placed.small ? wallPicture(key) : key
-												})
-											)
+					h.div
+						.class('app-lightbox-sheet')
+						.attr('data-shape', Option.getOrUndefined(Option.map(save.shape, shape => `${shape}`)))
+						.onMount(PackedPage({}))
+						.children(
+							lead(h, screen, save),
+							facts(h, save),
+							Markdown(h, {
+								lead: Option.liftPredicate(save.opens, () => Array.isReadonlyArrayNonEmpty(save.pictures)),
+								picture: (placed, look) =>
+									pipe(
+										save.pictures,
+										Array.get(placed.position),
+										Option.map(key =>
+											picture(h, {at: placed.position, label: placed.label, src: look.small ? wallPicture(key) : key})
+										),
+										Option.getOrUndefined
 									),
-									Option.getOrUndefined
-								),
-							read: save.read,
-							retry: screen.retry,
-							text: save.page.note
-						}),
-						several && frames(h, save)
-					)
+								pictures: save.pictures.length,
+								read: save.read,
+								retry: screen.retry,
+								shapes: save.page.shapes,
+								text: save.page.note
+							})
+						)
 				),
 			h.footer
 				.class('app-lightbox-foot')
 				.attr('data-action-bar', '')
 				.children(
+					origin(h, screen, save),
 					[
 						...Option.toArray(
 							Option.map(save.retries, action =>
@@ -503,6 +592,7 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 					],
 					screen.selection.back(IconButton(h, {label: 'Close', symbol: 'xmark'}), 'click')
 				),
+			Array.isReadonlyArrayNonEmpty(save.pictures) && whole(h, screen, save),
 			...over
 		)
 }
