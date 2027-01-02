@@ -23,6 +23,7 @@ import type {View} from 'effect/ui'
 import {DELETE} from '@deslop/components/components'
 import {noneYetOf} from '@deslop/components/format'
 import {MASONRY_BONES} from '@deslop/components/masonry'
+import {GAP, packedPage, standOf} from '@deslop/components/packed'
 import {shellProblem} from '@deslop/components/shell'
 import {TagLink, TagRail} from '@deslop/components/web/article'
 import {accountNotice, failureToast, webComponents} from '@deslop/components/web/components'
@@ -41,7 +42,6 @@ import {Heading, textStyle} from '@deslop/components/web/type'
 
 import type {StashScreen} from '#app.ts'
 
-import {GAP, packedPage, standOf} from './pack.ts'
 import {SAVES, kindPath, savePath, wallPicture} from './screen.ts'
 import type {Save} from './screen.ts'
 
@@ -65,8 +65,9 @@ function drawn(image: HTMLImageElement) {
 	return {height, left: box.left + (box.width - width) / 2, top: box.top + (box.height - height) / 2, width}
 }
 
-// The viewer also owns keys when the focused button has gone.
+// The viewer also owns keys when the focused button has gone, but for those of a wide table with the focus, which scrolls sideways itself.
 function belongsTo(dialog: HTMLElement, event: KeyboardEvent) {
+	if (document.activeElement?.matches('[role="region"]') === true) return false
 	return event.target === document.body || (event.target instanceof Node && dialog.contains(event.target))
 }
 
@@ -93,16 +94,15 @@ function isBeside(target: Element, event: MouseEvent) {
 // A double tap or click zooms a picture to its own size around that spot, and back. One not there yet stays as it is.
 function zoom(event: MouseEvent) {
 	if (!(event.target instanceof HTMLImageElement)) return
-	const whole = event.target
-	const slide = whole.closest('[data-slide]')
-	if (Predicate.isNull(slide) || whole.naturalWidth === 0) return
-	const box = drawn(whole)
+	const slide = event.target.closest('[data-slide]')
+	if (Predicate.isNull(slide) || event.target.naturalWidth === 0) return
+	const box = drawn(event.target)
 	const across = (event.clientX - box.left) / box.width
 	const down = (event.clientY - box.top) / box.height
 	slide.toggleAttribute('data-zoomed')
 	slide.scrollTo({
-		left: whole.offsetLeft + across * whole.offsetWidth - slide.clientWidth / 2,
-		top: whole.offsetTop + down * whole.offsetHeight - slide.clientHeight / 2
+		left: event.target.offsetLeft + across * event.target.offsetWidth - slide.clientWidth / 2,
+		top: event.target.offsetTop + down * event.target.offsetHeight - slide.clientHeight / 2
 	})
 }
 
@@ -139,74 +139,67 @@ function cellsIn(sheet: HTMLElement) {
 	return Array.fromIterable(sheet.querySelectorAll<HTMLElement>('[data-cell]'))
 }
 
-// The cell read now: the one whose middle is nearest that of the screen.
-function cellRead(page: Element, sheet: HTMLElement) {
-	const middle = page.getBoundingClientRect().top + page.clientHeight / 2
-	return pipe(
-		cellsIn(sheet),
-		Array.map(cell => {
-			const box = cell.getBoundingClientRect()
-			return {away: Math.abs(box.top + box.height / 2 - middle), cell}
-		}),
-		Array.sortWith(Struct.get('away'), Order.Number),
-		Array.take(1),
-		Array.map(Struct.get('cell'))
-	)
-}
-
 // Packs what the save says around its picture, again whenever the page's width, its words or their height change, before that is painted. What is read stays in sight.
 const PackedPage = Mount.makeStream('PackedPage', {args: {}}, (sheet: HTMLElement) =>
 	watch<never>(() => {
 		const page = scrollerOf(sheet)
 		const laid = MutableRef.make({draw: Function.constVoid, from: Array.empty<unknown>()})
-		const sized = new ResizeObserver(lay)
 		function lay() {
 			const cells = cellsIn(sheet)
 			const room = {height: page.clientHeight, width: page.clientWidth}
 			if (room.width === 0) return
-			const picture = sheet.querySelector<HTMLElement>('[data-lead]')
-			const shape = pipe(
-				Option.fromNullOr(picture),
-				Option.map(() => Option.getOrElse(Number.parse(sheet.dataset['shape'] ?? ''), Function.constant(USUAL_SHAPE)))
+			const large = Option.fromNullOr(sheet.querySelector<HTMLElement>('[data-lead]'))
+			const shape = Option.map(large, () =>
+				Option.getOrElse(Number.parse(sheet.dataset['shape'] ?? ''), Function.constant(USUAL_SHAPE))
 			)
 			const stand = standOf(room, {cells: cells.length, shape})
 			sheet.style.setProperty('--layout-column', `${stand.width}px`)
 			sheet.style.setProperty('--layout-gap', `${GAP}px`)
 			sheet.toggleAttribute('data-columns', stand.columns > 1)
 			const sizes = Array.map(cells, cell => {
-				cell.style.height = ''
-				const height = cell.offsetHeight
-				const row = cell.querySelector<HTMLElement>(':scope > .ui-markdown-row:last-child')?.offsetHeight ?? 0
-				return {height, least: height - row / 4, most: height + row / 2, wide: cell.hasAttribute('data-wide')}
+				cell.style.removeProperty('height')
+				const row = cell.querySelector<HTMLElement>(':scope > [data-pictures]:last-child')?.offsetHeight ?? 0
+				return {
+					height: cell.offsetHeight,
+					least: cell.offsetHeight - row / 4,
+					most: cell.offsetHeight + row / 2,
+					wide: cell.hasAttribute('data-wide')
+				}
 			})
 			// While its words are on the way the picture waits as it will stand with many.
-			const whole = Predicate.isNull(sheet.querySelector('[role="status"]'))
-			const from = [room.height, room.width, whole, ...Array.map(sizes, Struct.get('height')), ...cells]
+			const isWhole = Predicate.isNull(sheet.querySelector('[role="status"]'))
+			const from = [room.height, room.width, isWhole, ...Array.map(sizes, Struct.get('height')), ...cells]
 			const before = MutableRef.get(laid)
 			if (from.length === before.from.length && Array.every(from, (part, at) => part === before.from[at])) {
 				before.draw()
 				return
 			}
-			const packed = packedPage(room, {cells: sizes, shape, whole}, stand)
-			const {columns, height, span, width} = packed.stand
-			const step = width + GAP
+			const packed = packedPage(room, {cells: sizes, shape, whole: isWhole}, stand)
+			const step = packed.stand.width + GAP
 			// Fewer columns than there is room for stand in the middle.
-			const start = Number.max(0, (room.width - GAP - columns * step) / 2)
+			const start = Number.max(0, (room.width - GAP - packed.stand.columns * step) / 2)
 			function draw() {
-				if (Predicate.isNotNull(picture)) {
-					picture.style.translate = `${start}px 0`
-					picture.style.width = `${span * step + (span === columns ? GAP : 0)}px`
-					picture.style.height = `${height}px`
-				}
-				Array.forEach(cells, (cell, at) => {
-					cell.style.height = `${packed.heights[at] ?? 0}px`
-					cell.style.translate = `${start + GAP + (packed.columns[at] ?? 0) * step}px ${packed.tops[at] ?? 0}px`
+				Option.map(large, image => {
+					image.style.setProperty('translate', `${start}px 0`)
+					image.style.setProperty(
+						'width',
+						`${packed.stand.span * step + (packed.stand.span === packed.stand.columns ? GAP : 0)}px`
+					)
+					image.style.setProperty('height', `${packed.stand.height}px`)
 				})
-				sheet.style.height = `${Number.max(height, packed.length)}px`
+				Array.forEach(cells, (cell, at) => {
+					cell.style.setProperty('height', `${packed.heights[at] ?? 0}px`)
+					cell.style.setProperty(
+						'translate',
+						`${start + GAP + (packed.columns[at] ?? 0) * step}px ${packed.tops[at] ?? 0}px`
+					)
+				})
+				sheet.style.setProperty('height', `${Number.max(packed.stand.height, packed.length)}px`)
 			}
 			MutableRef.set(laid, {draw, from})
 			draw()
 		}
+		const sized = new ResizeObserver(lay)
 		function heed() {
 			lay()
 			sized.disconnect()
@@ -214,7 +207,12 @@ const PackedPage = Mount.makeStream('PackedPage', {args: {}}, (sheet: HTMLElemen
 			for (const cell of cellsIn(sheet)) sized.observe(cell)
 		}
 		heed()
-		const reading = keepReading(page, () => cellRead(page, sheet))
+		const byMiddle = Order.mapInput(Order.Number, (cell: HTMLElement) => {
+			const box = cell.getBoundingClientRect()
+			return Math.abs(box.top + box.height / 2 - page.getBoundingClientRect().top - page.clientHeight / 2)
+		})
+		// The cell read now is the one whose middle is nearest that of the screen.
+		const reading = keepReading(page, () => pipe(cellsIn(sheet), Array.sort(byMiddle), Array.take(1)))
 		const changed = new MutationObserver(() => {
 			heed()
 			reading.restore()
@@ -257,47 +255,47 @@ const LightboxPlace = Mount.makeStream(
 			}
 			// Where it stands among the pictures there now; the others stay out of reach of a screen reader.
 			function mark() {
-				Option.map(stage(), ({over, strip}) => {
-					const slides = Array.fromIterable(strip.children)
-					const at = Number.decrement(shown(strip))
-					const words = `${Number.increment(at)} of ${slides.length}`
-					const place = over.querySelector('[data-place]')
-					// Nothing stands before the first picture or after the last.
-					for (const button of over.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
-						button.disabled = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
-					}
-					// Read out as it changes, so the same words are not written again.
-					if (Predicate.isNotNull(place) && slides.length > 1 && place.textContent !== words) place.textContent = words
-					Array.forEach(slides, (slide, index) => {
-						if (index === at) slide.removeAttribute('aria-hidden')
-						else slide.setAttribute('aria-hidden', 'true')
-						// The neighbours load with the one shown, so a turn never waits on its picture.
-						if (Math.abs(index - at) < 2) slide.querySelector('img')?.setAttribute('loading', 'eager')
-					})
+				const parts = Option.getOrUndefined(stage())
+				if (Predicate.isUndefined(parts)) return
+				const slides = Array.fromIterable(parts.strip.children)
+				const at = Number.decrement(shown(parts.strip))
+				const words = `${Number.increment(at)} of ${slides.length}`
+				const place = parts.over.querySelector('[data-place]')
+				// Nothing stands before the first picture or after the last.
+				for (const button of parts.over.querySelectorAll<HTMLButtonElement>('[data-turn]')) {
+					button.disabled = button.dataset['turn'] === '-1' ? at <= 0 : at >= Number.decrement(slides.length)
+				}
+				// Read out as it changes, so the same words are not written again.
+				if (Predicate.isNotNull(place) && slides.length > 1 && place.textContent !== words) place.textContent = words
+				Array.forEach(slides, (slide, index) => {
+					if (index === at) slide.removeAttribute('aria-hidden')
+					else slide.setAttribute('aria-hidden', 'true')
+					// The neighbours load with the one shown, so a turn never waits on its picture.
+					if (Math.abs(index - at) < 2) slide.querySelector('img')?.setAttribute('loading', 'eager')
 				})
 			}
 			function open(at: number) {
-				Option.map(stage(), ({over, strip}) => {
+				Option.map(stage(), parts => {
 					MutableRef.set(aim, at)
-					over.showModal()
-					settle(strip, 'instant')
+					parts.over.showModal()
+					settle(parts.strip, 'instant')
 					mark()
 				})
 			}
 			// A turn to the picture beside the one it is headed for: the slot itself, so a swipe, a key and a button move one way.
 			function turn(step: number) {
-				Option.map(stage(), ({over, strip}) => {
+				Option.map(stage(), parts => {
 					const to = Number.clamp(MutableRef.get(aim) + step, {
-						maximum: Number.decrement(strip.children.length),
+						maximum: Number.decrement(parts.strip.children.length),
 						minimum: 0
 					})
-					if (!over.open) {
+					if (!parts.over.open) {
 						open(to)
 						return
 					}
 					const zoomed = rest()
 					MutableRef.set(aim, to)
-					settle(strip, zoomed || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
+					settle(parts.strip, zoomed || matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth')
 				})
 			}
 			function settled(event: Event) {
@@ -316,11 +314,9 @@ const LightboxPlace = Mount.makeStream(
 				if (event.key === 'Escape' && rest()) event.preventDefault()
 				if (hasModifier(event) || event.shiftKey) return
 				// What scrolls does so from the buttons at the foot too: the browser moves what has the focus.
-				if (!Option.exists(stage(), ({over}) => over.open) && scrollsPage(event, page)) return
+				if (!Option.exists(stage(), parts => parts.over.open) && scrollsPage(event, page)) return
 				const direction = Option.getOrUndefined(Record.get(TURNS, event.key))
 				if (Predicate.isUndefined(direction)) return
-				// A wide table with the focus scrolls sideways itself.
-				if (document.activeElement?.matches('[role="region"]') === true) return
 				event.preventDefault()
 				turn(direction)
 			}
@@ -341,15 +337,15 @@ const LightboxPlace = Mount.makeStream(
 				const isAround = Predicate.isNotNull(event.target.closest('[data-strip]')) && isBeside(event.target, event)
 				if (isBack || isAround) {
 					rest()
-					Option.map(stage(), ({over}) => {
-						over.close()
+					Option.map(stage(), parts => {
+						parts.over.close()
 					})
 				}
 			}
 			// A new size keeps the picture it was headed for, whole.
 			const resized = new ResizeObserver(() => {
-				Option.map(stage(), ({strip}) => {
-					settle(strip, 'instant')
+				Option.map(stage(), parts => {
+					settle(parts.strip, 'instant')
 				})
 			})
 			resized.observe(page)
@@ -440,37 +436,6 @@ function facts(h: WebHost, save: OpenedSave) {
 		)
 }
 
-// A picture by its place, as a press that shows it whole over the page.
-function picture(h: WebHost, options: {readonly at: number; readonly label: string; readonly src: string}) {
-	return PictureButton(h)
-		.attrs({'aria-label': options.label, 'data-placed': `${options.at}`})
-		.children(
-			MediaImage(h).attrs({alt: '', decoding: 'async', fetchpriority: 'low', loading: 'lazy', src: options.src})
-		)
-}
-
-// The large picture a save opens on: its tile's copy at once, and the whole one over it.
-function lead(h: WebHost, screen: StashScreen, save: OpenedSave) {
-	return pipe(
-		save.pictures,
-		Array.get(save.opens),
-		Option.map(src =>
-			PictureButton(h)
-				.class('app-lightbox-lead')
-				.attrs({'aria-label': save.title, 'data-lead': '', 'data-placed': `${save.opens}`})
-				.children(
-					// Stands where a picture did not come.
-					saveMark(h, screen, save, {large: true}),
-					...Array.map(Option.toArray(pictureOf(screen, save)), small =>
-						MediaImage(h).attrs({alt: '', 'data-small': '', src: small})
-					),
-					MediaImage(h).attrs({alt: '', decoding: 'async', src})
-				)
-		),
-		Option.getOrUndefined
-	)
-}
-
 // Every picture whole, one at a time over the page: a swipe or ← → turns to the next, a double tap or click zooms in, and ✕, Escape or a click beside it leads back.
 function whole(h: WebHost, screen: StashScreen, save: OpenedSave) {
 	return Viewer(h, 'cinema')
@@ -532,7 +497,25 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 						.attr('data-shape', Option.getOrUndefined(Option.map(save.shape, shape => `${shape}`)))
 						.onMount(PackedPage({}))
 						.children(
-							lead(h, screen, save),
+							// The large picture a save opens on: its tile's copy at once, and the whole one over it.
+							pipe(
+								save.pictures,
+								Array.get(save.opens),
+								Option.map(src =>
+									PictureButton(h)
+										.class('app-lightbox-lead')
+										.attrs({'aria-label': save.title, 'data-lead': '', 'data-placed': `${save.opens}`})
+										.children(
+											// Stands where a picture did not come.
+											saveMark(h, screen, save, {large: true}),
+											...Array.map(Option.toArray(pictureOf(screen, save)), small =>
+												MediaImage(h).attrs({alt: '', 'data-small': '', src: small})
+											),
+											MediaImage(h).attrs({alt: '', decoding: 'async', src})
+										)
+								),
+								Option.getOrUndefined
+							),
 							facts(h, save),
 							Markdown(h, {
 								lead: Option.liftPredicate(save.opens, () => Array.isReadonlyArrayNonEmpty(save.pictures)),
@@ -541,7 +524,17 @@ function Lightbox(h: WebHost, screen: StashScreen, save: OpenedSave, over: reado
 										save.pictures,
 										Array.get(placed.position),
 										Option.map(key =>
-											picture(h, {at: placed.position, label: placed.label, src: look.small ? wallPicture(key) : key})
+											PictureButton(h)
+												.attrs({'aria-label': placed.label, 'data-placed': `${placed.position}`})
+												.children(
+													MediaImage(h).attrs({
+														alt: '',
+														decoding: 'async',
+														fetchpriority: 'low',
+														loading: 'lazy',
+														src: look.small ? wallPicture(key) : key
+													})
+												)
 										),
 										Option.getOrUndefined
 									),

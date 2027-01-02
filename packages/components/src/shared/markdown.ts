@@ -18,6 +18,13 @@ import {UiSchema} from 'effect/ui'
 
 // Markdown as an AI writes it, for the web and the iPhone alike: the forms it uses, each a block of its own. Text keeps its inline Markdown, which `inlinesOf` reads.
 
+// A banner or a long page is cut, and shown whole once it is opened.
+const SHAPES = {maximum: 2.4, minimum: 9 / 16}
+// How wide a row of pictures is for its height before it ends, and where more than a dozen are left, which then stand smaller.
+const ROW = {few: 1.5, many: 3}
+// What a line of code or a row of a table takes, in letters.
+const LINE_LETTERS = 44
+
 const FENCE = /^\s*(?:`{3,}|~{3,})/u
 const HEADING = /^ {0,3}(?<marks>#{1,6})\s+(?<title>.+?)(?:\s+#+)?\s*$/u
 const LINE = /^(?<indent>\s*)(?:[-*+]|(?<number>\d+)[.)])\s+(?<text>.*)$/u
@@ -46,7 +53,6 @@ const INLINE = new RegExp(
 	),
 	'giu'
 )
-
 // A colour by its name and hex code.
 export class Swatch extends Schema.Class<Swatch, {readonly brand: unique symbol}>('markdown/Swatch')({
 	hex: Schema.String,
@@ -249,55 +255,48 @@ export function blocksOf(text: string) {
 	return pipe(lines, Array.flatten, Array.chop(blockOf), Array.getSomes)
 }
 
-// A banner or a long page is cut, and shown whole once it is opened.
-const SHAPES = {maximum: 2.4, minimum: 9 / 16}
-// One alone in its row stands less tall.
-const ALONE = 3 / 4
-// How wide a row is for its height before it ends, and where many pictures are left, which then stand smaller.
-const ROW = {few: 1.5, many: 3}
-const MANY = 12
-// About how many letters one cell holds before its next block starts another.
-const FULL = 700
-// How many columns of a table one column of the page holds.
-const WIDE = 4
-// What a line of code or a row of a table takes, in letters.
-const LINE_LETTERS = 44
+function widthOf(row: readonly Picture[]) {
+	return Number.sumAll(Array.map(row, Struct.get('shape')))
+}
 
 // Pictures in rows that each fill their width. The last few join the row before, where they would stand too large.
 function rowsOf(pictures: readonly Picture[], wide: number) {
-	function width(row: readonly Picture[]) {
-		return Number.sumAll(Array.map(row, Struct.get('shape')))
-	}
-	const rows = Array.reduce(pictures, Array.empty<readonly Picture[]>(), (before, picture) => {
-		const last = Array.last(before)
-		return Option.exists(last, row => width(row) < wide)
-			? [...Array.dropRight(before, 1), [...Option.getOrElse(last, Array.empty<Picture>), picture]]
-			: [...before, [picture]]
-	})
-	const last = rows.at(-1) ?? []
-	const joined =
-		rows.length > 1 && width(last) < wide / 2 ? [...Array.dropRight(rows, 2), [...(rows.at(-2) ?? []), ...last]] : rows
-	return Array.map(joined, row =>
-		Block.Pictures({
-			pictures: Array.map(row, picture =>
-				row.length > 1 ? picture : Picture.make({...picture, shape: Number.max(ALONE, picture.shape)})
-			)
-		})
+	const rows = Array.chop(pictures, left =>
+		pipe(
+			Array.range(1, left.length),
+			Array.findFirst(count => widthOf(Array.take(left, count)) >= wide),
+			Option.getOrElse(() => left.length),
+			count => Array.splitAt(left, count)
+		)
+	)
+	const [whole, last] = Array.splitAt(
+		rows,
+		Option.exists(Array.last(rows), row => widthOf(row) < wide / 2) ? Number.max(0, rows.length - 2) : rows.length
+	)
+	return pipe(
+		[...whole, Array.flatten(last)],
+		Array.filter(Array.isReadonlyArrayNonEmpty),
+		Array.map(row =>
+			Block.Pictures({
+				pictures: Array.map(row, picture =>
+					// One alone stands less tall.
+					row.length > 1 ? picture : Struct.assign(picture, {shape: Number.max(3 / 4, picture.shape)})
+				)
+			})
+		)
 	)
 }
 
-function lettersOf(block: Block) {
-	return Block.match(block, {
-		Code: code => String.split(code.text, '\n').length * LINE_LETTERS,
-		Heading: Function.constant(0),
-		List: list => Number.sumAll(Array.map(list.lines, line => Number.max(LINE_LETTERS, line.text.length))),
-		Paragraph: paragraph => paragraph.text.length,
-		Pictures: Function.constant(0),
-		Quote: quote => quote.text.length,
-		Swatches: swatches => swatches.colours.length * LINE_LETTERS,
-		Table: table => table.rows.length * LINE_LETTERS
-	})
-}
+const lettersOf = Block.match({
+	Code: code => String.split(code.text, '\n').length * LINE_LETTERS,
+	Heading: Function.constant(0),
+	List: list => Number.sumAll(Array.map(list.lines, line => Number.max(LINE_LETTERS, line.text.length))),
+	Paragraph: paragraph => paragraph.text.length,
+	Pictures: Function.constant(0),
+	Quote: quote => quote.text.length,
+	Swatches: swatches => swatches.colours.length * LINE_LETTERS,
+	Table: table => table.rows.length * LINE_LETTERS
+})
 
 const isHeading = Block.is('Heading')
 const isPictures = Block.is('Pictures')
@@ -307,15 +306,14 @@ function isWhole(cell: readonly Block[], next: Block) {
 	const words = Array.filter(cell, block => !isHeading(block) && !isPictures(block))
 	if (Array.every(cell, isHeading)) return false
 	if (isHeading(next)) return true
-	const letters = Number.sumAll(Array.map(cell, lettersOf))
 	return Array.isReadonlyArrayEmpty(words)
 		? isPictures(next)
-		: Option.exists(Array.last(cell), isPictures) || letters + lettersOf(next) > FULL
+		: Option.exists(Array.last(cell), isPictures) || Number.sumAll(Array.map([...cell, next], lettersOf)) > 700
 }
 
 // Whether a cell reads well only over two columns.
 export function isWide(cell: readonly Block[]) {
-	return Array.some(cell, block => Block.is('Table')(block) && block.head.length > WIDE)
+	return Array.some(cell, block => Block.is('Table')(block) && block.head.length > 4)
 }
 
 export type CellOptions = {
@@ -339,8 +337,7 @@ export function cellsOf(text: string, options: CellOptions) {
 				return isNew
 			}),
 			Array.map(picture =>
-				Picture.make({
-					...picture,
+				Struct.assign(picture, {
 					shape: pipe(
 						Record.get(options.shapes, `${picture.position}`),
 						Option.getOrElse(Function.constant(1)),
@@ -350,22 +347,31 @@ export function cellsOf(text: string, options: CellOptions) {
 			)
 		)
 	}
-	const blocks = Array.chop(blocksOf(text), (left): [readonly Block[], readonly Block[]] => {
-		const [together, rest] = Array.span(left, isPictures)
-		return Array.isReadonlyArrayEmpty(together)
-			? [[Array.headNonEmpty(left)], Array.tailNonEmpty(left)]
-			: [rowsOf(fresh(Array.flatMap(together, Struct.get('pictures'))), ROW.few), rest]
-	})
-	const cells = Array.reduce(Array.flatten(blocks), Array.empty<readonly Block[]>(), (before, block) => {
-		const last = before.at(-1) ?? []
-		return Array.isReadonlyArrayEmpty(before) || isWhole(last, block)
-			? [...before, [block]]
-			: [...Array.dropRight(before, 1), [...last, block]]
-	})
+	const cells = pipe(
+		blocksOf(text),
+		Array.chop(left => {
+			const [together, rest] = Array.span(left, isPictures)
+			return Array.isReadonlyArrayEmpty(together)
+				? [Array.take(left, 1), Array.drop(left, 1)]
+				: [rowsOf(fresh(Array.flatMap(together, Struct.get('pictures'))), ROW.few), rest]
+		}),
+		Array.flatten,
+		Array.chop(left =>
+			pipe(
+				Array.range(1, left.length),
+				Array.findFirst(count => {
+					const next = left[count]
+					return Predicate.isNotUndefined(next) && isWhole(Array.take(left, count), next)
+				}),
+				Option.getOrElse(() => left.length),
+				count => Array.splitAt(left, count)
+			)
+		)
+	)
 	const left = fresh(
 		Array.makeBy(options.pictures, position =>
 			Picture.make({label: `Picture ${Number.increment(position)}`, position, shape: 1})
 		)
 	)
-	return [...cells, ...Array.map(rowsOf(left, left.length > MANY ? ROW.many : ROW.few), row => [row])]
+	return [...cells, ...Array.map(rowsOf(left, left.length > 12 ? ROW.many : ROW.few), row => [row])]
 }

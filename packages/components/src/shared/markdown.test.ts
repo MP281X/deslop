@@ -130,7 +130,11 @@ function cellsIn(text: string, options: {readonly lead?: number; readonly pictur
 				Heading: heading => `# ${heading.text}`,
 				List: list => `list ${list.lines.length}`,
 				Paragraph: paragraph => String.slice(paragraph.text, 0, 5),
-				Pictures: row => Array.join(Array.map(row.pictures, Struct.get('position')), ' '),
+				Pictures: Function.flow(
+					Struct.get('pictures'),
+					Array.map(picture => `${picture.position}`),
+					Array.join(' ')
+				),
 				Quote: Function.constant('quote'),
 				Swatches: Function.constant('swatches'),
 				Table: Function.constant('table')
@@ -140,19 +144,25 @@ function cellsIn(text: string, options: {readonly lead?: number; readonly pictur
 }
 
 it('cuts a text at its headings and after the pictures its words are about', () => {
-	const text = '# A\nFirst.\n![](picture:0)\nAgain.\n![](picture:1)\n## B\n![](picture:2)\n- x\n- y'
-	assert.deepStrictEqual(cellsIn(text, {pictures: 3}), [
-		['# A', 'First', '0'],
-		['Again', '1'],
-		['# B', '2', 'list 2']
+	assert.deepStrictEqual(
+		cellsIn('# A\nFirst.\n![](picture:0)\nAgain.\n![](picture:1)\n## B\n![](picture:2)\n- x\n- y', {pictures: 3}),
+		[
+			['# A', 'First', '0'],
+			['Again', '1'],
+			['# B', '2', 'list 2']
+		]
+	)
+	assert.deepStrictEqual(cellsIn(`# A\n${String.repeat('x', 500)}\n\n${String.repeat('y', 500)}`, {pictures: 0}), [
+		['# A', 'xxxxx'],
+		['yyyyy']
 	])
-	const long = `${'x'.repeat(500)}\n\n${'y'.repeat(500)}`
-	assert.deepStrictEqual(cellsIn(`# A\n${long}`, {pictures: 0}), [['# A', 'xxxxx'], ['yyyyy']])
 })
 
 it('shows each picture once: not the one over the text, and the ones it leaves out at its end', () => {
-	const text = 'One.\n![](picture:1)\n\nTwo.\n![](picture:0)\n![](picture:1)\n![](picture:9)'
-	assert.deepStrictEqual(cellsIn(text, {lead: 0, pictures: 4}), [['One.', '1'], ['Two.'], ['2'], ['3']])
+	assert.deepStrictEqual(
+		cellsIn('One.\n![](picture:1)\n\nTwo.\n![](picture:0)\n![](picture:1)\n![](picture:9)', {lead: 0, pictures: 4}),
+		[['One.', '1'], ['Two.'], ['2'], ['3']]
+	)
 })
 
 it('fills each row of pictures', () => {

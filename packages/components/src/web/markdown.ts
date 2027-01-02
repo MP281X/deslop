@@ -64,6 +64,7 @@ export function Markdown<M>(h: Html.H<M>, options: MarkdownOptions<M>) {
 		Pictures: row =>
 			h.div
 				.class('ui-markdown-row')
+				.attr('data-pictures', '')
 				.children(
 					...Array.map(row.pictures, picture =>
 						h.div

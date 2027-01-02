@@ -1,25 +1,17 @@
 import {Array, Function, Number, Option, Order, Predicate, Struct, pipe} from 'effect'
 
-// Between two blocks, both ways, and around the page.
-export const GAP = 20
 // The narrowest column a line reads well in, and the widest.
 const COLUMN = {maximum: 440, minimum: 280}
 // The most of the screen's height the large picture takes, so that what it is stays in sight.
 const TALLEST = {alone: 0.6, beside: 0.82}
-// How much taller or shorter than itself the large picture may be cut, to end where the page does.
-const CUTS = [1, 0.96, 0.92, 0.88, 0.84, 1.04, 1.08, 1.12]
-// The least of a tall picture that a page with few words shows, to fill what they leave.
-const SHOWN = 0.5
-// How far under the highest place a block may go, so that the page is still read from its top.
-const BELOW = 160
-// How many ends the last blocks are tried in.
-const TRIES = 2048
 // What the large picture may leave empty beside a column before it grows.
 const EMPTY = 160
+// Between two blocks, both ways, and around the page.
+export const GAP = 20
 
-type Room = {readonly height: number; readonly width: number}
+export type Room = {readonly height: number; readonly width: number}
 // `height` is the large picture's, and `span` how many columns it is wide.
-type Stand = {readonly columns: number; readonly height: number; readonly span: number; readonly width: number}
+export type Stand = {readonly columns: number; readonly height: number; readonly span: number; readonly width: number}
 
 // How many columns a page has, and how large its picture stands in them; never more than it has to say. A wide picture takes more of them.
 export function standOf(room: Room, page: {readonly cells: number; readonly shape: Option.Option<number>}): Stand {
@@ -35,9 +27,8 @@ export function standOf(room: Room, page: {readonly cells: number; readonly shap
 		onSome: shape => {
 			const tallest = room.height * (fits === 1 ? TALLEST.alone : TALLEST.beside)
 			// Half of a page, and on one of two columns all of it for a wide one.
-			const most = fits === 2 && shape > 1.2 ? 2 : Math.ceil(fits / 2)
 			const span = pipe(
-				Array.range(1, most),
+				Array.range(1, fits === 2 && shape > 1.2 ? 2 : Math.ceil(fits / 2)),
 				Array.findLast(columns => (columns * (widthOf(fits) + GAP)) / shape <= tallest),
 				Option.getOrElse(Function.constant(1))
 			)
@@ -61,90 +52,108 @@ type Packed = {
 	readonly tops: readonly number[]
 }
 
-function endOf(packed: Packed) {
-	return Array.reduce(packed.ends, 0, Number.max)
-}
-
 // The longest column counts, then that the page is read in its order.
-const byEnd = Order.mapInput(Order.Number, (packed: Packed) => endOf(packed) + (packed.above + packed.over) / 4)
+const byEnd = Order.mapInput(
+	Order.Number,
+	(packed: Packed) => Array.reduce(packed.ends, 0, Number.max) + (packed.above + packed.over) / 4
+)
 
 // Each block in the place that is highest. The last ones also try those a little under it, and end as level as they can.
 function pack(packed: Packed, cells: readonly Cell[]): Packed {
 	const [cell, ...rest] = cells
 	if (Predicate.isUndefined(cell)) return packed
-	const count = packed.ends.length
-	const span = cell.wide ? Number.min(2, count) : 1
-	const places = pipe(
-		Array.makeBy(count - span + 1, column => ({
-			column,
-			top: Array.reduce(Array.take(Array.drop(packed.ends, column), span), 0, Number.max)
-		})),
+	const span = cell.wide ? Number.min(2, packed.ends.length) : 1
+	const [highest, ...others] = pipe(
+		Array.range(0, packed.ends.length - span),
+		Array.map(column => {
+			const under = Array.filter(packed.ends, (_, one) => one >= column && one < column + span)
+			const top = Array.reduce(under, 0, Number.max)
+			return {column, over: top * span - Number.sumAll(under), top}
+		}),
 		Array.sortWith(Struct.get('top'), Order.Number)
 	)
-	const highest = places[0]?.top ?? 0
-	const open =
-		count ** cells.length > TRIES ? Array.take(places, 1) : Array.filter(places, place => place.top <= highest + BELOW)
 	return pipe(
-		open,
-		Array.map(({column, top}) =>
+		others,
+		// Few enough ends are left to try them all, none so far down that the page is no longer read from its top.
+		Array.filter(place => packed.ends.length ** cells.length <= 2048 && place.top <= highest.top + 160),
+		Array.prepend(highest),
+		Array.map(place =>
 			pack(
 				{
-					above: packed.above + Number.max(0, (packed.tops.at(-1) ?? 0) - top),
-					columns: [...packed.columns, column],
-					ends: Array.map(packed.ends, (end, at) =>
-						at >= column && at < column + span ? top + cell.height + GAP : end
+					above: packed.above + Number.max(0, (packed.tops[Number.decrement(packed.tops.length)] ?? 0) - place.top),
+					columns: [...packed.columns, place.column],
+					ends: Array.map(packed.ends, (end, one) =>
+						one >= place.column && one < place.column + span ? place.top + cell.height + GAP : end
 					),
-					over:
-						packed.over + Number.sumAll(Array.map(Array.take(Array.drop(packed.ends, column), span), end => top - end)),
-					tops: [...packed.tops, top]
+					over: packed.over + place.over,
+					tops: [...packed.tops, place.top]
 				},
 				rest
 			)
 		),
-		Array.reduce(Option.none<Packed>(), (best, way) =>
-			Option.some(Option.match(best, {onNone: () => way, onSome: before => Order.min(byEnd)(before, way)}))
-		),
-		Option.getOrElse(() => packed)
+		Array.min(byEnd)
 	)
 }
 
-const byUneven = Order.mapInput(Order.Number, (page: {readonly uneven: number}) => page.uneven)
+// The page as it stands with its picture at this height.
+function laid(stand: Stand, cells: readonly Cell[], height: number) {
+	const page = pack(
+		{
+			above: 0,
+			columns: [],
+			ends: Array.makeBy(stand.columns, column => (column < stand.span ? height + GAP : GAP)),
+			over: 0,
+			tops: []
+		},
+		cells
+	)
+	const placed = pipe(
+		cells,
+		Array.zip(page.tops),
+		Array.map((both, at) => ({
+			cell: both[0],
+			column: page.columns[at] ?? 0,
+			isLast: !both[0].wide && page.ends[page.columns[at] ?? 0] === both[1] + both[0].height + GAP,
+			top: both[1]
+		}))
+	)
+	// Pictures at the foot of a column give or take a little, so that all end on one line.
+	const length = Array.reduce(page.ends, 0, (longest, end, column) =>
+		pipe(
+			Array.findLast(placed, one => one.isLast && one.column === column),
+			Option.match({onNone: () => end, onSome: one => one.top + one.cell.least + GAP}),
+			Number.max(longest)
+		)
+	)
+	const heights = Array.map(placed, one =>
+		one.isLast
+			? Number.clamp(length - GAP - one.top, {maximum: one.cell.most, minimum: one.cell.least})
+			: one.cell.height
+	)
+	const grown = Number.sumAll(heights) - Number.sumAll(Array.map(cells, Struct.get('height')))
+	return {
+		...page,
+		empty: length * stand.columns - Number.sumAll(page.ends) - grown + page.over,
+		heights,
+		length,
+		stand: {...stand, height}
+	}
+}
 
-// The page as it stands with its picture cut a little, so that the columns end level.
+// The picture cut a little where that lets the columns end level.
 function cut(stand: Stand, cells: readonly Cell[]) {
 	return pipe(
-		stand.span > 0 && stand.span < stand.columns ? CUTS : Array.of(1),
-		Array.map(by => {
-			const height = stand.height * by
-			const ends = Array.makeBy(stand.columns, column => (column < stand.span ? height + GAP : GAP))
-			const page = pack({above: 0, columns: [], ends, over: 0, tops: []}, cells)
-			const placed = Array.map(Array.zip(cells, page.tops), ([cell, top], at) => ({
-				cell,
-				isLast: !cell.wide && page.ends[page.columns[at] ?? 0] === top + cell.height + GAP,
-				top
-			}))
-			// Pictures at the foot of a column give or take a little, so that all end on one line.
-			const spare = Array.map(page.ends, (end, column) =>
-				Array.reduce(placed, end, (least, one, at) =>
-					one.isLast && page.columns[at] === column ? one.top + one.cell.least + GAP : least
-				)
+		// How much taller or shorter than itself it may be cut.
+		Array.make(1, 0.96, 0.92, 0.88, 0.84, 1.04, 1.08, 1.12),
+		Array.map(by =>
+			laid(stand, cells, stand.span > 0 && stand.span < stand.columns ? stand.height * by : stand.height)
+		),
+		Array.min(
+			Order.mapInput(
+				Order.Number,
+				(page: ReturnType<typeof laid>) => page.empty + Math.abs(page.stand.height - stand.height) / 2
 			)
-			const length = Array.reduce(spare, 0, Number.max)
-			const heights = Array.map(placed, ({cell, isLast, top}) =>
-				isLast ? Number.clamp(length - GAP - top, {maximum: cell.most, minimum: cell.least}) : cell.height
-			)
-			const grown = Number.sumAll(heights) - Number.sumAll(Array.map(cells, Struct.get('height')))
-			const empty = length * stand.columns - Number.sumAll(page.ends) - grown + page.over
-			return {
-				...page,
-				empty,
-				heights,
-				length,
-				stand: {...stand, height},
-				uneven: empty + Math.abs(height - stand.height) / 2
-			}
-		}),
-		Array.min(byUneven)
+		)
 	)
 }
 
@@ -155,7 +164,7 @@ export function packedPage(
 	stand: Stand
 ) {
 	// How far its columns end above the foot of the screen, together.
-	function leftOf(one: ReturnType<typeof cut>) {
+	function leftOf(one: ReturnType<typeof laid>) {
 		return one.empty + Number.max(0, room.height - one.length) * one.stand.columns
 	}
 	const first = cut(stand, page.cells)
@@ -163,12 +172,13 @@ export function packedPage(
 	const shape = Option.getOrElse(page.shape, Function.constant(1))
 	const words = cut({...stand, height: 0, span: 0}, page.cells).length
 	return pipe(
-		Array.makeBy(stand.columns - stand.span, more => stand.span + more + 1),
+		Array.makeBy(stand.columns - stand.span, more => Number.increment(stand.span + more)),
 		Array.map(span => {
 			const own = (span * (stand.width + GAP)) / shape
 			return {height: Number.min(own, span === stand.columns ? room.height - words : room.height), own, span}
 		}),
-		Array.filter(larger => larger.height >= larger.own * SHOWN),
+		// Half of a tall one is the least that is shown.
+		Array.filter(larger => larger.height >= larger.own / 2),
 		Array.map(larger => cut({...stand, height: larger.height, span: larger.span}, page.cells)),
 		Array.reduce(first, (best, larger) => (leftOf(larger) < leftOf(best) - EMPTY / 2 ? larger : best))
 	)

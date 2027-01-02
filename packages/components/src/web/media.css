@@ -57,17 +57,10 @@ html[data-design='house']:has(main.ui-cinema),
 		color: var(--panel);
 	}
 }
-.ui-picture-button,
-.ui-thumbnail {
+.ui-picture-button {
 	border: 0;
 	background: var(--fill);
 	cursor: pointer;
-}
-.ui-thumbnail:focus-visible {
-	outline-offset: 0;
-}
-.ui-thumbnail[aria-current]::after {
-	border: 2px solid var(--accent);
 }
 [data-link='picture'],
 [data-link='quiet'] {

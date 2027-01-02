@@ -80,7 +80,6 @@ img[data-pixel] {
 	object-fit: cover;
 }
 
-.ui-thumbnail img,
 .ui-tile-cover > img {
 	position: absolute;
 	inset: 0;
