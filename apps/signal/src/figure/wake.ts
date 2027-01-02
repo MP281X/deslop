@@ -11,13 +11,13 @@ import {Quat, Vec} from '#rules/vector.ts'
 
 // The twelve spare vec4s are the old hood spine (60–63) and the space after the skirt (233–240).
 const STROKES: readonly Stroke[] = [
-	{aside: 0.6, length: 0.8, offset: 0.7, rise: [0, 0.11, 0.26, 0.3], row: 60, side: -1, width: 0.068},
-	{aside: 0.72, length: 1, offset: 1.5, rise: [0, 0.05, 0.03, 0.02], row: 233, side: 0, width: 0.074},
+	{aside: 0.8, length: 0.8, offset: 0.7, rise: [0, 0.07, 0.16, 0.18], row: 60, side: -1, width: 0.068},
+	{aside: 0.72, length: 1, offset: 1.5, rise: [0, 0.03, 0, -0.04], row: 233, side: 0, width: 0.074},
 	{aside: 0.5, length: 0.7, offset: 3.1, rise: [0, 0.03, -0.09, -0.27], row: 237, side: 1, width: 0.062}
 ]
 
 // Thick from the hood on, and thin only at its end.
-const WIDTHS = [0.7, 1, 0.85, 0] as const
+const WIDTHS = [0.8, 1.15, 1.25, 0] as const
 
 // How much of a bow of the head they make good.
 const LEVEL = 0.75
