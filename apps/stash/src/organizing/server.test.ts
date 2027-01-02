@@ -256,8 +256,8 @@ it.layer(NodeServices.layer)(test => {
 		'shows a new save by its page’s own words and picture while its note is written, and that picture stays; one read again keeps what it had',
 		Effect.fnUntraced(function* () {
 			const server = yield* start(yield* Ref.make(0), yield* Ref.make('interface'), GONE, {opening: 'Its own words'})
-			const tile = Effect.map(server.listing.items([FIRST]), items =>
-				Array.map(items, Struct.pick(['picture', 'shape', 'status', 'title']))
+			const tile = Effect.map(server.listing.list({limit: 1, offset: 0, query: '', status: Option.none()}), found =>
+				Array.map(found.items, Struct.pick(['picture', 'shape', 'status', 'title']))
 			)
 			const early = yield* Ref.make(yield* tile)
 			yield* Ref.set(

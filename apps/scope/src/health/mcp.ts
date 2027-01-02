@@ -1,9 +1,8 @@
-import {Array, Effect, Function, Option, Ref, Schema, Struct, pipe} from 'effect'
+import {Array, Effect, Function, Option, Schema, Struct, pipe} from 'effect'
 
-import {Tool} from 'effect/ai'
+import {Tool, Toolkit} from 'effect/ai'
 
 import {Tile, Wall} from '@deslop/components/wall'
-import {Picture} from '@deslop/runtime/server/mcp'
 import {renderMcp, viewed} from '@deslop/runtime/server/mcp-app'
 
 import {AppChoice} from './contract.ts'
@@ -40,7 +39,7 @@ const checkApps = Tool.make('check_apps', {
 	.annotate(Tool.Readonly, true)
 	.annotate(Tool.Strict, true)
 
-export const healthTools = viewed(checkApps, {title: 'Apps'})
+export const healthTools = Toolkit.make(viewed(checkApps, {title: 'Apps'}))
 
 export const healthToolHandlers = healthTools.toLayer(
 	Effect.gen(function* () {
@@ -54,10 +53,7 @@ export const healthToolHandlers = healthTools.toLayer(
 					Array.sortWith(Struct.get('tile'), Tile.byNeed)
 				)
 				const wall = Wall.make({squares: found.squares, tiles: Array.map(shown, Struct.get('tile'))})
-				yield* Ref.set(
-					yield* Picture,
-					renderMcp(h => appsView(h, wall))
-				)
+				yield* renderMcp(h => appsView(h, wall))
 				return {
 					apps: Array.map(shown, each =>
 						AppAnswer.make({
@@ -66,8 +62,7 @@ export const healthToolHandlers = healthTools.toLayer(
 						})
 					)
 				}
-			}),
-			check_apps_view: () => Effect.flatten(Effect.flatMap(Picture, Ref.get))
+			})
 		})
 	})
 )

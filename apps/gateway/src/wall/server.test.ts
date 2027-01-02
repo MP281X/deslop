@@ -9,6 +9,7 @@ import {
 	Effect,
 	Equivalence,
 	Layer,
+	Logger,
 	MutableRef,
 	Option,
 	Predicate,
@@ -28,7 +29,7 @@ import {PASTE, TileActionId} from '@deslop/components/wall'
 import type {Wall} from '@deslop/components/wall'
 import {Origins, originsOn} from '@deslop/runtime/server/origins'
 import {layerMemoryStore} from '@deslop/runtime/server/store'
-import {IDLE_DAYS, Member, UserId} from '@deslop/runtime/shared/auth'
+import {AuthError, IDLE_DAYS, Member, UserId} from '@deslop/runtime/shared/auth'
 import {WallError} from '@deslop/runtime/shared/wall'
 
 import {personTile} from './people.ts'
@@ -276,3 +277,44 @@ it.layer(
 		})
 	)
 })
+
+const keyReads = MutableRef.make(0)
+const logged = MutableRef.make(0)
+
+it.layer(
+	GatewayWall.layer.pipe(
+		Layer.provide(
+			Layer.mergeAll(
+				Layer.mock(AiMetering, {
+					hours: () => Effect.fail(AuthError.make({message: 'AI usage storage failed', reason: 'Unavailable'}))
+				}),
+				Layer.mock(AiProxy, {
+					keys: () =>
+						Effect.sync(() => {
+							MutableRef.increment(keyReads)
+							return []
+						})
+				}),
+				Layer.mock(People, {}),
+				Layer.mock(Sessions, {}),
+				Layer.mock(Tailnet, {}),
+				Reactivity.layer
+			)
+		),
+		Layer.merge(Logger.layer([Logger.make(() => MutableRef.increment(logged))]))
+	)
+)(test =>
+	test.effect(
+		'still answers keys from one read when usage storage fails, logging the dropped card',
+		Effect.fnUntraced(function* () {
+			const found = yield* (yield* GatewayWall).keys(OWNER)
+			assert.deepStrictEqual(Array.map(found.keys, Struct.pick(['provider', 'state'])), [
+				{provider: 'anthropic', state: 'Not set'},
+				{provider: 'opencode', state: 'Not set'}
+			])
+			assert.isTrue(Option.isNone(found.tiles))
+			assert.strictEqual(MutableRef.get(keyReads), 1)
+			assert.strictEqual(MutableRef.get(logged), 1)
+		})
+	)
+)
