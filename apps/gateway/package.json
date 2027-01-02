@@ -8,8 +8,7 @@
 		"#*": "./src/*"
 	},
 	"scripts": {
-		"build": "vp run --cache iphone && deslop-server",
-		"iphone": "deslop-iphone",
+		"build": "deslop-iphone && deslop-server",
 		"preview": "deslop-server && NODE_ENV=development node --env-file-if-exists=.env ./dist/server.js"
 	},
 	"devDependencies": {

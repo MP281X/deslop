@@ -127,11 +127,8 @@ export function sideEffectFindings(folder: string, workspace: Workspace) {
 export function partFindings(folder: string, workspace: Workspace, parts: {readonly iphone: boolean}) {
 	if (!appWorkspace(folder) || Option.isNone(String.match(folder, WORKSPACE))) return []
 	const sections = pipe(workspace.config, Option.map(Record.keys), Option.getOrElse(Array.empty<string>))
-	// The phone's export first, as it reads what already stands in dist; Vite+ runs it only when what it read has changed.
-	const scripts = {
-		build: Option.some(parts.iphone ? 'vp run --cache iphone && deslop-server' : 'deslop-server'),
-		iphone: Option.liftPredicate('deslop-iphone', () => parts.iphone)
-	}
+	// The phone's export first: it lists what stands in dist, so a page built before it would count as its input.
+	const build = parts.iphone ? 'deslop-iphone && deslop-server' : 'deslop-server'
 	const main = Option.liftPredicate('src/iphone/main.ts', () => parts.iphone)
 	return pipe(
 		[
@@ -161,13 +158,10 @@ export function partFindings(folder: string, workspace: Workspace, parts: {reado
 				}),
 				wrong: !Equal.equals(workspace.main, main)
 			},
-			...Array.map(['build', 'iphone'] as const, name => ({
-				message: Option.match(scripts[name], {
-					onNone: Function.constant(`remove scripts.${name}: the app has no src/iphone.`),
-					onSome: script => `set scripts.${name} to "${script}", which builds the parts the app has.`
-				}),
-				wrong: !pipe(workspace.scripts, Option.flatMap(Record.get(name)), Equal.equals(scripts[name]))
-			}))
+			{
+				message: `set scripts.build to "${build}", which builds the parts the app has.`,
+				wrong: !pipe(workspace.scripts, Option.flatMap(Record.get('build')), Option.contains(build))
+			}
 		],
 		Array.filter(Struct.get('wrong')),
 		Array.map(finding => `${folder}/package.json: ${finding.message}`)

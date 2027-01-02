@@ -57,7 +57,7 @@ jobs:
           node-version: '26'
       - if: matrix.part == 'Check'
         run: vp run check
-      # Vite+ runs again only the iPhone exports whose inputs changed. A new lockfile starts an empty cache, as nothing else ever empties it.
+      # Vite+ builds again only the apps whose inputs changed. A new lockfile starts an empty cache, as nothing else ever empties it.
       - if: matrix.part == 'Build'
         uses: actions/cache/restore@v6
         id: cache
@@ -115,7 +115,7 @@ jobs:
         if: steps.checkout.outputs.commit == github.sha
         with:
           node-version: '26'
-      # What Build exported from this very commit.
+      # What Build made from this very commit.
       - uses: actions/cache/restore@v6
         if: steps.checkout.outputs.commit == github.sha
         with: *cache

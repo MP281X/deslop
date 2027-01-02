@@ -31,7 +31,7 @@ it.effect(
 	'asks an app for what its parts need and for nothing of the parts it lacks',
 	Effect.fnUntraced(function* () {
 		const phone = yield* Schema.decodeEffect(Workspace)(
-			'{"config":{"port":5100,"title":"Notes"},"main":"src/iphone/main.ts","scripts":{"build":"vp run --cache iphone && deslop-server","iphone":"deslop-iphone"}}'
+			'{"config":{"port":5100,"title":"Notes"},"main":"src/iphone/main.ts","scripts":{"build":"deslop-iphone && deslop-server"}}'
 		)
 		const bare = yield* Schema.decodeEffect(Workspace)(
 			'{"config":{"port":5100,"title":"Notes"},"scripts":{"build":"deslop-server"}}'
@@ -46,8 +46,8 @@ it.effect(
 		assert.deepStrictEqual(partFindings('apps/notes', bare, {iphone: false}), [])
 		assert.deepStrictEqual(partFindings('apps/notes', own, {iphone: false}), [])
 		assert.lengthOf(partFindings('apps/notes', badHost, {iphone: false}), 1)
-		assert.lengthOf(partFindings('apps/notes', phone, {iphone: false}), 3)
-		assert.lengthOf(partFindings('apps/notes', bare, {iphone: true}), 3)
+		assert.lengthOf(partFindings('apps/notes', phone, {iphone: false}), 2)
+		assert.lengthOf(partFindings('apps/notes', bare, {iphone: true}), 2)
 		const drift = yield* Schema.decodeEffect(Workspace)(
 			'{"config":{"port":5100,"title":"Notes","heap":512},"os":[],"cpu":[],"expo":{},"scripts":{"build":"deslop-server"}}'
 		)
