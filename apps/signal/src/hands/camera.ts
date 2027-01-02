@@ -107,6 +107,14 @@ export class Camera {
 		] as const satisfies CameraTuple
 	}
 
+	private lookUp(one: Player, options: {readonly reset: boolean}) {
+		const close = Option.exists(one.me.land.fort, fort => fort.active && fort.deck.at.distance(one.me.place) < 105)
+		this.track.limit = (close ? -55 : feel.camera.pitch.up) * RAD
+		if (options.reset && close && one.me.rider.part < 0) {
+			this.track.pitch = -0.35
+		}
+	}
+
 	private follow(one: Player, dt: number, page: {readonly calm: boolean; readonly standing: readonly Standing[]}) {
 		const hero = this.local.read(one.me, page.standing)
 		const reset = !Option.contains(this.returned, hero.ground.returned)
@@ -114,13 +122,7 @@ export class Camera {
 			this.track.reset(one.me.yaw)
 			this.opening = 0.38
 		}
-		if (
-			reset &&
-			Option.exists(one.me.land.fort, fort => fort.active && fort.deck.at.distance(one.me.place) < 105) &&
-			one.me.rider.part < 0
-		) {
-			this.track.pitch = -0.35
-		}
+		this.lookUp(one, {reset})
 		this.returned = Option.some(hero.ground.returned)
 		// Close before the last downed tick. Reopen only after the new pose
 		// and the new eye are together, never flying between the two places.
@@ -311,7 +313,7 @@ export class Camera {
 		this.shortest = lerp(feel.camera.arm.shortest, feel.camera.arm.tight, smooth(this.tight, 0, 1)) + wading * 1.32
 		const pitch = clamp(
 			this.track.pitch + this.swing.pitch + wading * 0.46,
-			feel.camera.pitch.up * RAD,
+			this.track.limit,
 			feel.camera.pitch.down * RAD
 		)
 		// Offset the boom, not the aim: movement and lock-on keep their bearings.

@@ -167,6 +167,18 @@ export class Citadel {
 		const fall = this.fell > 0 ? clamp((now - this.fell) / DROP) : 0
 		const sink = fall * fall * (3 - 2 * fall)
 		const deck = this.deck
+		const rock = this.stride(t, now, sink)
+		const x = MOOR.x + MOOR.radius * exactCos(angle)
+		const z = MOOR.z + MOOR.radius * exactSin(angle)
+		const floor = this.fell > 0 ? this.land.ground(x, z) + 7 : 0
+		deck.at.put(x, lerp(34 + rock.mean, floor, sink), z)
+		deck.turn.euler(-angle, lerp(rock.pitch, 0.08, sink), lerp(rock.roll, -0.11, sink))
+		deck.orient()
+		this.carry(t, sink)
+		this.carriage.step(now)
+		for (const grip of this.grips) grip.step()
+	}
+	private stride(t: number, now: number, sink: number) {
 		const rock = {mean: 0, pitch: 0, roll: 0}
 		for (const leg of this.legs) {
 			leg.stride(t, this.land, sink)
@@ -177,12 +189,10 @@ export class Citadel {
 			rock.pitch -= (height * leg.end) / 120
 			rock.roll += (height * leg.side) / 88
 		}
-		const x = MOOR.x + MOOR.radius * exactCos(angle)
-		const z = MOOR.z + MOOR.radius * exactSin(angle)
-		const floor = this.fell > 0 ? this.land.ground(x, z) + 7 : 0
-		deck.at.put(x, lerp(34 + rock.mean, floor, sink), z)
-		deck.turn.euler(-angle, lerp(rock.pitch, 0.08, sink), lerp(rock.roll, -0.11, sink))
-		deck.orient()
+		return rock
+	}
+	private carry(t: number, sink: number) {
+		const deck = this.deck
 		deck.point(this.tower.at, -0.4, 0, -16.5)
 		this.tower.turn.product(deck.turn, this.tilt.euler(0, -0.035, 0.02))
 		this.tower.orient()
@@ -195,8 +205,6 @@ export class Citadel {
 		deck.point(this.ram.at, 0, 8.6, 3.4)
 		this.swingAt(t)
 		for (const leg of this.legs) leg.pose(deck, sink)
-		this.carriage.step(now)
-		for (const grip of this.grips) grip.step()
 	}
 	// The ram is drawn toward the gate, then comes down the middle aisle. A parry mirrors its clock
 	// at the instant of contact; anyone further along is safe, even on a replay.
@@ -257,6 +265,10 @@ export class Citadel {
 		) {
 			return
 		}
+		this.evacuate(who, side, end)
+	}
+	private evacuate(who: Fighter, side: number, end: number) {
+		const at: Vec = this.check
 		const push: Vec = this.direction
 		if (8.6 - side < smaller(end - 2.6, 23.5 - end)) {
 			push.scaled(this.deck.right, at.x < 0 ? -1 : 1)
@@ -283,7 +295,10 @@ export class Citadel {
 		if (who.dead || this.fell > 0 || !this.carriage.nearby(who.place.x, who.place.z)) return
 		const act: Fighter['act'] = who.act
 		if (act.def.power > 0 && !act.loads && act.t >= act.def.bite[0] && act.t <= act.def.bite[1]) this.cut(who)
-		if (!this.threatens(who)) return
+		if (this.threatens(who)) this.strike(who)
+	}
+	private strike(who: Fighter) {
+		const act: Fighter['act'] = who.act
 		if (this.phase === 110) who.tell('white', this.head, 1)
 		if (this.phase < 150 || this.struck.has(who.slot) || who.immune > 0 || who.dashes) return
 		const chest: Vec = who.rig.chest.at

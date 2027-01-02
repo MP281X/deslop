@@ -648,6 +648,7 @@ export class Fighter extends Body {
 			hp: this.hp,
 			immune: this.immune,
 			move: moveOf(name),
+			part: this.rider.part,
 			returned: this.ground.returned,
 			ride: this.ground.ride,
 			t: this.act.t,

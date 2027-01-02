@@ -199,7 +199,7 @@ export class Shown extends ActorView {
 		this.dead = now.down
 		this.immune = now.immune
 		this.jumps = false
-		if (moves) this.glide(known)
+		if (moves && this.part < 0) this.glide(known)
 		else this.height = 0
 	}
 

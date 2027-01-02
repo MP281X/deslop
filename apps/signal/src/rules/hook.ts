@@ -371,7 +371,17 @@ export class Hook {
 			this.loose()
 			return
 		}
+		if (this.vault()) return
 		const was = this.wished.put(fighter.velocity.x, fighter.vy, fighter.velocity.z)
+		this.rope.sway(dt)
+		this.trailBehind(dt, was)
+		this.face(dt)
+		this.right(dt)
+		if (this.rope.grounded) this.stands()
+		else if (this.rope.lets && this.rope.ripe) this.loose()
+	}
+	private vault() {
+		const fighter = this.fighter
 		const grip = this.who === LAND ? Option.getOrUndefined(this.land.fort)?.grips[this.moving] : undefined
 		if (Predicate.isNotUndefined(grip) && grip.lip && this.rope.ripe && this.rope.far < 4.2 && !this.rope.lets) {
 			this.loose()
@@ -379,14 +389,9 @@ export class Hook {
 			fighter.velocity.difference(grip.landing, fighter.place)
 			fighter.velocity.y = 0
 			fighter.velocity.scale(1.7)
-			return
+			return true
 		}
-		this.rope.sway(dt)
-		this.trailBehind(dt, was)
-		this.face(dt)
-		this.right(dt)
-		if (this.rope.grounded) this.stands()
-		else if (this.rope.lets && this.rope.ripe) this.loose()
+		return false
 	}
 
 	// Under his soles there is ground. On the rope he does not stand on it, and off it he still has what that gave him.

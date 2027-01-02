@@ -101,3 +101,31 @@ it('two blades at one chain drop only its corner; a parry saves the next friend'
 	assert.deepEqual(late.fort.cuts, fort.cuts)
 	assert.deepEqual(Option.getOrThrow(late.m.fighter(4)).rider.berth(), rider.rider.berth())
 })
+
+it('a jump stays in the frame of a rising foot while the keep leaves its narrow walk clear', () => {
+	const game = new Game(new Country(Function.constant(0)).land(createTestLand()))
+	const fort: Citadel = game.fort
+	fort.active = true
+	fort.pose(0)
+	const leg = fort.legs[0]
+	assert.isDefined(leg)
+	const shoe = leg.foot.point(new Vec(), 0, 5.7, 0)
+	const walk = fort.deck.point(new Vec(), -5.5, 0, -18)
+	game.m.join(0, {x: shoe.x, y: shoe.y, yaw: 0, z: shoe.z})
+	game.m.join(1, {x: walk.x, y: walk.y, yaw: 0, z: walk.z})
+	game.read()
+	const input = new ActorInput()
+	const jumper = Option.getOrThrow(game.m.fighter(0))
+	const friend = Option.getOrThrow(game.m.fighter(1))
+	forRange(0, 400, t => {
+		input.word = t === 21 ? Word.Jump : Word.None
+		game.step([input])
+		if (t === 55) {
+			assert.isAbove(jumper.alt, 0.5)
+			assert.equal(fort.joints[jumper.rider.part], leg.foot)
+		}
+		assert.equal(friend.rider.part, 0)
+		assert.isBelow(friend.ground.returned, 0)
+	})
+	assert.equal(friend.hp, 100)
+})

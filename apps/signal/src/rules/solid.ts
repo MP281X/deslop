@@ -101,7 +101,10 @@ export class Solid {
 	far: number
 	readonly half: Vec
 	readonly name: string
-	readonly outline: readonly Edge[]
+	protected readonly edges: readonly Edge[]
+	get outline() {
+		return this.edges
+	}
 	readonly polygon: boolean
 	readonly radius: number
 	readonly stand: boolean
@@ -141,7 +144,7 @@ export class Solid {
 			Order.mapInput(Number.Order, (point: Vec) => point.z)
 		)(corners)
 		const rim = placed.rim ?? [...halfHull(points), ...halfHull(Array.reverse(points))]
-		this.outline = Array.map(rim, (point, nth) => new Edge(point, rim[Number.increment(nth) % rim.length] ?? point))
+		this.edges = Array.map(rim, (point, nth) => new Edge(point, rim[Number.increment(nth) % rim.length] ?? point))
 		const flat = Array.map(placed.rim ?? corners, point => point.x)
 		const deep = Array.map(placed.rim ?? corners, point => point.z)
 		const high = Array.map(corners, corner => corner.y)
@@ -168,6 +171,10 @@ export class Solid {
 	beside(x: number, z: number, margin: number) {
 		if (x < this.x0 - margin || z < this.z0 - margin) return false
 		return x <= this.x1 + margin && z <= this.z1 + margin
+	}
+
+	side(x: number, _y: number, z: number, way: Way) {
+		return this.away(x, z, way)
 	}
 
 	// On the floor: how far a point is from the outline, negative inside.

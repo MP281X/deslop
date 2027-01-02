@@ -464,14 +464,27 @@ export class Many {
 		})
 	}
 
-	step() {
-		this.chronicle.pass()
-		const fort = Option.getOrUndefined(this.land.fort)
-		if (fort?.active === true) for (const one of this.friends) one.rider.move(one, fort.joints)
+	private prepare() {
 		for (const seat of this.present) {
 			if (!seat.fighter.sound) this.replace(seat.fighter)
 		}
 		this.pairUp()
+	}
+
+	private carry() {
+		const fort = Option.getOrUndefined(this.land.fort)
+		if (fort?.active !== true) return
+		for (const one of this.friends) {
+			one.rider.move(one, fort.joints)
+			fort.carriage.sweep(one)
+		}
+		return fort
+	}
+
+	step() {
+		this.chronicle.pass()
+		const fort = this.carry()
+		this.prepare()
 		const now = this.tick * MS
 		for (const seat of this.present) {
 			seat.fighter.contact.survey()
@@ -484,7 +497,7 @@ export class Many {
 		for (const seat of this.present) seat.fighter.settle()
 		for (const pilot of this.pilots) pilot.settle(now)
 		for (const mind of this.minds) mind.settle()
-		if (fort?.active === true) fort.fight(this.friends)
+		fort?.fight(this.friends)
 	}
 
 	// All bodies one step on, out of each other and of the walls, and then what their edges meet.

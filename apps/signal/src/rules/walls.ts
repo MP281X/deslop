@@ -64,7 +64,7 @@ export class Walls {
 		const step = alt > 0 && structureOf(solid).thin ? 0 : this.body.feel.ground.step
 		if (y > solid.top(this.body.place.x, this.body.place.z) - step - 0.01 || y + 1.75 < solid.y0) return true
 		if (alt > 0 || solid.y1 > y + 1.4) return false
-		const way = solid.away(this.body.place.x, this.body.place.z, this.spare)
+		const way = solid.side(this.body.place.x, this.body.place.y + this.body.alt, this.body.place.z, this.spare)
 		const up = -(way.x * this.body.ground.rail.x + way.z * this.body.ground.rail.z) * smaller(larger(0, way.d), 0.7)
 		return this.body.place.y + this.body.ground.ride + up > solid.y1 - this.body.feel.ground.step
 	}
@@ -157,7 +157,7 @@ export class Walls {
 		return Array.reduce(this.beside, {distance: Infinity, up: 0}, (lip, solid) => {
 			const up = solid.y1 - this.body.place.y
 			if (!Number.between(up, {maximum: height.highest, minimum: height.lowest})) return lip
-			const way = solid.away(this.body.place.x, this.body.place.z, this.out)
+			const way = solid.side(this.body.place.x, this.body.place.y + this.body.alt, this.body.place.z, this.out)
 			const into = -(way.x * x + way.z * z)
 			if (into < 0.6) return lip
 			// Start far enough ahead to clear the vertical face before it can cancel momentum.
@@ -176,7 +176,7 @@ export class Walls {
 			const high = solid.y1 - feetY
 			if (!solid.stand || high !== clamp(high, larger(up, height.lowest), height.highest)) return up
 			if (!solid.beside(this.body.place.x, this.body.place.z, 0.58)) return up
-			const way = solid.away(this.body.place.x, this.body.place.z, this.out)
+			const way = solid.side(this.body.place.x, this.body.place.y + this.body.alt, this.body.place.z, this.out)
 			return way.d < 0.52 && way.x * x + way.z * z < -0.55 ? high : up
 		})
 	}
@@ -189,7 +189,7 @@ export class Walls {
 		const at: Vec = this.body.place
 		return Array.every(exactHypot(x - at.x, z - at.z) > CLOSE ? this.walls : this.beside, solid => {
 			if (!solid.beside(x, z, margin) || solid.y0 > at.y + alt + 1.2 || this.over(solid, alt)) return true
-			const way = solid.away(x, z, this.out)
+			const way = solid.side(x, at.y + alt, z, this.out)
 			return way.d >= margin || (way.d >= radius - 0.03 && this.faces.fits(way))
 		})
 	}

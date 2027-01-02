@@ -647,7 +647,7 @@ export class Ground {
 			this.dry(x, y, z + 0.48) &&
 			!Array.some(
 				this.land.near(x, z, 0.5),
-				solid => solid.top(x, z) > y + this.feel.step && solid.y0 < y + 1.75 && solid.away(x, z, this.gap).d < 0.48
+				solid => solid.top(x, z) > y + this.feel.step && solid.y0 < y + 1.75 && solid.side(x, y, z, this.gap).d < 0.48
 			)
 		)
 	}

@@ -308,23 +308,31 @@ export class Puppet {
 		const latest = this.ring.newest
 		const target = this.converge(tick, dt)
 		const fort = Option.getOrUndefined(where)
-		if (latest.part >= 0 && fort?.active === true) {
-			this.ring.around(smaller(target, latest.tick))
-			const from: Pose = this.ring.from
-			const to: Pose = this.ring.to
-			const joint = fort.joints[to.part]
-			if (from.part === to.part && Predicate.isNotUndefined(joint)) {
-				this.tick = smaller(target, latest.tick)
-				this.coastSec = 0
-				this.off.put(0, 0, 0)
-				this.showBetween(from, to, this.ring.share)
-				const local = this.went.between(from.local, to.local, this.ring.share)
-				const at = joint.point(this.shift, local.x, local.y, local.z)
-				this.move(at.difference(at, this.body.place))
-				this.finish(dt)
-				return
-			}
+		if (fort?.active === true && this.carried(fort, smaller(target, latest.tick))) {
+			this.finish(dt)
+			return
 		}
+		this.free(target, latest, dt, tick)
+		this.finish(dt)
+	}
+	private carried(fort: Citadel, target: number) {
+		this.ring.around(target)
+		const from: Pose = this.ring.from
+		const to: Pose = this.ring.to
+		const joint = fort.joints[to.part]
+		if (from.part === to.part && Predicate.isNotUndefined(joint)) {
+			this.tick = target
+			this.coastSec = 0
+			this.off.put(0, 0, 0)
+			this.showBetween(from, to, this.ring.share)
+			const local = this.went.between(from.local, to.local, this.ring.share)
+			const at = joint.point(this.shift, local.x, local.y, local.z)
+			this.move(at.difference(at, this.body.place))
+			return true
+		}
+		return false
+	}
+	private free(target: number, latest: Pose, dt: number, tick: number) {
 		// Without news he goes on. Any news ends that, even if it is late itself: it may say that he turned or stopped.
 		if (target > latest.tick && (this.coastSec === 0 || this.tick === latest.tick)) {
 			this.coast(latest, target, dt)
@@ -333,7 +341,6 @@ export class Puppet {
 			this.show(this.tick)
 			this.bleed(dt)
 		}
-		this.finish(dt)
 	}
 
 	private converge(tick: number, dt: number) {

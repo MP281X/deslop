@@ -12,6 +12,11 @@ const RAM = 4
 const CHAIN = 19
 const COUNT = CHAIN + 4
 
+function radius(i: number, scale: number) {
+	if (i < 7) return 44
+	return (i - 7) % 3 === 1 ? 32 * scale : 19
+}
+
 // The bridge, arch, gate, keep, ram, two weights, four legs and one chain mesh reused four times.
 // The first twenty words are vertex counts. Only the joint frames cross to the device each picture.
 export class Masonry {
@@ -50,8 +55,7 @@ export class Masonry {
 			if (i >= CHAIN && fort.cuts[i - CHAIN] !== 0) return
 
 			if (i < CHAIN) {
-				const bound = (i - 7) % 3 === 1 ? 32 * joint.scale : 19
-				const reach = i < 7 ? 44 : bound
+				const reach = radius(i, joint.scale)
 				this.seen[i] = view.sees(joint.at.x - x, joint.at.y - y, joint.at.z - z, reach) ? 1 : 0
 			}
 			const from = (this.warn && i === RAM ? COUNT : this.count) * 12
