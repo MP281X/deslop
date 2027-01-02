@@ -10,8 +10,9 @@ import type {Yard} from './yard.ts'
 function hands(m: Yard) {
 	return Tuple.make(m.roll() < 0.5 ? -1 : 1, m.roll() < 0.5 ? -1 : 1)
 }
-function house(m: Yard, y: number, at: {readonly landmark: boolean; readonly u: number; readonly v: number}) {
-	hamlet(m, y + 0.12, [{landmark: at.landmark, u: at.u - 3.7, v: at.v - HAMLET / 2, width: 7.4}])
+export function house(m: Yard, y: number, at: {readonly landmark: boolean; readonly u: number; readonly v: number}) {
+	// Only the house is roofed. The rest of the yard takes the weather.
+	m.underCover(() => hamlet(m, y + 0.12, [{landmark: at.landmark, u: at.u - 3.7, v: at.v - HAMLET / 2, width: 7.4}]))
 }
 
 // The nave has lost its roof, the walks to either side stand.

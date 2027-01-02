@@ -60,8 +60,8 @@ const KINDS = [
 		m.arcade({u: bay.u, v: bay.edge.v + bay.out * 0.5}, bay.edge.side, bay.edge.y, [-0.5, 0.5])
 	},
 	(m: Yard, bay: Bay) => {
-		m.stall({u: bay.u, v: bay.edge.v + bay.out * 1.1}, Facing.Down, bay.edge.y - 0.12)
-		m.thing('crates', {u: bay.u - 2.4, v: bay.edge.v + bay.out, y: bay.edge.y - 0.12}, Facing.Down, [1.5, 1.4, 1.1])
+		m.stall({u: bay.u + 0.45, v: bay.edge.v + bay.out * 1.1}, Facing.Down, bay.edge.y)
+		m.thing('crates', {u: bay.u - 2.12, v: bay.edge.v + bay.out, y: bay.edge.y}, Facing.Down, [1.5, 1.4, 1.1])
 	},
 	parapet,
 	wall,
@@ -82,7 +82,8 @@ function stretch(m: Yard, edge: Edge, from: number, to: number) {
 	const last = from > 0 ? Number.decrement(n) : 0
 	forRange(0, n, k => {
 		const bay = {edge, out: edge.side === Facing.Down ? -1 : 1, u: from + (k + 0.5) * width, width}
-		if (k !== last) KINDS[(first + k * step) % KINDS.length]?.(m, bay)
+		if (width < 5.85) parapet(m, bay)
+		else if (k !== last) KINDS[(first + k * step) % KINDS.length]?.(m, bay)
 		else if (edge.wet !== (from > 0 ? edge.length : 0)) wall(m, bay)
 	})
 }

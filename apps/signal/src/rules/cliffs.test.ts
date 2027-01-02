@@ -105,13 +105,18 @@ it('faces a district within 65 m and gives every watch marker a guard', () => {
 			})
 			assert.isTrue(focus.seen)
 		})
-		const homes = Array.flatMap(Array.range(0, 120), k => {
-			const field = country.field((k % 11) - 5, Math.floor(k / 11) - 5)
+		// Measure the same eleven by eleven fields, but let the nearest
+		// neighbour live beyond the sample. Two more fields cover 65 m.
+		const homes = Array.flatMap(Array.range(0, 224), k => {
+			const field = country.field((k % 15) - 7, Math.floor(k / 15) - 7)
 			if (Array.some(field.features, p => p.solid.name === 'stele')) assert.isTrue(Option.isSome(field.fight))
-			return Option.toArray(Option.map(field.fight, Struct.get('at')))
+			return Option.toArray(
+				Option.map(field.fight, fight => ({...fight.at, inside: Math.abs(field.i) <= 5 && Math.abs(field.j) <= 5}))
+			)
 		})
 		const distances = pipe(
 			homes,
+			Array.filter(Struct.get('inside')),
 			Array.map(a =>
 				Array.reduce(homes, Infinity, (d, b) => (a === b ? d : Number.min(d, exactHypot(a.x - b.x, a.z - b.z))))
 			),

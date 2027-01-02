@@ -37,9 +37,9 @@ export const HIGHLANDS: Biome = {
 	folk: ['first', 'caged', 'half', 'torn'],
 	map: {grove: [143, 163, 112], high: [212, 200, 191], meadow: [234, 208, 150], rise: [24, 59]},
 	places: {
-		road: ['wall', 'load', 'course', 'roof', 'stump', 'poles', 'statues'],
+		road: ['watch', 'load', 'course', 'streamers', 'roof', 'stump', 'wall', 'statues', 'streamers'],
 		small: ['pillar', 'image', 'vault', 'sign'],
-		wide: ['camp', 'course', 'lookout', 'cloister', 'market']
+		wide: ['camp', 'course', 'lookout', 'cloister', 'market', 'inn']
 	},
 	settlements: [
 		{above: -Infinity, name: 'tower', upTo: 0.14},

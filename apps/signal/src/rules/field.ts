@@ -54,7 +54,7 @@ function ways(land: Watershed, plot: Plot) {
 					land,
 					{angle: exactAtan2(fall.dx, -fall.dz), x: fall.x + fall.dx * 4, z: fall.z + fall.dz * 4},
 					plot.seed,
-					{gated: false}
+					{gated: false, roads: plot.roads}
 				)
 			: []
 	if (Array.isReadonlyArrayNonEmpty(rim) || plot.seed >= 0.78 || land.reserved(x + 20, z + 20, 30)) return rim
@@ -65,7 +65,10 @@ function ways(land: Watershed, plot: Plot) {
 			const v = z + 14 + 12 * scatter(plot.i, plot.j, land.seed + k + 40)
 			if (larger(Math.abs(u), Math.abs(v)) < 40) return Option.none()
 			return Option.liftPredicate(
-				crossing(land, {angle: (plot.seed * Math.PI) / 6, x: u, z: v}, plot.seed, {gated: plot.seed < 0.045}),
+				crossing(land, {angle: (plot.seed * Math.PI) / 6, x: u, z: v}, plot.seed, {
+					gated: plot.seed < 0.045,
+					roads: plot.roads
+				}),
 				Array.isReadonlyArrayNonEmpty
 			)
 		}),
@@ -134,7 +137,7 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	yield
 	const place = pipe(
 		land.stations.of(plot.i, plot.j),
-		Option.filter(at => isFree(span, at.x, at.z, ROOM)),
+		Option.filter(at => !land.reserved(at.x, at.z, ROOM + 2) && isFree(span, at.x, at.z, ROOM)),
 		Option.flatMap(at => placeAt(land, plot, at))
 	)
 	yield
@@ -142,7 +145,15 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	// A lone stone and its guard, not under a bridge, where nothing larger fits.
 	const post = Option.isSome(place)
 		? Option.none()
-		: watchpost(land, plot, (x, z, r) => isFree(span, x, z, r) && distanceToRoad(bridges, x, z) > Number.increment(r))
+		: watchpost(
+				land,
+				plot,
+				(x, z, r) =>
+					!land.reserved(x, z, r + 2) &&
+					isAlone(land, {x, z}) &&
+					isFree(span, x, z, r) &&
+					distanceToRoad(bridges, x, z) > Number.increment(r)
+			)
 	const placed = [...span, ...Option.toArray(Option.map(post, Struct.get('feature')))]
 	yield
 	const wayside = waysideAt(
@@ -161,7 +172,7 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 			Option.map(post, one =>
 				pipe(
 					patrol(plot, one.fight, 14),
-					Option.filter(beat => plot.seed < 0.6 && !isCrowded(land, beat.at.x, beat.at.z)),
+					Option.filter(beat => plot.seed < 0.6 && isAlone(land, beat.at) && !isCrowded(land, beat.at.x, beat.at.z)),
 					Option.getOrElse(() => one.fight)
 				)
 			)
@@ -181,9 +192,13 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	// Rock and wood keep clear of towns, of bowls and of whatever is built or grown there.
 	function isOpen(x: number, z: number, r: number, margin: number) {
 		return !(
-			land.reserved(x, z, r + margin) ||
-			Option.exists(elder, tree => exactHypot(tree.x - x, tree.z - z) < r + 6.5) ||
-			Array.some(kept, one => exactHypot(one.x - x, one.z - z) < r + ROOM) ||
+			land.reserved(x, z, r + margin + 2.1) ||
+			Option.exists(elder, tree => exactHypot(tree.x - x, tree.z - z) < r + 8.5) ||
+			Array.some(
+				kept,
+				one =>
+					exactHypot(one.x - x, one.z - z) < r + ROOM || Array.some(one.solids, solid => solid.beside(x, z, r + 0.8))
+			) ||
 			Option.exists(fight, one => exactHypot(one.at.x - x, one.at.z - z) < r + 3.2)
 		)
 	}

@@ -23,7 +23,7 @@ def columns(name, rim, rng):
         a, b = edge
         return (b-a).length + .54*(a.z+b.z)
 
-    split = sorted(edges, key=priority, reverse=True)[:3 if name in SLATE else 2]
+    split = sorted(edges, key=priority, reverse=True)[:3 if name in SLATE or name in ('buttress', 'cantilever') else 2]
     slate = name in SLATE
     for a, b in edges:
         yield a, 0, Vector((0, 0, 0))
@@ -41,6 +41,12 @@ def section(name, p, bite, rng):
         level, dx, dz = LIME[name]
         h = max(.17, min(.79, level + (p.x*dx + p.z*dz)/1024 + rng.uniform(-.079, .079)))
         chip = max(bite, roll**4)
+        # Tall chalk faces split vertically. The fracture widens near the
+        # foot and leaves a few broad uninterrupted planes at the crown.
+        if name in ('buttress', 'cantilever'):
+            facet = 4+44*bite+9*chip
+            return [(0, facet, .65), (.12+.17*roll, facet*.72, .82-.39*bite),
+                    (.58+.18*roll, facet, .92-.28*bite), (.88+.09*roll, 3+41*bite, .99), (1, 0, 1)]
         # A mineral joint feathers out towards the intact side of a block.
         gap = min(1, max(.17, .48+p.x/455+p.z/1100))
         return [(0, 3+32*roll, .76), (h-.12, 4+52*chip, .62),

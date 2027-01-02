@@ -28,7 +28,9 @@ it.each([1655, 42_046, 777])('seats each course on a dry court, with a matching 
 		assert.isEmpty(land.near(site.at.x, site.at.z, 1))
 		found.count += 1
 		if (Array.isReadonlyArrayNonEmpty(field.roads)) {
-			assert.strictEqual(distanceToRoad(field.roads, site.x, site.z), 0)
+			// A trial has an obstacle in the middle: its way stops at the gate.
+			const distance = distanceToRoad(field.roads, site.x, site.z)
+			assert.closeTo(distance, Option.isSome(SETTLEMENTS[site.kind].trial) ? 9 : 0, 0.001)
 			found.passes += 1
 		}
 		// What is built of many parts is drawn part by part.

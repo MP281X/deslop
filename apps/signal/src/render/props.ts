@@ -65,7 +65,7 @@ const INDOORS = HashSet.fromIterable(
 // No snow falls and no moss grows on what has a roof over it.
 const COVERED = HashSet.union(INDOORS, HashSet.fromIterable(Array.map(['boards', 'slab'], wardMesh)))
 // What people walk in by.
-const ENTRANCES = HashSet.fromIterable(Array.map(['arcade', 'comb_door', 'door'], wardMesh))
+const ENTRANCES = HashSet.fromIterable(Array.map(['arcade', 'comb_door', 'door', 'porch'], wardMesh))
 // In draw order. Only what stands on its foot has a shader kind for the whole mesh.
 export const PARTS = pipe(
 	Record.values<string, Structure>(STRUCTURES),

@@ -13,7 +13,7 @@ const STAIR = 1.6
 const TREAD = 0.28
 const ARCADE = {high: 2.9, wide: 2.2}
 const PLAIN: readonly [PartName, ...PartName[]] = ['wall_a', 'wall_a', 'wall_b']
-const LIGHT: readonly [PartName, ...PartName[]] = ['window_a', 'window_a', 'window_b']
+const LIGHT: readonly [PartName, ...PartName[]] = ['shutters', 'window_a', 'window_b', 'shutters']
 const GABLES: Readonly<Record<Top, readonly [PartName, ...PartName[]]>> = {
 	broken: ['gable_c', 'gable'],
 	crown: ['gable'],
@@ -113,7 +113,7 @@ function span(side: Side, stretch: Stretch) {
 }
 
 function openingOf(part: PartName) {
-	if (part === 'door') return DOOR
+	if (part === 'door' || part === 'porch') return DOOR
 	return part === 'arcade' ? ARCADE : {high: 0, wide: 0}
 }
 
@@ -172,9 +172,14 @@ function glazing(m: Mason, home: House, look: Look, bay: Bay) {
 	return lit ? m.pick(LIGHT) : m.pick(PLAIN)
 }
 
+function entryOf(home: House) {
+	if (home.trade === 'store' || home.trade === 'tavern') return 'arcade'
+	return home.side === 0 || home.top === 'crown' ? 'porch' : 'door'
+}
+
 function bayOf(m: Mason, home: House, look: Look, bay: Bay) {
 	if (bay.side.facing === Facing.Down && bay.storey === 0 && bay.k === home.door) {
-		return home.trade === 'store' || home.trade === 'tavern' ? 'arcade' : 'door'
+		return entryOf(home)
 	}
 	if (bay.side.facing === Facing.Up && bay.storey === home.exit && bay.k === exitBay(home, bay.side.bays)) return 'door'
 	if (!look.exposed(bay.side.facing, bay.storey)) return 'wall_a'
@@ -209,7 +214,14 @@ function stairs(m: Mason, home: House, storey: number) {
 
 function floor(m: Mason, home: House, y: number, well: readonly Well[]) {
 	const part = y > home.y + 0.1 ? 'boards' : 'slab'
-	const inner = {u0: home.u + WALL, u1: home.u + home.width - WALL, v0: home.v + WALL, v1: home.v + home.depth - WALL}
+	// Upstairs the walls frame the boards. Downstairs they rest on the slab.
+	const inset = part === 'slab' ? 0 : WALL
+	const inner = {
+		u0: home.u + inset,
+		u1: home.u + home.width - inset,
+		v0: home.v + inset,
+		v1: home.v + home.depth - inset
+	}
 	const level = {y0: y - FLOOR, y1: y}
 	const hole = well[0]
 	if (Predicate.isUndefined(hole)) {

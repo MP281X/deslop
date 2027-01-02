@@ -27,15 +27,15 @@ mast            1.4 x 11 x 1.4    torn signal flag    Ymax 1021
 cistern         4.2 x 5 x 4.2     iron-bound tank
 bent_pine_wood  4 x 9 x 4         bowed, broken tip   X[-498,304] Ymax 1014 Z[-354,322]
 bent_pine_leaf  4 x 9 x 4         flagged plates      X[-195,495] Y[192,898] Z[-434,381]
-giant           16 x 34 x 16      oak-cedar           X[-916,880] Ymax 948 Z[-831,849]
+giant           16 x 34 x 16      oak-cedar           X[-916,880] Y[-90,948] Z[-831,849]
 giant_crown     16 x 34 x 16      19 clouds, moss     X[-1043,1109] Y[342,1007] Z[-980,961]
-giant_b         16 x 34 x 16      fork and arch       X[-877,917] Ymax 1055 Z[-786,744]
+giant_b         16 x 34 x 16      fork and arch       X[-877,917] Y[-90,1055] Z[-786,744]
 giant_b_crown   16 x 34 x 16      20 clouds, moss     X[-1031,1120] Y[437,1117] Z[-1003,946]
-root_arch       9 x 4.6 x 2.4     root crossing       Z[-495,508]
+root_arch       9 x 4.6 x 2.4     root crossing       Y[-668,1024] Z[-495,508]
 root_step       3 x 1.7 x 3.2     ten risers
 cloister        2.8 x 4.2 x .7    open bay            Zmax 760
 cloister_ivy    2.8 x 4.2 x .7    trailing ivy        Zmax 757
-vault_rib       6 x 6.5 x .8      broken arch
+vault_rib       6 x 6.5 x .8      broken arch         Y[-315,1024]
 fallen          5 x 1.6 x 1.6     toppled column      Z[-487,487]
 horn_post       1.6 x 5.2 x 1.6   horn and ember pan
 camp            3 x 1.2 x 3       hearth and packs    X[-505,505] Z[-328,328]
@@ -370,7 +370,8 @@ for a, b, top, base, z in sections:
     ]:
         row.append((a + (b - a) * t, top + (base - top) * t, z + d))
     rows.append(row[::-1])
-loft(6, rows)
+# Continue down from the toes without changing the height or curve of the opening.
+loft(6, [[(x, -3, z) for x, _, z in rows[0]], *rows, [(x, -3, z) for x, _, z in rows[-1]]])
 for s in signs:
     limb(
         [
@@ -432,7 +433,8 @@ for name in ('cloister', 'cloister_ivy'):
                 x, b, y = p.verts[i]
                 p.verts[i] = (max(-1.39, min(-1.045, x) if y < 3.36 else x), b, y)
 begin('vault_rib', 6, 6.5, 0.8)
-box(4, -2.61, 1.39, 0, 0.78, 2.78, 0.8)
+# The shaft reaches its buried collider; the spring above is never stretched.
+box(4, -2.61, 0.39, 0, 0.78, 4.78, 0.8)
 for i in range(8):
 
     def curve(j, t):
@@ -486,16 +488,114 @@ for x in (-0.18, 0.08, 0.21):
     limb([(x, 0.21, 0, 0.13), (x - 0.08, rng.uniform(0.53, 0.87), 0.05, 0.013)], 5, 25)
 
 
+# The bays keep the same half-metre wall, so the back belongs to
+# the room. Beyond the plaster is a projecting drip edge or a lantern.
+def lamp(x, z, y):
+    lathe(14, x, z, [(y-.29, .095), (y-.23, .14), (y+.21, .14), (y+.27, .09)])
+    lathe(22, x, z, [(y-.2, .14), (y-.12, .195), (y+.12, .195), (y+.2, .14)])
+    box(6, x, y+.36, z, .045, .21, .045)
+
+
+for name, door in [('shutters', False), ('porch', True)]:
+    begin(name, 2.8, 3.4, .5)
+    half = .85 if door else .64
+    for s in signs:
+        box(21, s*(1.4+half)/2, 1.7, 0, 1.4-half, 3.4, .5)
+        box(6, s*1.315, 1.7, .27, .17, 3.4, .14)
+        box(6, s*(half+.07), 1.34, .17, .14, 2.68, .47)
+    box(21, 0, 3, 0, 2*half, .8, .5)
+    for y in (2.7, 3.29):
+        box(6, 0, y, .28, 2.8, .2, .18)
+    if door:
+        for s in signs:
+            beam(6, (s*1.15, 2.35, .29), (s*1.15, 2.93, .97), .105)
+        beam(20, (0, 3.23, .25), (0, 2.88, 1.14), 2.8, .14)
+        box(6, 0, 2.86, 1.12, 2.8, .15, .12)
+        lamp(-1.07, .83, 2.44)
+    else:
+        box(21, 0, .54, 0, 1.28, 1.08, .5)
+        box(7, 0, 1.04, .29, 1.86, .16, .43)
+        box(22, 0, 1.84, -.14, 1.28, 1.52, .035)
+        for x in (-.35, 0, .35):
+            box(6, x, 1.84, -.09, .055, 1.52, .08)
+        box(6, 0, 2.11, -.09, 1.28, .06, .08)
+        for s in signs:
+            x = s*(.97 if s < 0 else .69)
+            box(7, x, 1.85, .44, .54, 1.46, .084, yaw=s*.35)
+            for y in (1.3, 2.38):
+                box(14, x, y, .5, .49, .08, .06, yaw=s*.35)
+
+
+# A signal loft. Narrow stone shaft behind a splayed skirt; habitable
+# upper room, projecting beams and a hipped cap. Seen from both banks.
+begin('watch', 4.8, 9.6, 4.8)
+box(4, 0, .58, 0, 3.8, 1.16, 3.8, taper_top=.865)
+box(3, 0, 3.15, 0, 3.25, 4.1, 3.25)
+box(6, 0, 5.26, 0, 4.18, .32, 4.18)
+box(21, 0, 6.46, 0, 3.9, 2.1, 3.9)
+for s in signs:
+    for x in (-1.71, -.59, .59, 1.71):
+        box(6, x, 6.46, 1.95*s, .16, 2.1, .17)
+        box(6, 1.95*s, 6.46, x, .17, 2.1, .16)
+        beam(6, (.89*x, 4.36, 1.55*s), (x, 5.14, 2.02*s), .19)
+    for j in (-1, 0, 1):
+        box(22 if j == s else 6, 1.14*j, 6.48, 1.975*s, .62, 1.18, .07)
+        box(22 if j == 0 else 6, 1.975*s, 6.48, j*1.14, .07, 1.18, .62)
+    for y in (2.47, 4.17):
+        box(14, .62*s, y, 1.63*s, .17, .77, .05)
+        box(14, 1.63*s, y, -.62*s, .05, .77, .17)
+box(6, 0, 7.47, 0, 4.44, .26, 4.44)
+box(20, 0, 8.38, 0, 4.8, 1.64, 4.8, taper_top=.21)
+box(14, 0, 9.26, 0, 1.24, .12, 1.24)
+box(14, 0, 9.46, 0, .33, .28, .33)
+
+
+# The cord is hung between two uprights six metres apart. The coloured
+# panels are sewn to its catenary; only the loose hems can move.
+# Set each post on its own bank, stretching it to the shared cable.
+begin('lamp_post', 1.6, 5.4, .6)
+box(6, 0, 2.67, 0, .19, 5.34, .19)
+box(4, 0, .48, 0, .4, .96, .59)
+box(14, 0, 5.09, 0, .27, .19, .27)
+box(6, -.3, 4.38, 0, .78, .09, .1)
+lamp(-.58, 0, 3.92)
+
+begin('streamers', 6.4, 5.4, .6)
+
+
+def line(x):
+    return 4.54+.074*x*x
+
+
+for i in range(12):
+    a = -3+i*.5
+    b = a+.5
+    beam(6, (a, line(a), 0), (b, line(b), 0), .035)
+    if i in (0, 11):
+        continue
+    h = .46+.19*(i % 3)
+    start = len(p.verts)
+    panel(12 if i % 3 else 21, [(a+.07, line(a)-h), (b-.06, line(b)-h+.04),
+                                (b-.06, line(b)), (a+.07, line(a))], -.016, .016)
+    for k in range(start, len(p.verts)):
+        x, _, y = p.verts[k]
+        p.sways[k] = max(0, line(x)-y)
+
+
 for part in parts:
     w, h, d = part.norm_scale
+    bottom = -3 if part.name in ('giant', 'giant_b', 'root_arch', 'vault_rib') else 0
     if part.name.startswith('giant'):
         assert len(part.verts) <= (6000 if part.alpha else 5000), part.name
         w, h, d = 36, 38, 34
+    elif part.name in ('porch', 'shutters'):
+        # The eave projects into the street.
+        d = 2.45
     else:
         assert len(part.verts) <= 3000, part.name
     for x, b, y in part.verts:
         assert (
-            abs(x) <= w / 2 + 0.0001 and -0.0001 <= y <= h + 0.0001 and -d / 2 - 0.0001 <= -b <= d / 2 + 0.18
+            abs(x) <= w / 2 + 0.0001 and bottom - 0.0001 <= y <= h + 0.0001 and -d / 2 - 0.0001 <= -b <= d / 2 + 0.18
         ), (part.name, x, y, -b)
 
 pack('wilds', parts)

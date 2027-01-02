@@ -3,7 +3,7 @@ import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import type {Pieces, Tile} from './pieces.ts'
 import type {Baked} from './terrain.ts'
-import {CELLS, MEADOW, REACHES, ROOT, SIDE} from './terrain.ts'
+import {BLADES, CELLS, MEADOW, REACHES, ROOT, SIDE} from './terrain.ts'
 
 import {f32, forRange, larger, smaller} from '#rules/math.ts'
 import {FIELD, PITCH} from '#rules/survey.ts'
@@ -59,7 +59,7 @@ export function seesFrom(x: number, z: number, view: Float32Array) {
 }
 
 function cornersAt(d: number) {
-	if (d < 16) return 72
+	if (d < 16) return BLADES
 	if (d < 28) return 48
 	return d < 52 ? 24 : 12
 }

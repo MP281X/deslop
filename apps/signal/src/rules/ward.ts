@@ -330,9 +330,9 @@ function flank(m: Mason, options: WardOptions) {
 
 // Over the end of the lowest street where the road comes in.
 function gate(m: Mason, options: WardOptions) {
-	const u = m.roll() < 0.5 ? 0 : options.length
+	const u = m.roll() < 0.5 ? -0.89 : options.length + 0.89
 	const v = STREET / 2
-	const y: number = options.y
+	const y = options.y - PAVING / 2
 	const side = {u0: u - 0.9, u1: u + 0.9}
 	m.put('gate', {u, v, y}, Facing.On, [5.6, 6.8, 1.8])
 	m.solid({...side, v0: v - 2.8, v1: v - 1.5, y0: Number.decrement(y), y1: y + 6.8}, 'rampart')
@@ -429,7 +429,9 @@ function rim(m: Mason, options: WardOptions, alleys: readonly {readonly row: num
 			...edge,
 			alley,
 			length: options.length,
-			wet: options.river === 'none' ? -1 : options.river * options.length
+			wet: options.river === 'none' ? -1 : options.river * options.length,
+			// Outside the last paving slab the graded bank is half a slab lower.
+			y: edge.y - PAVING / 2
 		})
 	}
 }
@@ -525,10 +527,10 @@ export class Site {
 export function groundOf(plan: Site, x: number, z: number) {
 	const u = plan.frame.along(x, z)
 	const v = plan.frame.up(x, z)
-	if ((plan.options.river === 0 && u < -0.1) || (plan.options.river === 1 && u > plan.options.length + 0.1)) {
-		return {away: Infinity, bed: 0}
-	}
-	const beside = larger(0, larger(-u, u - plan.options.length))
+	// The river end needs a short bank, not a discontinuity at the last ten centimetres.
+	const end = plan.options.river === 1 ? u - plan.options.length : 0
+	const river = plan.options.river === 0 ? -u : end
+	const beside = larger(river * (FADE / 4), larger(0, larger(-u, u - plan.options.length)))
 	const away = larger(beside, larger(0, larger(-v, v - rowAt(plan.options.rows) - STREET)))
 	const level =
 		plan.options.y +

@@ -1,4 +1,4 @@
-import {Array, Number, Schema} from 'effect'
+import {Array, Number, Option, Schema} from 'effect'
 
 import type {Extent} from './bounds.ts'
 import {MATERIAL} from './materials.ts'
@@ -7,12 +7,12 @@ import {stageField} from './props.ts'
 import type {Look} from '#rules/biome.ts'
 import type {Country} from '#rules/country.ts'
 import {PAINT} from '#rules/highlands.ts'
-import {f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
+import {clamp, f32, forRange, larger, smaller, smooth} from '#rules/math.ts'
 import {Way} from '#rules/solid.ts'
+import type {Solid} from '#rules/solid.ts'
 import {structureOf} from '#rules/structures.ts'
-import type {Feature} from '#rules/structures.ts'
 import {FIELD, PITCH, scatter} from '#rules/survey.ts'
-import {distanceToTrail} from '#rules/watershed.ts'
+import {distanceToRoad, trailAt} from '#rules/watershed.ts'
 
 // Bare slate: neither grass nor bush roots where the grove reads below this.
 const BARE = -1.2
@@ -26,15 +26,16 @@ export const MEADOW = 268
 export const ROOT = 4
 export const SIDE = CELLS * PITCH
 export const VERTICES = GRID * PLOT * 4
+export const BLADES = 12 * 12
 export const TERRAIN_COUNT = CELLS * CELLS * 6
 // Behind its corners a tile keeps the triangles of its water, the roots of its grass and its far trees.
 export const ROOTS = VERTICES + 2 * TERRAIN_COUNT
 export const CROWNS = ROOTS + 4 * CELLS * CELLS
 
 export type PlotRequest = {readonly step: number; readonly x: number; readonly z: number}
-export const STEMS = TERRAIN_COUNT + 72 + 12 * 12 * 6
+export const STEMS = TERRAIN_COUNT + BLADES + 12 * 12 * 6
 export function triangleOrder() {
-	const crownStart = TERRAIN_COUNT + 72
+	const crownStart = TERRAIN_COUNT + BLADES
 	const indices = new Uint16Array(STEMS + 24)
 	// Share ring vertices across the seam and the neighbouring tiers.
 	forRange(0, 12 * 12, k => {
@@ -42,7 +43,7 @@ export function triangleOrder() {
 		indices.set([k, next, k + 12, next, next + 12, k + 12], crownStart + 6 * k)
 	})
 
-	forRange(0, 72, k => {
+	forRange(0, BLADES, k => {
 		const start = k - (k % 12)
 		const corner = [0, 1, 2, 1, 4, 2, 2, 4, 8, 4, 10, 8][k % 12] ?? 0
 		indices[TERRAIN_COUNT + k] = k < 12 ? k : start + corner
@@ -62,12 +63,6 @@ function inside(k: number) {
 	return k % 26 < CELLS && k < GRID - 26
 }
 
-// Cache sparse roots with the tile. The same lattice survives all
-// three resolutions.
-function rooted(k: number, i: number, j: number) {
-	return i % ROOT === 0 && j % ROOT === 0 && inside(k)
-}
-
 // On dry, gentle ground without snow, off the roads and decks.
 function bears(values: Float32Array, at: number) {
 	return (
@@ -77,6 +72,12 @@ function bears(values: Float32Array, at: number) {
 		f32(values, at + AT.grove) >= BARE &&
 		Math.hypot(f32(values, at + AT.dx), f32(values, at + AT.dz)) < 0.79
 	)
+}
+
+// Cache sparse roots with the tile. The same lattice survives all
+// three resolutions.
+function rooted(k: number, i: number, j: number, values: Float32Array) {
+	return i % ROOT === 0 && j % ROOT === 0 && inside(k) && bears(values, k * PLOT)
 }
 
 function crownAt(
@@ -105,10 +106,12 @@ function crownAt(
 // The land under one tile.
 class Ground {
 	private readonly country: Country
-	private readonly decks: readonly Feature[]
-	private readonly roads: Parameters<typeof distanceToTrail>[0]
+	private readonly cover: readonly Solid[]
+	private readonly bridges: Parameters<typeof trailAt>[0]
+	private readonly roads: Parameters<typeof trailAt>[0]
 	private readonly step: number
 	private readonly way = new Way()
+	private paving = 0
 	private readonly x: number
 	private readonly z: number
 
@@ -117,20 +120,46 @@ class Ground {
 		const field =
 			step <= 2 ? country.field(Math.floor((x * PITCH) / FIELD), Math.floor((z * PITCH) / FIELD)) : undefined
 		this.country = country
-		this.decks = step === 1 ? Array.filter(field?.features ?? [], f => structureOf(f.solid).tread === 'deck') : []
+		// Roadside floors and the quarry's convex feet aren't features.
+		// Use their collision outlines, clipped to this tile.
+		this.cover =
+			step === 1
+				? Array.filter(
+						field?.walls ?? [],
+						wall =>
+							wall.beside(x * PITCH + SIDE / 2, z * PITCH + SIDE / 2, SIDE / 2 + PITCH) &&
+							(wall.polygon || wall.name === 'slab' || structureOf(wall).tread === 'deck')
+					)
+				: []
 		this.roads = field?.roads ?? []
+		// The field at the midpoint owns the mesh, but the road is
+		// known on both banks. Mask the landing beyond the field line.
+		this.bridges = Array.filter(this.roads, leg => Option.isSome(leg.spans))
 		this.step = step
 		this.x = x
 		this.z = z
 	}
 
-	// Under 0 what keeps grass away: a town, a deck above it, or a road and how near its middle is.
-	verge(u: number, v: number, options: {readonly dry: boolean}) {
+	// Shade stays with the ground. A buried cliff foot or a deck can
+	// exclude a whole fan without painting a square of road beside it.
+	private covered(u: number, v: number) {
 		const x = u + PITCH * 0.5
 		const z = v + PITCH * 0.5
-		if (Array.some(this.decks, f => f.solid.beside(x, z, 0.43) && f.solid.away(x, z, this.way).d < 0.43)) return -1
+		const reach = PITCH * Math.SQRT1_2
+		if (Array.isReadonlyArrayNonEmpty(this.bridges) && distanceToRoad(this.bridges, x, z) < 2.4 + reach) return true
+		return Array.some(this.cover, wall => wall.beside(x, z, reach) && wall.away(x, z, this.way).d <= reach)
+	}
+
+	verge(u: number, v: number, options: {readonly dry: boolean}) {
+		this.paving = 0
 		if (this.country.map.settled(u, v, 0.6)) return -1.3
-		return options.dry ? -2 * larger(0, 1 - distanceToTrail(this.roads, u, v) / 2.8) : 0
+		if (!options.dry || Array.isReadonlyArrayEmpty(this.roads)) return 0
+		const trail = trailAt(this.roads, u, v)
+		if (trail.spans || trail.d >= 3.2 * 3.2) return 0
+		// In the dry strip use the sign of the unused fall word. A float
+		// holds 16 bits of chainage and 8 across (1/128 and 1/32 m).
+		this.paving = -(Math.floor(trail.along * 128) * 256 + clamp(Math.floor(trail.across * 32) + 128, 1, 255))
+		return -2 * larger(0, 1 - Math.sqrt(trail.d) / 3.2)
 	}
 
 	// How it and its water fall here, by the four neighbours.
@@ -171,7 +200,12 @@ class Ground {
 	// Writes every plot of the tile. Returns what grows and foams on it.
 	rise(values: Float32Array) {
 		const growth: Look['growth'] = PAINT.growth
-		const state = {crowns: Array.empty<readonly number[]>(), foam: Array.empty<readonly number[]>(), wet: false}
+		const state = {
+			covered: new Uint8Array(GRID),
+			crowns: Array.empty<readonly number[]>(),
+			foam: Array.empty<readonly number[]>(),
+			wet: false
+		}
 		forRange(0, GRID, k => {
 			const i = this.x + (k % 26) * this.step
 			const j = this.z + Math.floor(k / 26) * this.step
@@ -198,7 +232,7 @@ class Ground {
 					coarse.bed,
 					coarse.water,
 					point.water,
-					lie.fall,
+					this.paving < 0 ? this.paving : lie.fall,
 					lie.east,
 					lie.south,
 					this.country.map.node(i + this.step, j + this.step).bed - point.bed,
@@ -206,8 +240,12 @@ class Ground {
 				],
 				k * PLOT
 			)
+			if (this.covered(u, v)) {
+				state.covered[k] = 1
+				return
+			}
 			const seed = scatter(i, j, this.country.map.seed)
-			if (seed < growth.crown && rooted(k, i, j) && bears(values, k * PLOT)) {
+			if (seed < growth.crown && rooted(k, i, j, values)) {
 				state.crowns[state.crowns.length] = crownAt(values, k * PLOT, {i, j, seed, spire: seed < growth.spire})
 			}
 		})
@@ -258,6 +296,7 @@ export function bake(country: Country, indices: Uint16Array, request: PlotReques
 			const i = k * PLOT
 			return (
 				inside(k) &&
+				surface.covered[k] === 0 &&
 				f32(values, i + AT.verge) >= Math.fround(-0.46) &&
 				f32(values, i + AT.snow) < Math.fround(0.42) &&
 				f32(values, i + AT.grove) >= BARE &&

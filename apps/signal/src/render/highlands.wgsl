@@ -71,7 +71,11 @@ fn skyPaint(ray:vec3f)->vec4f{
 
 fn terrainMorph(i:Plot)->f32{
  let dist=abs(i.p.xz-frame.eye.xz);
- return smoothstep(2.65,3.3,max(dist.x,dist.y)/i.p.w)*smoothstep(20.,40.,max(abs(i.p.x),abs(i.p.z)));
+ // Around the authored cove a fine tile can be forced beside this
+ // middle tier. Both edges must still meet at the two-step height.
+ let middle=i.p.w==40. && max(abs(frame.eye.x),abs(frame.eye.z))<190.;
+ let rim=max(abs(i.p.x),abs(i.p.z));
+ return smoothstep(2.65,3.3,max(dist.x,dist.y)/i.p.w)*select(smoothstep(20.,40.,rim),smoothstep(40.,80.,rim),middle);
 }
 fn highPoint(i:Plot,isWater:bool)->CountryVertex{
  let morph=terrainMorph(i);
@@ -79,9 +83,22 @@ fn highPoint(i:Plot,isWater:bool)->CountryVertex{
  let water=mix(i.b.z,i.b.y,morph);
  let w=vec3f(i.p.x,select(bed,water,isWater),i.p.z);
  let n=normalize(vec3f(i.a.x,1.,i.a.y));
- return CountryVertex(frame.viewProj*vec4f(w,1.),w-frame.eye,n,vec4f(select(i.a.zw,vec2f(max(0.,i.cell.w),0.),isWater),water-bed,i.b.w),0.,max(0.,-i.cell.w*.5));
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w-frame.eye,n,vec4f(select(i.a.zw,vec2f(max(0.,i.cell.w),0.),isWater),water-bed,max(0.,i.b.w)),0.,max(0.,-i.cell.w*.5));
 }
-@vertex fn earth(i:Plot)->CountryVertex{return highPoint(i,false);}
+struct Earth {
+ @invariant @builtin(position) pos:vec4f,
+ @location(0) w:vec3f,
+ @location(1) n:vec3f,
+ @location(2) climate:vec4f,
+ @location(3) paving:vec2f,
+ @location(4) light:f32
+}
+@vertex fn earth(i:Plot)->Earth{
+ let ground=highPoint(i,false);
+ let code=max(0.,-i.b.w);
+ let paving=vec2f((code%256.-128.)/32.,floor(code/256.)/128.);
+ return Earth(ground.pos,ground.w,ground.n,ground.climate,paving,ground.light);
+}
 @vertex fn river(i:Plot)->CountryVertex{return highPoint(i,true);}
 // Seen from above, only for `rooted`.
 struct Lying { @builtin(position) pos:vec4f, @location(0) cover:vec4f }
@@ -278,7 +295,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
  dye*=(.19+.81*ao)+.11*(mass.r-.5);
  return dyed(sketch(w,n,max(.43*shade,.98-ao)*(1.-.49*snow)+.12*blown.x,DYED,detail,1.),vec4f(mix(dye,mix(vec3f(.96,.969,.916),vec3f(.67,.775,.86),blown.x),snow),1.));
 }
-@fragment fn hillside(i:CountryVertex)->Sheet{
+@fragment fn hillside(i:Earth)->Sheet{
  let w=i.w+frame.eye;
  let d=length(i.w);
  var n=normalize(i.n);
@@ -287,19 +304,24 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   n=normalize(mix(n,flat,.51*smoothstep(90.,163.,d)));
  }
  let p=w.xz;
+ // Leave forks and the fan between two incompatible courses unpaved.
+ let across=dpdx(i.paving);
+ let along=dpdy(i.paving);
+ let follows=max(length(across)/max(.001,length(dpdx(i.w))),length(along)/max(.001,length(dpdy(i.w))))<1.6;
  // Broken paving survives in the crowns; bare ochre at the verges.
  if(i.light>.18&&i.climate.z< -.035&&n.y>.75){
   let ragged=i.light+.18*(paperNoise(p*2.1)-.5)+.22*(smoothN(p*.73)-.5);
   if(ragged>.39){
-   let stone=flagstones(p+.09*noise4(p*1.73).gb,d);
+   let stone=flagstones(i.paving+.064*noise4(p*1.73).gb,d);
    // Nobody lays stones on a bank: there the way is trodden earth.
-   let flag=ragged>.54 && stone.worn>.3 && n.y+.05*(smoothN(p*.9)-.5)>.925;
+   let flag=follows && ragged>.54 && stone.worn>.3 && n.y+.05*(smoothN(p*.9)-.5)>.925;
    let shade=1.-daylightAt(w,n);
    // Trodden snow between the stones, not summer's dust.
    let cold=i.climate.y+.3*(smoothN(p*.23)-.5)>.2;
    if(cold||i.climate.x< -1.2){
     let bare=select(vec3f(.44,.47,.5),vec3f(.8,.84,.88),cold);
-    return dyed(sketch(w,n,shade,DYED,select(0.,stone.joint,flag),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,flag),1.));
+    let exposed=flag && (!cold || smoothN(p*.29)>.74);
+    return dyed(sketch(w,n,shade,DYED,select(0.,stone.joint,exposed),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,exposed),1.));
    }
    return sketch(w,n,saturate(shade+select(0.,.2*stone.tone,flag)),select(SAND,TRIM+KEPT,flag),select(.0,stone.joint,flag),.59);
   }
@@ -879,7 +901,8 @@ fn hash22(p:vec2f)->vec2f{
  let bandFade=1.-smoothstep(bandMax*(.62+.19*thinning),bandMax,tileDist);
  let tuftHash=hash22(cellId+vec2f(8.7,3.8)*f32(fanIdx)+.5);
  let bladeHash=hash22(cellId+vec2f(11.13,23.47)*f32(bladeIdx)+2.4);
- let centre=vec2f(.24+.52*f32(fanIdx),.5)+(tuftHash-.5)*vec2f(.51,.81);
+ let quadrant=vec2f(f32(fanIdx%2u),f32((fanIdx+1u)%4u/2u));
+ let centre=.24+.52*quadrant+(tuftHash-.5)*.37;
  let offset=clamp(centre+(bladeHash-.5)*.49+vec2f(fanPos*.17,0.),vec2f(.01),vec2f(.99));
  let dy=dot(i.cell.xyz,vec3f(max(0.,offset.x-offset.y),max(0.,offset.y-offset.x),min(offset.x,offset.y)));
  // Persistent grove roots are the actual shared vertices. Neither the
@@ -889,23 +912,26 @@ fn hash22(p:vec2f)->vec2f{
  let root=i.p.xyz+vec3f(offset.x*.8,dy,offset.y*.8)*select(1.-broad,0.,anchor)+vec3f(0.,(i.b.x-i.p.y)*terrainMorph(i)-.044,0.);
  let patchNoise=noise4(root.xz*.42+vec2f(2.1,5.7));
  let clump=patchNoise.r*.72+tuftHash.y*.28;
- let slope=length(i.a.xy);
+ // At a cut the averaged normal can describe a meadow even on the
+ // vertical side. Check the triangle carrying this root as well.
+ let riseAlong=select(vec2f(i.cell.z-i.cell.y,i.cell.y),vec2f(i.cell.x,i.cell.z-i.cell.x),offset.x>offset.y);
+ let grade=length(riseAlong)/.8;
+ let slope=max(length(i.a.xy),grade*smoothstep(.84,1.02,grade));
  let aboveWater=root.y-i.b.z;
  let isReed=aboveWater>-.14 && aboveWater<.33 && slope<.84 && i.b.w<.14 && patchNoise.b>frame.look.luck.x;
  let camDist=distance(root,frame.eye);
 
  let onTrail=trackWear(root.xz)*smoothstep(-.45,.16,-i.a.z)*(1.-smoothstep(.19,.42,slope));
  let meadow=smoothstep(.10,.38,aboveWater)*(1.-smoothstep(.56,1.01,slope))*(1.-onTrail*.84)*frame.look.growth.x;
- // Short, broad ferns in the rock joints beside fast water. Use the
- // actual supporting triangle, not just the averaged bank gradient.
- let riseAlong=select(vec2f(i.cell.z-i.cell.y,i.cell.y),vec2f(i.cell.x,i.cell.z-i.cell.x),offset.x>offset.y);
- let shelf=smoothstep(.34,.72,slope)*(1.-smoothstep(1.63,2.78,length(riseAlong)));
+ // Short ferns can take a steeper bank than grass, not a sheer wall.
+ let shelf=smoothstep(.34,.72,length(i.a.xy))*(1.-smoothstep(1.,1.6,grade));
  let damp=1.-smoothstep(1.8,5.,aboveWater);
  let fern=(1.-smoothstep(.12,.62,i.b.w))*shelf*damp*smoothstep(.02,.25,aboveWater)*smoothstep(.26,.55,clump)*(1.12+.56*patchNoise.b)*frame.look.growth.y;
  let allow=select(max(fern,meadow),1.,isReed)*(1.-smoothstep(.08,.42,i.a.w))*bandFade;
  if(allow<.08){return blankBlade;}
  let isFlower=!isReed && fern<.22 && bladeIdx==0u && patchNoise.g>frame.look.luck.y && tileDist<20. && tuftHash.x>.57;
- let mass=.28+.35*smoothstep(.09,.87,clump);
+ let fringe=smoothstep(-.47,-.08,i.cell.w);
+ let mass=mix(.62,1.39,smoothstep(.09,.87,clump))*(1.-.45*smoothstep(14.,55.,tileDist))*mix(.26,1.,fringe);
  // Fold near stems along the boot sightline instead of triggering
  // the solid-colour occlusion silhouette on the lower legs.
  let ray=frame.eye-frame.hero;
@@ -984,8 +1010,11 @@ fn hash22(p:vec2f)->vec2f{
  }
 
  let lod=smoothstep(9.,27.,tileDist);
- let side=select(.26+.21*bladeHash.x+.32*lod+.28*fern,.29,isReed);
- let spread=.69+.31*smoothstep(0.,.49,t);
+ let side=select(.135+.097*bladeHash.x+.34*lod+.28*fern,.29,isReed);
+ // On a broken bank pinch just the foot of the fan. A broad, level
+ // lower edge can hang out over the next triangle even with a buried pivot.
+ let pinch=smoothstep(.84,1.02,grade)*(1.-smoothstep(0.,.49,t));
+ let spread=.69+.31*smoothstep(0.,.49,t)-.66*pinch;
  let width=H*side*signX*spread*(1.+.93*broad+.85*smoothstep(75.,132.,tileDist));
  // A gust straight into the lens can fold an entire patch edge-on.
  // Keep the side sway but soften the forward curl of the closest sprays.
