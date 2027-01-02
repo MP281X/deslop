@@ -67,6 +67,11 @@ function makeShell(
 		)
 	})
 
+	function askAnew() {
+		registry.update(looksAtom, Number.increment)
+		lifecycle.check()
+	}
+
 	return {
 		...lifecycle,
 		ask,
@@ -111,10 +116,7 @@ function makeShell(
 				})
 			).pipe(Layer.provideMerge(transport), Layer.fresh)
 		},
-		retry: () => {
-			registry.update(looksAtom, Number.increment)
-			lifecycle.check()
-		},
+		retry: askAnew,
 		stream: Effect.fnUntraced(function* <
 			Self,
 			Call,
@@ -149,6 +151,8 @@ function makeShell(
 					UiRpc.wrapStream,
 					stream => lifecycle.waited(generation, stream),
 					liveStream(query.peek(args)),
+					// A mismatch ends where its server came to match without the connection dropping.
+					Stream.onFirst(() => version.recheck),
 					// Query stores typed failures, but a defect ends changes and an interruption reverts to a live-looking success.
 					Stream.catchCause(cause => {
 						if (Cause.hasFails(cause)) return Stream.failCause(cause)
@@ -216,6 +220,7 @@ function makeShell(
 				)
 			}
 		}),
+		updateBy: <E, R>(update: Effect.Effect<void, E, R>) => version.updateBy(update, askAnew),
 		// Asks for a change and says of one that failed whether it may have been made.
 		write: <Self, Call, A, E, R>(client: Client<Self, Call>, request: (call: Call) => Effect.Effect<A, E, R>) =>
 			Effect.catchCauseIf(

@@ -55,6 +55,9 @@ it('tells a phone that cannot read its server what brings the two together', () 
 	assert.strictEqual(phone('0.1.9', 'native-2', '0.1.11', Option.some('newest')), 'Same')
 	// The JavaScript inside the native build has no update id.
 	assert.strictEqual(phone('0.1.11', 'native-2', '0.1.11', Option.none()), 'Same')
+	// Apple took the native build only with a later release than the one that first served its JavaScript.
+	assert.strictEqual(phone('0.1.12', 'native-2', '0.1.12', Option.none()), 'Same')
+	assert.strictEqual(phone('0.1.13', 'native-2', '0.1.13', Option.none()), 'Coming')
 	assert.strictEqual(phone('0.1.9', 'native-1', '0.1.9', Option.none()), 'TestFlight')
 	// Ten comes after nine, and a phone ahead waits for its server.
 	assert.strictEqual(phone('0.1.13', 'native-3', '0.1.13', Option.none()), 'Coming')

@@ -28,7 +28,9 @@ export class IPhoneStanding extends Schema.Class<IPhoneStanding, {readonly brand
 	'@deslop/runtime/shared/IPhoneStanding'
 )({
 	standing: Schema.Literals(['Coming', 'Ready', 'Same', 'TestFlight']),
-	testFlight: Schema.OptionFromOptionalKey(Schema.String)
+	testFlight: Schema.OptionFromOptionalKey(Schema.String),
+	// The JavaScript this server would send.
+	update: Schema.String
 }) {}
 
 // What a build knows of its JavaScript and pictures, by the names Expo's update protocol gives them.

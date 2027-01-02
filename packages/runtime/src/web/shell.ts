@@ -16,7 +16,7 @@ const reload = Effect.sync(() => location.reload())
 // Whether the server would send this page's own program again: each build names its files by what they hold.
 const standing = fetchDecoded(HttpClientRequest.get('/', {headers: {accept: 'text/html'}}), okText, '10 seconds').pipe(
 	Effect.map(html =>
-		Array.every([...document.querySelectorAll('script[src]')], script =>
+		Array.every([...document.querySelectorAll('script[type="module"][src^="/"]')], script =>
 			String.includes(html, script.getAttribute('src') ?? '')
 		)
 			? ('Same' as const)
@@ -69,7 +69,7 @@ export function layerWebShell(name: string, options: {readonly telemetry?: false
 					yield* pageWakes(account.retry)
 				})
 			).pipe(
-				Layer.merge(UpdateApp.toLayer(() => reload)),
+				Layer.merge(UpdateApp.toLayer(Effect.map(Shell, account => () => account.updateBy(reload)))),
 				Layer.provideMerge(shell),
 				Layer.provide(FetchHttpClient.layer)
 			)

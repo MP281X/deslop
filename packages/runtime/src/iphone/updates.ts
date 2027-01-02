@@ -34,6 +34,9 @@ function asked<A>(span: string, message: string, ask: () => PromiseLike<A>) {
 // How this phone stands to its server's release, and where TestFlight has the build it needs, as the server said last.
 export function phoneVersion<E, R>(origin: string, headers: Effect.Effect<Headers.Headers, E, R>) {
 	const testFlight = MutableRef.make(Option.none<string>())
+	// What the server would send, and the one this phone did not take, as after it failed to launch it: another may still come.
+	const offered = MutableRef.make('')
+	const refused = MutableRef.make(Option.none<string>())
 	const standing = Effect.gen(function* () {
 		const running = runningVersions()
 		const native = yield* Effect.fromOption(running.native)
@@ -51,9 +54,17 @@ export function phoneVersion<E, R>(origin: string, headers: Effect.Effect<Header
 			testFlight,
 			Option.filter(answer.testFlight, () => answer.standing === 'TestFlight')
 		)
-		return answer.standing === 'TestFlight' ? ('Ready' as const) : answer.standing
+		MutableRef.set(offered, answer.update)
+		if (answer.standing === 'TestFlight') return 'Ready' as const
+		return answer.standing === 'Ready' && Option.contains(MutableRef.get(refused), answer.update)
+			? ('Coming' as const)
+			: answer.standing
 	})
-	return {standing: isEnabled ? Effect.option(standing) : Effect.succeedNone, testFlight}
+	return {
+		refuse: () => MutableRef.set(refused, Option.some(MutableRef.get(offered))),
+		standing: isEnabled ? Effect.option(standing) : Effect.succeedNone,
+		testFlight
+	}
 }
 
 // How far Expo is with what it downloads, from 0 to 1.
@@ -78,7 +89,7 @@ export function layerUpdates<E>(
 	},
 	// Has the restart, and only that one, open where this left off.
 	place: {readonly drop: Effect.Effect<void, E>; readonly keep: Effect.Effect<void, E>},
-	testFlight: MutableRef.MutableRef<Option.Option<string>>
+	version: Omit<ReturnType<typeof phoneVersion>, 'standing'>
 ) {
 	if (!isEnabled) return UpdateApp.toLayer(() => Effect.void)
 	return Layer.unwrap(
@@ -114,33 +125,36 @@ export function layerUpdates<E>(
 			const showDownload = Stream.runForEach(downloaded, progress =>
 				shows(Option.some(Number.clamp(progress, {maximum: 1, minimum: 0})))
 			)
-			// Downloads in sight, and says whether it may start: a release this phone failed to launch is not offered again.
-			const take = Effect.scoped(
-				Effect.gen(function* () {
-					yield* Effect.acquireRelease(shows(Option.some(0)), () => shows(Option.none()))
+			// Downloads in sight, then starts what came if `may` lets it.
+			const install = Effect.fnUntraced(
+				function* (mayStart: Effect.Effect<boolean, E>) {
+					yield* shows(Option.some(0))
 					yield* Effect.forkScoped(showDownload)
-					const isNew = yield* look
-					if (!isNew) {
+					if (!(yield* look)) {
+						version.refuse()
 						registry.update(
 							shell.mismatch,
 							Option.map(() => Mismatch.make({progress: Option.none(), standing: 'Coming'}))
 						)
+						return
 					}
-					return isNew
-				})
+					if (!(yield* mayStart)) return
+					yield* start
+					// What runs goes on for a moment, in which nothing should look ready to press.
+					yield* Effect.sleep('5 seconds')
+				},
+				Effect.ensuring(shows(Option.none())),
+				Effect.scoped
 			)
 			const update = Effect.suspend(() =>
-				Option.match(MutableRef.get(testFlight), {
-					onNone: () => Effect.flatMap(take, isNew => (isNew ? start : Effect.void)),
+				Option.match(MutableRef.get(version.testFlight), {
+					onNone: () => install(Effect.succeed(true)),
 					onSome: app =>
 						asked('Updates.testFlight', 'TestFlight did not open', () =>
 							Linking.openURL(`itms-beta://beta.itunes.apple.com/v1/app/${app}`)
 						)
 				})
 			)
-			const seen = Effect.gen(function* () {
-				if ((yield* take) && (yield* may.idle)) yield* start
-			})
 			// Start listening after the first commit is on screen, even for a launch that began in the background.
 			// Ignore inactive (Control Centre) and keep the latest transition while Expo is busy.
 			yield* frame.pipe(
@@ -163,13 +177,17 @@ export function layerUpdates<E>(
 					Atom.toStream(shell.mismatch).pipe(
 						Stream.map(Option.exists(mismatch => mismatch.standing === 'Ready')),
 						Stream.changes,
-						Stream.filter(ready => ready && Option.isNone(MutableRef.get(testFlight))),
-						Stream.runForEach(() => Effect.ignore(seen, {log: 'Warn', message: 'The new version waits for a press'}))
+						Stream.filter(ready => ready && Option.isNone(MutableRef.get(version.testFlight))),
+						Stream.runForEach(() =>
+							Effect.ignore(install(may.idle), {log: 'Warn', message: 'The new version waits for a press'})
+						)
 					)
 				),
 				Effect.forkScoped
 			)
-			return UpdateApp.toLayer(() => Effect.ignore(update, {log: 'Warn', message: 'The new version waits'}))
+			return UpdateApp.toLayer(() =>
+				Effect.ignore(shell.updateBy(update), {log: 'Warn', message: 'The new version waits'})
+			)
 		})
 	)
 }

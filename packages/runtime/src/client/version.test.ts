@@ -45,5 +45,24 @@ it.effect(
 		yield* version.recheck
 		assert.isTrue(Option.isNone(registry.get(version.mismatch)))
 		assert.strictEqual(MutableRef.get(matched), 1)
+		// A server that matches within the second the last answer is kept for is heard too.
+		assert.isTrue(yield* says(Option.some('Coming')))
+		MutableRef.set(standing, Option.some('Same'))
+		yield* version.recheck
+		assert.isTrue(Option.isNone(registry.get(version.mismatch)))
+		const did = MutableRef.make('')
+		const press = version.updateBy(
+			Effect.sync(() => MutableRef.set(did, 'updated')),
+			() => {
+				MutableRef.set(did, 'asked again')
+			}
+		)
+		assert.isTrue(yield* says(Option.some('Ready')))
+		yield* press
+		assert.strictEqual(MutableRef.get(did), 'updated')
+		// With the server away there is nothing to update from.
+		MutableRef.set(standing, Option.none())
+		yield* press
+		assert.strictEqual(MutableRef.get(did), 'asked again')
 	})
 )

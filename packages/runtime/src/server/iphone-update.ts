@@ -62,7 +62,11 @@ export function standingOf(
 	server: {readonly id: string; readonly runtime: string; readonly update: AppVersion; readonly version: AppVersion}
 ) {
 	if (phone.runtime === server.runtime) {
-		return Option.contains(phone.update, server.id) || Option.contains(phone.bundle, server.update) ? 'Same' : 'Ready'
+		if (Option.contains(phone.update, server.id)) return 'Same'
+		const isNewer = Order.isGreaterThan(releaseOrder)
+		if (Option.exists(phone.bundle, bundle => isNewer(bundle, server.version))) return 'Coming'
+		// A native build can be made some releases after its JavaScript was first served.
+		return Option.exists(phone.bundle, bundle => !isNewer(server.update, bundle)) ? 'Same' : 'Ready'
 	}
 	// A phone ahead of its server waits for the server, which updates itself.
 	return Order.isGreaterThan(releaseOrder)(phone.native, server.version) ? 'Coming' : 'TestFlight'
@@ -166,7 +170,8 @@ export const iphoneUpdateRoutes = Effect.fnUntraced(function* (origin: string) {
 				return yield* HttpServerResponse.schemaJson(IPhoneStanding)(
 					IPhoneStanding.make({
 						standing: standing === 'TestFlight' && !offered ? 'Coming' : standing,
-						testFlight: metadata.config.testFlight
+						testFlight: metadata.config.testFlight,
+						update: id
 					}),
 					{headers: {'cache-control': 'no-store'}}
 				)

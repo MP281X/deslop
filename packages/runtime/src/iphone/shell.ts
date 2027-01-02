@@ -188,7 +188,7 @@ export function layerIPhoneShell<Routes extends Router.Routes>(options: {
 					layerUpdates(
 						{idle: kept(() => device.isIdle()), unseen: kept(() => device.mayRestart())},
 						{drop: storage.remove('place'), keep: Effect.suspend(() => storage.write('place', router.location().url))},
-						version.testFlight
+						version
 					)
 				)
 			)

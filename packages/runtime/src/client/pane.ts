@@ -25,7 +25,7 @@ export type Part = {
 	readonly session: {readonly mismatch: Option.Option<Mismatch>}
 }
 
-type Place = Omit<Part, 'noun'>
+export type Place = Omit<Part, 'noun'>
 
 // Why a read failed: the app cannot be reached, else the first line of the failure's own words, else the app's service to check. No app words it.
 export function readCause(cause: Cause.Cause<unknown>, app: string) {
@@ -62,7 +62,8 @@ export function paneRead(reads: readonly Read[], part: Part) {
 			onSome: cause =>
 				pipe(
 					part.session.mismatch,
-					Option.filter(() => isOutdated(cause)),
+					// Once Update can help, it is what helps any failure but an outage.
+					Option.filter(mismatch => isOutdated(cause) || (mismatch.standing === 'Ready' && !isOutage(cause))),
 					Option.match({
 						onNone: () => PaneRead.Failed({cause: readCause(cause, part.app), noun: part.noun}),
 						onSome: mismatch => PaneRead.Outdated(Struct.pick(mismatchSaid(mismatch), ['act', 'cause']))

@@ -235,7 +235,8 @@
 	flex: none;
 }
 
-.ui-bar-notice > button > span:not(.ui-icon) {
+.ui-bar-notice > button > span:not(.ui-icon),
+.ui-version > span:not(.ui-icon) {
 	min-width: 0;
 	overflow: hidden;
 	text-overflow: ellipsis;
@@ -272,12 +273,6 @@
 	color: var(--error-text);
 	font: 400 0.75rem/1rem var(--font);
 
-	> span:not(.ui-icon) {
-		min-width: 0;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-	}
 	> .ui-icon,
 	> button {
 		flex: none;
