@@ -348,9 +348,9 @@ it.layer(fixture)(test =>
 		Effect.fnUntraced(function* () {
 			const sql = yield* SqliteClient.SqliteClient
 			const listing = yield* Listing
-			yield* sql`INSERT INTO notes (id, createdAt, source, status, title, summary, note) VALUES
-				(${FIRST}, 1, 'Note', 'ready', 'Packing light', 'Travel with a folding bicycle on the train.', ''),
-				(${SECOND}, 2, 'Note', 'ready', 'Folding bicycle maps', 'Train schedules for the airport.', ${String.repeat('Route information. ', 500)})`
+			yield* sql`INSERT INTO notes (id, createdAt, source, status, title, summary, note, document) VALUES
+				(${FIRST}, 1, 'Note', 'ready', 'Packing light', 'Travel with a folding bicycle on the train. Platform tickets.', '', ''),
+				(${SECOND}, 2, 'Note', 'ready', 'Folding bicycle maps', 'Train schedules for the airport.', ${String.repeat('Route information. ', 500)}, 'Platform ticket prices')`
 			yield* indexNotes(sql, sql`1`)
 			const order = Effect.fnUntraced(function* (query: string) {
 				return Array.map(
@@ -360,6 +360,7 @@ it.layer(fixture)(test =>
 			})
 			assert.deepStrictEqual(yield* order('folding bicycle airport train'), [FIRST, SECOND])
 			assert.deepStrictEqual(yield* order('bicycle'), [SECOND, FIRST])
+			assert.deepStrictEqual(yield* order('platform ticket prices'), [SECOND, FIRST])
 		})
 	)
 )

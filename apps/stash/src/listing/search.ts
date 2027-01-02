@@ -130,21 +130,18 @@ export function ranking(sql: SqlClient.SqlClient) {
 		const phrases = Array.zipWith(exact, Array.drop(exact, 1), (a, b) => field(`${a} + ${b}`, 8))
 		const hits = [...fallback, ...parts, ...raw, ...prefix, ...phrases]
 		if (!Number.between(terms.length, {maximum: 5, minimum: 2})) return union(hits)
-		// One vote for each close pair and a larger one for the entire cluster.
-		// For two clues, one FTS lookup covers both.
-		const windows =
+		// Reward a complete passage per word, even if it is buried in a long
+		// transcript. A partial cluster earns just the pairs that survived.
+		const pairs =
 			exact.length === 2
-				? [post(near(exact), 22)]
-				: [
-						post(near(exact), 18),
-						...Array.flatMap(exact, (a, i) =>
-							pipe(
-								exact,
-								Array.drop(Number.increment(i)),
-								Array.map(b => post(near([a, b]), 4))
-							)
+				? []
+				: Array.flatMap(exact, (a, i) =>
+						pipe(
+							exact,
+							Array.drop(Number.increment(i)),
+							Array.map(b => post(near([a, b]), 4))
 						)
-					]
+					)
 		// Check one correction at a time rather than every combination of spellings.
 		const corrected = Array.flatMap(others, (more, i) =>
 			pipe(
@@ -171,7 +168,10 @@ export function ranking(sql: SqlClient.SqlClient) {
 				: []
 		return union([
 			...hits,
-			...windows,
+			...pairs,
+			post(near(exact), Number.multiply(12, exact.length)),
+			// A phrase anywhere in the original post is a focused passage of its own.
+			post(Array.join(exact, ' + '), Number.multiply(16, exact.length)),
 			field(nearAny, 10),
 			field(Array.join(any, ' AND '), 4),
 			field(Array.join(exact, ' AND '), 5),
