@@ -12,16 +12,7 @@ export const feel = {
 		// With less than the least metres of arm where it is asked, it leans to one of these degrees up and down, or turns by
 		// as many round him, if that is enough better. Each radian counts as so much of the arm, and halfway there it may have
 		// so many metres less. It goes there at so many radians a second at most.
-		bend: {
-			better: 0.06,
-			least: 1.7,
-			most: 5,
-			passes: 0.6,
-			rate: 10,
-			shy: {pitch: 0.12, yaw: 0.35},
-			tilts: [-14, 4, 11, 28, 45, 62, 78, 87],
-			turns: [0, -30, 30, -60, 60]
-		},
+		bend: {better: 0.06, least: 1.7, most: 3, passes: 0.6, rate: 6, shy: 0.12, tilts: [-14, 4, 11, 28, 45, 62, 78, 87]},
 		// How much of the springs reduced motion leaves.
 		calm: 0.2,
 		// The eye comes in at once and goes out again only after a while in the clear: metres a second at most, out and in.
@@ -47,8 +38,8 @@ export const feel = {
 			least: 0.8,
 			length: 3,
 			looks: [0.08, 0.16, 0.24, 0.34, 0.45],
-			opens: 9,
-			out: 6,
+			opens: 2,
+			out: 1.5,
 			sides: [-0.35, -0.15, 0.15, 0.35],
 			steps: 4,
 			swings: 3,
