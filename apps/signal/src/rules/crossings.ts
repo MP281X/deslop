@@ -5,7 +5,7 @@ import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {STEP_HEIGHT, gripOn} from './land.ts'
 import {forRange, larger} from './math.ts'
 import type {Flat} from './math.ts'
-import {LOW_BEND, shoulderOf} from './passage.ts'
+import {LOW_BEND, ROPE, shoulderOf} from './passage.ts'
 import {makeBox} from './solid.ts'
 import {feature} from './structures.ts'
 import type {Feature} from './structures.ts'
@@ -136,12 +136,14 @@ function anchor(land: Watershed, line: Line, way: {readonly from: Vec; readonly 
 		x,
 		y0: y - 1.6,
 		// The same lip must be high enough to bite from the uphill bank.
-		y1: larger(y + 1.96, way.from.y + 1.5),
+		y1: larger(y + 1.96, way.from.y + 1.7),
 		z
 	})
 	const out = new Vec(way.sign * line.cos, 0, way.sign * line.sin)
 	const at = gripOn(solid, out)
-	if (!land.clears(shoulderOf(way.from, new Vec()), at, 0)) return Option.none()
+	if (at.distance(way.from) > ROPE.hold - 0.25 || !land.clears(shoulderOf(way.from, new Vec()), at, 0)) {
+		return Option.none()
+	}
 	return Option.some(feature(solid, line.seed, Option.some({at, out, to: way.to})))
 }
 

@@ -66,7 +66,7 @@ function corner(
 			wide
 		})
 	})
-	return (side: number) => smaller(Math.sqrt(leg.length2) * 0.45, side < 0 ? trim.left : trim.right)
+	return (side: number) => (side < 0 ? trim.left : trim.right)
 }
 
 function build(
@@ -142,8 +142,10 @@ function build(
 	for (const side of [-1, 1]) {
 		const inset = start(side)
 		const last = finish(side)
+		// Very acute forks share the full width of this run. The inner
+		// rail starts only where the two decks are actually separate.
 		const piece = (length - inset - last) / pieces
-		forRange(0, pieces, k => {
+		forRange(0, piece > 0 ? pieces : 0, k => {
 			// Some of it has fallen into the river, but nothing at the bends.
 			if (k > 0 && k < Number.decrement(pieces) && m.roll() < 0.14) return
 			const ends = Array.map(

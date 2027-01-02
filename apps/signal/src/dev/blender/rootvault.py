@@ -39,7 +39,7 @@ from crowns import UP, crown_mesh
 from parcel import Part
 
 
-def grain(wood, path, sides, tag=6, phase=0, split=0, far=0, close=False):
+def grain(wood, path, sides, tag=6, phase=0, split=0, far=0, close=False, foot=None):
     """Transport a fluted section along the grain. Clefts drift round the
     heartwood; facets run across the growth, not down a cylinder seam."""
     start = len(wood.verts)
@@ -59,11 +59,12 @@ def grain(wood, path, sides, tag=6, phase=0, split=0, far=0, close=False):
                 fold += 0.16 * cos(a * (sides // 3) + phase - 0.23 * j) + 0.06 * sin(a * 2 + phase)
             direction = cross * cos(roll) + across * sin(roll)
             v = centre + direction * knot[3] * (1 + fold)
-            # Follow the five underground collision roots rather than cutting
-            # every toe off on the plane through the centre of the tree.
-            if j == 0 and centre.y == 0 and wood.name.startswith('giant'):
+            # Curl the fingers back into the buried heart of their own
+            # buttress. A straight extrusion leaves an open end over a drop.
+            if foot is not None and j == 0:
+                v = v.lerp(foot, 0.81)
                 v.y = -3
-            elif v.y < 0 or (j == 0 and centre.y == 0):
+            elif foot is None and (v.y < 0 or (j == 0 and centre.y == 0)):
                 v.y = 0
             if j == len(points) - 1:
                 v += axis * split * (0.32 + 0.6 * sin(2.4 * i) + 0.29 * cos(a))
@@ -202,7 +203,7 @@ def buttresses(wood, fork):
                 point, r = path[j]
                 t = (j - 6) / 4
                 path[j] = (point.lerp(centre + ray * 0.91, t * t), r)
-        grain(wood, [(*v, size * r) for v, r in path], 16, phase=2.71 * i, far=6)
+        grain(wood, [(*v, size * r) for v, r in path], 16, phase=2.71 * i, far=6, foot=toe)
         for k in (-1, 1):
             start = toe + ray * (2.27 if k > 0 else 1.36) + side * k * 1.35
             ridge = [(*start, 0.37), (*(start.lerp(toe, 0.34) + UP * 0.46), 0.54)]
@@ -211,7 +212,7 @@ def buttresses(wood, fork):
                 offset = (side * sin(t) + ray * cos(t)) * r * size
                 v = centre + offset * (1.08 if j in (2, 3) else 0.93)
                 ridge.append((*v, size * (0.36 - 0.036 * j)))
-            grain(wood, ridge, 6, 7 if i == 2 or k == -1 else 6, i * k)
+            grain(wood, ridge, 6, 7 if i == 2 or k == -1 else 6, i * k, foot=toe)
         # Curl back under the arch. These are the ribs a walker sees
         # rather than the great buttresses on the other side of the tree.
         ridge = []
@@ -219,7 +220,7 @@ def buttresses(wood, fork):
             angle = curl * 1.14 + 0.62 * sin(0.84 * j + i)
             v = centre - (ray * cos(angle) + side * sin(angle)) * size * r * 0.91
             ridge.append((*v, size * (0.13 + 0.058 * sin(1.48 * j))))
-        grain(wood, ridge, 5, 7)
+        grain(wood, ridge, 5, 7, foot=toe)
         # A fine return on the inside of the vault winds around that rib.
         # Let both ends disappear into the fibres instead of cutting them off.
         if i < 4:
@@ -230,7 +231,7 @@ def buttresses(wood, fork):
                 if j == 0 or j == 7:
                     v += ray * 0.34
                 strand.append((*v, 0.055 + 0.053 * sin(j * 0.44)))
-            grain(wood, strand, 4, phase=i)
+            grain(wood, strand, 4, phase=i, foot=toe)
     # Torn open on the approach side. The two lips enclose a deep hollow.
     for s in (-1, 1):
         lip = s if fork else -1
@@ -248,7 +249,7 @@ def arch(wood):
     for s in (-1, 1):
         x = s * 2.6
         for y, h, w, depth in [(1.37, 2.74, 1.03, 1.1), (2.87, 0.33, 1.36, 1.36), (-1.19, 3.62, 1.38, 1.52)]:
-            plain_box(wood, x, y, -4.46, w, h, depth, 3 if h > 1 else 2)
+            plain_box(wood, x, y, -4.46, w, h, depth, 3 if 1 < h < 3 else 2)
 
     def cut(i, r, z):
         angle = pi * i / 11

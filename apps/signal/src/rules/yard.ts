@@ -21,7 +21,12 @@ export function footprint(facing: Facing, size: Stamp['size']) {
 }
 
 export class Yard extends Mason {
-	override readonly outdoors = true
+	override outdoors = true
+	underCover(build: () => void) {
+		this.outdoors = false
+		build()
+		this.outdoors = true
+	}
 	// By its half sizes round a middle.
 	box(at: Mark, half: readonly [u: number, v: number], level: readonly [low: number, high: number], name = 'wall') {
 		this.solid(
