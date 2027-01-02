@@ -6,7 +6,6 @@ import type {Look} from './looks.ts'
 import {Paper} from './paper.ts'
 import {Pose} from './pose.ts'
 import {Ribbon} from './ribbon.ts'
-import type {Shy} from './ribbon.ts'
 import {Capsule, Sheet} from './sheet.ts'
 import {Strand} from './strand.ts'
 import {Wake} from './wake.ts'
@@ -103,7 +102,6 @@ export class Drapes {
 	private readonly parts: readonly Knots[]
 	private readonly ribbons: readonly Ribbon[]
 	private readonly sheetList: readonly Sheet[]
-	private readonly shy: readonly Shy[]
 	private sleep = 0
 	private time = 0
 	private readonly was = new Vec()
@@ -119,11 +117,6 @@ export class Drapes {
 		const sheets = Record.map(this.look.cuts, cut => (body.kind.glides ? new Paper(cut, body) : new Sheet(cut)))
 		this.sheetList = Record.values(sheets)
 		this.mantle = Option.fromUndefinedOr(sheets['mantle'])
-		// What hangs loose comes out between the two: under the cape and over the skirt.
-		this.shy = Array.getSomes([
-			Option.map(this.mantle, cloth => ({cloth, side: -1})),
-			Option.map(Option.fromUndefinedOr(sheets['skirt']), cloth => ({cloth, side: 1}))
-		])
 		this.pose = new Pose(this.look, {stroked: !body.kind.foe})
 		this.wake = body.kind.foe ? Option.none() : Option.some(new Wake())
 		this.ribbons = Array.zipWith(this.look.bands, this.pose.bands, (band, out) => new Ribbon(band, out))
@@ -222,7 +215,7 @@ export class Drapes {
 		this.air.time = this.time
 		Option.getOrUndefined(this.wake)?.step(this.body.rig.head, this.air, options)
 		for (const sheet of this.sheetList) sheet.step(this.body.rig, this.capsules, this.air)
-		for (const ribbon of this.ribbons) ribbon.step(this.body, this.air, this.shy)
+		for (const ribbon of this.ribbons) ribbon.step(this.body, this.air)
 	}
 
 	// In a long frame a loose tail cannot catch up if its tie travels farther than a knot can follow: it is carried
@@ -241,7 +234,9 @@ export class Drapes {
 	}
 
 	private lay() {
-		Array.forEach(this.body.rig.solids, (part, nth) => this.capsules[nth]?.lay(part.a, part.b, part.radius + OFF))
+		Array.forEach(this.body.rig.solids, (part, nth) =>
+			this.capsules[nth]?.lay(part.a, part.b, part.radius + OFF + this.look.wound)
+		)
 		this.limb(8, 5, 7, 0.07)
 		this.limb(9, 6, 8, 0.07)
 		this.limb(10, 5, 6, this.look.shoulders)
@@ -257,7 +252,7 @@ export class Drapes {
 		const from = this.body.rig.bones[fromIndex]
 		const to = this.body.rig.bones[toIndex]
 		if (Predicate.isUndefined(from) || Predicate.isUndefined(to)) return
-		this.capsules[capsule]?.lay(from.at, to.at, radius * this.body.k)
+		this.capsules[capsule]?.lay(from.at, to.at, radius * this.body.k + this.look.wound)
 	}
 
 	// A thumb has landed: the mantle answers in the same picture.

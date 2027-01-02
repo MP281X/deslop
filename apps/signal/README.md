@@ -32,7 +32,7 @@ Run `blender -b --factory-startup --python-exit-code 1 -P apps/signal/src/dev/bl
 
 ### Sewing the hero
 
-Run `python3 src/dev/blender/hero.py` from `apps/signal`; it needs numpy and Pillow, which Blender's own Python has too. It writes his body, his painted sheet and the slimmer body of a friend (`src/figure/hero.bin`, `slim.bin`), the cloth at rest (`rest.json`) and the counts (`carvings.json`): keep them together. Cloth is told in columns and rows of its solver, everything else in metres beside the joint that carries it.
+Run `python3 src/dev/blender/hero.py` from `apps/signal`; it needs numpy and Pillow, which Blender's own Python has too. It writes his body, his painted sheet and the slimmer body of a friend (`src/figure/hero.bin`, `slim.bin`), the cloth at rest (`rest.json`) and the counts (`carvings.json`): keep them together. His boots and gauntlets are older than the script and lie beside it in `hero.npz`. Cloth is told in columns and rows of its solver, everything else in metres beside the joint that carries it.
 
 ### Painting a stretch
 

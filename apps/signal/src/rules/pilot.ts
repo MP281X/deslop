@@ -458,6 +458,7 @@ export class Pilot {
 		const long = this.long
 		this.me.locked = this.input.lock === this.me.foe.slot && !this.me.foe.dead
 		if (this.me.locked && this.me.act.winds) this.me.aimed = true
+		this.me.peace = this.me.foe === this.me || this.me.foe.dead ? 1 : smooth(this.me.range, 8, 11)
 		this.me.rests = long <= this.me.feel.stick.looks
 		this.me.wish = this.me.rests ? this.me.yaw : this.to
 		this.take(now)

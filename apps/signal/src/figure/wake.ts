@@ -5,28 +5,30 @@ import {Number} from 'effect'
 import {axis} from './knots.ts'
 import type {Air} from './sheet.ts'
 
-import {clamp, forRange, lerp} from '#rules/math.ts'
+import {clamp, forRange, lerp, smooth} from '#rules/math.ts'
 import type {Bone} from '#rules/skeleton.ts'
 import {Quat, Vec} from '#rules/vector.ts'
 
 // The twelve spare vec4s are the old hood spine (60–63) and the space after the skirt (233–240).
 const STROKES: readonly Stroke[] = [
-	{length: 1.1, lift: 0.1, offset: 0.7, row: 60, side: -1, width: 0.045},
-	{length: 1.4, lift: 0.02, offset: 2.4, row: 233, side: 0, width: 0.055},
-	{length: 0.85, lift: 0.18, offset: 4.1, row: 237, side: 1, width: 0.045}
+	{aside: -0.42, length: 0.8, offset: 0.7, rise: [0, 0.1, 0.18, 0.06], row: 60, side: -1, width: 0.068},
+	{aside: 0.6, length: 1, offset: 1.5, rise: [0, 0.02, -0.06, 0.14], row: 233, side: 0, width: 0.074},
+	{aside: 0.4, length: 0.7, offset: 3.1, rise: [0, 0.07, 0.03, -0.14], row: 237, side: 1, width: 0.062}
 ]
 
-// Thin where it leaves the hood, full in the bend, and lifted at its end.
-const WIDTHS = [0.6, 1.15, 0.8, 0] as const
+// Thick from the hood on, and thin only at its end.
+const WIDTHS = [0.7, 1, 0.85, 0] as const
 
 // How much of a bow of the head they make good.
 const LEVEL = 0.75
 
 type Stroke = {
+	// Metres its end flies beside him: they fan out, and none hides his back.
+	readonly aside: number
 	readonly length: number
-	// Metres its end flies over the cape.
-	readonly lift: number
 	readonly offset: number
+	// Metres by which it swings up and down on its way.
+	readonly rise: readonly number[]
 	readonly row: number
 	readonly side: number
 	readonly width: number
@@ -79,16 +81,19 @@ export class Wake {
 		forRange(0, 4, k => {
 			const u = k / 3
 			const wave = stroke.offset + this.phase - u * 7
+			// They swing widest from a third of their way on.
+			const full = smooth(u, 0, 0.5)
 			const curl = 0.085 + 0.035 * this.strength
 			// Bend across the back only beyond the lip; seen from behind the tips fan out instead of stacking.
-			const drift = -0.5 + lerp(this.flow.x, this.tip.x, u) * 0.075
-			const x = side * (0.031 + u * 0.142) + u * (Math.cos(wave) * curl + u * u * drift)
+			const drift = stroke.aside + lerp(this.flow.x, this.tip.x, u) * 0.075
+			const x = side * (0.031 + u * 0.1) + full * Math.cos(wave) * curl + u * drift
 			const y =
-				1.575 -
+				1.6 -
 				side * 0.008 +
-				u * (stroke.lift + lerp(this.flow.y, this.tip.y, u) * 0.018) +
-				Math.sin(wave) * curl * u * 1.3
-			const z = -0.1 - u * (stroke.length + 0.05 + lerp(this.flow.z, this.tip.z, u) * 0.02)
+				(stroke.rise[k] ?? 0) +
+				u * lerp(this.flow.y, this.tip.y, u) * 0.018 +
+				Math.sin(wave) * curl * full * 1.2
+			const z = -0.13 - u * (stroke.length + 0.05 + lerp(this.flow.z, this.tip.z, u) * 0.02)
 			this.spot.put(x, y, z).add(this.level, u * u * stroke.length)
 			const at = (stroke.row + k) * 4
 			out[at] = axis(pose, 48, this.spot)

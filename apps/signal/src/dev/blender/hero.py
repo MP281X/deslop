@@ -1,7 +1,8 @@
 """CC0. blender -b --factory-startup --python-exit-code 1 -P apps/signal/src/dev/blender/hero.py
 
-The hero: nobody in a red hood. Stone hangs on his bones, cape and skirt lie on the solved cloth, and between them there
-is air. Writes his fine body with its painted sheet, his slimmer one for afar, and how both cloths hang at rest.
+The hero: a red hood on a body wound of thick ribbons, with air between them. They bend with his joints; mantle and skirt
+lie on the solved cloth. His boots and gauntlets, and the paint on them, are kept in hero.npz as they always were.
+Writes his fine body with its painted sheet, his slimmer one for afar, and how both cloths hang at rest.
 Metres, Y up, Z his front, +X his left. Cloth points are (column, row, metres off the cloth)."""
 import gzip
 import json
@@ -17,8 +18,11 @@ FIGURE = Path(__file__).resolve().parents[2] / 'figure'
 SIDE = 1024
 TAU = math.tau
 # What a surface is made of, as cast-paint.wgsl numbers it.
-STONE, MASK, CLOTH, LINING, LEATHER, LACE, STEEL, BRASS, SOLE, SKIRT, VOID = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
-RIGID = 2
+STONE, MASK, CLOTH, LINING, LEATHER, LACE, STEEL, BRASS, SOLE, SKIRT, VOID, RIBBON = 0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11
+# How a point moves, as cast-skin.wgsl numbers it: with one bone, or between two.
+RIGID, BENT = 2, 5
+# The sheet: both cloths above, his stone paint at the right, tiles below. A friend's second dye lies on rows 320 to 719.
+KEPT = (576, 576, 1024, 1024)
 
 
 def lerp(a, b, t):
@@ -53,12 +57,11 @@ def curve(stops, x):
 
 # ---- how the cloths hang at rest, and where they are torn
 
-# Each ring of the cape from collar to hem: half its width, how far back, how far front, and how high at the side, back, front.
-CAPE = [(0.095, 0.1, 0.085, 1.5, 1.5, 1.5), (0.235, 0.19, 0.15, 1.478, 1.475, 1.462), (0.338, 0.322, 0.2, 1.408, 1.402, 1.39),
-        (0.418, 0.465, 0.232, 1.34, 1.342, 1.332), (0.48, 0.6, 0.256, 1.268, 1.278, 1.27)]
-GOWN = [(0.15, 0.118, 0.118, 1.045, 1.045, 1.045), (0.176, 0.145, 0.142, 0.99, 0.99, 0.99),
-        (0.226, 0.222, 0.176, 0.92, 0.918, 0.922), (0.284, 0.315, 0.214, 0.845, 0.838, 0.848),
-        (0.342, 0.42, 0.25, 0.768, 0.752, 0.775), (0.395, 0.55, 0.28, 0.69, 0.638, 0.702)]
+# Each ring from collar to hem: half its width, how far back, how far front, and how high at the side, back, front.
+CAPE = [(0.1, 0.1, 0.09, 1.53, 1.53, 1.525), (0.19, 0.155, 0.135, 1.52, 1.5, 1.485), (0.25, 0.19, 0.155, 1.475, 1.45, 1.43),
+        (0.285, 0.215, 0.176, 1.39, 1.375, 1.355), (0.3, 0.23, 0.186, 1.295, 1.295, 1.275)]
+GOWN = [(0.15, 0.118, 0.118, 1.045, 1.045, 1.045), (0.205, 0.172, 0.16, 0.985, 0.985, 0.985), (0.27, 0.23, 0.2, 0.915, 0.915, 0.915),
+        (0.325, 0.29, 0.235, 0.845, 0.842, 0.848), (0.36, 0.42, 0.26, 0.71, 0.69, 0.74), (0.39, 0.58, 0.27, 0.55, 0.5, 0.64)]
 
 
 def hang(rings, cols):
@@ -109,19 +112,20 @@ class Cut:
         return x0 + (x1 - x0) * (u / self.cols), y0 + (y1 - y0) * (v / (self.rows + 0.75))
 
 
-# Where the hem bites and hangs: column and row. Long tongues beside deep rips, no two alike.
-CAPE_HEM = [(0, 2.9), (0.3, 3.9), (0.55, 3.5), (0.95, 4.3), (1.3, 3.9), (1.75, 4.5), (2.0, 4.1), (2.35, 4.75), (2.6, 3.9), (2.75, 2.9),
-            (2.95, 3.9), (3.5, 4.7), (3.8, 4.3), (4.3, 5.0), (4.7, 4.2), (4.95, 4.5), (5.2, 3.4), (5.3, 2.5), (5.45, 3.6),
-            (5.9, 4.8), (6.15, 4.5), (6.55, 5.15), (6.9, 4.6), (7.2, 4.85), (7.5, 3.9), (7.72, 2.3), (7.9, 3.8), (8.3, 4.6),
-            (8.7, 5.1), (9.05, 4.3), (9.4, 4.7), (9.8, 3.7), (9.95, 3.0), (10.1, 4.0), (10.6, 4.9), (11.0, 4.35), (11.3, 4.65),
-            (11.7, 3.8), (12.1, 4.4), (12.5, 4.0), (12.9, 4.3), (13.2, 3.5), (13.6, 4.0)]
-GOWN_HEM = [(0, 2.5), (0.3, 3.3), (0.6, 4.55), (1.0, 5.0), (1.35, 4.5), (1.8, 5.25), (2.3, 4.75), (2.7, 5.35), (3.1, 4.1),
-            (3.3, 3.7), (3.5, 4.6), (4.0, 5.4), (4.45, 4.9), (4.9, 5.5), (5.35, 4.65), (5.8, 5.45), (6.2, 3.9), (6.35, 3.35),
-            (6.55, 4.5), (7.1, 5.55), (7.6, 5.0), (8.1, 5.62), (8.6, 4.8), (9.1, 5.5), (9.5, 4.3), (9.65, 3.6), (9.85, 4.6),
-            (10.4, 5.5), (10.9, 4.85), (11.3, 5.4), (11.8, 4.6), (12.3, 5.3), (12.7, 4.0), (12.85, 3.6), (13.05, 4.6),
-            (13.6, 5.3), (14.1, 4.7), (14.6, 5.15), (15.1, 4.5), (15.45, 4.75), (15.75, 3.4)]
-CAPE_CUT = Cut(0, 2, 14, CAPE, CAPE_HEM, [(6, 0.016, 0.4), (11, 0.009, 2.1)], (0.004, 0.006, 0.996, 0.306), 3)
-GOWN_CUT = Cut(1, 0, 16, GOWN, GOWN_HEM, [(7, 0.017, 1.2), (13, 0.008, 0.3)], (0.004, 0.32, 0.996, 0.696), 5)
+def teeth(cols, step, notch, tooth, seed):
+    """A hem cut in points, no two alike."""
+    rng = random.Random(seed)
+    out, u = [], 0.0
+    while u < cols - step * 0.6:
+        out.append((round(u, 3), round((notch if len(out) % 2 == 0 else tooth) + rng.uniform(-0.16, 0.16), 3)))
+        u += step * rng.uniform(0.75, 1.25)
+    return out if len(out) % 2 == 0 else out[:-1]
+
+
+CAPE_CUT = Cut(0, 2, 14, CAPE, teeth(14, 0.5, 3.15, 3.95, 3), [(6, 0.006, 0.4)], (0.004, 0.006, 0.996, 0.18), 3)
+GOWN_CUT = Cut(1, 0, 16, GOWN, teeth(16, 0.56, 3.05, 3.9, 5), [(7, 0.014, 1.2), (13, 0.005, 0.3)], (0.004, 0.32, 0.37, 0.696), 5)
+# The long split tails under the skirt: where each begins, where it ends, half its width, and its last row.
+TAILS = [(6.4, 5.5, 0.95, 5.65), (9.2, 10.2, 1.0, 5.75), (11.5, 12.3, 0.7, 5.0)]
 
 # ---- bodies
 
@@ -178,9 +182,12 @@ class Part:
         self.body, self.bone, self.kind, self.hard, self.scale, self.detail = body, bone, kind, hard, scale, detail
         self.weld = weld
         self.points, self.uvs, self.stuffs, self.faces, self.few = [], [], [], [], []
+        # Of every point: how it moves, the other bone, and how much it goes with that.
+        self.held = []
 
-    def point(self, p, uv, stuff):
+    def point(self, p, uv, stuff, held=None):
         self.points.append(p)
+        self.held.append(held or (self.kind, 0, 0))
         self.uvs.append(uv)
         self.stuffs.append(stuff)
         return len(self.points) - 1
@@ -244,7 +251,7 @@ class Part:
         base = len(self.body.rows)
         for i, p in enumerate(points):
             n = normals[group[i]]
-            self.body.rows.append((p, n, n, self.bone, self.kind, self.uvs[i], self.stuffs[i], self.body.rng.randrange(256)))
+            self.body.rows.append((p, n, n, 127, self.bone, *self.held[i], self.uvs[i], self.stuffs[i], 0, 77))
         self.body.faces += [tuple(base + i for i in face) for face in self.faces]
         if not self.detail:
             self.body.few += [tuple(base + i for i in face) for face in self.few]
@@ -266,11 +273,12 @@ class Part:
 
 
 # Where each stuff is painted, in pixels of the sheet.
-TILES = {STONE: (520, 724, 780, 956), SOLE: (520, 724, 780, 956), BRASS: (782, 724, 900, 838), LEATHER: (902, 724, 1020, 838),
-         LACE: (782, 842, 900, 956), VOID: (902, 842, 1020, 956), LINING: (902, 842, 1020, 956)}
-HOOD_CHART = (4, 724, 404, 956)
-MASK_CHART = (408, 724, 516, 956)
-BLADE_CHART = (4, 962, 1020, 1020)
+TILES = {STONE: (136, 728, 256, 840), SOLE: (136, 728, 256, 840), BRASS: (262, 846, 378, 958), LEATHER: (262, 728, 378, 840),
+         LACE: (136, 846, 256, 900), VOID: (136, 906, 256, 958), LINING: (136, 906, 256, 958)}
+HOOD_CHART = (4, 196, 500, 316)
+MASK_CHART = (4, 728, 130, 958)
+BLADE_CHART = (4, 964, 380, 1020)
+RIBBON_CHART = (508, 196, 1020, 376)
 
 
 def tile(stuff, rng, size=0.3):
@@ -351,7 +359,7 @@ def about(axis, degrees):
 
 def cloth(body, cut):
     """Outer and inner side and the torn edge between them, all one piece."""
-    step = 0.25 if body.fine else 0.5
+    step = 1 / 3 if body.fine else 0.5
     # A tooth and a notch each get a point of their own.
     marks = sorted({round(u, 3) for u, _ in cut.hem} | {round(i * step, 3) for i in range(int(cut.cols / step))})
     kept = []
@@ -423,7 +431,7 @@ def finish(part, spots):
         n = normals[group[i]]
         # Light lies on the cloth; the torn edge only turns the outline.
         light = np.array([n[0] * 0.6, n[1] * 0.35, math.copysign(max(abs(n[2]), 0.5), 1 if part.stuffs[i] != LINING else -1)])
-        part.body.rows.append((p, light / np.linalg.norm(light), n, part.bone, part.kind, part.uvs[i], part.stuffs[i], 0))
+        part.body.rows.append((p, light / np.linalg.norm(light), n, 127, part.bone, part.kind, 0, 0, part.uvs[i], part.stuffs[i], 0, 77))
     part.body.faces += [tuple(base + i for i in face) for face in part.faces]
     part.body.few += [tuple(base + i for i in face) for face in part.few]
 
@@ -431,10 +439,10 @@ def finish(part, spots):
 # ---- the pieces
 
 # Hood, from its brow to its tip: how far front, how high its ridge and its hem are, half its width, how far the hem closes.
-HOOD = [(0.165, 1.795, 1.53, 0.094, 0.72), (0.105, 1.85, 1.5, 0.126, 0.8), (0.03, 1.87, 1.485, 0.143, 0.94),
-        (-0.06, 1.862, 1.48, 0.146, 0.92), (-0.145, 1.834, 1.505, 0.127, 0.76), (-0.23, 1.808, 1.59, 0.09, 0.4),
-        (-0.315, 1.8, 1.682, 0.055, 0.1), (-0.395, 1.81, 1.745, 0.034, 0.0), (-0.47, 1.8, 1.762, 0.019, 0.0),
-        (-0.52, 1.742, 1.728, 0.004, 0.0)]
+HOOD = [(0.17, 1.755, 1.494, 0.112, 0.75), (0.105, 1.814, 1.468, 0.148, 0.85), (0.025, 1.838, 1.455, 0.164, 0.97),
+        (-0.06, 1.835, 1.451, 0.166, 0.95), (-0.13, 1.818, 1.462, 0.141, 0.85), (-0.18, 1.802, 1.55, 0.1, 0.6),
+        (-0.235, 1.806, 1.672, 0.066, 0.1), (-0.3, 1.832, 1.75, 0.041, 0.0), (-0.365, 1.846, 1.797, 0.023, 0.0),
+        (-0.42, 1.79, 1.778, 0.004, 0.0)]
 
 
 def hood_at(t, f):
@@ -442,12 +450,12 @@ def hood_at(t, f):
     n = len(HOOD) - 1
     z, top, low, wide, shut = (curve([(i / n, row[k]) for i, row in enumerate(HOOD)], t) for k in range(5))
     s = abs(f)
-    x = wide * math.sin(math.pi / 2 * min(1, 1.28 * s)) ** 0.86
+    x = wide * math.sin(math.pi / 2 * min(1, 1.28 * s)) ** 0.78
     x *= lerp(1, shut, smooth(0.52, 1, s))
-    y = top - (top - low) * s ** 1.22
+    y = top - (top - low) * s ** 1.6
     # The opening is cut back below the brow, so that an eye shows from the side; the tip hangs to one side.
     z -= (0.118 * smooth(0.12, 0.5, s) + 0.02 * s) * (1 - smooth(0, 0.35, t))
-    lean = 0.055 * smooth(0.55, 1, t) ** 1.4
+    lean = 0.23 * smooth(0.45, 1, t) ** 1.2
     fold = 0.006 * math.sin(9 * t + 4 * s) * smooth(0.15, 0.4, t) * (1 - smooth(0.8, 1, t))
     return np.array([math.copysign(x, f) + lean + (fold if f > 0 else -fold), y, z])
 
@@ -499,8 +507,8 @@ def mask(body):
     face = []
     for v in high:
         half = curve([(0, 0.07), (0.2, 0.09), (0.42, 0.083), (0.6, 0.06), (0.8, 0.036), (1, 0.006)], v)
-        front = curve([(0, 0.128), (0.25, 0.16), (0.42, 0.166), (0.6, 0.208), (0.82, 0.232), (1, 0.212)], v)
-        face.append([np.array([half * u, 1.805 - 0.325 * v, front - 0.022 - 0.07 * abs(u) ** 2.1 * (1 - 0.35 * v)]) for u in wide])
+        front = curve([(0, 0.128), (0.25, 0.165), (0.42, 0.176), (0.6, 0.222), (0.82, 0.262), (1, 0.258)], v)
+        face.append([np.array([1.1 * half * u, 1.762 - 0.325 * v, front - 0.018 - 0.07 * abs(u) ** 2.1 * (1 - 0.35 * v)]) for u in wide])
     back = [[p * np.array([0.94, 1, 1]) + np.array([0, 0, -0.016]) for p in row] for row in face]
     front = part.grid(face, MASK, lambda i, j: (lerp(x0, x1, i), lerp(y0, y1, high[round(j * (len(high) - 1))])), closed=False, flip=True, skip=(2, 2))
     a0, b0, a1, b1 = (n / SIDE for n in TILES[VOID])
@@ -512,75 +520,220 @@ def mask(body):
     for i, k in zip(range(last), range(1, last + 1)):
         part.quad(front[0][k], front[0][i], rear[0][i], rear[0][k])
         part.quad(front[low][i], front[low][k], rear[low][k], rear[low][i])
+    # Two deep sockets and the slit of a nose lie on it as dark as what is behind.
+    def at(u, v):
+        half = curve([(0, 0.07), (0.2, 0.09), (0.42, 0.083), (0.6, 0.06), (0.8, 0.036), (1, 0.006)], v)
+        front = curve([(0, 0.128), (0.25, 0.165), (0.42, 0.176), (0.6, 0.222), (0.82, 0.262), (1, 0.258)], v)
+        return np.array([1.1 * half * u, 1.762 - 0.325 * v, front - 0.014 - 0.07 * abs(u) ** 2.1 * (1 - 0.35 * v)])
+    for side in (1, -1):
+        for hole in ([(0.17, 0.44), (0.28, 0.33), (0.5, 0.275), (0.74, 0.29), (0.86, 0.37), (0.76, 0.47), (0.52, 0.53), (0.3, 0.52)], [(0.04, 0.56), (0.16, 0.63), (0.05, 0.655)]):
+            ring = [part.point(at(side * u, v), (0.18, 0.91), VOID) for u, v in hole]
+            middle = at(side * sum(u for u, _ in hole) / len(hole), sum(v for _, v in hole) / len(hole))
+            for deep in (0.001, -0.03):
+                hub = part.point(middle + np.array([0, 0, deep]), (0.18, 0.91), VOID)
+                for i in range(len(hole)):
+                    face = (hub, ring[i], ring[(i + 1) % len(hole)])
+                    part.faces.append(face)
+                    part.few.append(face)
     part.done()
 
 
-def boot(body, side):
-    x = 0.095 * side
-    rng = random.Random(21 + side)
-    foot, shin, toe = (15, 13, 17) if side > 0 else (16, 14, 18)
-    n = 8
-
-    def section(z, half, top, low=0.02, lean=0.0):
-        """Across the foot: flat below, arched above."""
-        mid = (top + low) / 2
-        ring = [(-half, low), (half, low), (half * 1.06, lerp(low, top, 0.42)), (half * 0.74, lerp(low, top, 0.84)),
-                (half * 0.3, top), (-half * 0.3, top), (-half * 0.74, lerp(low, top, 0.84)), (-half * 1.06, lerp(low, top, 0.42))]
-        return [np.array([x + p * (1 + rng.uniform(-0.02, 0.02)), y, z + lean * (y - mid)]) for p, y in ring]
-
-    hewn(body, foot, [section(-0.083, 0.036, 0.083), section(-0.066, 0.05, 0.112), section(0.0, 0.054, 0.126),
-                      section(0.055, 0.056, 0.108), section(0.112, 0.06, 0.082)], STONE)
-    hewn(body, toe, [section(0.088, 0.062, 0.09), section(0.1, 0.067, 0.095), section(0.155, 0.066, 0.08),
-                     section(0.195, 0.053, 0.06), section(0.212, 0.032, 0.042)], STONE)
-
-    def sole(z, half):
-        ring = [(-half, 0.0), (half, 0.0), (half * 1.05, 0.012), (half, 0.026), (-half, 0.026), (-half * 1.05, 0.012)]
-        return [np.array([x + p, y, z]) for p, y in ring]
-
-    hewn(body, foot, [sole(-0.092, 0.036), sole(-0.07, 0.054), sole(0.02, 0.057), sole(0.108, 0.064)], SOLE)
-    hewn(body, toe, [sole(0.1, 0.066), sole(0.165, 0.066), sole(0.205, 0.05), sole(0.222, 0.03)], SOLE)
-    # A shaft of two slabs, a strap between them, and a wide cuff that the ink of his leg sinks into.
-    at = (x, -0.004)
-    hewn(body, shin, [oval(0.2, 0.05, 0.056, n, at), oval(0.1, 0.05, 0.056, n, at)], STONE)
-    hewn(body, shin, [oval(0.262, 0.062, 0.067, 6, at, rng=rng, rough=0.05), oval(0.25, 0.073, 0.079, 6, at, rng=rng, rough=0.05),
-                      oval(0.2, 0.071, 0.078, 6, at, rng=rng, rough=0.05), oval(0.19, 0.06, 0.066, 6, at)], STONE)
-    top = [oval(0.366, 0.1, 0.106, 6, at, rng=rng, rough=0.07), oval(0.356, 0.108, 0.114, 6, at, rng=rng, rough=0.05),
-           oval(0.285, 0.092, 0.098, 6, at, rng=rng, rough=0.05), oval(0.27, 0.07, 0.076, 6, at)]
-    hewn(body, shin, top, STONE, caps=(False, True), hollow=sunk(top[0], x, -0.004))
-    hewn(body, shin, [oval(0.178, 0.06, 0.066, n, at), oval(0.152, 0.06, 0.066, n, at)], LACE, detail=True)
-    block(body, shin, (x + 0.07 * side, 0.165, 0), (0.016, 0.04, 0.038), LEATHER, 0.005, detail=True)
-    # A plate over the instep.
-    block(body, foot, (x, 0.109, 0.062), (0.074, 0.026, 0.062), STONE, 0.01, about('x', 24), rng=rng)
+def dark(body):
+    """What fills the hood behind the mask: nobody looks through his head."""
+    n = 10 if body.fine else 6
+    rings = [oval(y, x, z, n, (0, -0.01)) for y, x, z in ((1.47, 0.07, 0.07), (1.56, 0.1, 0.095), (1.68, 0.105, 0.1), (1.77, 0.06, 0.06))]
+    hewn(body, 4, rings, VOID, flip=True)
 
 
-def sunk(ring, x, z):
-    """The inner lip of a cuff, and how deep one sees into it."""
-    def drawn(points, share, down):
-        return [(p - np.array([x, p[1], z])) * np.array([share, 1, share]) + np.array([x, p[1] - down, z]) for p in points]
-    lip = drawn(ring, 0.8, 0.004)
-    return lip, drawn(lip, 0.92, 0.05)
+# ---- the ribbons he is made of
 
 
-def gauntlet(body, side):
-    x, z = 0.19 * side, -0.022
-    rng = random.Random(41 + side)
-    fore, hand = (7, 9) if side > 0 else (8, 10)
-    n = 8
-    top = [oval(1.1, 0.087, 0.091, 6, (x, z), rng=rng, rough=0.07), oval(1.088, 0.094, 0.098, 6, (x, z), rng=rng, rough=0.05),
-           oval(0.995, 0.07, 0.075, 6, (x, z), rng=rng, rough=0.04), oval(0.98, 0.056, 0.06, 6, (x, z))]
-    hewn(body, fore, top, STONE, caps=(False, True), hollow=sunk(top[0], x, z))
-    hewn(body, fore, [oval(0.985, 0.05, 0.054, n, (x, z)), oval(0.92, 0.046, 0.05, n, (x, z))], STONE)
-    hewn(body, fore, [oval(0.968, 0.056, 0.06, n, (x, z)), oval(0.944, 0.055, 0.059, n, (x, z))], LACE, detail=True)
-    # The fist closes round a grip that runs along Z, .085 under the wrist.
-    grip = 0.895 - 0.085
-    block(body, hand, (x, 0.872, z), (0.082, 0.05, 0.094), STONE, 0.016, rng=rng)
-    block(body, hand, (x - 0.026 * side, grip + 0.012, z), (0.036, 0.085, 0.098), STONE, 0.012, rng=rng)
-    for i in range(4):
-        at = z + (i - 1.5) * 0.0255
-        big = (1, 1.07, 1.04, 0.92)[i]
-        block(body, hand, (x + 0.027 * side * big, grip + 0.006, at), (0.036, 0.088 * big, 0.0235), STONE, 0.007, rng=rng)
-        block(body, hand, (x + 0.002 * side, grip - 0.036 * big, at), (0.072, 0.026, 0.0225), STONE, 0.007, rng=rng, detail=True)
-    block(body, hand, (x + 0.014 * side, 0.853, z + 0.05), (0.06, 0.03, 0.028), STONE, 0.009, about('z', 24 * side), rng=rng, detail=True)
+def tube(body, rings, size, sides):
+    """One thick ribbon, flat on the limb it winds round. A ring: its middle, which way is out, how large, and who holds it."""
+    part = body.part(0, hard=False)
+    x0, y0, x1, y1 = (n / SIDE for n in RIBBON_CHART)
+    wide, thick = size
+    spots = [np.array(r[0], float) for r in rings]
+    band = body.rng.random() * 0.4
+    rows = []
+    for k, (at, out, big, _) in enumerate(rings):
+        along = spots[min(k + 1, len(spots) - 1)] - spots[max(k - 1, 0)]
+        along = along / np.linalg.norm(along)
+        out = np.array(out, float) - along * (along @ np.array(out, float))
+        out = out / np.linalg.norm(out)
+        over = np.cross(along, out)
+        ring = []
+        for i in range(sides):
+            a = TAU * i / sides
+            ring.append(spots[k] + over * (wide * big * math.cos(a)) + out * (thick * big * math.sin(a)))
+        rows.append(ring)
+    ids = []
+    for k, ring in enumerate(rows):
+        bone, other, share = rings[k][3]
+        ids.append([part.point(ring[i % sides], (lerp(x0, x1, (band + 0.6 * k / len(rows)) % 1), lerp(y0, y1, i / sides)), RIBBON,
+                               (BENT, bone * 256 + other, round(255 * share))) for i in range(sides + 1)])
+    for few in (False, True):
+        levels = list(range(len(rows))) if not few else sorted({*range(0, len(rows), 3), len(rows) - 1})
+        for p, q in zip(levels, levels[1:]):
+            for i in range(sides):
+                part.quad(ids[p][i], ids[p][i + 1], ids[q][i + 1], ids[q][i], few=few)
+    for ring, flip in ((ids[0], False), (ids[-1], True)):
+        for i in range(1, sides - 1):
+            face = (ring[0], ring[i], ring[i + 1])
+            part.faces.append(tuple(reversed(face)) if flip else face)
+            part.few.append(tuple(reversed(face)) if flip else face)
+    part.done()
+
+
+def between(stops, x):
+    """Who holds a place: bones from one stop to the next, and how far on it is."""
+    for (a, one), (b, two) in zip(stops, stops[1:]):
+        if x <= b:
+            return one, two, smooth(a, b, x)
+    return stops[-1][1], stops[-1][1], 0
+
+
+def trunk(body):
+    """Six ribbons, three each way, over and under each other. Broad at the chest, narrow over the belt, air between them."""
+    shape = [(0, 0.125, 0.09), (0.16, 0.172, 0.125), (0.34, 0.188, 0.14), (0.56, 0.162, 0.122), (0.8, 0.13, 0.102), (1, 0.13, 0.102)]
+    steps, turn = (18, 0.62) if body.fine else (10, 0.62)
+    for way in (1, -1):
+        for n in range(3):
+            rings = []
+            for k in range(steps + 1):
+                t = k / steps
+                wound = TAU * turn * t
+                a = TAU * n / 3 + way * wound + math.pi
+                off = way * 0.014 * math.cos(3 * wound)
+                x, z = curve([(s[0], s[1]) for s in shape], t) + off, curve([(s[0], s[2]) for s in shape], t) + off
+                y = lerp(1.5, 0.97, t)
+                spot = (x * math.sin(a), y, z * math.cos(a) - 0.008)
+                rings.append((spot, (math.sin(a) / x, 0, math.cos(a) / z), 1, between([(-1.34, 2), (-1.16, 1), (-1.02, 0)], -y)))
+            tube(body, rings, (0.054, 0.021), 6 if body.fine else 5)
+
+
+def limb(body, axis, held, strands, turn, size, steps, phase=0.0):
+    """Ribbons twisted round each other along an axis of (place, how thick it is there)."""
+    for n in range(strands):
+        rings = []
+        for k in range(steps + 1):
+            t = k / steps
+            at = np.array([curve([(s[0], s[1][i]) for s in axis], t) for i in range(3)])
+            ahead = np.array([curve([(s[0], s[1][i]) for s in axis], min(1, t + 0.01)) - curve([(s[0], s[1][i]) for s in axis], max(0, t - 0.01)) for i in range(3)])
+            ahead /= np.linalg.norm(ahead)
+            big = curve([(s[0], s[2]) for s in axis], t)
+            front = np.array([0, 0, 1.0]) - ahead * ahead[2]
+            front /= np.linalg.norm(front)
+            side = np.cross(ahead, front)
+            a = TAU * (n / strands + turn * t + phase)
+            out = front * math.cos(a) + side * math.sin(a)
+            rings.append((at + out * size[2] * big, out, big, held(t, at)))
+        tube(body, rings, size[:2], 6 if body.fine else 5)
+
+
+def arm(body, side):
+    fore, upper = (7, 5) if side > 0 else (8, 6)
+    axis = [(0, (0.085 * side, 1.455, -0.02), 1.05), (0.22, (0.172 * side, 1.452, -0.022), 1.15), (0.42, (0.192 * side, 1.39, -0.022), 1.15),
+            (0.72, (0.19 * side, 1.25, -0.022), 1.0), (1, (0.19 * side, 1.06, -0.022), 0.82)]
+
+    def held(t, at):
+        return between([(0.1, 2), (0.3, upper)], t) if t < 0.5 else between([(-1.24, upper), (-1.11, fore)], -at[1])
+    limb(body, axis, held, 2, 1.15 * side, (0.054, 0.039, 0.036), 14 if body.fine else 8, 0.1)
+
+
+def leg(body, side):
+    shin, thigh = (13, 11) if side > 0 else (14, 12)
+    axis = [(0, (0.07 * side, 1.07, 0), 0.95), (0.2, (0.095 * side, 0.94, 0), 1.0), (0.45, (0.095 * side, 0.76, 0.004), 1.12),
+            (0.72, (0.095 * side, 0.545, 0.006), 1.0), (1, (0.095 * side, 0.3, -0.004), 0.68)]
+
+    def held(t, at):
+        return between([(-1.05, 0), (-0.92, thigh)], -at[1]) if at[1] > 0.75 else between([(-0.63, thigh), (-0.46, shin)], -at[1])
+    limb(body, axis, held, 2, 1.3 * side, (0.064, 0.044, 0.049), 19 if body.fine else 10, 0.05)
+
+
+def neck(body):
+    limb(body, [(0, (0, 1.4, -0.02), 1.1), (1, (0, 1.66, -0.02), 1)], lambda t, at: between([(0.3, 2), (0.8, 4)], t), 2, 0.7, (0.055, 0.04, 0.035),
+         8 if body.fine else 4)
+
+
+def cowl(body):
+    """The thick fold of the hood that lies round his neck, half with the head and half with the shoulders."""
+    part = body.part(4, hard=False)
+    x0, y0, x1, y1 = (n / SIDE for n in HOOD_CHART)
+    around, sides = (20, 8) if body.fine else (10, 5)
+    rows = []
+    for k in range(around):
+        a = TAU * k / around
+        out = np.array([math.sin(a), 0, math.cos(a)])
+        at = np.array([0.128 * math.sin(a), 1.508 - 0.022 * math.cos(a) + 0.008 * math.sin(3 * a + 1), 0.112 * math.cos(a) + 0.004])
+        big = 1 + 0.12 * math.sin(2 * a + 0.7)
+        rows.append([at + out * 0.046 * big * math.cos(TAU * i / sides) + np.array([0, 0.038 * big * math.sin(TAU * i / sides), 0]) for i in range(sides)])
+    ids = [[part.point(rows[k % around][i % sides], (lerp(x0, x1, 0.3 + 0.35 * abs(1 - 2 * k / around)), lerp(y0, y1, 0.38 + 0.2 * abs(1 - 2 * i / sides))), CLOTH,
+                       (BENT, 2 * 256 + 4, 128)) for i in range(sides + 1)] for k in range(around + 1)]
+    for few in (False, True):
+        ks = list(range(0, around + 1, 2 if few else 1))
+        for p, q in zip(ks, ks[1:]):
+            for i in range(sides):
+                part.quad(ids[p][i], ids[p][i + 1], ids[q][i + 1], ids[q][i], few=few)
+    part.done()
+
+
+def tails(body):
+    """Long tongues of the skirt's own cloth, split from it, that come out under its hem."""
+    cut = GOWN_CUT
+    levels = [0, 0.14, 0.3, 0.45, 0.6, 0.74, 0.87, 1] if body.fine else [0, 0.35, 0.7, 1]
+    x0, y0, x1, y1 = GOWN_CUT.chart
+    for a, b, wide, end in TAILS:
+        part = body.part(cut.bone, cut.kind, hard=False, scale=cut.size(4))
+        sides = []
+        for side in (1, -1):
+            ids = []
+            for t in levels:
+                half = wide * (1 - 0.35 * t) * (1 - smooth(0.62, 1.04, t))
+                row = []
+                for i, f in enumerate((-1, -0.45, 0.1, 0.55, 1)):
+                    # A ragged end: two tips, the one longer than the other.
+                    v = lerp(2.0, end, t) - smooth(0.7, 1, t) * (0, 0.45, 0.16, 0.5, 0.85)[i]
+                    u = lerp(a, b, t * t) + half * f + 0.07 * math.sin(7 * t + i)
+                    row.append(part.point((u, v, -0.024 + side * 0.006 + 0.02 * math.sin(2.2 * f + 3 * t) * t), (lerp(x0, x1, 0.1 + 0.15 * (f + 1)), lerp(y0, y1, 0.76 + 0.2 * t)), SKIRT))
+                ids.append(row)
+            sides.append(ids)
+        for few in (False, True):
+            down = list(range(len(levels))) if not few else sorted({*range(0, len(levels), 2), len(levels) - 1})
+            for ids, flip in ((sides[0], False), (sides[1], True)):
+                for p, q in zip(down, down[1:]):
+                    for i in range(4):
+                        face = (ids[q][i], ids[q][i + 1], ids[p][i + 1], ids[p][i])
+                        part.quad(*(reversed(face) if flip else face), few=few)
+            for p, q in zip(down, down[1:]):
+                part.quad(sides[0][p][0], sides[0][q][0], sides[1][q][0], sides[1][p][0], few=few)
+                part.quad(sides[0][q][4], sides[0][p][4], sides[1][p][4], sides[1][q][4], few=few)
+        finish(part, part.points)
+
+
+# ---- what he always had
+
+
+def kept(body, old):
+    """His boots and gauntlets. Hands and cuffs are a fifth larger round the grip and the wrist; the boots are as they were."""
+    name = 'fine' if body.fine else 'slim'
+    grows = {7: (1.07, 1, 0.9), 8: (1.07, 1, 0.9), 9: (1.2, 1.2, 0.81), 10: (1.2, 1.2, 0.81)}
+
+    def grown(p, bone):
+        wide, high, at = grows.get(int(bone), (1, 1, 0))
+        x = 0.19 * (1 if p[0] > 0 else -1) if wide > 1 else 0
+        z = -0.022 if wide > 1 else 0
+        return np.array([x + (p[0] - x) * wide, at + (p[1] - at) * high, z + (p[2] - z) * wide])
+    base = len(body.rows)
+    x0, y0, x1, y1 = KEPT
+    for v, f in zip(old[name + '_points'], old[name + '_flat']):
+        u, w = f['uv'] / 65535
+        uv = (lerp(x0, x1, u * 2 - 1) / SIDE, lerp(y0, y1, w) / SIDE)
+        body.rows.append((grown(v['p'], v['bone']), v['n'][:3] / 127, v['h'][:3] / 127, int(v['h'][3]), int(v['bone']), RIGID, 0, 0, uv, int(f['stuff']), int(f['edge']), int(f['seed'])))
+    body.faces += [tuple(base + int(i) for i in face) for face in old[name + '_faces']]
+    body.few += [tuple(base + int(i) for i in face) for face in old[name + '_few']]
+    for s in old[name + '_strokes']:
+        body.strokes.append((*(grown(p, s['bone']) for p in s['ends']), *s['sides'], s['seed'], s['weight'], int(s['bone'])))
 
 
 def belt(body):
@@ -603,14 +756,14 @@ def belt(body):
         a = math.radians(degrees)
         block(body, 0, (math.sin(a) * 0.184, 1.022, math.cos(a) * 0.15), (0.034, 0.07, 0.018), BRASS, 0.006, about('y', degrees), detail=True)
     # Two pouches, one on each side of his back, so that he has them from wherever he is seen.
-    for degrees, size in ((232, (0.15, 0.14, 0.074)), (130, (0.1, 0.104, 0.058))):
+    for degrees, size in ((212, (0.165, 0.15, 0.085)), (52, (0.115, 0.125, 0.07))):
         a = math.radians(degrees)
-        spot = np.array([math.sin(a) * 0.214, 0.978, math.cos(a) * 0.184])
+        spot = np.array([math.sin(a) * 0.214, 0.965, math.cos(a) * 0.19])
         turn = about('y', degrees)
-        block(body, 0, spot, size, LEATHER, 0.012, turn)
-        flap = spot + turn @ np.array([0, size[1] * 0.27, 0.007])
-        block(body, 0, flap, (size[0] * 1.09, size[1] * 0.5, size[2] * 1.1), LEATHER, 0.011, turn)
-        block(body, 0, spot + turn @ np.array([0, 0.0, size[2] * 0.6]), (0.022, 0.032, 0.014), BRASS, 0.004, turn, detail=True)
+        block(body, 0, spot, size, LEATHER, 0.016, turn)
+        flap = spot + turn @ np.array([0, size[1] * 0.24, 0.008])
+        block(body, 0, flap, (size[0] * 1.1, size[1] * 0.56, size[2] * 1.12), LEATHER, 0.014, turn)
+        block(body, 0, spot + turn @ np.array([0, -0.005, size[2] * 0.62]), (0.026, 0.036, 0.016), BRASS, 0.005, turn, detail=True)
 
 
 def sword(body):
@@ -618,7 +771,7 @@ def sword(body):
     # Two flat planes that meet in a ridge, as broad as the wall that stops them is long.
     part = body.part(bone)
     x0, y0, x1, y1 = (n / SIDE for n in BLADE_CHART)
-    stops = [(0.235, 0.064, 0.014), (0.27, 0.072, 0.014), (0.62, 0.07, 0.0135), (1.0, 0.066, 0.013), (1.27, 0.062, 0.012), (1.43, 0.002, 0.002)]
+    stops = [(0.235, 0.096, 0.021), (0.27, 0.105, 0.021), (0.62, 0.105, 0.02), (1.0, 0.103, 0.019), (1.2, 0.1, 0.018), (1.43, 0.002, 0.003)]
     nick = random.Random(7)
     for side in (1, -1):
         for (a, wa, ta), (b, wb, tb) in zip(stops, stops[1:]):
@@ -632,45 +785,45 @@ def sword(body):
     part.done()
     # Guard, grip and pommel.
     rng = nick
-    block(body, bone, (0, 0.228, 0), (0.05, 0.05, 0.3), BRASS, 0.012, rng=rng)
+    block(body, bone, (0, 0.222, 0), (0.072, 0.064, 0.36), BRASS, 0.016, rng=rng)
     for s in (1, -1):
-        block(body, bone, (0, 0.232, s * 0.14), (0.058, 0.066, 0.05), BRASS, 0.014, rng=rng)
+        block(body, bone, (0, 0.226, s * 0.163), (0.082, 0.084, 0.06), BRASS, 0.018, rng=rng)
     grip = [oval(y, r, r * 1.1, 6) for y, r in ((0.215, 0.021), (-0.02, 0.019), (-0.27, 0.021))]
     hewn(body, bone, grip, LACE, caps=(False, False))
     if body.fine:
         for i in range(9):
             y = -0.235 + i * 0.05
             hewn(body, bone, [oval(y + 0.014, 0.0235, 0.0255, 6), oval(y - 0.004, 0.0235, 0.0255, 6)], LACE, caps=(True, True), detail=True)
-    block(body, bone, (0, -0.302, 0), (0.082, 0.078, 0.112), STONE, 0.022, rng=rng)
+    hewn(body, bone, [oval(y, r, r, 8) for y, r in ((-0.262, 0.034), (-0.278, 0.05), (-0.325, 0.05), (-0.342, 0.032))], STONE)
 
 
-def neck(body):
-    """Ink, so that nobody sees through him between the hood and the cape."""
-    hewn(body, 3, [oval(y, r, r, 6, at=(0, z)) for y, r, z in ((1.43, 0.075, -0.03), (1.52, 0.058, -0.03), (1.66, 0.062, -0.035))], VOID)
-
-
-def build(fine):
+def build(fine, old):
     body = Body(fine)
     cloth(body, CAPE_CUT)
     cloth(body, GOWN_CUT)
+    tails(body)
     hood(body)
+    cowl(body)
     mask(body)
+    dark(body)
     neck(body)
+    trunk(body)
     for side in (1, -1):
-        boot(body, side)
-        gauntlet(body, side)
+        arm(body, side)
+        leg(body, side)
     belt(body)
     sword(body)
+    kept(body, old)
     return body
 
 
-# ---- the painted sheet: red is drawn ink, green the brush, blue old stains, alpha pale hems and worn edges
+# ---- the painted sheet: green the brush, alpha pale hems and worn edges
 
 
 class Sheet:
     def __init__(self):
         self.k = 2
-        self.planes = {n: Image.new('L', (SIDE * self.k, SIDE * self.k), 128 if n == 'tone' else 0) for n in ('ink', 'tone', 'stain', 'pale')}
+        self.planes = {n: Image.new('L', (SIDE * self.k, SIDE * self.k), 128 if n == 'tone' else 0) for n in ('tone', 'pale')}
         self.pens = {n: ImageDraw.Draw(p) for n, p in self.planes.items()}
 
     def fill(self, plane, spots, value):
@@ -686,144 +839,56 @@ class Sheet:
                 if r > 0.2:
                     self.pens[plane].ellipse((x - r, y - r, x + r, y + r), fill=value)
 
-    def bytes(self):
-        out = [np.array(self.planes[n].filter(ImageFilter.GaussianBlur(0.6)).resize((SIDE, SIDE), Image.LANCZOS)) for n in ('ink', 'tone', 'stain', 'pale')]
-        return np.stack(out)
+    def bytes(self, old):
+        out = {n: np.array(p.filter(ImageFilter.GaussianBlur(0.6)).resize((SIDE, SIDE), Image.LANCZOS)) for n, p in self.planes.items()}
+        x0, y0, x1, y1 = KEPT
+        for n in ('tone', 'pale'):
+            out[n][y0:y1, x0:x1] = np.array(Image.fromarray(old[n]).resize((x1 - x0, y1 - y0), Image.NEAREST))
+        none = np.zeros((SIDE, SIDE), np.uint8)
+        return np.stack([none, out['tone'], none, out['pale']])
 
 
-def paint():
+def paint(old):
+    """Few broad planes, close in tone. Light and shade come from the shape of him, never from the sheet."""
     sheet = Sheet()
     rng = random.Random(97)
+
+    def brushed(chart, along, count, size, tones):
+        x0, y0, x1, y1 = chart
+        for _ in range(count):
+            x, y, long = rng.uniform(x0, x1), rng.uniform(y0, y1), rng.uniform(0.5, 1) * size[0]
+            dx, dy = (long, rng.uniform(-3, 3)) if along else (rng.uniform(-3, 3), long)
+            ends = [(min(x1, max(x0, a)), min(y1, max(y0, b))) for a, b in ((x, y), (x + dx, y + dy))]
+            sheet.stroke('tone', ends, [(0, 2), (0.4, rng.uniform(0.5, 1) * size[1]), (1, 2)], rng.choice(tones))
     for cut in (CAPE_CUT, GOWN_CUT):
         x0, y0, x1, y1 = (n * SIDE for n in cut.chart)
 
         def at(u, v, cut=cut):
             a, b = cut.uv(u, v)
             return a * SIDE, b * SIDE
-        # Broad dry strokes down the cloth, close in tone.
-        for _ in range(70):
-            u, v = rng.uniform(0, cut.cols), rng.uniform(0, cut.rows)
-            long = rng.uniform(0.8, 2.4)
-            sheet.stroke('tone', [at(u, v), at(u + rng.uniform(-0.15, 0.15), v + long)], [(0, 2), (0.3, rng.uniform(8, 22)), (1, 3)], rng.choice([108, 116, 142, 150]))
-        # The pale hem, as deep as a hand, with a border torn like the edge itself.
-        deep = 0.5 if cut.kind == 0 else 0.6
-        border, k = [], 0.0
+        brushed((x0, y0, x1, y1), False, 46, (60, 15), (118, 122, 134, 138))
+        # The pale hem: a band of points that answer those of the edge.
+        border, n = [], 0
+        k = 0.0
         while k < cut.cols:
-            near = min(cut.low(k + d) for d in (-0.16, 0, 0.16))
-            wide = deep * (0.66 + 0.4 * math.sin(k * 1.9 + cut.kind) + 0.2 * math.sin(k * 4.3))
-            # Short teeth, and now and then a thread of the red that runs down through it, or of the pale that runs up.
-            tooth = rng.choice([0.05, 0.1, 0.16, 0.34, -0.14]) if len(border) % 2 else 0
-            border.append(at(k, near - max(0.16, wide) - tooth))
-            k += rng.uniform(0.09, 0.2)
+            near = min(cut.low(k + d) for d in (-0.2, 0, 0.2))
+            border.append(at(k, near - (0.34 if n % 2 else 0.86) - rng.uniform(0, 0.12)))
+            k += rng.uniform(0.2, 0.32)
+            n += 1
         border = [(x0, border[0][1]), *border[1:], (x1, border[0][1])]
-        sheet.fill('pale', [*border, (x1, y1 + 2), (x0, y1 + 2)], 255)
-        for i in range(0, len(border) - 1):
-            w = 2.2 + 1.5 * math.sin(i * 0.37) + rng.uniform(-0.5, 0.5)
-            sheet.stroke('ink', [border[i], border[i + 1]], [(0, w), (1, w)])
-        # Dirt and threads on the pale.
-        for _ in range(cut.cols * 5):
-            u = rng.uniform(0, cut.cols)
-            low = cut.low(u)
-            sheet.stroke('tone', [at(u, low - 0.45), at(u + 0.05, low)], [(0, 1), (0.6, rng.uniform(3, 9)), (1, 2)], rng.choice([70, 88, 100]))
-            if rng.random() < 0.3:
-                sheet.stroke('ink', [at(u, low - rng.uniform(0.2, 0.36)), at(u + 0.03, low)], [(0, 0.4), (1, 2.2)])
-        # Few folds, each drawn once from the seam down.
-        folds = ((0.9, 3.1), (2.2, 3.0), (3.5, 3.4), (4.7, 2.9), (6.1, 3.3), (7.5, 3.2), (8.5, 2.6), (9.7, 3.1), (11.0, 3.2), (12.4, 2.7), (13.3, 2.9)) if cut.kind == 0 else \
-            ((1.2, 3.9), (2.6, 4.1), (3.9, 3.7), (5.1, 4.3), (6.8, 4.0), (7.9, 4.3), (9.3, 3.6), (10.7, 4.2), (12.0, 3.8), (13.5, 4.0), (14.9, 3.7))
-        for u, v in folds:
-            start = rng.uniform(0.5, 1.5)
-            bend = rng.uniform(-0.25, 0.25)
-            line = [at(u, start), at(u + bend * 0.4, lerp(start, v, 0.5)), at(u + bend, v)]
-            sheet.stroke('ink', line, [(0, 0.5), (0.35, rng.uniform(3.2, 4.8)), (0.75, 2.6), (1, 0.4)])
-            shade = [(x + 9, y) for x, y in line]
-            sheet.stroke('tone', shade, [(0, 3), (0.5, 17), (1, 4)], 82)
-        # Rips that show the dark inside.
-        rips = ((1.9, 2.3, 0.5, 0.35), (4.2, 2.0, 0.75, -0.3), (6.7, 2.4, 0.95, 0.5), (8.3, 1.9, 0.6, -0.45), (10.5, 2.3, 0.8, 0.3), (12.9, 2.2, 0.5, -0.2)) if cut.kind == 0 else \
-            ((1.7, 3.0, 0.7, 0.3), (4.5, 2.7, 1.0, -0.35), (5.7, 3.4, 0.7, 0.3), (8.4, 2.9, 1.15, 0.45), (10.1, 3.3, 0.8, -0.3), (11.6, 2.5, 0.8, 0.35), (14.3, 3.0, 0.7, -0.3))
-        for u, v, long, lean in rips:
-            long, half = 1.35 * long, 0.2 + 0.11 * long
-            spots = [at(u - lean * long / 2, v - long / 2), at(u + half * 0.7, v - long * 0.12), at(u + half * 0.45, v + long * 0.08),
-                     at(u + lean * long / 2, v + long / 2), at(u - half * 0.55, v + long * 0.14), at(u - half * 0.8, v - long * 0.1)]
-            sheet.fill('ink', spots, 255)
-            sheet.stroke('pale', [spots[3], spots[2], spots[1]], [(0, 0.5), (0.5, 2.4), (1, 0.5)])
-    # Hood: a seam along its ridge, folds that run from the brow to the tip, and a pale ragged edge.
-    x0, y0, x1, y1 = HOOD_CHART
-
-    def on(t, f):
-        return lerp(x0, x1, t), lerp(y0, y1, (f + 1) / 2)
-    for _ in range(40):
-        t, f = rng.uniform(0, 1), rng.uniform(-1, 1)
-        sheet.stroke('tone', [on(t, f), on(t + rng.uniform(0.1, 0.3), f * 0.9)], [(0, 2), (0.4, rng.uniform(7, 17)), (1, 2)], rng.choice([108, 116, 142, 150]))
-    for s in (1, -1):
-        sheet.stroke('tone', [on(0.2, s * 0.5), on(0.5, s * 0.42), on(0.85, s * 0.3)], [(0, 4), (0.5, 24), (1, 6)], 84)
-        sheet.stroke('ink', [on(0.24, s * 0.66), on(0.42, s * 0.5), on(0.62, s * 0.36), on(0.8, s * 0.2)], [(0, 0.5), (0.35, 5.4), (0.8, 3), (1, 0.5)])
-        sheet.stroke('ink', [on(0.1, s * 0.36), on(0.2, s * 0.3), on(0.34, s * 0.16)], [(0, 0.5), (0.5, 4.4), (1, 0.5)])
-        sheet.stroke('ink', [on(0.4, s * 0.92), on(0.52, s * 0.72), on(0.68, s * 0.55)], [(0, 3.6), (0.5, 4), (1, 0.5)])
-        edge = [on(t, s * (hood_low(t) * 0.88 - 0.06 * abs(((t * 11) % 1) * 2 - 1))) for t in np.linspace(0, 0.6, 30)]
-        sheet.fill('pale', [*edge, (lerp(x0, x1, 0.6), y1 if s > 0 else y0), (x0, y1 if s > 0 else y0)], 255)
-        sheet.stroke('ink', edge, [(0, 2.4), (0.5, 3.4), (1, 1.6)])
-    # A rip on one side of the hood, seen from behind.
-    sheet.fill('ink', [on(0.5, 0.3), on(0.58, 0.18), on(0.7, 0.2), on(0.6, 0.3)], 255)
-    sheet.fill('ink', [on(0.36, -0.36), on(0.44, -0.25), on(0.56, -0.24), on(0.47, -0.36)], 255)
-    # Mask: two deep sockets, a slit for a nose, one crack.
-    x0, y0, x1, y1 = MASK_CHART
-
-    def bone(u, v):
-        return lerp(x0, x1, (u + 1) / 2), lerp(y0, y1, v)
-    for s in (1, -1):
-        sheet.fill('ink', [bone(s * 0.16, 0.44), bone(s * 0.3, 0.335), bone(s * 0.66, 0.285), bone(s * 0.84, 0.35), bone(s * 0.74, 0.475), bone(s * 0.4, 0.52)], 255)
-        sheet.stroke('ink', [bone(s * 0.5, 0.56), bone(s * 0.42, 0.7), bone(s * 0.5, 0.86)], [(0, 0.5), (0.3, 3), (1, 0.5)])
-        sheet.stroke('tone', [bone(s * 0.85, 0.5), bone(s * 0.7, 0.75), bone(s * 0.5, 0.95)], [(0, 8), (0.5, 18), (1, 6)], 78)
-        sheet.fill('ink', [bone(s * 0.05, 0.56), bone(s * 0.17, 0.64), bone(s * 0.05, 0.655)], 255)
-    sheet.stroke('ink', [bone(0.28, 0.0), bone(0.2, 0.09), bone(0.36, 0.17), bone(0.3, 0.27)], [(0, 3.4), (1, 1)])
-    for v in (0.79, 0.85, 0.91):
-        sheet.stroke('ink', [bone(-0.3, v), bone(0.3, v + 0.006)], [(0, 0.5), (0.5, 2.4), (1, 0.5)])
-    # Stone: a few cracks, chips that caught the light, one old red smear.
-    x0, y0, x1, y1 = TILES[STONE]
-    for _ in range(26):
-        x, y = rng.uniform(x0 + 8, x1 - 40), rng.uniform(y0 + 8, y1 - 24)
-        sheet.stroke('tone', [(x, y), (x + rng.uniform(20, 52), y + rng.uniform(-6, 6))], [(0, 2), (0.4, rng.uniform(8, 22)), (1, 2)], rng.choice([66, 84, 104, 146, 156]))
-    for _ in range(9):
-        x, y = rng.uniform(x0 + 8, x1 - 40), rng.uniform(y0 + 8, y1 - 34)
-        for i in range(rng.randrange(3, 6)):
-            sheet.stroke('ink', [(x + i * 6, y + i * 1.5), (x + i * 6 - 5, y + rng.uniform(11, 20))], [(0, 2), (1, 0.4)])
-    for _ in range(15):
-        x, y = rng.uniform(x0 + 12, x1 - 60), rng.uniform(y0 + 12, y1 - 50)
-        line = [(x, y)]
-        for _ in range(3):
-            x, y = x + rng.uniform(5, 15), y + rng.uniform(2, 15)
-            line.append((x, y))
-        sheet.stroke('ink', line, [(0, 3.6), (0.5, 2.4), (1, 0.4)])
-    for _ in range(14):
-        x, y = rng.uniform(x0 + 8, x1 - 14), rng.uniform(y0 + 8, y1 - 10)
-        sheet.fill('pale', [(x, y), (x + rng.uniform(4, 11), y + rng.uniform(-3, 2)), (x + rng.uniform(2, 8), y + rng.uniform(3, 7))], 210)
-    sheet.stroke('stain', [(x0 + 60, y0 + 60), (x0 + 90, y0 + 66), (x0 + 124, y0 + 60)], [(0, 2), (0.5, 11), (1, 2)], 150)
-    for stuff in (BRASS, LEATHER, LACE):
-        x0, y0, x1, y1 = TILES[stuff]
-        for _ in range(12):
-            x, y = rng.uniform(x0 + 6, x1 - 40), rng.uniform(y0 + 8, y1 - 8)
-            sheet.stroke('tone', [(x, y), (x + rng.uniform(14, 34), y + rng.uniform(-3, 3))], [(0, 2), (0.5, rng.uniform(5, 12)), (1, 2)], rng.choice([96, 108, 150, 160]))
-        if stuff == LEATHER:
-            for _ in range(4):
-                x, y = rng.uniform(x0 + 8, x1 - 30), rng.uniform(y0 + 10, y1 - 10)
-                sheet.stroke('ink', [(x, y), (x + 14, y + rng.uniform(-5, 5))], [(0, 0.5), (0.5, 2), (1, 0.5)])
-    # Blade: one long flat, the ridge drawn, nicks at the edge and two dragged scratches.
+        # Below it the tails are red again.
+        end = at(0, 4.05)[1]
+        sheet.fill('pale', [*border, (x1, end), (x0, end)], 255)
+    brushed(HOOD_CHART, True, 30, (70, 13), (118, 122, 134, 138))
+    brushed(RIBBON_CHART, True, 90, (90, 9), (104, 114, 142, 152))
+    for stuff in (STONE, LEATHER, LACE, BRASS):
+        brushed(TILES[stuff], True, 12, (34, 9), (112, 118, 138, 146))
+    # Blade: one side of the ridge takes the light.
     x0, y0, x1, y1 = BLADE_CHART
     middle = (y0 + y1) / 2
-    sheet.fill('tone', [(x0, y0), (x1, y0), (x1, middle), (x0, middle)], 64)
-    sheet.fill('tone', [(x0, middle), (x1, middle), (x1, y1), (x0, y1)], 158)
-    for a, b in ((x0 + 6, x0 + 380), (x0 + 404, x0 + 720), (x0 + 735, x1 - 60)):
-        sheet.stroke('ink', [(a, middle), (b, middle)], [(0, 1.4), (0.3, 3.6), (1, 1.4)])
-    for _ in range(9):
-        x = rng.uniform(x0 + 90, x1 - 120)
-        for s in (1, -1):
-            if rng.random() < 0.6:
-                edge = middle + s * 27
-                sheet.fill('ink', [(x, edge), (x + rng.uniform(5, 12), edge), (x + 4, edge - s * rng.uniform(4, 9))], 255)
-        sheet.stroke('tone', [(x, middle + rng.uniform(-18, 18)), (x + rng.uniform(40, 110), middle + rng.uniform(-18, 18))], [(0, 1), (0.5, 6), (1, 1)], rng.choice([100, 150]))
-    sheet.stroke('ink', [(x0 + 210, middle + 10), (x0 + 290, middle + 16)], [(0, 0.5), (0.5, 2), (1, 0.5)])
-    sheet.stroke('ink', [(x0 + 560, middle - 15), (x0 + 610, middle - 9)], [(0, 0.5), (0.5, 2), (1, 0.5)])
-    return sheet.bytes()
+    sheet.fill('tone', [(x0, y0), (x1, y0), (x1, middle), (x0, middle)], 92)
+    sheet.fill('tone', [(x0, middle), (x1, middle), (x1, y1), (x0, y1)], 150)
+    return sheet.bytes(old)
 
 
 # ---- as the page reads them
@@ -835,9 +900,11 @@ def record(body):
         return [max(-127, min(127, round(127 * n))) for n in v]
     # Equal points are one; the last one that nothing uses is none.
     place, rows, turn = {}, [], []
-    for p, n, h, bone, kind, uv, stuff, seed in body.rows:
-        row = struct.pack('<3f3bx3bxBBxx', *(round(float(v), 4) for v in p), *snorm(n), *snorm(h), bone, kind)
-        row += struct.pack('<HHBBH', *(round(65535 * min(1, max(0, c))) for c in uv), stuff, 0, 77)
+    for p, n, h, weight, bone, kind, other, share, uv, stuff, edge, seed in body.rows:
+        # Between two bones: the first stands over the second.
+        bone, other = (other // 256, other % 256) if kind == BENT else (bone, other)
+        row = struct.pack('<3f3bx3bbBBBB', *(round(float(v), 4) for v in p), *snorm(n), *snorm(h), weight, bone, kind, other, share)
+        row += struct.pack('<HHBBH', *(round(65535 * min(1, max(0, c))) for c in uv), stuff, edge, seed)
         if row not in place:
             place[row] = len(rows)
             rows.append(row)
@@ -868,10 +935,11 @@ def sewn(parts):
 
 
 def main():
-    fine, slim = build(True), build(False)
+    old = np.load(Path(__file__).with_suffix('.npz'))
+    fine, slim = build(True, old), build(False, old)
     counts, parts, few = record(fine)
     # Thirty-two tones of a colour are more than gouache has.
-    art = np.minimum(255, np.round(paint() / 8) * 8).astype(np.uint8)
+    art = np.minimum(255, np.round(paint(old) / 8) * 8).astype(np.uint8)
     (FIGURE / 'hero.bin').write_bytes(gzip.compress(sewn(parts) + told(art.transpose(1, 2, 0).tobytes(), SIDE * 4), mtime=0))
     less, thin, least = record(slim)
     old = gzip.decompress((FIGURE / 'slim.bin').read_bytes())

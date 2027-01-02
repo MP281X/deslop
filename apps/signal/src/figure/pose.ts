@@ -3,7 +3,7 @@ import {Array, Number, Option, Predicate, Record} from 'effect'
 
 import {ashDyes, dyesOf} from './dyes.ts'
 import {stoneDyes} from './keeper-bind.ts'
-import {HALF_LOOK, SENTINEL_LOOK, STALKER_LOOK} from './looks.ts'
+import {HALF_LOOK, HERO_LOOK, SENTINEL_LOOK, STALKER_LOOK} from './looks.ts'
 import type {Look} from './looks.ts'
 
 import {f32} from '#rules/math.ts'
@@ -79,6 +79,12 @@ export class Pose {
 	constructor(look: Look, options: {readonly stroked: boolean}) {
 		this.words.set(CAST_TONES, TONES * 4)
 		if (look === SENTINEL_LOOK || look === STALKER_LOOK) stoneDyes(this.words, TONES * 4)
+		if (look === HERO_LOOK) {
+			// His own stone, pale and warm in the shade too.
+			this.words.set([0.86, 0.745, 0.585, 0, 0.745, 0.615, 0.475, 0, 0.43, 0.34, 0.31, 0], TONES * 4)
+			// What he is wound of: blue-black, in the place of a stuff that only enemies wear.
+			this.words.set([0.25, 0.235, 0.315, 0, 0.17, 0.155, 0.21, 0, 0.1, 0.085, 0.095, 0], (TONES + 11 * 3) * 4)
+		}
 		if (look === HALF_LOOK) ashDyes(this.words.subarray(TONES * 4), STUFFS)
 		if (look === STALKER_LOOK) this.words[LINED] = 1
 		// A kind with one cloth has the shaders' second one empty.
@@ -112,7 +118,7 @@ export class Pose {
 
 	// Without a colour it is the painter's own cloth.
 	dye() {
-		const dyes = Option.getOrUndefined(dyesOf(this.colour))
+		const dyes = Option.getOrUndefined(Option.map(dyesOf(this.colour), all => all.cloth))
 		this.words[DYE] = dyes?.main ?? 0
 		this.words[TRIM] = Predicate.isUndefined(dyes)
 			? 0

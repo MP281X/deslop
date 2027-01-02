@@ -169,7 +169,8 @@ export class Foot {
 			Option.getOrElse(this.body.rig.build.stand, () => (this.body.lead === 1 ? GUARD_RIGHT : GUARD_LEFT))
 		)
 		const wide = this.body.k * (Option.isSome(own) ? 1 : this.wide)
-		const x = pair[this.index][0] * wide
+		// With no enemy near a hero stands with his legs wide.
+		const x = pair[this.index][0] * wide * (this.body.act.on ? 1 : 1 + 0.6 * this.body.peace)
 		const z =
 			(pair[this.index][1] - (!this.body.act.on && this.index === this.body.rear ? 0.16 * this.body.tired : 0)) * wide
 		this.body.local(out, x, z, this.body.base).add(this.body.place)

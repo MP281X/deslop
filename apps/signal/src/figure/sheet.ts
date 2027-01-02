@@ -6,14 +6,11 @@ import {Knots, writeRotation} from './knots.ts'
 import {clamp, f32, forRange, larger, smaller} from '#rules/math.ts'
 import type {Vec3} from '#rules/math.ts'
 import type {Rig} from '#rules/skeleton.ts'
-import {Vec} from '#rules/vector.ts'
+import type {Vec} from '#rules/vector.ts'
 
 // Metres a point may go in one picture.
 const FASTEST = 0.12
-const PASSES = [0, 1, 2, 3] as const
-// Metres by which a ribbon stays off a cloth, and from where on it feels it.
-const GAP = 0.045
-const REACH = 0.22
+const PASSES = [0, 1, 2, 3, 4] as const
 
 export type Cut = {
 	// The bone's number in the order the look binds them.
@@ -107,12 +104,12 @@ export class Sheet extends Knots {
 	protected readonly to: Int32Array
 	protected readonly rest: Float32Array
 	private readonly rot = new Float32Array(12)
-	private readonly across = new Vec()
-	private readonly along = new Vec()
 	// Precomputed per-point tables to keep division and modulo out of inner loops.
 	private readonly rowShare: Float32Array
 	private readonly tiltShare: Float32Array
 	private readonly topOf: Int32Array
+	// Metres a point of a closed cloth hangs from its seam at least.
+	private readonly least: Float32Array
 	// Every point below the row that is held, every link, those across, and where each point's numbers start.
 	private readonly loose: readonly number[]
 	private readonly nths: readonly number[]
@@ -131,6 +128,7 @@ export class Sheet extends Knots {
 		this.tiltShare = new Float32Array(this.count)
 		this.topOf = new Int32Array(this.count)
 		this.maxFar = new Float32Array(this.count)
+		this.least = new Float32Array(this.count)
 		const lastRow = Number.decrement(cut.rows)
 		forRange(cut.cols, this.count, i => {
 			const row = Math.floor(i / cut.cols)
@@ -138,6 +136,7 @@ export class Sheet extends Knots {
 			this.tiltShare[i] = smaller(1, row / 2)
 			this.topOf[i] = (i % cut.cols) * 3
 			this.maxFar[i] = this.between(i, i - cut.cols) * 1.04
+			if (cut.closed) this.least[i] = this.between(i, i % cut.cols) * 0.85
 		})
 		const pattern = patterns.get(cut) ?? this.pattern(cut)
 		this.from = pattern.from
@@ -234,59 +233,6 @@ export class Sheet extends Knots {
 			const capsule = capsules[hit]
 			if (Predicate.isNotUndefined(capsule)) this.press(capsule)
 		}
-	}
-
-	// How far a place beside that point has to go to be on its side of the cloth: 1 is outside, -1 under it.
-	part(out: Vec, at: Vec, near: number, side: number) {
-		out.put(0, 0, 0)
-		if (this.awaySq(at, near) > REACH * REACH) return
-		this.edge(this.across, this.beside(near, -1), this.beside(near, 1))
-		this.edge(this.along, near + this.cut.cols < this.count ? near + this.cut.cols : near, near - this.cut.cols)
-		out.cross(this.across, this.along)
-		const far = larger(out.length(), 1e-6)
-		const j = near * 3
-		const off =
-			((at.x - f32(this.points, j)) * out.x +
-				(at.y - f32(this.points, Number.increment(j))) * out.y +
-				(at.z - f32(this.points, j + 2)) * out.z) /
-			far
-		out.scale((side * larger(0, GAP - side * off)) / far)
-	}
-
-	// The loose point a place is next to, found by walking there over the cloth from the nearer of two.
-	nearest(at: Vec, one: number, other: number): number {
-		const here = this.nearer(at, larger(this.cut.cols, one), larger(this.cut.cols, other))
-		const row = this.nearer(at, this.nearer(at, here, this.beside(here, -1)), this.beside(here, 1))
-		const up = this.nearer(at, row, larger(this.cut.cols, here - this.cut.cols))
-		const next = this.nearer(at, up, smaller(Number.decrement(this.count), here + this.cut.cols))
-		return next === here ? here : this.nearest(at, next, next)
-	}
-
-	private nearer(at: Vec, a: number, b: number) {
-		return this.awaySq(at, b) < this.awaySq(at, a) ? b : a
-	}
-
-	// The one that many columns on, round a closed cloth.
-	private beside(i: number, step: number) {
-		const col = i % this.cut.cols
-		return i - col + ((col + step + this.cut.cols) % this.cut.cols)
-	}
-
-	private awaySq(at: Vec, i: number) {
-		const x = f32(this.points, i * 3) - at.x
-		const y = f32(this.points, Number.increment(i * 3)) - at.y
-		const z = f32(this.points, i * 3 + 2) - at.z
-		return x * x + y * y + z * z
-	}
-
-	private edge(out: Vec, from: number, to: number) {
-		const i = from * 3
-		const j = to * 3
-		out.put(
-			f32(this.points, j) - f32(this.points, i),
-			f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(i)),
-			f32(this.points, j + 2) - f32(this.points, i + 2)
-		)
 	}
 
 	private hang(rig: Rig) {
@@ -428,11 +374,12 @@ export class Sheet extends Knots {
 			const y = f32(this.points, Number.increment(j)) - f32(this.points, Number.increment(top))
 			const z = f32(this.points, j + 2) - f32(this.points, top + 2)
 			const farSq = x * x + y * y + z * z
-			const far = Math.sqrt(farSq)
+			// Cloth that goes all round him falls open in the air, and is never heaped under its seam.
+			const far = larger(Math.sqrt(farSq), f32(this.least, i))
 			const low = -flat * f32(this.tiltShare, i) * far
 			if (y > low && far > 0.02) {
 				const wide = Math.hypot(x, z)
-				const share = Math.sqrt(larger(0, farSq - low * low)) / (wide > 0 ? wide : 1)
+				const share = Math.sqrt(larger(0, far * far - low * low)) / (wide > 0 ? wide : 1)
 				this.points[j] = f32(this.points, top) + x * share
 				this.points[Number.increment(j)] = f32(this.points, Number.increment(top)) + low
 				this.points[j + 2] = f32(this.points, top + 2) + z * share

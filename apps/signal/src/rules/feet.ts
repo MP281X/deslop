@@ -153,7 +153,8 @@ export class Feet {
 			this.body.alt > 0 ||
 			!state.still ||
 			this.mode === 'go' ||
-			Math.abs(wrap(this.body.yaw - this.body.base)) > (this.body.whirl > 0 || act.loads ? 0.3 : 0.87)
+			Math.abs(wrap(this.body.yaw - this.body.base)) >
+				(this.body.whirl > 0 || act.loads || this.body.peace === 1 ? 0.3 : 0.87)
 		) {
 			this.body.base = this.body.yaw
 		}
@@ -228,7 +229,8 @@ export class Feet {
 		const bad = larger(left, right)
 		// How far the body may go from a foot before it takes a step of its own.
 		const loose = act.sinks && act.t < act.def.rises ? 9 : act.def.loose
-		if (bad <= (act.on ? loose : 0.3)) return
+		// With no enemy near he takes one more small step into his stance.
+		if (bad <= (act.on ? loose : 0.3 - 0.18 * this.body.peace)) return
 		this.catchUp(worst, bad)
 	}
 

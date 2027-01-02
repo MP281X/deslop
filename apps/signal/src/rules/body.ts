@@ -119,6 +119,8 @@ export abstract class Body {
 	lead = 0
 	leadShare = 0
 	readonly noise: Noise
+	// 1 for a hero with no enemy near.
+	peace = 0
 	readonly place = new Vec()
 	posture = 0
 	ready = false
@@ -1020,7 +1022,7 @@ export abstract class Body {
 		this.keepAct(tape)
 		if (this.kind.glides) this.tear.keep(tape)
 		tape.keep(this, 'alt', 'balance', 'base', 'begun', 'breath', 'clock', 'coyote', 'course', 'dash', 'eager')
-		tape.keep(this, 'envBlend', 'face', 'heed', 'hipYaw', 'lead', 'leadShare', 'leadSpeed', 'posture', 'pull')
+		tape.keep(this, 'envBlend', 'face', 'heed', 'hipYaw', 'lead', 'leadShare', 'leadSpeed', 'peace', 'posture', 'pull')
 		tape.keep(this, 'rooted', 'same', 'slack', 'slowness', 'spin', 'swayX', 'swayZ', 'time', 'leaps', 'ledge')
 		tape.keep(this, 'lost', 'low', 'turned', 'twist', 'twistSpeed', 'vy', 'whirl', 'yaw', 'yawSpeed', 'backs')
 		tape.keep(this, 'guarding', 'dead', 'faces', 'first', 'ready', 'rollBuffered', 'sees', 'toeCaught')
