@@ -38,6 +38,7 @@ export class Gate {
 	constructor(me: Fighter, door: Slab, chronicle: Chronicle, blow: Blow) {
 		this.me = me
 		this.door = door
+		this.door.breaks = wall => Option.getOrUndefined(me.land.breakage)?.hit(wall, me, chronicle) ?? false
 		this.chronicle = chronicle
 		this.blow = blow
 	}
@@ -190,6 +191,10 @@ export class Gate {
 		const at = this.a.set(this.door.held)
 		at.y = this.me.ground.beneath(at.x, at.z) + 0.01
 		const yaw = exactAtan2(this.door.lies.x, this.door.lies.z)
+		// The swing can time out on a body or over a ledge without landing.
+		if (this.door.held.y <= at.y + 0.55) {
+			Option.getOrUndefined(this.me.land.breakage)?.trace('impact', at, yaw, this.me.land)
+		}
 		this.chronicle.say('crack', this.me, {along: this.b.put(exactSin(yaw), 0, exactCos(yaw)), at})
 		this.me.bearing.liftSpeed -= 0.9
 	}

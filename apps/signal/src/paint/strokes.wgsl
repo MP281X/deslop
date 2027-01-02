@@ -59,6 +59,13 @@ fn cut(a:f32,b:f32,x:f32,w:f32)->f32{return smoothstep(a-w,a+w,x)*(1.-smoothstep
  let wob=noise4(vec2f(u*11.+seed*37.,sign(v)*9.+seed*13.));
  let fine=noise4(vec2f(u*34.+seed*17.,v*7.+seed*5.));
  // One continuous silhouette: wear fades the whole cut, never isolated pixels.
+ if(kind==9u){
+  let rim=abs(v)+.15*fine.r;
+  let core=1.-smoothstep(.21,.91,rim*.68+u*.53+.16*wob.b);
+  let dye=mix(c2,mix(c1,vec3f(1.,.94,.53),core),core);
+  let fill=mix(GRAPHITE,mix(vec3f(.94),dye,frame.style),smoothstep(.04,1.3,edge));
+  return vec4f(fill,saturate(edge+.3)*(1.-wear));
+ }
  if(kind==1u||kind==2u){
   let t=i.wear.y;
   let y=v+hand(u*158.,seed,reach).drift*g;

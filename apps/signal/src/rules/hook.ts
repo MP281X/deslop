@@ -13,6 +13,7 @@ import type {Land} from './land.ts'
 import {clamp, EIGHTHS, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import type {Pose} from './motion.ts'
 import {Passage, ROPE, shoulderOf} from './passage.ts'
+import {Solid} from './solid.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, FRIENDS, RINGS} from './wire.ts'
@@ -218,7 +219,13 @@ export class Hook {
 	private ring(nth: number) {
 		if (nth < FIELD_RINGS) return this.land.rings[nth]
 		if (nth >= FIELD_RINGS + 128) return undefined
-		return Option.getOrUndefined(this.land.country)?.hold(this.fighter.place.x, this.fighter.place.z, nth)
+		const ring = Option.getOrUndefined(this.land.country)?.hold(this.fighter.place.x, this.fighter.place.z, nth)
+		return Predicate.isNotUndefined(ring) &&
+			Predicate.hasProperty(ring, 'support') &&
+			ring.support instanceof Solid &&
+			Option.getOrUndefined(this.land.breakage)?.stands(ring.support) === false
+			? undefined
+			: ring
 	}
 
 	private reachesRing(nth: number, here: Vec, slack: number) {

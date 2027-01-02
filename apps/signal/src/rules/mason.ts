@@ -1,11 +1,12 @@
 // Parts and their collision in one hand. A plan is written in its own square frame, u along the street and v uphill, and
 // comes out in the world.
-import {Array, Schema} from 'effect'
+import {Array, Number, Predicate, Schema} from 'effect'
 
 import {exactAtan2} from './exact.ts'
 import {forRange} from './math.ts'
 import type {Solid} from './solid.ts'
 import {makeBox} from './solid.ts'
+import {fit} from './stock.ts'
 import {scatter} from './survey.ts'
 
 const TURNS = [
@@ -93,6 +94,7 @@ export const PartName = Schema.Literals([
 	'cloths',
 	'cradle',
 	'rug',
+	'jar',
 	'lamp',
 	'herbs',
 	'tapestry',
@@ -222,7 +224,7 @@ export class Mason {
 	solid(block: Block, name: string, options: {readonly stand?: boolean} = {}) {
 		const u = (block.u0 + block.u1) / 2
 		const v = (block.v0 + block.v1) / 2
-		this.solids[this.solids.length] = makeBox({
+		const solid = makeBox({
 			a: this.frame.angle,
 			hx: (block.u1 - block.u0) / 2,
 			hz: (block.v1 - block.v0) / 2,
@@ -233,6 +235,9 @@ export class Mason {
 			y1: block.y1,
 			z: this.frame.south(u, v)
 		})
+		const stamp = this.stamps[Number.decrement(this.stamps.length)]
+		if (Predicate.isNotUndefined(stamp)) fit(solid, stamp)
+		this.solids[this.solids.length] = solid
 	}
 	// What another built in a frame of its own becomes part of this.
 	take(other: Mason) {

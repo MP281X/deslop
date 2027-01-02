@@ -1,5 +1,5 @@
 // The infinite country: plans each field the first time somebody asks for it, and answers what is where.
-import {Array, Number, Option, Order, Predicate, pipe} from 'effect'
+import {Array, Function, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import type {Encounter} from './encounter.ts'
 import {Errand, finish} from './errand.ts'
@@ -94,6 +94,9 @@ export class Country {
 			Option.orElse(() => this.nextRealm(x, z))
 		)
 		return Option.isSome(this.scouting)
+	}
+	surveyed(x: number, z: number) {
+		return this.pages.has(Math.floor(x / FIELD), Math.floor(z / FIELD))
 	}
 	private nextPage(x: number, z: number) {
 		return pipe(
@@ -274,7 +277,7 @@ export class Country {
 	}
 
 	// Everything within `r`: what the fields there drew themselves, then what reaches in from further away.
-	private near(x: number, z: number, r: number, nearer: readonly Solid[]) {
+	near(x: number, z: number, r: number, nearer: readonly Solid[] = []) {
 		const span = {
 			i0: Math.floor((x - r) / FIELD),
 			i1: Math.floor((x + r) / FIELD),
@@ -305,6 +308,21 @@ export class Country {
 		return Array.isArrayEmpty(guests) ? walls : [...walls, ...guests]
 	}
 
+	surfaces(lagoon: Land, stands: (wall: Solid) => boolean = Function.constTrue) {
+		return {
+			floor: (x: number, z: number, y: number) => {
+				if (basin(x, z)) return lagoon.floor(x, z, y)
+				const base = this.map.read(x, z, 'bed')
+				const ceiling = y + STEP_HEIGHT
+				if (base > ceiling) return Infinity
+				return this.pages.of(Math.floor(x / FIELD), Math.floor(z / FIELD)).floor(x, z, {base, ceiling}, stands)
+			},
+			roof: (x: number, z: number, y: number) =>
+				basin(x, z)
+					? lagoon.roof(x, z, y)
+					: this.pages.of(Math.floor(x / FIELD), Math.floor(z / FIELD)).roof(x, z, y, stands)
+		}
+	}
 	// The country with the Lagoon in its middle.
 	land(lagoon: Land) {
 		const map = this.map
@@ -317,17 +335,13 @@ export class Country {
 			country: Option.some(this),
 			exposure: (x, z, y) =>
 				smooth(y, ...map.biomeAt(x, z).wind) * (1 - smaller(0.65, larger(0, map.read(x, z, 'grove')))),
-			floor: (x, z, y) => {
-				if (basin(x, z)) return lagoon.floor(x, z, y)
-				const base = map.read(x, z, 'bed')
-				const ceiling = y + STEP_HEIGHT
-				if (base > ceiling) return Infinity
-				return this.pages.of(Math.floor(x / FIELD), Math.floor(z / FIELD)).floor(x, z, base, ceiling)
-			},
+			...this.surfaces(lagoon),
 			ground,
-			near: (x, z, r) => this.near(x, z, r, larger(Math.abs(x), Math.abs(z)) < r + 26 ? lagoon.near(x, z, r) : []),
-			roof: (x, z, y) =>
-				basin(x, z) ? lagoon.roof(x, z, y) : this.pages.of(Math.floor(x / FIELD), Math.floor(z / FIELD)).roof(x, z, y),
+			near: (x, z, r) =>
+				Array.filter(
+					this.near(x, z, r, larger(Math.abs(x), Math.abs(z)) < r + 26 ? lagoon.near(x, z, r) : []),
+					wall => wall.stock?.hanging !== true
+				),
 			surface: (x, z, y) => {
 				if (basin(x, z) || y > ground(x, z) + 0.07) return 'stone'
 				if (distanceToTrail(map.roads.of(Math.floor(x / FIELD), Math.floor(z / FIELD)), x, z) < 1.25) return 'stone'

@@ -1,6 +1,6 @@
 // The enemy walks round a wall, climbs or drops once, or waits in sight below.
 // A search can be recreated from its endpoints and failed corners after rewinding.
-import {Array, Function, Number, Option} from 'effect'
+import {Array, Function, Number, Option, pipe} from 'effect'
 
 import type {Chronicle} from './events.ts'
 import {exactAtan2, exactExp, exactHypot} from './exact.ts'
@@ -100,7 +100,13 @@ export class Approach {
 	private judge(allies: () => readonly Approach[]) {
 		if (this.me.leaps !== 0 || this.me.act.name === 'clamber') return
 		if (this.seeks > 0) {
-			const search = Option.getOrElse(this.search, () => new Search(this.me, this.from, this.to, this.bars))
+			// A rewind rebuilds this search from its endpoints. Never keep
+			// paths through the old layout when a wall disappears mid-search.
+			const search = pipe(
+				this.search,
+				Option.filter(path => path.current),
+				Option.getOrElse(() => new Search(this.me, this.from, this.to, this.bars))
+			)
 			this.search = Option.some(search)
 			search.run(70)
 			this.seeks -= DT

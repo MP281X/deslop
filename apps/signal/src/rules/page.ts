@@ -123,20 +123,35 @@ export class Page {
 	}
 
 	// The highest top under a ceiling, `ground` where none is higher.
-	floor(x: number, z: number, ground: number, ceiling: number) {
+	floor(
+		x: number,
+		z: number,
+		limits: {readonly base: number; readonly ceiling: number},
+		stands: (wall: Solid) => boolean
+	) {
 		for (const piece of this.floors[this.column(x) * ACROSS + this.row(z)] ?? []) {
 			const solid: Solid = piece.solid
-			if (solid.y1 <= ground) return ground
-			if (solid.y1 <= ceiling && solid.beside(x, z, 0) && solid.covers(x, z)) return solid.y1
+			if (solid.y1 <= limits.base) return limits.base
+			if (solid.y1 <= limits.ceiling && solid.beside(x, z, 0) && solid.covers(x, z) && stands(solid)) {
+				return solid.y1
+			}
 		}
-		return ground
+		return limits.base
 	}
 
 	// The lowest underside above a height.
-	roof(x: number, z: number, y: number) {
+	roof(x: number, z: number, y: number, stands: (wall: Solid) => boolean) {
 		for (const piece of this.roofs[this.column(x) * ACROSS + this.row(z)] ?? []) {
 			const solid: Solid = piece.solid
-			if (solid.y0 > y && solid.beside(x, z, 0) && solid.covers(x, z)) return solid.y0
+			if (
+				solid.y0 > y &&
+				solid.stock?.hanging !== true &&
+				solid.beside(x, z, 0) &&
+				solid.covers(x, z) &&
+				stands(solid)
+			) {
+				return solid.y0
+			}
 		}
 		return Infinity
 	}

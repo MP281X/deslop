@@ -25,12 +25,7 @@ struct PropVertex {
 
 // Coherent traveling pressure wave synced at WIND.speed = 7.0 m/s with hero cloak, Lagoon foliage & water.
 fn breeze(w:vec2f,delay:f32)->f32{
- let front=gust(w-frame.wind*run.origin,delay);
- let phase=dot(w,frame.wind)*.16-frame.time*run.moves*1.12-delay*2.8;
- let cross=dot(w,vec2f(-frame.wind.y,frame.wind.x))*.055;
- let wave=.5+.5*sin(phase+sin(cross+frame.time*run.moves*.34)*1.3);
- let rolling=wave*wave*(.62+.38*sin(phase*.45-cross*1.1));
- return saturate(front*.58+rolling*.84*frame.gale)*run.moves;
+ return smoothstep(.052,.89,gust(w,delay))*run.moves;
 }
 
 @group(1) @binding(2) var strokes:texture_2d<f32>;
@@ -276,7 +271,7 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   dye=mix(dye*.84,vec3f(.325,.415,.179),moss);
  }
  dye*=(.19+.81*ao)+.11*(mass.r-.5);
- return dyed(sketch(w,n,max(.43*shade,.98-ao)*(1.-.49*snow)+.12*blown.x,DYED,detail,1.),vec4f(mix(dye,mix(vec3f(.96,.969,.916),vec3f(.67,.775,.86),blown.x),snow),1.));
+ return bootPrint(w,n,dyed(sketch(w,n,max(.43*shade,.98-ao)*(1.-.49*snow)+.12*blown.x,DYED,detail,1.),vec4f(mix(dye,mix(vec3f(.96,.969,.916),vec3f(.67,.775,.86),blown.x),snow),1.)),snow);
 }
 @fragment fn hillside(i:CountryVertex)->Sheet{
  let w=i.w+frame.eye;
@@ -299,9 +294,9 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
    let cold=i.climate.y+.3*(smoothN(p*.23)-.5)>.2;
    if(cold||i.climate.x< -1.2){
     let bare=select(vec3f(.44,.47,.5),vec3f(.8,.84,.88),cold);
-    return dyed(sketch(w,n,shade,DYED,select(0.,stone.joint,flag),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,flag),1.));
+    return bootPrint(w,n,dyed(sketch(w,n,shade,DYED,select(0.,stone.joint,flag),.59),vec4f(select(bare,vec3f(.6,.62,.61)+.12*stone.tone,flag),1.)),0.);
    }
-   return sketch(w,n,saturate(shade+select(0.,.2*stone.tone,flag)),select(SAND,TRIM+KEPT,flag),select(.0,stone.joint,flag),.59);
+   return bootPrint(w,n,sketch(w,n,saturate(shade+select(0.,.2*stone.tone,flag)),select(SAND,TRIM+KEPT,flag),select(.0,stone.joint,flag),.59),0.);
   }
  }
  let alpine=w.y+18.*(smoothN(p*.047)-.5)+5.*(smoothN(p*.37)-.5);
@@ -329,13 +324,14 @@ fn outcrop(w:vec3f,face:vec3f,d:f32,climate:f32,bed:vec2f,family:f32,ao:f32)->Sh
   det=.47*(1.-smoothstep(.0,.034,abs(mark-.51)))*smoothstep(.52,.81,paperNoise(p*vec2f(3.2,12.)));
  }
  // One material across the whole slope, including Ink's crease pass.
+ sh=saturate(sh+(.12-.34*breeze(p,.065))*(1.-path)*(1.-stone)*smoothstep(-.31,.2,grain));
  var slope=sketch(w,n,sh,TURF,det*path,mix(.62,.9,stone));
  if(stone>0.){
   let rock=hewn(w,n,MOSSY,sh,.9);
   slope.detail.r=mix(sh,rock.detail.r,stone);
   slope.detail.b=mix(slope.detail.b,rock.detail.b,stone);
  }
- return dyed(slope,vec4f(stone,path,0.,0.));
+ return bootPrint(w,n,dyed(slope,vec4f(stone,path,0.,0.)),0.);
 }
 
 fn falling(w:vec3f,x:f32,froth:f32,time:f32)->Sheet{
@@ -357,7 +353,7 @@ fn cataract(w:vec3f,depth:f32,froth:f32,time:f32)->Sheet{
  // Water gathers in clots that fall faster than the eye can hold, and stretches as it goes.
  let clots=smoothN(vec2f(ropes*7.+strands*1.3,w.y*.55+time*3.4));
  let fine=paperNoise(vec2f(strands*6.+p.x*2.1+p.y*1.7,w.y*.9+time*4.6));
- // Ledges of the bed throw it out white, each at its own height along the sheet.
+ // Ledges of the bed bearing it out white, each at its own height along the sheet.
  let ledge=fract(w.y*.29+.9*smoothN(w.xz*.31));
  let burst=smoothstep(.58,.8,ledge)*(1.-smoothstep(.9,1.,ledge));
  let thin=smoothstep(.62,.2,ropes+.34*strands)*smoothstep(.34,.12,ledge);
@@ -465,7 +461,7 @@ fn propTransform(v:Vertex,inst:PropInst,isLeaf:bool)->vec3f{
  if(isTree && swayWeight>.001 && run.moves>0.){
   let g=breeze(inst.posKind.xz+rot.xz*.35,.18+.16*swayWeight);
   let flutter=sin(frame.time*3.1+inst.scaleSeed.w*19.+rot.x*1.7+rot.z*1.3)*.035*frame.gale;
-  let bendAmt=(.055*frame.gale+g*.16+flutter)*swayWeight*inst.scaleSeed.y*.22;
+  let bendAmt=(.055*frame.gale+g*.25+flutter)*swayWeight*inst.scaleSeed.y*.31;
   rot.x+=frame.wind.x*bendAmt;
   rot.z+=frame.wind.y*bendAmt;
   rot.y+=abs(flutter)*swayWeight*.12;
@@ -566,13 +562,14 @@ fn opens(w:vec3f)->bool{
  let q=vec2f(w.x+.51*w.z,w.y-.36*w.x-.63*w.z);
  return way>.01&&.7*noise4(q*vec2f(2.1,5.3)).r+.3*noise4(q*11.).g<1.25*way-.12;
 }
-// Trunks alone may open: a program that can throw a point away draws all that is hidden as well.
+// Trunks alone may open: a program that can bearing a point away draws all that is hidden as well.
 @fragment fn trunkPaint(i:PropVertex)->Sheet{
  if(opens(i.w)){discard;}
  return rooted(propSurface(i),i);
 }
 @fragment fn propPaint(i:PropVertex)->Sheet{
  var sheet=rooted(propSurface(i),i);
+ if(i.kind==BUILT){sheet=bootPrint(i.w,normalize(i.n),sheet,0.);}
  let tag=round(i.extra.y);
  if(i.kind>=ARCADE&&i.kind<=VIGIL&&(tag<=MOSSY||tag==RUNE)){
   sheet.detail.g+=KEPT/64.;
@@ -718,6 +715,7 @@ fn propSurface(i:PropVertex)->Sheet{
   }
 
   // Weathered warm lime plaster infill panels (chalet half-timber).
+  if(i.kind==BUILT && tag==30.){return dyed(sketch(w,n,shade,DYED,.1,.86),vec4f(.74,.32,.16,1.));}
   if(tag==PLASTER){
    let plaster=mix(vec3f(.88,.81,.69),vec3f(.81,.73,.60),fract(seed*4.13));
    let stain=paperNoise(w.xz*2.1+w.y*1.7);
@@ -824,16 +822,18 @@ fn foliage(w:vec3f,n:vec3f,species:f32,snow:f32)->Sheet{
 fn heelTrail(root:vec3f)->vec2f{
  var push=vec2f(0.);
  if(distance(root.xz,frame.hero.xz)>11.){return push;}
- for(var j=0;j<8;j++){
+ for(var bits=heelsAt(root.xz);bits!=0u;bits&=bits-1u){
+  let j=firstTrailingBit(bits);
   let step=run.heels[j].at;
   let age=frame.time-step.w;
-  if(step.w<=0. || age<0. || age>1.65 || abs(step.z-root.y)>.65){continue;}
+  if(step.w<=0. || age<0. || age>6. || abs(step.z-root.y)>.65){continue;}
   let delta=root.xz-step.xy;
   let r2=dot(delta,delta);
   if(r2>.72){continue;}
   let dist=max(.06,sqrt(r2));
-  let env=(1.-smoothstep(.02,.72,r2))*exp(-age*2.55)*(1.+age*1.9);
-  push+=(delta/dist)*env*.82;
+  let env=(1.-smoothstep(.02,.72,r2))*(1.-smoothstep(.15,6.,age));
+  let side=vec2f(-run.heels[j].push.y,run.heels[j].push.x);
+  push+=(side*sign(dot(delta,side))*.78+delta/dist*.32)*env;
  }
  return push;
 }
@@ -916,7 +916,7 @@ fn hash22(p:vec2f)->vec2f{
  // when the approaching wave bends straight into the lens.
  let across=bladeSide*dot(bladeSide,windDir);
  let gustLean=across+(windDir-across)*.53;
- let windLean=gustLean*(.29*frame.gale+g*.98)*select(1.-.43*fern,.51,isReed)+bladeSide*(fan+.86*(patchNoise.b-.41))+bootPush;
+ let windLean=gustLean*(.19*frame.gale+g*1.38)*select(1.-.43*fern,.51,isReed)+bladeSide*(fan+.86*(patchNoise.b-.41))+bootPush;
  let hillNorm=normalize(vec3f(i.a.x,1.,i.a.y));
  let tipNorm=normalize(vec3f(i.a.x+windDir.x*g*.19,1.23,i.a.y+windDir.y*g*.19));
  let shrub=step2&&thinning>frame.look.luck.z&&clump>.37&&meadow>.24&&!isReed;
@@ -980,13 +980,13 @@ fn hash22(p:vec2f)->vec2f{
  let spread=.69+.31*smoothstep(0.,.49,t);
  let width=H*side*signX*spread*(1.+.93*broad+.85*smoothstep(75.,132.,tileDist));
  let lean=windLean*(H*t*(.69+.31*t));
- let rise=H*t*(1.-t*(.24*g+.36*saturate(length(bootPush)))+.19*min(fern,1.)*signX*(tuftHash.y-.5));
+ let rise=H*t*(1.-t*(.3*g+.59*saturate(length(bootPush)))+.19*min(fern,1.)*signX*(tuftHash.y-.5));
  let point=root.xz+lean+bladeSide*width;
  let heel=abs(width)*.05*(1.-smoothstep(0.,.49,t));
  let w=vec3f(point.x,root.y+rise-dot(i.a.xy,bladeSide*width)*(1.-t)*(1.-saturate(fern))-heel,point.y);
 
  let kind=select(select(i.a.z,3.,fern>meadow),10.,isReed);
- return CountryVertex(frame.viewProj*vec4f(w,1.),w,mix(hillNorm,tipNorm,t),vec4f(signX,floor(bladeHash.y*16.),0.,t),kind,daylightAt(w,mix(hillNorm,tipNorm,t)));
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w,mix(hillNorm,tipNorm,t),vec4f(signX,floor(bladeHash.y*16.),g,t),kind,daylightAt(w,mix(hillNorm,tipNorm,t)));
 }
 
 // Closed rings of uneven boughs, from a buried skirt to one shared tip.
@@ -1033,7 +1033,7 @@ fn hash22(p:vec2f)->vec2f{
  let tile=select(4.+i.climate.y%4.,6.,i.kind>9.5);
  let tex=cutout(tile,vec2f(.5+.5*i.climate.x,1.-t));
  if(tex.a<.27){discard;}
- let sh=saturate(.47*tex.r+(1.-i.light)*.63+.14*(1.-t));
+ let sh=saturate(.47*tex.r+(1.-i.light)*.63+.14*(1.-t)-.3*i.climate.z*t);
  return sketch(i.w,i.n,sh,select(GRASS,PETAL,tex.b>.54),max(tex.g,.95*(1.-tex.a))*(1.-.56*smoothstep(6.,24.,distance(i.w,frame.eye))),.56);
 }
 
@@ -1098,4 +1098,209 @@ fn hash22(p:vec2f)->vec2f{
  let edge=smoothstep(.57,.98,abs(i.climate.y));
  let vein=1.-smoothstep(.04,.19,abs(i.climate.y));
  return sketch(i.w,n,select(.03,.24+.25*vein,leaf),select(WHITE,select(LEAF,SAND,i.kind>5.),leaf),edge*.32,select(.25,.65,leaf));
+}
+
+// The same timber can be cut at the same tick in two villages. Mix the
+// saved position and piece number as integers, never the frame clock.
+fn offcut(inst:PropInst,piece:u32)->vec4f{
+ let site=(bitcast<u32>(inst.posKind.x)*73856093u) ^ (bitcast<u32>(inst.posKind.z)*19349663u);
+ var h=site+u32(inst.rotEnv.z)*83492791u+piece*2654435761u;
+ h=(h^(h>>16u))*2246822519u;
+ h=(h^(h>>13u))*3266489917u;
+ h=h^(h>>16u);
+ return vec4f((vec4u(h)>>vec4u(0,8,16,24))&vec4u(255))/255.;
+}
+
+// A heel drags two broken lines, an edge ploughs a single furrow and a
+// landing chips the paving outwards. The pale lip is wider in loose soil.
+fn groundStroke(inst:PropInst,piece:u32,uv:vec2f,dice:vec4f)->CountryVertex{
+ let skid=inst.scaleSeed.z== -3.;
+ let impact=inst.scaleSeed.z== -4.;
+ let soft=inst.posKind.w>=6.;
+ let lip=piece%2u==1u;
+ let band=f32(piece/2u);
+ let a=inst.scaleSeed.y+select((dice.y-.5)*.16,band*2.09+dice.y,impact);
+ let dir=vec2f(sin(a),cos(a));
+ let width=select(.025,.045,soft)*select(1.,.6,lip);
+ let across=select((band-1.)*.039,select(-.12,.12,band>0.),skid);
+ let dx=select(across,0.,impact)+width*uv.y+select(0.,width*1.7,lip);
+ let dz=select((band-1.)*.14,.16,impact)+uv.x*(.12+dice.x*.18);
+ let d=(dir*dz+vec2f(-dir.y,dir.x)*dx)*inst.rotEnv.w;
+ let height=select(.012,.024,lip)+.004*band;
+ let w=inst.posKind.xyz+vec3f(d.x,height,d.y);
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.,1.,0.),vec4f(uv,dice.z,0.),6.+select(0.,2.,soft)+select(0.,1.,lip),0.);
+}
+
+// Six separate pieces, each two fans sharing a broken rim. The long tooth on
+// timber follows the grain; a sherd keeps the curve of the pot it came from.
+@vertex fn fragmentPiece(inst:PropInst,@builtin(vertex_index) id:u32)->CountryVertex{
+ let piece=id/36u;
+ let side=id%36u;
+ let j=(side/3u+side%3u)%6u;
+ let face=select(-1.,1.,side<18u);
+ let middle=side%3u==2u;
+ let rim=array<vec2f,6>(vec2f(-1.,-.84),vec2f(.85,-1.),vec2f(.49,-.28),vec2f(1.,-.39),vec2f(.56,.98),vec2f(-.92,1.))[j];
+ let dice=offcut(inst,piece);
+ let seed=dice.w*6.283;
+ let r=dice.x;
+ let uv=select(rim,vec2f(-.17,.06),middle);
+ if(inst.scaleSeed.z< -2.){return groundStroke(inst,piece,uv,dice);}
+ let split=inst.scaleSeed.z;
+ let fabric=split== -1.&&piece>=3u;
+ let kind=select(inst.posKind.w,3.,fabric);
+ let chip=split== -2.;
+ let scale=inst.rotEnv.w;
+ let age=inst.scaleSeed.w;
+ let time=select(age,max(0.,age-.45),kind==4.);
+ let q=saturate(time/(.53+.31*r));
+ let bump=saturate((time-.54-.31*r)*4.7);
+ let lift=q*(1.-q)*3.3+bump*(1.-bump)*.44;
+ // The heavy pair collapse together. Narrow laths travel further downrange.
+ let timber=kind==1.&&!chip&&split<=0.;
+ let heap=piece<2u;
+ let lean=select(.08*(dice.y-.5),.32+.25*dice.y,timber&&piece==1u);
+ let spin=(1.-q)*(3.+r*5.)+lean;
+ let bearing=inst.scaleSeed.y;
+ let yaw=bearing+select((dice.z-.5)*1.93,1.22+dice.z*.84,heap&&piece==0u)+spin;
+ let dir=vec2f(sin(yaw),cos(yaw));
+ let axis=vec2f(-dir.y,dir.x);
+ let blow=vec2f(sin(bearing),cos(bearing));
+ let range=select(.53+1.18*dice.y,.22+.17*r,heap);
+ let drift=(dice.w-.5)*select(1.75,.39,heap);
+ let lay=(blow*range+vec2f(-blow.y,blow.x)*drift)*(.16+.84*q);
+ var base=vec3f(inst.posKind.x,inst.scaleSeed.x,inst.posKind.z);
+ let high=max(.22,inst.posKind.y-base.y+select(.84,.15,chip));
+ let fall=1.-q*q;
+ let sway=sin(seed+q*7.)*(1.-q);
+ let span=select(.18+r*.39,.51+r*.35,heap);
+ let breadth=select(.039+.086*dice.z,.115+.08*dice.y,heap);
+ let brokenEnd=uv.x+select(0.,.38*(dice.w-.5),uv.x>.35);
+ var p=vec3f(brokenEnd*span,select(0.,select(.044,.094,heap)*face,middle),uv.y*breadth);
+ if(chip&&kind==1.){
+  // The blade took a sliver of the grain, not a handful of brown pebbles.
+  p=vec3f(brokenEnd*(.068+r*.19),select(0.,.031*face,middle),uv.y*(.018+dice.y*.025));
+ }else if(kind==0.){
+  let a=(f32(j)+r*.45)*1.0472;
+  p=select(vec3f(cos(a)*(.13+r*.12),.03*uv.y,sin(a)*.117),vec3f(-.03,.095*face,0.),middle);
+ }else if(kind==2.){
+  p=vec3f(.22*uv.x,.081*uv.x*uv.x+select(0.,face*.013,middle),.14*uv.y);
+ }else if(kind==3.){
+  p=vec3f(uv.x*.54,.043*sin(uv.y*4.+seed)+sway*uv.x*.26,.33*uv.y);
+ }else if(kind==4.){
+  p=vec3f(.18*uv.x,.045*uv.x*uv.x,.027*uv.y);
+ }
+ let rotated=vec2f(cos(spin)*p.x-sin(spin)*p.y,sin(spin)*p.x+cos(spin)*p.y);
+ let offset=lay*select(1.,.61,chip)+dir*rotated.x+axis*p.z;
+ let rest=select(select(.052+.032*dice.z,.03,chip&&kind==1.),.048+span*sin(lean)+select(0.,.046,piece==0u),timber);
+ var w=base+vec3f(offset.x,rest+rotated.y+lift+high*fall,offset.y)*scale;
+ if(kind==4. && inst.rotEnv.x<1.){
+  let a=f32(piece)*1.0472;
+  let band=vec2f(cos(a),sin(a));
+  let cage=band*.13+vec2f(band.y,-band.x)*uv.y*.075;
+  w=base+vec3f(cage.x,(inst.posKind.y-base.y+.22)*(1.-inst.rotEnv.x*inst.rotEnv.x)+.16+uv.x*.18,cage.y);
+ }
+ if(split>0.){
+  // A rooted hinge accelerates into the ground. Thinner limbs splay on impact.
+  let t=saturate(inst.rotEnv.x);
+  let angle=t*t*1.536;
+  let d=vec2f(sin(bearing),cos(bearing));
+  let normal=vec2f(-d.y,d.x);
+  let limb=piece>=2u;
+  let extent=select(.5,.34,limb);
+  let start=select(f32(piece)*.48,.41+.09*f32(piece),limb);
+  let along=(start+(uv.x+1.)*extent*.5)*split;
+  let crosswise=uv.y*select(.2,.08,limb)+select(0.,sign(sin(seed))*(uv.x+1.)*.39,limb);
+  let radius=select(0.,.16*face,middle);
+  let turn=d*(along*sin(angle)+radius*cos(angle))+normal*crosswise;
+  w=base+vec3f(turn.x,.14+along*cos(angle)-radius*sin(angle),turn.y);
+ }
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w,vec3f(0.,1.,0.),vec4f(uv,r,inst.rotEnv.y),kind,0.);
+}
+@fragment fn fragmentPaint(i:CountryVertex)->Sheet{
+ let n=flatFace(i.w);
+ let fibre=paperNoise(vec2f(i.climate.x*1.4,i.climate.y*16.)+i.climate.z);
+ if(i.kind>=6.){
+  let tone=array<vec3f,4>(vec3f(.22,.205,.19),vec3f(.72,.67,.56),vec3f(.26,.17,.10),vec3f(.59,.43,.25))[u32(i.kind)-6u];
+  return dyed(sketch(i.w,n,.31,DYED,.04,.41),vec4f(tone*(.76+.31*fibre),1.));
+ }
+ var colour=array<vec3f,6>(vec3f(.51,.48,.41),vec3f(.53,.32,.16),vec3f(.72,.31,.16),
+  vec3f(.76,.11,.042),vec3f(.28,.18,.11),vec3f(.34,.26,.15))[u32(i.kind)];
+ if(i.kind==3.&&i.climate.z>.5){colour=vec3f(.94,.57,.13);}
+ if(i.kind==2.&&abs(i.climate.y-.28)<.13){colour=vec3f(.91,.73,.47);}
+ let shade=.19+.56*(1.-daylightAt(i.w,n))+.13*fibre;
+ return dyed(sketch(i.w,n,shade,DYED,.1,.79),vec4f(colour*(.72+.35*fibre+.18*i.climate.z)*(1.-.56*i.climate.w),1.));
+}
+
+// A narrow waist divides the boot's squared heel from its broad toe. Press
+// a dark well into turf, with a bright lip on the sunward edge of snow.
+fn bootPrint(w:vec3f,n:vec3f,base:Sheet,snow:f32)->Sheet{
+ if(distance(w,frame.hero)>15. || n.y<.57){return base;}
+ var depth=0.;
+ var ridge=0.;
+ for(var mask=heelsAt(w.xz);mask!=0u;mask&=mask-1u){
+  let j=firstTrailingBit(mask);
+  let foot=run.heels[j];
+  let age=frame.time-foot.at.w;
+  let p=w.xz-foot.at.xy;
+  if(age<0. || age>13. || foot.at.z<run.surface[j/4u][j%4u]-.015 || dot(p,p)>.14){continue;}
+  if(abs(dot(n,vec3f(p.x,w.y-foot.at.z,p.y)))>.2){continue;}
+  let side=dot(p,vec2f(-foot.push.y,foot.push.x));
+  let toe=dot(p,foot.push.xy)+.053;
+  let width=.104+.11*toe-.022*(1.-smoothstep(0.,.068,abs(toe+.061)));
+  let sole=length(vec2f(side,max(0.,abs(toe)-.134)))-width;
+  let edge=max(sole+.034*(paperNoise(w.xz*48.)-.5),.016-abs(toe+.085));
+  let weight=1.-smoothstep(4.,13.,age);
+  depth=max(depth,(1.-smoothstep(-.021,.013,edge))*weight);
+  ridge=max(ridge,(1.-smoothstep(.003,.026,abs(edge-.021)))*weight);
+ }
+ var sheet=base;
+ sheet.detail.b=max(sheet.detail.b,depth*(.35-.17*snow));
+ sheet.detail.r=mix(sheet.detail.r,.91,.67*depth);
+ if(snow>.3 && depth+ridge>.001){
+  let dye=unpack4x8unorm(sheet.dye);
+  sheet.dye=pack4x8unorm(vec4f(mix(mix(dye.rgb,vec3f(1.),ridge),vec3f(.49,.61,.72),depth),dye.a));
+ }
+ return sheet;
+}
+
+// A staggered flush. The elbow leads the wrist; the outer feathers trail the
+// downstroke and tuck back to the tail while gleaning.
+@vertex fn rook(@builtin(vertex_index) v:u32,@builtin(instance_index) index:u32)->CountryVertex{
+ let nest=2u*(index/3u);
+ let home=run.rooks[nest];
+ let flight=run.rooks[nest+1u];
+ let lane=f32(index%3u)-1.;
+ let age=max(0.,flight.y-(lane+1.)*.105);
+ let seed=home.x*2.7+home.z*3.1+lane*1.9;
+ let lift=smoothstep(0.,.18,age);
+ let beat=age*(22.+lane)+seed;
+ let neckDip=pow(.5+.5*sin(seed+frame.time*3.6),6.)*(1.-lift);
+ let yaw=flight.x+.46*lane+.18*sin(age*1.52);
+ let dir=mix(seed, yaw,lift);
+ let up=vec3f(0.,1.,0.);
+ let path=vec3f(sin(yaw),0.,cos(yaw))*age*4.6+up*(1.55*(1.-exp(-age*3.2))+age*2.15-.063*cos(beat)*lift);
+ let base=home.xyz+vec3f(.57*lane,.154,.31*sin(seed))+path;
+ let side=select(-1.,1.,v>=21u);
+ let a=.39+sin(beat)*.94;
+ let b=.26+sin(beat-.74)*1.;
+ let shoulder=vec3f(side*.1,.041,.092);
+ let flank=vec3f(side*.116,0.,-.077);
+ let tail=vec3f(side*.094,-.046,-.39);
+ let breast=vec3f(0.,-.136,.065);
+ let neck=vec3f(0.,.184-.19*neckDip-.094*lift,.207);
+ let bill=neck+vec3f(0.,-.071,.141);
+ let elbow=mix(flank,vec3f(side*.34*cos(a),.31*sin(a),.104),lift);
+ let wrist=mix(tail,elbow+vec3f(0.,-.02,-.25),lift);
+ let tip=mix(tail,wrist+vec3f(side*.33*cos(b),.31*sin(b),-.058),lift);
+ let local=array<vec3f,21>(neck,shoulder,bill,neck,breast,shoulder,shoulder,breast,flank,
+  breast,flank,tail,shoulder,flank,elbow,flank,elbow,wrist,elbow,wrist,tip)[v%21u];
+ let size=home.w*(1.-smoothstep(3.,4.5,age))*(1.-smoothstep(15.,20.,distance(frame.hero,home.xyz)));
+ let forward=vec3f(sin(dir),0.,cos(dir));
+ let w=base+size*(forward*local.z+up*local.y+vec3f(forward.z,0.,-forward.x)*local.x);
+ return CountryVertex(frame.viewProj*vec4f(w,1.),w,up,vec4f(0.),f32((v%21u)/3u),0.);
+}
+@fragment fn plumage(i:CountryVertex)->Sheet{
+ let n=flatFace(i.w);
+ let c=select(vec3f(.058,.063,.078),vec3f(.18,.22,.29),i.kind>=4.&&n.y>.34);
+ return dyed(sketch(i.w,n,.25,DYED,.1,.61),vec4f(c,1.));
 }

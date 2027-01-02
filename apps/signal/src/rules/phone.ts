@@ -15,6 +15,7 @@ import {DrawnSteps, Puppet, lifeOf} from './puppet.ts'
 import {Ring} from './ring.ts'
 import {Vec} from './vector.ts'
 import {ACTORS, ActorInput, BLOCK, FRIENDS, HZ, WAIT, Word, makeInputs, wordOfGesture} from './wire.ts'
+import {WRECKAGE} from './wreckage.ts'
 
 // Steps an announced blow is believed in.
 const BELIEVED = 180
@@ -99,7 +100,7 @@ class Run {
 
 	take(from: Replica | Run, page: Float64Array) {
 		from.game.save(page)
-		this.game.load(page)
+		this.game.load(page, Option.some(from.game))
 		for (const pair of Array.zip(this.inputs, from.inputs)) pair[0].copy(pair[1])
 		this.ran = from instanceof Run ? from.ran : new Ran()
 	}
@@ -482,9 +483,17 @@ export class Phone {
 
 	receive(packet: Uint8Array) {
 		const kind = packet[0]
-		if (kind === JOURNAL) this.truth.apply(packet)
-		else if (kind === FRAME) this.mark(packet)
-		else readChanges(packet, this.commands)
+		if (kind === JOURNAL) {
+			this.truth.apply(packet)
+		} else if (kind === WRECKAGE) {
+			const fields = this.closed.breakage.fields
+			this.closed.breakage.receive(packet)
+			if (fields !== this.closed.breakage.fields) this.dirty = true
+		} else if (kind === FRAME) {
+			this.mark(packet)
+		} else {
+			readChanges(packet, this.commands)
+		}
 	}
 
 	private mark(packet: Uint8Array) {

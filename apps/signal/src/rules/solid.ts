@@ -1,9 +1,10 @@
 // What stands in the way of feet, bodies and blades alike: boxes, slanted boxes and upright posts.
-import {Array, Number, Order, Predicate, pipe} from 'effect'
+import {Array, Number, Option, Order, Predicate, pipe} from 'effect'
 
 import {exactCos, exactHypot, exactSin} from './exact.ts'
 import {clamp, larger, mostOf, smaller} from './math.ts'
 import type {Flat} from './math.ts'
+import type {Stock} from './stock.ts'
 import {Vec} from './vector.ts'
 
 export const SIDES = [-1, 1] as const
@@ -94,6 +95,13 @@ export type Area = {readonly x0: number; readonly x1: number; readonly z0: numbe
 export type Room = Area & {readonly y0: number; readonly y1: number}
 
 export class Solid {
+	private item = Option.none<Stock>()
+	get stock() {
+		return Option.getOrUndefined(this.item)
+	}
+	attach(stock: Stock) {
+		this.item = Option.some(stock)
+	}
 	readonly axes: readonly [Vec, Vec, Vec]
 	readonly centre: Vec
 	readonly far: number

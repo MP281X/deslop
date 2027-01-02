@@ -9,7 +9,18 @@ import {Vec, roundPoint} from '#rules/vector.ts'
 
 const VERTICES = 18_432
 export const STRIDE = 12
-export const MARK = {blade: 1, brush: 3, enemy: 2, front: 8, line: 5, piece: 0, shade: 4, slash: 7, splash: 6} as const
+export const MARK = {
+	blade: 1,
+	brush: 3,
+	enemy: 2,
+	fire: 9,
+	front: 8,
+	line: 5,
+	piece: 0,
+	shade: 4,
+	slash: 7,
+	splash: 6
+} as const
 
 export function ink(mark: number, light: number, dark = light) {
 	return mark + light * 16 + dark * 256

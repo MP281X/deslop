@@ -468,6 +468,10 @@ export class Many {
 			if (!seat.fighter.sound) this.replace(seat.fighter)
 		}
 		this.pairUp()
+		Option.map(this.land.breakage, wreck => {
+			wreck.step(this.tick, this.present, this.land.rain())
+			for (const seat of this.present) wreck.crash(seat.fighter, this.chronicle)
+		})
 		const now = this.tick * MS
 		for (const seat of this.present) {
 			seat.fighter.contact.survey()

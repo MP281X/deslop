@@ -578,12 +578,31 @@ export abstract class Body {
 		if (this.act.def.lying && this.alt <= 0) this.ground.fallRoom(dt)
 		this.contact.block(dt)
 		this.ground.walk(dt, this.began, larger(0, comes))
+		if (this.alt === 0 && this.knocked()) this.skid(dt)
 		// What trunk and feet feel of it is slower than the ground's own pull.
 		const late = 1 - exactExp(-dt * this.feel.lean.feels)
 		this.felt.x += (this.gain.x - this.felt.x) * late
 		this.felt.z += (this.gain.z - this.felt.z) * late
 		this.turnHips(act, dt)
 		this.turn(act, dt)
+	}
+
+	private knocked() {
+		return (
+			this.act.hurled ||
+			this.act.name === 'hurt' ||
+			this.act.name === 'broken' ||
+			this.act.name === 'fall' ||
+			this.act.name === 'die' ||
+			this.act.name === 'stagger'
+		)
+	}
+	private skid(dt: number) {
+		const marks = Option.getOrUndefined(this.land.breakage)
+		if (Predicate.isUndefined(marks) || marks.tick % 6 !== 0) return
+		const dx = this.place.x - this.began.x
+		const dz = this.place.z - this.began.z
+		if (dx * dx + dz * dz > (2.7 * dt) ** 2) marks.trace('skid', this.place, exactAtan2(dx, dz), this.land)
 	}
 
 	// Speed grows towards the goal by no more than the pull, and the pull itself comes on softly.
@@ -904,6 +923,13 @@ export abstract class Body {
 		return speed > this.feel.fall.hard + soft
 	}
 
+	private landed(speed: number) {
+		if (speed > 3 && (this.knocked() || this.act.def.falls > 0)) {
+			Option.getOrUndefined(this.land.breakage)?.trace('impact', this.place, this.yaw, this.land)
+		}
+		if (!this.kind.foe || (speed > 3 && !this.kind.glides)) this.tell('land', this.place, speed / this.feel.jump.rise)
+	}
+
 	touchdown() {
 		if (this.hook.waits) {
 			this.alt = 0
@@ -919,7 +945,7 @@ export abstract class Body {
 		this.toeCaught = false
 		this.bearing.liftSpeed -= smaller(this.feel.fall.dipsMost, speed * this.feel.fall.dips)
 		this.feet.land()
-		if (!this.kind.foe || (speed > 3 && !this.kind.glides)) this.tell('land', this.place, speed / this.feel.jump.rise)
+		this.landed(speed)
 		if (!this.kind.foe && !this.dead && this.impact(speed)) {
 			this.rollBuffered = false
 			return

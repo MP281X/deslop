@@ -18,7 +18,7 @@ struct Shade { @builtin(position) pos:vec4f,@location(0) uv:vec2f }
 // Read the same pressure strip as the cloth solver. The delay is the
 // time it takes a material to give, not a phase chosen for each object.
 fn gust(p:vec2f,delay:f32)->f32{
- let s=clamp(32.-dot(p,frame.wind)*run.pace-delay*run.rate,0.,62.999);
+ let s=clamp(32.-(dot(p,frame.wind)-run.origin)*run.pace-delay*run.rate,0.,62.999);
  let i=u32(s);
  let j=i+1u;
  return mix(run.front[i/4u][i%4u],run.front[j/4u][j%4u],fract(s));

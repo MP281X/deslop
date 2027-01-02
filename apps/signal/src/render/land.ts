@@ -13,6 +13,7 @@ import type {Meter} from './meter.ts'
 import {Pieces} from './pieces.ts'
 import type {Tile} from './pieces.ts'
 import type {Programs} from './programs.ts'
+import {Remains} from './remains.ts'
 import {Survey, seesFrom} from './survey.ts'
 import {CELLS, CROWNS, ROOTS, TERRAIN_COUNT, VERTICES, triangleOrder} from './terrain.ts'
 import {Props} from './visibility.ts'
@@ -58,6 +59,7 @@ const LIMESTONE = Float32Array.from(
 
 export class Land {
 	readonly props: Props
+	readonly remains: Remains
 	private readonly haze: Haze
 	private readonly engine: Engine
 	private readonly pieces: Pieces
@@ -97,6 +99,7 @@ export class Land {
 		this.survey = new Survey(this.pieces)
 		this.guide = new Guide(options.country)
 		this.look = lookOf(PAINT)
+		this.remains = new Remains(device)
 		this.props = new Props(engine, options.grove, programs.culling)
 		this.shelves = boundStamps(LIMESTONE, options.grove.bounds[this.props.bed] ?? extent())
 		this.haze = new Haze(device, options.steps)
@@ -181,6 +184,9 @@ export class Land {
 		// What stands on the ground hides much of it.
 		pass.setPipeline(programs.solid)
 		this.props.draw(pass, 'solid')
+		this.remains.draw(pass, programs.remains)
+		pass.setPipeline(programs.rooks)
+		pass.draw(42, 27)
 		pass.setPipeline(programs.earth)
 		this.tiles(pass, this.survey.terrain)
 		pass.setPipeline(programs.river)

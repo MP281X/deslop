@@ -223,8 +223,8 @@ function floor(m: Mason, home: House, y: number, well: readonly Well[]) {
 	m.deck({...strip, v0: hole.v1, v1: inner.v1}, part)
 	// A rail along the open side; the stairs arrive at one end and nothing bars it.
 	const u = left ? hole.u0 : hole.u1
-	m.solid({...hole, u0: u - 0.07, u1: u + 0.07, y0: y, y1: y + 1.05}, 'rail', {stand: false})
 	m.put('rail', {u, v: (hole.v0 + hole.v1) / 2, y}, Facing.Back, [hole.v1 - hole.v0, 1.05, 0.14])
+	m.solid({...hole, u0: u - 0.07, u1: u + 0.07, y0: y, y1: y + 1.05}, 'rail', {stand: false})
 }
 
 function parapets(m: Mason, home: House, y: number, open: (facing: Facing) => boolean) {

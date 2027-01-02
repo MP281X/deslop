@@ -1,5 +1,5 @@
 // Test only along the line chosen by the player.
-import {Array, Number} from 'effect'
+import {Array, Number, Option} from 'effect'
 
 import {feel} from './feel.ts'
 
@@ -60,8 +60,9 @@ export class Panels {
 
 // Gather once round a moving body; the padded area holds until it has moved 1.75 m.
 export class Around {
-	private readonly land: Land
+	land: Land
 	private readonly was = new Vec(1e9)
+	private surveyed: unknown
 	private age = 0
 	private radius = 0
 	private all: readonly Solid[] = []
@@ -76,11 +77,13 @@ export class Around {
 			Math.abs(at.z - this.was.z) >= 1.75 ||
 			Math.abs(at.y - this.was.y) >= 2.5 ||
 			r > this.radius + 0.25 ||
-			this.age >= 0.5
+			this.age >= 0.5 ||
+			this.surveyed !== Option.getOrUndefined(this.land.breakage)?.removed
 		) {
 			this.was.set(at)
 			this.radius = r
 			this.age = 0
+			this.surveyed = Option.getOrUndefined(this.land.breakage)?.removed
 			this.all = this.land.near(at.x, at.z, r + 2.5)
 		}
 		return this.near.within(this.all, wall => {
@@ -116,8 +119,8 @@ class Ray {
 export class Room {
 	private readonly end = new Vec()
 	private readonly ray = new Ray()
-	private readonly around: Around
-	readonly land: Land
+	readonly around: Around
+	land: Land
 
 	close: readonly Solid[] = []
 	readonly at = new Vec()

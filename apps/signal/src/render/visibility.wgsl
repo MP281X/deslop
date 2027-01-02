@@ -46,6 +46,7 @@ fn compact(@builtin(workgroup_id) group:vec3u,@builtin(local_invocation_index) l
  if(phase==1u && pending[id]==0u){return;}
  if(phase==0u){pending[id]=0u;}
  let p=props[id];
+ if(p.centre.w>0.){return;}
  var stamp=p.stamp;
  var far=false;
  var seed=false;

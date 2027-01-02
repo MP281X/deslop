@@ -40,6 +40,7 @@ export const EVENTS = {
 	raise: 'trace',
 	red: 'warning',
 	scrape: 'wall',
+	shatter: 'wall',
 	sheet: 'contact',
 	slam: 'contact',
 	stagger: 'contact',

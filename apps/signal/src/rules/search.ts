@@ -74,6 +74,10 @@ function distance(from: Vec, to: Vec) {
 }
 
 export class Search {
+	get current() {
+		return this.grid.current
+	}
+
 	private readonly grid: Terrain
 	private readonly land: Land
 	private readonly start: Vec

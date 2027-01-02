@@ -1,6 +1,6 @@
 // Which props a picture draws. The graphics chip sorts every stamp into near, far or hidden and writes the draws itself:
 // no list on the page, and nothing read back.
-import {Array, Effect, Function, Number, Option, Predicate, Record, Schema, String, pipe} from 'effect'
+import {Array, Effect, Function, MutableHashMap, Number, Option, Predicate, Record, Schema, String, pipe} from 'effect'
 
 import {groupOf} from './bindings.ts'
 import blocks from './blocks.wgsl?raw'
@@ -17,8 +17,10 @@ import {Shader} from './shader.ts'
 import visibility from './visibility.wgsl?raw'
 import {numbers} from './words.ts'
 
-import {forRange, larger, smaller} from '#rules/math.ts'
+import {f32, forRange, larger, smaller} from '#rules/math.ts'
+import {locationOf} from '#rules/stock.ts'
 import {KIND} from '#rules/structures.ts'
+import type {Wreckage} from '#rules/wreckage.ts'
 
 // Bytes of one stamp as it is drawn.
 const INSTANCE = 48
@@ -35,6 +37,8 @@ const MODES = {
 	shadow: {far: 'far', near: 'mesh', split: false},
 	solid: {far: 'far', near: 'mesh', split: true}
 } as const
+const HIDDEN = Float32Array.of(1)
+const SHOWN = Float32Array.of(0)
 export type Mode = typeof Mode.Type
 export const Mode = Schema.Literals(Record.keys(MODES))
 
@@ -129,6 +133,35 @@ export class Props {
 	private pending: GPUBuffer
 	private source: GPUBuffer
 	// Where the stamps of a baked field lie. Fields are added behind each other; once full, all start over together.
+	private readonly positions = MutableHashMap.empty<string, number>()
+	private masked = MutableHashMap.empty<string, number>()
+	private known: unknown
+	shadowsChanged = false
+
+	// Touch only the spare word of a resident bounding box, never the baked field.
+	// Also undo speculative cuts when the input journal corrects them.
+	damage(world: Option.Option<Wreckage>) {
+		const removed = Option.getOrUndefined(world)?.removed
+		if (removed === this.known) return
+		this.known = removed
+		const hidden = MutableHashMap.empty<string, number>()
+		if (Predicate.isNotUndefined(removed)) {
+			for (const key of removed) this.hide(hidden, key)
+		}
+		for (const entry of this.masked) if (!MutableHashMap.has(hidden, entry[0])) this.mask(entry[1], SHOWN)
+		this.masked = hidden
+	}
+	private hide(hidden: MutableHashMap.MutableHashMap<string, number>, key: string) {
+		const offset = Option.getOrUndefined(MutableHashMap.get(this.positions, key))
+		if (Predicate.isUndefined(offset)) return
+		MutableHashMap.set(hidden, key, offset)
+		if (Option.getOrUndefined(MutableHashMap.get(this.masked, key)) !== offset) this.mask(offset, HIDDEN)
+	}
+	private mask(offset: number, words: Float32Array<ArrayBuffer>) {
+		this.device.queue.writeBuffer(this.source, offset, words)
+		this.shadowsChanged = true
+	}
+
 	private spans = new WeakMap<Float32Array, number>()
 	private end = 0
 	private groups = 0
@@ -207,6 +240,8 @@ export class Props {
 		this.groups = size.groups
 		this.total = size.count
 		if ((this.end + size.fresh) * STAMP * 4 > this.source.size) {
+			MutableHashMap.clear(this.positions)
+			MutableHashMap.clear(this.masked)
 			this.spans = new WeakMap()
 			this.end = 0
 			this.source = this.grown(this.source, larger(4096, 2 * size.count) * STAMP * 4)
@@ -242,6 +277,15 @@ export class Props {
 		const start = this.end
 		this.device.queue.writeBuffer(this.source, start * STAMP * 4, words)
 		this.spans.set(words, start)
+		this.known = undefined
+		forRange(0, words.length / STAMP, n => {
+			const at = n * STAMP
+			const kind = f32(words, at + 3)
+			if (kind === KIND.built || Number.between(kind, {maximum: KIND.birch, minimum: KIND.oak})) {
+				const key = locationOf(f32(words, at), f32(words, Number.increment(at)), f32(words, at + 2))
+				MutableHashMap.set(this.positions, key, ((start + n) * STAMP + 15) * 4)
+			}
+		})
 		this.end += words.length / STAMP
 		return start
 	}
@@ -291,6 +335,7 @@ export class Props {
 
 	// What throws a shadow into the sun's map.
 	light(passes: Passes) {
+		this.shadowsChanged = false
 		this.empty(passes, this.early)
 		passes.compute('light', pass => {
 			this.sift(pass, this.early, PHASE.light)

@@ -1,11 +1,11 @@
 // The whole edge, everywhere it was between two steps, against all that is solid on its way.
-import {Array, Number} from 'effect'
+import {Array, Option, Number, Predicate} from 'effect'
 
 import type {Act} from './act.ts'
 import type {Blow} from './blow.ts'
 import {SENTINEL} from './builds.ts'
 import type {Chronicle} from './events.ts'
-import {exactHypot} from './exact.ts'
+import {exactAtan2, exactHypot} from './exact.ts'
 import type {Fighter} from './fighter.ts'
 import {atFront, isFront} from './keeper-strikes.ts'
 import {clamp, larger, lerp, smaller} from './math.ts'
@@ -38,7 +38,7 @@ export class Swing {
 
 	// What it met first at that moment: how far along the edge, and what.
 	private end = 2
-	private walled = false
+	private wall = Option.none<Solid>()
 	private material: typeof Material.Type = 'stone'
 	private readonly wallNormal = new Vec()
 	private best = 0
@@ -96,11 +96,24 @@ export class Swing {
 		this.announce()
 		if (this.me.fast > 0) {
 			this.through(act, others)
+			this.scoreFloor()
 			this.clears(act, others)
 		}
 		if (was > 0 && this.me.fast <= 0) this.me.spares(others)
 		this.quake(act, speed)
 		if (act.def.soars.over < Infinity) this.flop(act, others)
+	}
+
+	private scoreFloor() {
+		// A miss can still bite the paving. Never run this on a dodge probe.
+		if (this.me.fast > 0 && this.me.blade.tip.y < this.me.place.y + 0.4) {
+			Option.getOrUndefined(this.me.land.breakage)?.trace(
+				this.me.act.def.quake ? 'impact' : 'gouge',
+				this.me.blade.tip,
+				this.bearing,
+				this.me.land
+			)
+		}
 	}
 
 	// This edge runs along the floor, not along either arm. A patch of ground
@@ -109,6 +122,7 @@ export class Swing {
 		if (!Number.between(act.t, {maximum: act.def.bite[1], minimum: act.def.touch})) return
 		if (!act.boom) {
 			act.quakes()
+			Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.me.place, this.me.yaw, this.me.land)
 			this.chronicle.say('slam', this.me, {along: UP, at: this.me.place, power: this.power})
 		}
 		Array.forEach(others, foe => {
@@ -159,7 +173,12 @@ export class Swing {
 		const lies = this.me.blade.tip.y - this.me.place.y < 0.12
 		if (act.t <= act.def.bite[1] && !(speed > 4 && act.t > act.def.lock[0] && lies)) return
 		act.quakes()
-		this.a.put(this.me.blade.tip.x, this.me.place.y + 0.02, this.me.blade.tip.z)
+		const tip = this.me.blade.tip
+		// Test the underside of the striking edge, not its centre or a
+		// projection onto a floor that might be well below the swing.
+		this.a.put(tip.x, tip.y - this.width, tip.z)
+		Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.a, this.bearing, this.me.land)
+		this.a.y = this.me.ground.beneath(tip.x, tip.z) + 0.02
 		this.chronicle.say('slam', this.me, {along: UP, at: this.a, power: this.power})
 		this.me.bearing.liftSpeed -= 0.5
 	}
@@ -168,7 +187,9 @@ export class Swing {
 	private flop(act: Act, others: readonly Fighter[]) {
 		if (act.boom || act.t < act.def.soars.lands) return
 		act.quakes()
-		this.a.put(this.me.tear.fall.x, this.me.place.y + 0.05, this.me.tear.fall.z)
+		const fall = this.me.tear.fall
+		this.a.put(fall.x, this.me.ground.beneath(fall.x, fall.z) + 0.05, fall.z)
+		Option.getOrUndefined(this.me.land.breakage)?.trace('impact', this.a, this.me.yaw, this.me.land)
 		this.chronicle.say('flop', this.me, {along: UP, at: this.a, power: this.power})
 		for (const foe of others) this.fallsOn(act, foe)
 		this.me.spares(others)
@@ -272,9 +293,10 @@ export class Swing {
 		this.root.between(this.me.rootBefore, this.me.blade.root, share)
 		this.tip.between(this.me.tipBefore, this.me.blade.tip, share)
 		this.end = 2
-		this.walled = false
+		this.wall = Option.none()
 		this.best = 0
 		for (const solid of this.me.contact.close) this.touch(solid)
+		for (const hanging of this.me.contact.hanging) this.touch(hanging)
 		for (const foe of foes) this.meet(foe, share)
 	}
 
@@ -284,15 +306,33 @@ export class Swing {
 		this.trace(foes, share)
 		if (this.probe >= 0) {
 			if (this.best < 0 && this.victim.slot === this.probe) this.me.missed(this.victim)
-			return this.best < 0 || this.walled
+			return this.best < 0 || Option.isSome(this.wall)
 		}
+		this.breakThrough(foes, share)
 		if (this.best < 0) this.strike(share)
 		// Stone clips a claw's sweep but cannot rebound it like a blade.
 		// Otherwise each tick of contact starts the same hit pause again.
-		if (this.walled && !this.me.carved && this.me.act === act) this.crash(Number.decrement(nth) / parts)
-		return this.best < 0 || this.walled
+		if (Option.isSome(this.wall) && !this.me.carved && this.me.act === act) {
+			this.crash(Number.decrement(nth) / parts)
+		}
+		return this.best < 0 || Option.isSome(this.wall)
 	}
 
+	private get bearing() {
+		return this.along.x ** 2 + this.along.z ** 2 > 0.04 ? exactAtan2(this.along.x, this.along.z) : this.me.yaw
+	}
+	private breakThrough(foes: readonly Fighter[], share: number) {
+		while (
+			Option.exists(
+				this.wall,
+				wall =>
+					Option.getOrUndefined(this.me.land.breakage)?.hit(wall, this.me, this.chronicle, {angle: this.bearing}) ===
+					true
+			)
+		) {
+			this.trace(foes, share)
+		}
+	}
 	private strike(share: number) {
 		const where = new Vec().between(this.root, this.tip, this.bestAt)
 		this.a.between(this.me.blade.root, this.me.blade.tip, this.bestAt)
@@ -301,13 +341,14 @@ export class Swing {
 		if (edge.length() > 1e-6) edge.unit()
 		const act: Act = this.me.act
 		this.blow.land(this.me, this.victim, {edge, part: this.part, where})
-		if (this.me.act !== act || this.walled) return
+		if (this.me.act !== act || Option.isSome(this.wall)) return
 		if (!this.me.carved) this.me.blade.bite(smaller(1, share + 0.13 / larger(this.gone, 0.01)), this.me.last)
 	}
 
 	private crash(before: number) {
 		const power: number = this.me.act.def.power
 		this.a.between(this.root, this.tip, this.end)
+		Option.map(this.wall, wall => Option.getOrUndefined(this.me.land.breakage)?.chip(wall, this.a, this.me.yaw))
 		this.chronicle.say('wall', this.me, {along: this.wallNormal, at: this.a, power: this.power}).material =
 			this.material
 		this.me.blade.halt(before, 'rebound')
@@ -315,9 +356,16 @@ export class Swing {
 		this.me.fast = 0
 	}
 
+	private cutsSolid(solid: Solid) {
+		return (
+			Option.getOrUndefined(this.me.land.breakage)?.stands(solid) !== false &&
+			this.cut.through(solid, this.root, this.tip, Predicate.isNotUndefined(solid.stock) ? EDGE : 0) &&
+			this.cut.from < this.end
+		)
+	}
 	// It stops where it runs into something, and scrapes along the rest.
 	private touch(solid: Solid) {
-		if (!this.cut.through(solid, this.root, this.tip) || this.cut.from >= this.end) return
+		if (!this.cutsSolid(solid)) return
 		this.normal.set(this.cut.normal)
 		if (-this.way.dot(this.normal) < 0.25 * this.gone || this.normal.length() === 0) {
 			this.a.between(this.root, this.tip, (this.cut.from + this.cut.to) / 2)
@@ -325,11 +373,13 @@ export class Swing {
 			this.normal.put(this.out.x, this.out.y, this.out.z)
 		}
 		this.end = this.cut.from
+		this.wall = Option.none()
 		if (
+			solid.stock?.hanging === true ||
 			(this.cut.to - this.cut.from) * this.root.distance(this.tip) > 0.15 ||
 			-this.way.dot(this.normal) > 0.34 * this.gone
 		) {
-			this.walled = true
+			this.wall = Option.some(solid)
 			this.material = structureOf(solid).material
 			this.wallNormal.set(this.normal)
 		} else if (this.probe < 0 && this.chronicle.clock - this.me.scraped > 40) {
