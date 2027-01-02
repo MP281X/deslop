@@ -22,9 +22,8 @@ import {HZ} from './wire.ts'
 const POSES = 128
 // Numbers in one.
 const VALUES = 256
-// Seconds he goes on without news before he waits for it, and those before he slows down.
-const COASTS = 0.25
-const COASTS_EVENLY = 0.1
+// Seconds he goes on at full speed without news. Then he slows down, and never gets further than twice as far.
+const COASTS = 0.1
 // Metres in a picture, over what he walks, by which he comes back to where he really was.
 const BLEEDS = 0.014
 // Metres a second squared at which he falls without news: less than he does.
@@ -294,7 +293,8 @@ export class Puppet {
 		this.body.clock = tick / HZ
 		const latest = this.ring.newest
 		const target = this.converge(tick, dt)
-		if (target > latest.tick) {
+		// Without news he goes on. Any news ends that, even if it is late itself: it may say that he turned or stopped.
+		if (target > latest.tick && (this.coastSec === 0 || this.tick === latest.tick)) {
 			this.coast(latest, target, dt)
 		} else if (this.coastSec === 0 || this.exitCoast(tick, latest, dt)) {
 			if (this.tick === -Infinity) this.tick = target
@@ -360,10 +360,10 @@ export class Puppet {
 	private coast(latest: Pose, tick: number, dt: number) {
 		const first = this.coastSec === 0
 		if (first) this.beginCoast(latest)
-		const before = this.coastSec
-		this.coastSec = smaller(COASTS, before + (first ? smaller(dt, larger(0, (tick - latest.tick) / HZ)) : dt))
-		const step = this.coastSec - before
-		if (step > 0) this.advanceCoast(latest, step)
+		this.tick = latest.tick
+		const step = first ? smaller(dt, (tick - latest.tick) / HZ) : dt
+		this.coastSec += step
+		this.advanceCoast(step)
 	}
 
 	private beginCoast(latest: Pose) {
@@ -375,23 +375,21 @@ export class Puppet {
 		this.coastVy = this.body.vy
 	}
 
-	private advanceCoast(latest: Pose, dt: number) {
-		const slows = this.coastSec <= COASTS_EVENLY ? 1 : exactExp(-(this.coastSec - COASTS_EVENLY) / 0.16)
+	private advanceCoast(dt: number) {
+		const slows = exactExp(smaller(0, 1 - this.coastSec / COASTS))
 		const at: Vec = this.coastAt
-		const x = at.x + latest.velocity.x * (slows * dt)
-		const z = at.z + latest.velocity.z * (slows * dt)
-		const goes = exactHypot(latest.velocity.x, latest.velocity.z) > 0.15 && !this.bars(x, z)
-		const to = this.shift.put(goes ? x : at.x, 0, goes ? z : at.z)
+		const to = this.slide(dt, slows)
 		const floor = this.land.floor(to.x, to.z, at.y)
 		const up = isFiniteNumber(floor) && Math.abs(floor - at.y) < 0.8 ? clamp(floor - at.y, -4 * dt, 4 * dt) : 0
-		const was = at.y + this.coastAlt
+		const was = this.coastAlt
 		this.fall(dt)
 		this.body.ground.rise = up / dt
 		to.y = at.y + up
 		const dx = to.x - at.x
 		const dz = to.z - at.z
 		at.set(to)
-		this.move(this.shift.put(dx, at.y + this.coastAlt - was, dz))
+		// A jump lifts the body, not the floor under it.
+		this.move(this.shift.put(dx, up + this.coastAlt - was, dz), up)
 		this.body.alt = this.coastAlt
 		this.body.vy = this.coastVy
 		this.body.time += dt * slows
@@ -404,12 +402,25 @@ export class Puppet {
 		if (this.coastAlt === 0) this.coastVy = 0
 	}
 
-	private bars(x: number, z: number) {
-		const y = this.coastAt.y + this.coastAlt
-		return Array.some(
-			this.land.near(x, z, BODY_RADIUS + 0.15),
-			solid => solid.y1 > y && solid.y0 <= y + 2 && solid.away(x, z, PROBE).d < BODY_RADIUS
+	// On by the speed he is shown at. Walls stop only the part of the way that goes into them, over and over for a corner.
+	// He comes up to one ever slower: he may have turned before it.
+	private slide(dt: number, slows: number) {
+		const at = this.coastAt
+		const to = this.shift.sum(at, this.body.velocity, dt * slows)
+		const y = at.y + this.coastAlt
+		const walls = Array.filter(
+			this.land.near(to.x, to.z, BODY_RADIUS + 0.15),
+			solid => solid.y1 > y && solid.y0 <= y + 2
 		)
+		for (const solid of [...walls, ...walls, ...walls]) {
+			const way = solid.away(to.x, to.z, PROBE)
+			const into = (at.x - to.x) * way.x + (at.z - to.z) * way.z
+			const clearance = larger(0, way.d + into - BODY_RADIUS)
+			const by = larger(0, into - smaller(1, 12 * dt) * clearance)
+			to.x += by * way.x
+			to.z += by * way.z
+		}
+		return to
 	}
 
 	private show(tick: number) {
@@ -454,10 +465,10 @@ export class Puppet {
 		this.move(this.off)
 	}
 
-	private move(by: Vec) {
+	private move(by: Vec, rise = by.y) {
 		const rig: Fighter['rig'] = this.body.rig
-		this.body.place.add(by)
-		rig.ground += by.y
+		this.body.place.put(this.body.place.x + by.x, this.body.place.y + rise, this.body.place.z + by.z)
+		rig.ground += rise
 		rig.slope.atX += by.x
 		rig.slope.atZ += by.z
 		for (const bone of rig.bones) bone.at.add(by)

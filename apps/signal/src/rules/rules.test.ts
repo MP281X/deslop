@@ -26,7 +26,7 @@ import {BODY_RADIUS} from './land.ts'
 import {forRange, larger} from './math.ts'
 import {Phone} from './phone.ts'
 import {Pilot} from './pilot.ts'
-import {lifeOf} from './puppet.ts'
+import {Puppet, lifeOf} from './puppet.ts'
 import {SETTLEMENTS} from './settlements.ts'
 import {Sight} from './sight.ts'
 import {Way} from './solid.ts'
@@ -1147,6 +1147,29 @@ describe('a journal without changes', () => {
 		const altBefore: number = puppet.body.alt
 		puppet.sample(6, 1 / 60)
 		assert.isAbove(puppet.body.alt, altBefore - 0.1)
+	})
+
+	it('takes a jumping friend along a wall without news, never through it, off the floor or on for long', () => {
+		const game = twoFriends()
+		const remote = Option.getOrThrow(game.m.fighter(1))
+		const puppet = new Puppet(1, game.land)
+		// The wall of the training lane is at x = 6.
+		remote.place.put(5.6, 0, 0)
+		remote.velocity.put(6, 0, 4)
+		remote.alt = 0.6
+		remote.vy = 3
+		puppet.record(0, remote, {down: false, immune: 0, life: 1})
+		puppet.sample(0, 1 / 60)
+		forRange(1, 120, frame => {
+			const before: number = puppet.at.z
+			puppet.sample(frame * 2, 1 / 60)
+			assert.isAbove(puppet.at.z, before)
+			assert.isAtMost(puppet.at.x, 6 - BODY_RADIUS)
+			assert.closeTo(puppet.at.y, puppet.body.alt, 1e-6)
+			assert.closeTo(puppet.body.rig.ground, 0, 1e-6)
+		})
+		// A fifth of a second's way.
+		assert.closeTo(puppet.at.z, 0.8, 0.05)
 	})
 
 	it('shows confirmed health when a stationary friend runs dry and catches up', () => {
