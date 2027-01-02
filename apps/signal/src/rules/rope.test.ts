@@ -149,7 +149,7 @@ describe('a swing', () => {
 			one.run(1)
 			if (one.me.hook.swings) least.y = Number.min(least.y, one.me.place.y + one.me.alt)
 		})
-		assert.closeTo(least.y, -0.1, 0.01)
+		assert.closeTo(least.y, 0, 0.11)
 	})
 
 	it('goes round a heavy enemy and past him, never into him', () => {

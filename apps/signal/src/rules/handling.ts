@@ -411,7 +411,7 @@ const USUAL = {
 		// What the air takes of his speed: a share of it a second for each metre a second.
 		air: 0.011,
 		// How strong his arm is on it: what it adds to half the square of his speed in a second, at most.
-		arm: 200,
+		arm: 120,
 		// How hard the rope may pull, and while it snaps taut.
 		bears: 240,
 		bites: 90,
