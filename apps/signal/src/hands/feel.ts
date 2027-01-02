@@ -89,6 +89,8 @@ export const feel = {
 		beyond: 7,
 		// Metres ahead of him that it takes hold of a floor to draw him along.
 		drawn: 18,
+		// Metres behind what draws him along that must not be water: there he may come down.
+		dry: [7, 12],
 		// Where it feels for the face of something: radians aside and up, and round him when there is nothing before him.
 		feelers: {aside: [0, -0.35, 0.35, -0.8, 0.8], round: [-1, 1, -1.25, 1.25], up: [0.2, 0.5, 0.85, 1.3, 1.47]},
 		// A thumb that leaves the rope with a flick, as anywhere: points, in so many milliseconds.
@@ -100,7 +102,7 @@ export const feel = {
 		// Milliseconds a touch is held to throw it from its button, and on a hold or an enemy.
 		held: {button: 65, target: 180},
 		// How much better another hold has to be.
-		keep: 0.15,
+		keep: 0.5,
 		// Metres that a hold has to be off: the edge of a wall he stands at is one.
 		least: 1.5,
 		// Milliseconds from one look for a hold to the next.

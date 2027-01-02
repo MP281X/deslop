@@ -409,9 +409,8 @@ export class Hook {
 		if (this.swings ? !this.rope.ripe : !isAfter) return
 		const steps = this.rope.rewind(late)
 		this.loose()
-		forRange(0, steps, () => {
-			// Without the stick he goes on the way he goes.
-			if (this.fighter.rests && this.coasts) this.fighter.want.set(this.fighter.velocity)
+		forRange(0, steps, nth => {
+			this.rope.wanted(steps - nth)
 			this.fighter.sampleEnv()
 			this.rest(DT)
 			this.fighter.travel(DT)

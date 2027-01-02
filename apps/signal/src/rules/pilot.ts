@@ -453,6 +453,7 @@ export class Pilot {
 		} else {
 			this.steer(now)
 		}
+		this.me.hook.rope.hears()
 		if (this.me.act.def.power === 0) this.me.evaded.clear()
 	}
 

@@ -197,7 +197,11 @@ export class Aim {
 		this.low.put(at.x, at.y + 1.2, at.z)
 		const to = this.out.put(this.ahead.x, 0, this.ahead.z).scale(feel.hook.beyond).add(this.low)
 		to.y += 1.3
-		return this.passage.clear(this.low, to) && Option.isSome(floorBite(this.land, to.x, to.z, to.y))
+		return this.passage.clear(this.low, to) && Array.every(feel.hook.dry, far => this.isDry(at, far))
+	}
+
+	private isDry(at: Vec, far: number) {
+		return Option.isSome(floorBite(this.land, at.x + this.ahead.x * far, at.z + this.ahead.z * far, at.y + 2.5))
 	}
 
 	private along(at: Vec) {

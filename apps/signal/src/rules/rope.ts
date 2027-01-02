@@ -71,6 +71,9 @@ export class Rope {
 	private trod = 0
 	readonly ledged = new Vec()
 	readonly past = new Float64Array(BACK * EACH)
+	// Where his stick pointed in each of the last steps, on the rope and off it, and how many those were.
+	private readonly wants = new Float64Array(BACK * 2)
+	private beats = 0
 	private readonly line = new Vec()
 	private readonly stick = new Vec()
 	private readonly spot = new Vec()
@@ -257,9 +260,9 @@ export class Rope {
 	// He hauls it in: fast until his boots will clear the ground or while it draws him along, then slowly, and hanging
 	// still he climbs it.
 	private winds(far: number, dt: number) {
-		const short = this.round ? this.feel.shortRound : this.feel.short
+		const least = this.shortest
 		const clear = this.round ? far * 0.86 : this.at.y - this.low - 1.45 - this.feel.clears
-		const goal = this.tows ? this.feel.tows.ends : larger(short, clear)
+		const goal = this.tows ? least : larger(least, clear)
 		if (this.length > goal) {
 			this.reels = smaller(this.tows ? this.feel.tows.fast : this.feel.takes, this.reels + this.feel.hauls * dt)
 			this.length = larger(goal, this.length - this.reels * dt)
@@ -268,7 +271,12 @@ export class Rope {
 		this.reels = 0
 		if (this.round || far < this.length) return
 		const still = this.hung > 0.5 && this.fast < this.feel.climbsBelow
-		this.length = larger(short, this.length - (still ? this.feel.climbs : this.feel.winds) * dt)
+		this.length = smaller(this.length, larger(least, this.length - (still ? this.feel.climbs : this.feel.winds) * dt))
+	}
+
+	private get shortest() {
+		if (this.tows) return this.feel.tows.ends
+		return this.round ? this.feel.shortRound : this.feel.short
 	}
 
 	// What would take him further off than it is long is turned along the swing: that costs him nothing and gives him
@@ -383,6 +391,20 @@ export class Rope {
 		)
 	}
 
+	hears() {
+		const want: Vec = this.fighter.want
+		this.wants.set([want.x, want.z], (this.beats % BACK) * 2)
+		this.beats += 1
+	}
+
+	// He wants again what he wanted so many steps ago; without the stick he goes on the way he goes.
+	wanted(ago: number) {
+		const at = ((this.beats - ago) % BACK) * 2
+		const want: Vec = this.fighter.want
+		want.put(f64(this.wants, at), 0, f64(this.wants, Number.increment(at)))
+		if (want.x === 0 && want.z === 0) want.set(this.fighter.velocity)
+	}
+
 	// So many steps back, but not to before it was ripe. Returns how many he has to go again, with those since it set him
 	// down.
 	rewind(late: number) {
@@ -426,10 +448,7 @@ export class Rope {
 		if (this.tops) this.ledged.set(this.spot)
 		const more = this.tops ? larger(0, this.ledged.y - this.at.y) : 0
 		const up = Math.sqrt(2 * fighter.feel.fall.gravity * larger(0, over + more))
-		if (this.tops && this.flat > this.feel.tops.vaults) {
-			this.vaults(up)
-			return
-		}
+		if (this.tops && this.flat > this.feel.tops.vaults && this.vaults(up)) return
 		this.loose(this.tops ? larger(this.feel.jumpsLeast, up) : this.feel.jumpsLeast)
 		Option.map(wall, one => {
 			const by = fighter.feel.jump.kicks - fighter.velocity.x * one.x - fighter.velocity.z * one.z
@@ -441,19 +460,21 @@ export class Rope {
 
 	// Where it drew him he springs off: his boots turn some of how fast he goes upward.
 	springs() {
-		if (this.flat > this.feel.tops.vaults) this.vaults(this.feel.jumpsLeast)
-		else this.loose()
+		const more = Math.sqrt(larger(0, this.fast ** 2 - this.feel.tops.fast ** 2))
+		if (this.flat <= this.feel.tops.vaults || !this.vaults(smaller(this.feel.jumpsLeast, more))) this.loose()
 	}
 
-	// Fast at an edge he goes over it in one: what takes him up is taken from how fast he goes.
+	// Fast at an edge he goes over it in one: what takes him up is taken from how fast he goes. Too slow for that he does not.
 	private vaults(up: number) {
 		const v: Vec = this.fighter.velocity
 		const rises = larger(up, this.fighter.vy)
-		const left = larger(0, this.fast ** 2 - rises * rises)
-		v.scale(larger(this.feel.tops.fast, Math.sqrt(left)) / this.flat)
+		const left = this.fast ** 2 - rises * rises
+		if (left < this.feel.tops.fast ** 2 - 0.01) return false
+		v.scale(Math.sqrt(left) / this.flat)
 		this.tops = false
 		this.loose()
 		this.fighter.vy = rises
+		return true
 	}
 
 	// Somewhere to stand just behind what it holds, with open sky over him on the way.
@@ -468,11 +489,20 @@ export class Rope {
 			const z = this.at.z + (stick.z * far) / long
 			if (exactHypot(x - place.x, z - place.z) > this.feel.tops.wide) return false
 			return (
-				Array.some(this.feel.tops.steps, step => this.stands(x, this.at.y + step, z)) ||
-				// Nowhere to stand, but a way through: over a wall he drops down behind it.
-				(this.tows && this.passage.fits(this.spot.put(x, this.at.y + 0.1, z)))
+				(Array.some(this.feel.tops.steps, step => this.stands(x, this.at.y + step, z)) ||
+					// Nowhere to stand, but a way through: over a wall he drops down behind it.
+					(this.tows && this.passage.fits(this.spot.put(x, this.at.y + 0.1, z)))) &&
+				this.comesOver()
 			)
 		})
+	}
+
+	// Nothing stands over the edge between him and that place.
+	private comesOver() {
+		const place: Vec = this.fighter.place
+		const to = this.line.set(this.spot)
+		to.y += 0.9
+		return this.passage.clear(this.stick.put(place.x, to.y, place.z), to)
 	}
 
 	private stands(x: number, y: number, z: number) {
@@ -525,6 +555,8 @@ export class Rope {
 		this.low = tape.num(this.low)
 		this.reels = tape.num(this.reels)
 		this.trod = tape.num(this.trod)
+		this.beats = tape.num(this.beats)
 		tape.nums(this.past)
+		tape.nums(this.wants)
 	}
 }
