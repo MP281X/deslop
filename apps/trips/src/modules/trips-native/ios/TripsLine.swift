@@ -432,32 +432,43 @@ struct StepBlock: View {
     }
   }
 
-  // The platforms at the two ends, their times towards the middle; the largest text gives each a row.
+  // The platforms at the two ends, their times towards the middle, or under them where not all fit; the largest text gives each end a row.
   private var sides: some View {
-    let row = type.isAccessibilitySize ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 12))
-    return row {
-      if let from = step.from { side(from, leaves: false) }
-      if !type.isAccessibilitySize, step.from != nil || step.to?.post != nil { Spacer(minLength: 0) }
-      if let to = step.to { side(to, leaves: !type.isAccessibilitySize) }
+    ViewThatFits(in: .horizontal) {
+      ends(stacked: false)
+      ends(stacked: true)
     }
   }
 
-  private func side(_ side: LineRide.Side, leaves: Bool) -> some View {
-    HStack(alignment: .firstTextBaseline, spacing: 10) {
-      if leaves { Clock(time: side.time, was: side.was, size: size, ink: .primary) }
+  private func ends(stacked: Bool) -> some View {
+    let tall = type.isAccessibilitySize
+    let row = tall ? AnyLayout(VStackLayout(alignment: .leading, spacing: 8)) : AnyLayout(HStackLayout(alignment: .lastTextBaseline, spacing: 12))
+    return row {
+      if let from = step.from { side(from, leaves: false, stacked: stacked) }
+      if !tall, step.from != nil || step.to?.post != nil { Spacer(minLength: 0) }
+      if let to = step.to { side(to, leaves: !tall, stacked: stacked) }
+    }
+  }
+
+  private func side(_ side: LineRide.Side, leaves: Bool, stacked: Bool) -> some View {
+    let row = stacked ? AnyLayout(VStackLayout(alignment: leaves ? .trailing : .leading, spacing: 0)) : AnyLayout(HStackLayout(alignment: .firstTextBaseline, spacing: 10))
+    let clock = Clock(time: side.time, was: side.was, size: size, ink: .primary)
+    return row {
+      if leaves, !stacked { clock }
       if let post = side.post {
         Text(post.value).font(.figure(size * 2)).monospacedDigit().lineLimit(1).minimumScaleFactor(0.4)
           .foregroundStyle(post.quiet ? Ink.rest : Ink.of(post.tone))
           // It hangs in the room the platforms leave, so it moves nothing.
           .overlay(alignment: leaves ? .bottomTrailing : .bottomLeading) {
-            if let at = post.seenAt {
-              Text("at \(at)").font(.footnote.weight(.medium)).foregroundStyle(Ink.rest).fixedSize().alignmentGuide(.bottom) { $0[.top] + 4 }
-            }
+            if let at = post.seenAt, !stacked { seen(at).fixedSize().alignmentGuide(.bottom) { $0[.top] + 4 } }
           }
       }
-      if !leaves { Clock(time: side.time, was: side.was, size: size, ink: .primary) }
+      if !leaves || stacked { clock }
+      if stacked, let at = side.post?.seenAt { seen(at) }
     }
   }
+
+  private func seen(_ at: String) -> some View { Text("at \(at)").font(.footnote.weight(.medium)).foregroundStyle(Ink.rest) }
 
   // The two platforms that are known and the way between them, never a map of the station.
   private var platforms: some View {
