@@ -36,6 +36,8 @@ export const TripsWidget = widgetOf(
 			Schema.Struct({
 				// Under way now; flips offline once `departsAt` passes on a non-held ride.
 				aboard: Schema.OptionFromOptionalKey(Schema.Literal(true)),
+				// Where it gets in, once its operator named it.
+				alights: Schema.OptionFromOptionalKey(Fact),
 				// When this ride ends, so an offline widget moves on to the next one at its arrival.
 				arrivesAt: Schema.DateTimeUtcFromMillis,
 				// The coming change onto the next ride, from the journey timeline.
@@ -98,6 +100,7 @@ export function tripsWidget(rides: RideList, now: DateTime.Utc): typeof TripsWid
 					true as const,
 					() => Option.isNone(leg.failed) && (leg.phase === 'airborne' || leg.phase === 'taxiing')
 				),
+				alights: Option.map(leg.alights, found => Fact.make({label: leg.post, value: found.value})),
 				arrivesAt: leg.arrivesAt,
 				change: Option.map(leg.onward, onward =>
 					WidgetChange.make({

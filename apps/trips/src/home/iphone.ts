@@ -14,10 +14,14 @@ import type {TripsScreen} from '#app.ts'
 import {Ink, TRIPS_SYMBOL, TRIPS_WORDS, Told, boarding, noLines} from './screen.ts'
 import type {LineRide} from './screen.ts'
 
+import {TRAIN_MARKS, TrainMark, TrainMarks} from '#marks/shared.ts'
 import {LegActionId} from '#pass/screen.ts'
 import {OPENING_TICKET, Preview} from '#previews/screen.ts'
 import {DocumentId, RideId} from '#rides/contract.ts'
 import {activityCodes} from '#tickets/shared.ts'
+
+// oxlint-disable-next-line effecttsgo/schema-sync -- a constant of this module, for a view drawn at once
+const MARKS = Schema.encodeSync(TrainMarks)(TRAIN_MARKS)
 
 // Words, in the ink of what needs a look.
 const Said = Schema.OptionFromOptionalKey(Schema.Struct({text: Schema.String, tone: Ink}))
@@ -34,18 +38,13 @@ const FactWire = Schema.Struct({
 // A station and its time, with the booked one it is later than.
 const StopWire = Schema.Struct({name: Schema.String, time: Schema.String, was: Told})
 
+// One platform of a change, and the time there.
+const SideWire = Schema.Struct({post: Schema.OptionFromOptionalKey(FactWire), time: Schema.String, was: Told})
+
 type LineRideWire = typeof LineRideWire.Type
 // A ride on its day's line, closed or open.
 const LineRideWire = Schema.Struct({
 	aboard: Schema.Boolean,
-	ahead: Schema.OptionFromOptionalKey(
-		Schema.Struct({
-			length: Schema.Struct({text: Schema.String, tone: Ink}),
-			next: Schema.String,
-			post: Schema.OptionFromOptionalKey(FactWire),
-			station: Schema.String
-		})
-	),
 	change: Said,
 	elsewhere: Schema.Boolean,
 	facts: Schema.Array(FactWire),
@@ -53,6 +52,7 @@ const LineRideWire = Schema.Struct({
 	id: RideId,
 	label: Schema.String,
 	left: Said,
+	mark: Schema.OptionFromOptionalKey(Schema.Struct({number: Schema.String, sign: TrainMark})),
 	note: Said,
 	number: Schema.String,
 	open: Schema.OptionFromOptionalKey(
@@ -77,6 +77,19 @@ const LineRideWire = Schema.Struct({
 		})
 	),
 	over: Schema.Boolean,
+	// Where to sit.
+	place: Told,
+	ridden: Schema.OptionFromOptionalKey(Schema.Int),
+	// What comes next, which an open ride says first.
+	step: Schema.OptionFromOptionalKey(
+		Schema.Struct({
+			from: Schema.OptionFromOptionalKey(SideWire),
+			place: Schema.String,
+			to: Schema.OptionFromOptionalKey(SideWire),
+			wait: Said
+		})
+	),
+	symbol: Schema.String,
 	to: StopWire
 })
 
@@ -106,6 +119,7 @@ export const Page = Schema.fromJsonString(
 
 type TripsHomeEncoded = {
 	readonly accent: string
+	readonly marks: string
 	readonly page: string
 	readonly writeCount: number
 	readonly writeFeedback: string
@@ -208,6 +222,7 @@ export function homeView(screen: TripsScreen, theme: Theme) {
 	const base = tripsHome<never>()
 		.key('trips')
 		.prop('accent', APP_TINTS.trips[theme.scheme])
+		.prop('marks', MARKS)
 		.prop('page', page)
 		.prop('writeCount', screen.writes.count)
 		.prop('writeFeedback', screen.writes.feedback)

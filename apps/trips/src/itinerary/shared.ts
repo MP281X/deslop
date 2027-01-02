@@ -96,6 +96,8 @@ function lateOf(step: Step, now: DateTime.Utc) {
 export type UpdateOptions = {readonly current?: boolean}
 
 export type GateInfo = {readonly previous: Option.Option<string>; readonly value: string}
+// Where a ride gets in, with when that was said once nobody can say it still holds.
+type AlightInfo = {readonly seenAt: Option.Option<string>; readonly value: string}
 export type SeenGate = {readonly at: string; readonly value: string}
 
 // One change (wait / layover) on the journey timeline, with station, live length, status and next platform once known.
@@ -105,6 +107,13 @@ type TimelineChange = {
 	readonly duration: Option.Option<Duration.Duration>
 	readonly elsewhere: boolean
 	readonly endsAt: DateTime.Utc
+	// Where and when the ride before gets in.
+	readonly feeder: {
+		readonly alights: Option.Option<AlightInfo>
+		readonly arrives: string
+		readonly arrivesWas: Option.Option<string>
+		readonly post: string
+	}
 	readonly fromId: RideId
 	readonly id: string
 	readonly kind: 'change'
@@ -152,6 +161,35 @@ function postFacts(step: Step, now: DateTime.Utc, options: {readonly current: bo
 			Option.map(last => ({at: clockIn(last.checkedAt, step.ride.from.timeZone), value: last.value}))
 		)
 	}
+}
+
+// The platform a ride gets in at: its operator's word while that is fresh, and for good once it arrived.
+function alightsAt(step: Step, now: DateTime.Utc, options: {readonly current: boolean}) {
+	const holds = step.phase === 'landed' || (options.current && Option.isSome(reported(step.ride, now)))
+	return pipe(
+		step.ride.live,
+		Option.filter(() => Option.isNone(failedFor(step))),
+		Option.flatMap(live =>
+			Option.map(live.arrivalGate, value => ({
+				seenAt: Option.liftPredicate(
+					clockIn(
+						Option.getOrElse(live.statusCheckedAt, () => live.checkedAt),
+						step.ride.to.timeZone
+					),
+					() => !holds
+				),
+				value
+			}))
+		)
+	) satisfies Option.Option<AlightInfo>
+}
+
+// The booked arrival, struck beside a later one.
+function arrivesWas(step: Step) {
+	return Option.liftPredicate(
+		clockIn(step.ride.arrives, step.ride.to.timeZone),
+		() => step.phase !== 'cancelled' && step.phase !== 'diverted' && landingDelayOf(step.ride) >= 1
+	)
 }
 
 function changeSummary(change: Change) {
@@ -207,6 +245,12 @@ function timelineChangeOf(
 		duration: change.duration,
 		elsewhere: !samePlace(change.feeder.to, change.next.from),
 		endsAt: change.endsAt,
+		feeder: {
+			alights: alightsAt(steps.feeder, now, options),
+			arrives: clockIn(arrivalOf(change.feeder), change.feeder.to.timeZone),
+			arrivesWas: arrivesWas(steps.feeder),
+			post: postOf(change.feeder)
+		},
 		fromId: change.feeder.id,
 		id: `${change.feeder.id}->${change.next.id}`,
 		kind: 'change' as const,
@@ -250,6 +294,7 @@ function legFromStep(
 	const lands = clockIn(arrivalOf(step.ride), step.ride.to.timeZone)
 
 	return {
+		alights: alightsAt(step, now, options),
 		// Beside its departure, an earlier clock says by itself that a night passes; any other change of day is told.
 		arrives:
 			daysBetween(departureOf(step.ride), step.ride.from.timeZone, arrivalOf(step.ride), step.ride.to.timeZone) === 1 &&
@@ -257,11 +302,7 @@ function legFromStep(
 				? lands
 				: arrivalClockOf(step.ride),
 		arrivesAt: arrivalOf(step.ride),
-		// The booked arrival, struck beside a later one.
-		arrivesWas: Option.liftPredicate(
-			clockIn(step.ride.arrives, step.ride.to.timeZone),
-			() => !cancelled && step.phase !== 'diverted' && landingDelayOf(step.ride) >= 1
-		),
+		arrivesWas: arrivesWas(step),
 		// Its arrival passed and it is still under way.
 		arriving: stillArriving(step, now),
 		boarding: pipe(

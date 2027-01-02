@@ -110,13 +110,16 @@ export function postOf(ride: Ride) {
 	return ride.mode === 'train' ? 'Platform' : 'Gate'
 }
 
-// A service's number as the ticket prints it, its designator beside its digits: "178" and "BA178" both read "BA 178", a Frecciarossa "FR 9515".
-export function titleOf(ride: Ride) {
-	if (String.isEmpty(ride.number)) return ride.airline
-	const number = String.trim(
+// A service's number without its designator, which some tickets print before it.
+export function digitsOf(ride: Ride) {
+	return String.trim(
 		String.startsWith(ride.number, ride.airlineCode) ? String.slice(ride.number, ride.airlineCode.length) : ride.number
 	)
-	return String.trim(`${ride.airlineCode} ${number}`)
+}
+
+// A service's number as the ticket prints it, its designator beside its digits: "178" and "BA178" both read "BA 178", a Frecciarossa "FR 9515".
+export function titleOf(ride: Ride) {
+	return String.isEmpty(ride.number) ? ride.airline : String.trim(`${ride.airlineCode} ${digitsOf(ride)}`)
 }
 
 export function cityOf(place: Place) {

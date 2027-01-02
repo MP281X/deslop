@@ -418,7 +418,16 @@ it('leaves from another station only when it is one, however a booking writes it
 })
 
 function factsOf(rides: readonly Ride[], now: DateTime.Utc) {
-	return Array.map(lines(rides, now)[0]?.rides[0]?.facts ?? [], fact =>
+	const ride = Option.fromUndefinedOr(lines(rides, now)[0]?.rides[0])
+	const post = pipe(
+		ride,
+		Option.filter(found => !found.aboard),
+		Option.flatMap(Struct.get('step')),
+		Option.flatMap(Struct.get('to')),
+		Option.flatMap(Struct.get('post'))
+	)
+	const facts = Option.match(ride, {onNone: Array.empty, onSome: Struct.get('facts')})
+	return Array.map([...Option.toArray(post), ...facts], fact =>
 		Array.join([fact.label, fact.value, ...Option.toArray(fact.seenAt)], ' ')
 	)
 }

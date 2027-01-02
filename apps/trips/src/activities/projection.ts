@@ -105,9 +105,11 @@ export function projection(journey: Journey, current: Step, now: DateTime.Utc) {
 					? {going: 'error' as const, waiting: 'error' as const}
 					: {going: paceOf(leg.ride, goes), waiting: paceOf(leg.ride, DateTime.subtractDuration(goes, '1 millis'))}
 				return {
+					alights: cut(Option.map(leg.alights, Struct.get('value'))),
 					arrives: leg.arrives,
 					arrivesAt: leg.arrivesAt,
 					arrivesWas: leg.arrivesWas,
+					changes: Option.as(leg.incoming, true as const),
 					coach: cut(leg.coach),
 					departs: leg.departs,
 					departsAt: leg.departsAt,

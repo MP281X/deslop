@@ -244,7 +244,18 @@ export function seenOf(props: ActivityProps, now: DateTime.Utc) {
 		),
 		done: props.done,
 		legs: Array.map(Option.isSome(boards) ? Array.take(legs, 1) : legs, (leg, index) => ({
-			...Struct.pick(leg, ['arrives', 'arrivesAt', 'arrivesWas', 'coach', 'departs', 'departsWas', 'from', 'glyph']),
+			...Struct.pick(leg, [
+				'alights',
+				'arrives',
+				'arrivesAt',
+				'arrivesWas',
+				'changes',
+				'coach',
+				'departs',
+				'departsWas',
+				'from',
+				'glyph'
+			]),
 			...Struct.pick(leg, ['problem', 'seat', 'title', 'to']),
 			// Only told on the way to a leg that is drawn.
 			onward: Option.filter(leg.onward, () => Number.increment(index) < legs.length && !Option.contains(boards, true)),

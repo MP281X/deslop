@@ -131,6 +131,7 @@ export function flightTracking(answer: FaFlight, checkedAt: DateTime.Utc, last: 
 	return RideTracking.make({
 		arrivalActual: Option.orElse(answer.actualIn, () => answer.actualOn),
 		arrivalEstimated: answer.estimatedIn,
+		arrivalGate: answer.arrivalGate,
 		checkedAt,
 		departureActual: Option.orElse(answer.actualOut, () => Option.flatMap(same, Struct.get('departureActual'))),
 		departureEstimated: answer.estimatedOut,

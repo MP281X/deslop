@@ -30,10 +30,14 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 	held: absent(Schema.Int),
 	legs: Schema.Array(
 		Schema.Struct({
+			// The platform it gets in at, once its operator named it, which shows where no ride follows.
+			alights: Schema.OptionFromOptionalKey(Schema.String),
 			arrives: Schema.String,
 			arrivesAt: DateTimeUtcFromFiniteMillis,
 			// The booked clock, struck beside a later one.
 			arrivesWas: Schema.OptionFromOptionalKey(Schema.String),
+			// Boarded after a change, whose sign stands under the minutes there are for it.
+			changes: Schema.OptionFromOptionalKey(Schema.Literal(true)),
 			coach: Schema.OptionFromOptionalKey(Schema.String),
 			departs: Schema.String,
 			departsAt: DateTimeUtcFromFiniteMillis,
@@ -42,7 +46,7 @@ export class ActivityProps extends Schema.Class<ActivityProps, {readonly brand: 
 			glyph: Glyph,
 			// From when it is time to go.
 			goAt: DateTimeUtcFromFiniteMillis,
-			// The minutes it leaves late, which VoiceOver adds to the time left.
+			// The minutes it leaves late, shown until it is time to go and then told by VoiceOver.
 			late: Schema.OptionFromOptionalKey(Schema.Int),
 			// The change to the next leg, in the ink of whether it still works.
 			onward: Schema.OptionFromOptionalKey(

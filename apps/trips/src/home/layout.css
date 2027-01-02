@@ -3,7 +3,7 @@
 	grid-template-columns: minmax(0, 1fr);
 }
 
-/* Every travel day is one thick line that bends at each change, the stations on it and the words beside it. The open ride is in ink, every other one in grey; colour is only a state's. */
+/* Every travel day is one thin line down its stations, the words beside it. What comes next on the open ride stands large over the rest of the day, the full width of it. */
 .app-lines {
 	grid-column: 1 / -1;
 	padding-block: var(--space-16) var(--space-32);
@@ -12,13 +12,7 @@
 .app-line {
 	container-type: inline-size;
 	scroll-margin-top: var(--space-16);
-	/* How far apart the lanes are, the widest still leaving the minutes to change on one row, and where the first one runs. */
-	--layout-step: round(min(15cqi, 72px, calc((100cqi - 36px - var(--space-32) - var(--gutter) - 176px) / 2)), 1px);
-	--layout-edge: 36px;
 
-	&[data-changes='1'] {
-		--layout-step: round(min(24cqi, 88px), 1px);
-	}
 	& + & {
 		margin-top: var(--space-32);
 	}
@@ -29,18 +23,14 @@
 }
 
 .app-stretch {
-	/* Its own lane, the next one's, and where the words beside the wider of them start. */
-	--layout-x: calc(var(--layout-edge) + var(--layout-lane) * var(--layout-step));
-	--layout-to: calc(var(--layout-edge) + var(--layout-next) * var(--layout-step));
-	--layout-words: calc(var(--layout-x) + var(--space-32));
-	/* The room its bend takes at the foot of a ride. */
-	--layout-tail: calc(var(--layout-step) * 1.6);
+	/* Where the words beside the line start. */
+	--layout-words: calc(var(--gutter) + var(--space-32));
 	display: grid;
 	scroll-margin-top: var(--space-16);
 }
 
 /* A row of it: its part of the line under the words. */
-:is(.app-stop, .app-wait, .app-ridden) {
+:is(.app-stop, .app-ridden) {
 	position: relative;
 	display: grid;
 	align-content: start;
@@ -49,59 +39,35 @@
 .app-way {
 	position: absolute;
 	inset-block: 0;
-	left: calc(var(--layout-x) - 10px);
+	left: var(--gutter);
 	display: flex;
 	flex-direction: column;
 	align-items: center;
-	width: 20px;
+	width: var(--space-16);
 }
-:is(.app-track, .app-bend) {
+.app-track {
+	flex: 1;
+	width: var(--space-16);
+	min-height: 0;
 	overflow: visible;
 }
 
-.app-track {
-	flex: 1;
-	width: 20px;
-	min-height: 0;
-	/* A hair over each end, so no gap shows between two pieces. */
-	margin-block: calc(-1 * 1px);
-}
-
-/* The dashes under a station end where those of the row below it start. */
-.app-stop > .app-way > .app-track[data-dashed]:last-child {
-	scale: 1 -1;
-}
-.app-bend {
-	position: absolute;
-	bottom: 0;
-	left: 10px;
-	width: var(--layout-step);
-	height: var(--layout-tail);
-}
-
-/* A station: a ring on the line, its name and its time, which takes a line of its own where both do not fit. */
+/* A station: a ring on the line, its name and its time. */
 .app-stop {
-	min-height: 44px;
-	padding-block: var(--space-4) var(--space-8);
-
-	&[data-walks] {
-		padding-bottom: var(--space-32);
-	}
+	min-height: 32px;
+	padding-bottom: var(--space-8);
 
 	> .app-way > :first-child {
-		flex: 0 0 20px;
-		margin-bottom: 0;
+		flex: 0 0 6px;
 	}
 	> .app-way > b {
-		position: absolute;
-		z-index: 1;
-		top: var(--space-4);
+		flex: none;
 		box-sizing: border-box;
-		width: var(--space-32);
-		height: var(--space-32);
+		width: var(--space-16);
+		height: var(--space-16);
 	}
 }
-:is(.app-stop-name, .app-ride-name) {
+:is(.app-stop-name, .app-ride-name, .app-aboard, .app-place) {
 	display: flex;
 	flex-wrap: wrap;
 	align-items: baseline;
@@ -120,97 +86,144 @@
 	}
 }
 
-/* The time left, the largest there is, on the dashes that lead to the ride; on board, after the station it left. */
-.app-wait {
-	padding-block: 0 var(--space-8);
-
-	&[data-aboard] {
-		padding-block: var(--space-16) 0;
-	}
-	> .app-left {
-		--layout-measure: calc(100cqi - var(--layout-words) - var(--gutter));
-
-		/* As large as it fits on one line. */
-		overflow-wrap: anywhere;
-	}
-	> .app-way > b {
-		position: relative;
-		z-index: 1;
-		flex: none;
-		box-sizing: content-box;
-		width: var(--space-24);
-		height: var(--space-24);
-		margin-block: calc((var(--space-24) - var(--space-32)) / 2);
-	}
-}
-
-/* The ride itself. Closed, its number clears the bend beside it; open, the bend has the room under its facts. */
+/* The ride itself, between two stations. */
 .app-ridden {
-	min-height: var(--layout-tail);
-	padding-block: var(--space-16);
-
-	&[data-last] {
-		min-height: calc(40px + var(--space-24));
-	}
-	&:not([data-last]) {
-		--layout-words: calc(max(var(--layout-x), var(--layout-to)) + var(--space-32));
-	}
-	&:not([data-last]) > .app-way > .app-track {
-		margin-bottom: calc(var(--layout-tail) - 1px);
-	}
-}
-/* Back a lane, the bend leans the other way. */
-.app-stretch[data-back-lane] .app-bend {
-	left: calc(10px - var(--layout-step));
-	scale: -1 1;
-}
-.app-stretch[aria-current] > .app-ridden {
-	--layout-words: calc(var(--layout-x) + var(--space-32));
-	gap: var(--space-16);
-	padding-bottom: var(--space-32);
-
-	&:not([data-last]) {
-		padding-bottom: var(--layout-tail);
-	}
-	> .app-ride-name {
-		--layout-measure: calc(100cqi - var(--layout-words) - var(--gutter) - var(--control) - 0.75rem);
-		flex-wrap: nowrap;
-		/* Its menu on the first line of a long number. */
-		align-items: start;
-	}
-}
-/* The way to its ticket, its maps and its delete. */
-.app-ride-name > .ui-more {
-	> button > .ui-icon {
-		width: var(--space-24);
-		height: var(--space-24);
-	}
+	align-content: center;
+	gap: var(--space-8);
+	min-height: 48px;
+	padding-block: var(--space-8) var(--space-16);
 }
 .app-ride-facts {
 	display: flex;
 	flex-wrap: wrap;
-	/* Closer on a far lane, so three stand side by side. */
-	gap: var(--space-8) clamp(var(--space-12), calc((100cqi - var(--layout-words)) / 16), var(--space-32));
+	gap: var(--space-4) var(--space-24);
 	margin: 0;
 
+	> div {
+		display: flex;
+		align-items: baseline;
+		gap: var(--space-8);
+	}
 	dd {
 		margin: 0;
 	}
+}
 
-	/* It hangs in the room the bend leaves under every open ride, so it comes and goes without moving anything. */
-	dd > small {
-		/* Under it, not beside it. */
-		display: block;
-		position: absolute;
-		white-space: nowrap;
+/* After a ride that is over, its line ends out of sight above. */
+.app-stretch + .app-stretch[aria-current]:has(> .app-step:first-child) {
+	scroll-margin-top: 0;
+
+	> .app-step {
+		padding-top: var(--space-16);
 	}
 }
 
-/* The coming change shown on an open ride while aboard or when tight/broken: length and next platform first. */
-.app-ahead {
+/* What comes next: the ride under way, where the change is, how long there is for it, and from which platform to which. */
+.app-step {
 	display: grid;
+	padding: 0 var(--gutter) var(--space-24);
+
+	> .app-left {
+		--layout-measure: calc(100cqi - 2 * var(--gutter));
+
+		/* As large as it fits on one line. */
+		overflow-wrap: anywhere;
+	}
+}
+.app-aboard {
+	padding-bottom: var(--space-24);
+
+	> strong {
+		flex: none;
+	}
+	> :is(i, small) {
+		flex: 1 0 100%;
+		margin-top: var(--space-8);
+	}
+}
+/* The way to its ticket, its maps and its delete, on the first line of a long name. */
+.app-place {
+	flex-wrap: nowrap;
+	align-items: start;
+}
+.app-sides {
+	display: flex;
+	justify-content: space-between;
+	gap: var(--space-16);
+	margin-top: var(--space-16);
+}
+.app-side {
+	display: flex;
+	align-items: baseline;
+	gap: var(--space-12);
+	min-width: 0;
+
+	&[data-leaves] {
+		margin-inline-start: auto;
+		text-align: end;
+	}
+	s {
+		margin-inline-end: var(--space-8);
+	}
+}
+/* Far off, its time has no platform to stand beside. */
+.app-side[data-leaves]:only-child:not(:has(> .app-side-post)) {
+	margin-inline-start: 0;
+}
+
+.app-side-post {
+	--layout-measure: 20cqi;
+
+	/* When it was last seen there hangs in the room the platforms leave, so it moves nothing. */
+	position: relative;
+	> small {
+		position: absolute;
+		top: 100%;
+		left: 0;
+		z-index: 1;
+		white-space: nowrap;
+	}
+}
+.app-side[data-leaves] > .app-side-post > small {
+	right: 0;
+	left: auto;
+}
+.app-platforms {
+	display: grid;
+	grid-template-columns: repeat(3, minmax(0, 1fr));
+	align-items: start;
 	gap: var(--space-4);
-	padding-top: var(--space-8);
+	margin-top: var(--space-24);
+
+	/* The way to the first train takes the place of the one before it, so each train keeps its side. */
+	> .app-walk:first-child {
+		grid-column: span 2;
+	}
+}
+.app-walk {
+	position: relative;
+	display: flex;
+	align-items: start;
+	height: 48px;
+
+	> b {
+		flex: none;
+		box-sizing: border-box;
+		width: var(--space-12);
+		height: var(--space-12);
+		margin-top: var(--space-4);
+	}
+	> svg {
+		flex: 1;
+		min-width: 0;
+		height: 100%;
+		overflow: visible;
+	}
+	> .app-walk-end {
+		flex: none;
+		width: var(--space-12);
+		height: 20px;
+	}
 }
 
 /* The other days, in the place of its codes when it has none: as many side by side as fit. */
@@ -288,6 +301,11 @@
 		content: '';
 		pointer-events: none;
 	}
+}
+
+/* Its room above is its own. */
+.ui-split-list .app-stretch + .app-stretch[aria-current]:has(> .app-step:first-child)::after {
+	height: calc(100dvh - var(--bar));
 }
 
 /* The line before the first answer; it shows only for a wait worth telling. */
