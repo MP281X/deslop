@@ -2,6 +2,7 @@ import {
 	Array,
 	DateTime,
 	Duration,
+	Equal,
 	Filter,
 	Function,
 	HashSet,
@@ -408,16 +409,18 @@ function listSaves(model: Model, now: DateTime.Utc) {
 	return [...stuck, ...fine]
 }
 
+// One by one, as most are the very same.
+const isSameEach = Array.makeEquivalence<unknown>(Equal.equals)
 const listed = MutableRef.make<{readonly from: readonly unknown[]; readonly saves: readonly Save[]}>({
 	from: [],
 	saves: []
 })
 
-// Worked out again only when one of them, what was asked of them or the clock changes, not as one is opened or its picture comes.
+// Worked out again only when one of them, what was asked of them or the clock changes, not as one is opened, its picture comes or a return is told that nothing changed.
 export function savesOf(model: Model, now: DateTime.Utc) {
-	const from = [model.notes, model.shown, model.refused, now]
+	const from = [Option.getOrUndefined(AsyncResult.value(model.notes)), model.shown, model.refused, now]
 	const last = MutableRef.get(listed)
-	if (from.length === last.from.length && Array.every(from, (part, at) => part === last.from[at])) return last.saves
+	if (isSameEach(from, last.from)) return last.saves
 	return MutableRef.setAndGet(listed, {from, saves: listSaves(model, now)}).saves
 }
 

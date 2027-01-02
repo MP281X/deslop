@@ -182,9 +182,9 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 	subscriptions: $ => [
 		watchPlace(WallRoute, Message.Place),
 		watchRead('notes', StashReads, reads => reads.notes, Message.Notes),
-		// What the opened save says, and those a swipe from it, there before they are turned to.
+		// What the opened save says, and those a swipe from it, there before they are turned to. Closed, they are not asked again on each return.
 		...pipe(
-			windowOf(shownOf($.model, $.props.now), $.model),
+			isTileOpen($.model.route) ? windowOf(shownOf($.model, $.props.now), $.model) : [],
 			Array.flatMap(save => Option.toArray(noteOf(save))),
 			Array.map(id =>
 				watchRead(
@@ -271,9 +271,10 @@ const Screen = Component.define({message: Message, model: Model, name: 'Stash', 
 				: next
 		},
 		Open: ($, input) => open($, input.tile),
-		// What a save said last stays while it is asked again.
+		// What a save said last stays until Stash answers again, also out of its reach.
 		Page: ($, input) =>
-			AsyncResult.isInitial(input.result) && Record.has($.model.pages, input.id)
+			!AsyncResult.isSuccess(input.result) &&
+			pipe($.model.pages, Record.get(input.id), Option.flatMap(AsyncResult.value), Option.isSome)
 				? $
 				: $.evolve({
 						// Only what the viewer can turn to is held.
