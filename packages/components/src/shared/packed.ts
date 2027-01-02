@@ -182,7 +182,10 @@ function cut(room: Room, stand: Stand, cells: readonly Cell[]) {
 			Order.mapInput(
 				Order.Number,
 				(page: ReturnType<typeof laid>) =>
-					page.empty + unevenOf(page.ends) + Math.abs(page.stand.height - stand.height) / 2
+					// Columns that all end within the screen are level already.
+					page.empty +
+					unevenOf(Array.map(page.ends, Number.max(room.height))) +
+					Math.abs(page.stand.height - stand.height) / 2
 			)
 		)
 	)
@@ -202,7 +205,7 @@ export function packedPage(
 	const shape = Option.getOrElse(page.shape, Function.constant(1))
 	const words = laid(room, {...stand, height: 0, span: 0}, page.cells).length
 	return pipe(
-		Array.makeBy(stand.columns - stand.span, more => Number.increment(stand.span + more)),
+		Array.range(stand.span, stand.columns),
 		Array.map(span => {
 			const own = (span * (stand.width + GAP)) / shape
 			return {height: Number.min(own, span === stand.columns ? room.height - words : room.height), own, span}
@@ -210,6 +213,10 @@ export function packedPage(
 		// Half of a tall one is the least that is shown.
 		Array.filter(larger => larger.height >= larger.own / 2),
 		Array.map(larger => cut(room, {...stand, height: larger.height, span: larger.span}, page.cells)),
-		Array.reduce(first, (best, larger) => (larger.empty < best.empty - EMPTY / 2 ? larger : best))
+		Array.reduce(first, (best, larger) => {
+			// Another column has to be worth it.
+			const least = larger.stand.span > stand.span ? EMPTY / 2 : 0
+			return larger.empty < best.empty - least ? larger : best
+		})
 	)
 }

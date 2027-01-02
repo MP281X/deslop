@@ -44,3 +44,8 @@ it('grows the picture into what a few words leave', () => {
 	assert.strictEqual(packed(along, [20], Option.some(1.5)).stand.span, 2)
 	assert.strictEqual(packed({height: 812, width: 375}, [20], Option.some(1.5)).stand.span, 1)
 })
+
+it('leaves the picture whole where all of it fits on the screen', () => {
+	const stand = packed(DUO, [350], Option.some(0.75)).stand
+	assert.isAtLeast(stand.height, (stand.width + 20) / 0.75)
+})

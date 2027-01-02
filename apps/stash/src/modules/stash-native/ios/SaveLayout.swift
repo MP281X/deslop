@@ -68,12 +68,12 @@ struct SavePack {
     let first = cut(stand, blocks, room)
     guard let shape, first.length <= room.size.height, first.left >= empty, stand.span < stand.columns else { return first }
     let words = SavePack(room, Stand(columns: stand.columns, height: 0, span: 0, width: stand.width), blocks, natural: 0).length
-    return ((stand.span + 1)...stand.columns).reduce(first) { best, span in
+    return (stand.span...stand.columns).reduce(first) { best, span in
       let own = CGFloat(span) * (stand.width + gap) / shape
       let height = min(own, room.size.height + room.over - (span == stand.columns ? words : 0))
       guard height >= own * shown else { return best }
       let larger = cut(Stand(columns: stand.columns, height: height, span: span, width: stand.width), blocks, room)
-      return larger.left < best.left - empty / 2 ? larger : best
+      return larger.left < best.left - (span > stand.span ? empty / 2 : 0) ? larger : best
     }
   }
 
@@ -101,7 +101,9 @@ struct SavePack {
     heights = blocks.indices.map { last[$0] ? min(max(length - Self.gap - tops[$0], blocks[$0].least), blocks[$0].most) : blocks[$0].height }
     let grown = heights.reduce(0, +) - blocks.reduce(0) { $0 + $1.height }
     left = max(length, room.size.height) * CGFloat(stand.columns) - ends.reduce(0, +) - grown + seats.over
-    uneven = left + seats.uneven + abs(stand.height - natural) / 2
+    // Columns that all end within the screen are level already.
+    let foot = room.size.height
+    uneven = left + max(ends.max() ?? 0, foot) - max(ends.min() ?? 0, foot) + abs(stand.height - natural) / 2
     self.stand = stand
     self.columns = columns
     self.tops = tops
