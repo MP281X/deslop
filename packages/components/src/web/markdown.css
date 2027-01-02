@@ -1,24 +1,17 @@
-/* What an AI wrote in Markdown: headings, tables, steps, code, colour samples and pictures on one scale, a hairline between its parts. */
+/* What an AI wrote in Markdown: headings, tables, steps, code, colour samples and pictures on one scale, each of its cells placed by the page. */
 .ui-markdown {
-	min-width: 0;
 	color: var(--fg);
 	overflow-wrap: anywhere;
 
 	> section {
-		padding: 16px 0;
-		border-top: 1px solid var(--line);
+		display: flex;
+		flex-direction: column;
+		gap: 8px;
 
-		/* A small picture beside its words, which keep its height. */
-		&[data-aside] {
-			display: grid;
-			grid-template-columns: 88px minmax(0, 1fr);
-			gap: 12px;
-			align-items: start;
-		}
-		> div {
-			display: grid;
-			grid-template-columns: minmax(0, 1fr);
-			gap: 12px;
+		/* As high as its page gives it room. */
+		> .ui-markdown-row:last-child {
+			flex: 1 1 auto;
+			min-height: 0;
 		}
 	}
 	:is(h3, h4, p, ul, pre, blockquote) {
@@ -80,6 +73,20 @@
 	}
 }
 
+/* Pictures of one height that fill the row. */
+.ui-markdown-row {
+	display: flex;
+	gap: 4px;
+
+	> div {
+		display: grid;
+		/* Shares under one in all would leave room. */
+		flex: calc(10 * var(--shape)) 1 0;
+		min-width: 0;
+		aspect-ratio: var(--shape);
+	}
+}
+
 /* A colour beside its code within a line. */
 code:has(> .ui-swatch) {
 	white-space: nowrap;
@@ -95,8 +102,8 @@ code:has(> .ui-swatch) {
 }
 
 /* A palette: each colour large over its name and code. */
-.ui-markdown > section > div > .ui-swatches {
-	grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+.ui-markdown > section > .ui-swatches {
+	grid-template-columns: repeat(auto-fit, minmax(52px, 1fr));
 	gap: 12px 8px;
 
 	> li {
@@ -125,9 +132,9 @@ code:has(> .ui-swatch) {
 		font: 400 0.75rem/1.25rem var(--font);
 	}
 	:is(th, td) {
-		min-width: 72px;
+		min-width: 52px;
 		max-width: 320px;
-		padding: 8px 12px 8px 0;
+		padding: 8px 8px 8px 0;
 		border-bottom: 1px solid var(--line);
 		text-align: start;
 		vertical-align: top;
@@ -143,7 +150,7 @@ code:has(> .ui-swatch) {
 		font-weight: 500;
 
 		&[data-long] {
-			min-width: 160px;
+			min-width: 96px;
 		}
 	}
 }
@@ -152,8 +159,6 @@ code:has(> .ui-swatch) {
 .ui-markdown-bones {
 	display: grid;
 	gap: 12px;
-	padding: 16px 0;
-	border-top: 1px solid var(--line);
 	animation: ui-delay 0s 150ms backwards;
 
 	> i {

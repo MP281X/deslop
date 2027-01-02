@@ -17,6 +17,7 @@
 		"./masonry": "./src/shared/masonry.ts",
 		"./model": "./src/shared/model.ts",
 		"./native/*": "./src/native/*.ts",
+		"./packed": "./src/shared/packed.ts",
 		"./panes": "./src/shared/panes.ts",
 		"./range": "./src/shared/range.ts",
 		"./sections": "./src/shared/sections.ts",

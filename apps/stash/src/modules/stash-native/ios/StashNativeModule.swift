@@ -53,7 +53,7 @@ final class StashNativeModule: Module, @unchecked Sendable {
 
     ExpoUIView(SavesView.self)
     ExpoUIView(NotePartView.self)
-    ExpoUIView(NotePictureView.self)
+    ExpoUIView(PictureRowView.self)
   }
 }
 

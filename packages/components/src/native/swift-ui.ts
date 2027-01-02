@@ -48,6 +48,8 @@ export const system = {
 		events: heard('buttonPress'),
 		props: {buttonRole: (node, value, host) => host.set(node, 'role', value)}
 	}),
+	// A block of a text, placed by its page; one that ends with pictures `grows` a little, and a `wide` one takes two columns where there are two.
+	Cell: packageView<{readonly grows: boolean; readonly wide: boolean}>('CellView', []),
 	Column: expoView<{readonly alignment: typeof ColumnAlignment.Type; readonly spacing: number}>('VStackView'),
 	Divider: expoView('DividerView'),
 	Group: expoView('GroupView', {events: heard('globalEvent')}),

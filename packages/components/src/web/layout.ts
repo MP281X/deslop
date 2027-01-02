@@ -111,7 +111,7 @@ export function runsNear(
 	)
 }
 
-// The one rule for a reader's place: what they read stays on its line whatever moves around it, a fold or a change to the list, until they scroll. `locate` finds it. A focused or opened item that was whole in view comes along.
+// The one rule for a reader's place: what they read stays on its line whatever moves around it, a fold or a change to the list, until they scroll. `locate` finds it. A focused, opened or selected one that was whole in view comes along.
 export function keepReading(
 	node: Element,
 	locate: (last: Option.Option<Element>) => readonly Element[] = () =>
@@ -129,10 +129,25 @@ export function keepReading(
 	function under(item: Element) {
 		return item.getBoundingClientRect().top - windowOf(node).top
 	}
-	// The focused or opened item, while it is whole in view.
+	// What is selected, while it is in view, or else the focused or opened item, while it is whole in view.
 	function follow() {
-		const item = node.querySelector(':focus') ?? node.querySelector('[data-row-link][aria-current="true"]')
-		place.follow = Option.filter(Option.fromNullOr(item), found => fullyShown(node, found))
+		place.follow = pipe(
+			Option.fromNullOr(getSelection()),
+			Option.filter(selection => !selection.isCollapsed),
+			Option.flatMapNullishOr(selection => selection.anchorNode?.parentElement),
+			// Some of what is selected is enough, as it may be longer than the screen.
+			Option.filter(selected => {
+				const box = selected.getBoundingClientRect()
+				return node.contains(selected) && box.bottom > windowOf(node).top && box.top < windowOf(node).bottom
+			}),
+			Option.orElse(() =>
+				pipe(
+					node.querySelector(':focus') ?? node.querySelector('[data-row-link][aria-current="true"]'),
+					Option.fromNullOr,
+					Option.filter(found => fullyShown(node, found))
+				)
+			)
+		)
 	}
 	function remember() {
 		place.left = node.scrollTop
@@ -194,6 +209,7 @@ export function keepReading(
 	const release = onTake(resized)
 	viewport.addEventListener('scroll', scrolled, {passive: true})
 	node.addEventListener('focusin', follow)
+	document.addEventListener('selectionchange', follow)
 	return {
 		// How far down the page will be once what they read stands at its new top, which `topOf` gives.
 		aim: (topOf: (item: Element) => Option.Option<number>) =>
@@ -220,6 +236,7 @@ export function keepReading(
 			release()
 			viewport.removeEventListener('scroll', scrolled)
 			node.removeEventListener('focusin', follow)
+			document.removeEventListener('selectionchange', follow)
 		}
 	}
 }

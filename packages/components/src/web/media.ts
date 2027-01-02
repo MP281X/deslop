@@ -41,13 +41,6 @@ export function PictureButton<M>(h: Html.H<M>) {
 	return h.button.class('ui-picture-button').attr('type', 'button')
 }
 
-export function Thumbnail<M>(h: Html.H<M>, options: {readonly label: string; readonly src: string}) {
-	return h.button
-		.class('ui-thumbnail')
-		.attrs({'aria-label': options.label, type: 'button'})
-		.children(h.img.attrs({alt: '', fetchpriority: 'low', loading: 'lazy', src: options.src}))
-}
-
 // A code on its own white, opening over the page for the scanner. Always white, so it scans in the dark as in the light.
 export function CodeTile<M>(h: Html.H<M>, options: {readonly label: string; readonly src: Option.Option<string>}) {
 	return h.button

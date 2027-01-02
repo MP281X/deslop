@@ -1,8 +1,8 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, Option, Struct} from 'effect'
+import {Array, Function, Option, Record, String, Struct} from 'effect'
 
-import {Block, Inline, ListLine, Swatch, blocksOf, inlinesOf, partsOf} from './markdown.ts'
+import {Block, Inline, ListLine, Picture, Swatch, blocksOf, cellsOf, inlinesOf} from './markdown.ts'
 
 function line(text: string, options: {readonly depth?: number; readonly number?: string} = {}) {
 	return ListLine.make({depth: options.depth ?? 0, number: Option.fromUndefinedOr(options.number), text})
@@ -47,7 +47,7 @@ it('reads each form a note takes', () => {
 			Block.Table({head: ['Plan', 'Price'], rows: [['a | b', '$9']]}),
 			Block.Quote({text: 'Ship it.'}),
 			Block.Paragraph({text: 'The screen '}),
-			Block.Picture({label: 'A screen', position: 12}),
+			Block.Pictures({pictures: [Picture.make({label: 'A screen', position: 12, shape: 1})]}),
 			Block.Paragraph({text: ' shows it.'})
 		]
 	)
@@ -116,12 +116,67 @@ it('names a colour within a text', () => {
 	assert.deepStrictEqual(inlinesOf('CTA `#FF5A1F`'), [Inline.Plain({text: 'CTA '}), Inline.Colour({hex: '#FF5A1F'})])
 })
 
-it('stands a picture beside its words only where several parts are as light', () => {
-	const palette = '## White\n- Bone #F3EFE6\n- Clay #E4572E\n![White](picture:1)\n'
-	const small = Array.map(partsOf(`Two palettes.\n${palette}${palette}`), Struct.get('aside'))
-	const picture = Block.Picture({label: 'White', position: 1})
-	assert.deepStrictEqual(small, [Option.none(), Option.some(picture), Option.some(picture)])
-	assert.isTrue(Array.every(partsOf(palette), part => Option.isNone(part.aside)))
+// Each cell in short: its words by their first, its pictures by their places.
+function cellsIn(text: string, options: {readonly lead?: number; readonly pictures: number; readonly shape?: number}) {
+	return Array.map(
+		cellsOf(text, {
+			lead: Option.fromUndefinedOr(options.lead),
+			pictures: options.pictures,
+			shapes: Record.fromEntries(Array.makeBy(options.pictures, at => [`${at}`, options.shape ?? 1.5]))
+		}),
+		Array.map(
+			Block.match({
+				Code: Function.constant('code'),
+				Heading: heading => `# ${heading.text}`,
+				List: list => `list ${list.lines.length}`,
+				Paragraph: paragraph => String.slice(paragraph.text, 0, 5),
+				Pictures: Function.flow(
+					Struct.get('pictures'),
+					Array.map(picture => `${picture.position}`),
+					Array.join(' ')
+				),
+				Quote: Function.constant('quote'),
+				Swatches: Function.constant('swatches'),
+				Table: Function.constant('table')
+			})
+		)
+	)
+}
+
+it('cuts a text at its headings and after the pictures its words are about', () => {
+	assert.deepStrictEqual(
+		cellsIn('# A\nFirst.\n![](picture:0)\nAgain.\n![](picture:1)\n## B\n![](picture:2)\n- x\n- y', {pictures: 3}),
+		[
+			['# A', 'First', '0'],
+			['Again', '1'],
+			['# B', '2', 'list 2']
+		]
+	)
+	assert.deepStrictEqual(cellsIn(`# A\n${String.repeat(`- ${String.repeat('x', 150)}\n`, 7)}`, {pictures: 0}), [
+		['# A', 'list 5'],
+		['list 2']
+	])
+	assert.deepStrictEqual(cellsIn(`# A\n${String.repeat('x', 500)}\n\n${String.repeat('y', 500)}`, {pictures: 0}), [
+		['# A', 'xxxxx'],
+		['yyyyy']
+	])
+})
+
+it('shows each picture once: not the one over the text, and the ones it leaves out at its end', () => {
+	assert.deepStrictEqual(
+		cellsIn('One.\n![](picture:1)\n\nTwo.\n![](picture:0)\n![](picture:1)\n![](picture:9)', {lead: 0, pictures: 4}),
+		[['One.', '1'], ['Two.'], ['2'], ['3']]
+	)
+})
+
+it('fills each row of pictures', () => {
+	assert.deepStrictEqual(cellsIn('', {pictures: 7, shape: 0.5625}), [['0 1 2'], ['3 4 5 6']])
+	assert.deepStrictEqual(cellsIn('', {pictures: 14, shape: 0.5625}), [
+		['0 1 2 3'],
+		['4 5 6 7'],
+		['8 9 10 11'],
+		['12 13']
+	])
 })
 
 it('keeps literal hashes and picture examples in code', () => {

@@ -161,9 +161,12 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 				.class('ui-mcp')
 				.children(
 					Markdown(h, {
+						lead: Option.none(),
 						picture: picture => h.img.attrs({alt: picture.label, src: COVER}),
+						pictures: 1,
 						read: READY,
 						retry: still,
+						shapes: {},
 						text: NOTE
 					})
 				),

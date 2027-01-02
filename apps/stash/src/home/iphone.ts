@@ -13,6 +13,7 @@ import {packageView, system} from '@deslop/components/native/swift-ui'
 import {NativeTheme, frame} from '@deslop/components/native/theme'
 import type {Theme} from '@deslop/components/native/theme'
 import {encodeJson, tileList, tileBones, tilesOf, wallsOf} from '@deslop/components/native/tiles'
+import {PaneRead} from '@deslop/components/panes'
 import {shellProblem} from '@deslop/components/shell'
 import {APP_TINTS} from '@deslop/components/tokens'
 import {iphoneOrigins} from '@deslop/runtime/shared/origins'
@@ -35,13 +36,8 @@ type SavesEncoded = {
 
 const savesView = packageView<SavesEncoded>('SavesView', ['act', 'choose', 'dismiss'], 'StashNative')
 // The wall, or what one save says.
-const notePart = packageView<{readonly save: string}>('NotePartView', [], 'StashNative')
-const notePicture = packageView<{
-	readonly label: string
-	readonly picture: string
-	readonly shape: number
-	readonly small: boolean
-}>('NotePictureView', [], 'StashNative')
+const notePart = packageView<{readonly save: string; readonly waits: boolean}>('NotePartView', [], 'StashNative')
+const pictureRow = packageView<{readonly row: string}>('PictureRowView', [], 'StashNative')
 
 const APP_ORIGIN = iphoneOrigins('stash').appOrigin
 
@@ -112,15 +108,22 @@ function wall(screen: StashScreen, theme: Theme) {
 	})
 }
 
-// What a save says, its pictures among the words.
-function noteWords(_: PhoneHost, page: NotePage, pictures: readonly string[]) {
+// What a save says, in cells its viewer packs, its pictures among the words.
+function noteWords(_: PhoneHost, page: NotePage, pictures: readonly string[], opens: number) {
 	return markdown<never>({
-		picture: (picture, placed) =>
-			notePicture<never>()
-				.prop('label', picture.label)
-				.prop('picture', pictures[picture.position] ?? '')
-				.prop('shape', page.shapes[picture.position] ?? 1)
-				.prop('small', placed.small),
+		lead: Option.liftPredicate(opens, () => Array.isReadonlyArrayNonEmpty(pictures)),
+		pictures: pictures.length,
+		row: placed =>
+			pictureRow<never>().prop(
+				'row',
+				encodeJson(
+					Array.map(placed, picture => ({
+						...Struct.pick(picture, ['label', 'shape']),
+						picture: pictures[picture.position] ?? ''
+					}))
+				)
+			),
+		shapes: page.shapes,
 		text: page.note
 	})
 }
@@ -153,14 +156,18 @@ export function StashPhone(h: PhoneHost, screen: StashScreen) {
 		notePart<never>()
 			.key(save.id)
 			.prop('save', save.id)
+			.prop('waits', PaneRead.is('Loading')(save.read))
 			.children(
 				partView<never>(system, {
 					// Drawn again only when it says something else, not at each turn or minute.
 					content: () =>
 						system
-							.Column<never>()
+							.Group<never>()
 							.children(
-								Array.filter([h.lazy(noteWords, save.page, save.pictures)], node => !Predicate.isTagged(node, 'Text'))
+								Array.filter(
+									[h.lazy(noteWords, save.page, save.pictures, save.opens)],
+									node => !Predicate.isTagged(node, 'Text')
+								)
 							),
 					read: save.read,
 					retry: screen.retry,

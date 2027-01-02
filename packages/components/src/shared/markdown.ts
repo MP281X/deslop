@@ -1,8 +1,29 @@
-import {Array, Number, Option, Predicate, Schema, String, Struct, Tuple, flow, pipe} from 'effect'
+import {
+	Array,
+	Function,
+	MutableHashSet,
+	Number,
+	Option,
+	Predicate,
+	Record,
+	Schema,
+	String,
+	Struct,
+	Tuple,
+	flow,
+	pipe
+} from 'effect'
 
 import {UiSchema} from 'effect/ui'
 
 // Markdown as an AI writes it, for the web and the iPhone alike: the forms it uses, each a block of its own. Text keeps its inline Markdown, which `inlinesOf` reads.
+
+// A banner or a long page is cut, and shown whole once it is opened.
+const SHAPES = {maximum: 2.4, minimum: 9 / 16}
+// How wide a row of pictures is for its height before it ends, and where more than a dozen are left, which then stand smaller.
+const ROW = {few: 1.5, many: 2}
+// What a line of code or a row of a table takes, in letters.
+const LINE_LETTERS = 44
 
 const FENCE = /^\s*(?:`{3,}|~{3,})/u
 const HEADING = /^ {0,3}(?<marks>#{1,6})\s+(?<title>.+?)(?:\s+#+)?\s*$/u
@@ -32,7 +53,6 @@ const INLINE = new RegExp(
 	),
 	'giu'
 )
-
 // A colour by its name and hex code.
 export class Swatch extends Schema.Class<Swatch, {readonly brand: unique symbol}>('markdown/Swatch')({
 	hex: Schema.String,
@@ -81,13 +101,21 @@ export class ListLine extends Schema.Class<ListLine, {readonly brand: unique sym
 	}
 }
 
-type Block = typeof Block.Type
+// A picture by its place among those of the text, and its width over its height as it is drawn.
+export class Picture extends Schema.Class<Picture, {readonly brand: unique symbol}>('markdown/Picture')({
+	label: Schema.String,
+	position: Schema.Int,
+	shape: Schema.Finite
+}) {}
+
+export type Block = typeof Block.Type
 export const Block = UiSchema.TaggedEnum({
 	Code: {text: Schema.String},
 	Heading: {minor: Schema.Boolean, text: Schema.String},
 	List: {lines: Schema.Array(ListLine)},
 	Paragraph: {text: Schema.String},
-	Picture: {label: Schema.String, position: Schema.Int},
+	// Side by side at one height, as wide together as their words.
+	Pictures: {pictures: Schema.Array(Picture)},
 	Quote: {text: Schema.String},
 	Swatches: {colours: Schema.Array(Swatch)},
 	Table: {head: Schema.Array(Schema.String), rows: Schema.Array(Schema.Array(Schema.String))}
@@ -147,7 +175,7 @@ function singleLine(line: string) {
 		return Option.some<Block>(Block.Heading({minor: (found['marks'] ?? '').length > 2, text: title}))
 	}
 	return Option.map(Number.parse(found['position'] ?? ''), position =>
-		Block.Picture({label: found['label'] ?? '', position})
+		Block.Pictures({pictures: [Picture.make({label: found['label'] ?? '', position, shape: 1})]})
 	)
 }
 
@@ -227,34 +255,133 @@ export function blocksOf(text: string) {
 	return pipe(lines, Array.flatten, Array.chop(blockOf), Array.getSomes)
 }
 
-type PictureBlock = Extract<Block, {readonly _tag: 'Picture'}>
-// A heading's part of a text. `aside` stands small beside its blocks.
-type Part = {readonly aside: Option.Option<PictureBlock>; readonly blocks: readonly Block[]}
+function widthOf(row: readonly Picture[]) {
+	return Number.sumAll(Array.map(row, Struct.get('shape')))
+}
 
-// Whether a part holds little more than its one picture.
-function isLight(part: Part) {
-	return (
-		Option.isSome(part.aside) &&
-		Array.isReadonlyArrayNonEmpty(part.blocks) &&
-		part.blocks.length < 5 &&
-		!Array.some(part.blocks, Block.isAnyOf(['Code', 'Picture', 'Table']))
+// Pictures in rows that each fill their width. The last few join the row before, where they would stand too large.
+function rowsOf(pictures: readonly Picture[], wide: number) {
+	const rows = Array.chop(pictures, left =>
+		pipe(
+			Array.range(1, left.length),
+			Array.findFirst(count => widthOf(Array.take(left, count)) >= wide),
+			Option.getOrElse(() => left.length),
+			count => Array.splitAt(left, count)
+		)
+	)
+	const [whole, last] = Array.splitAt(
+		rows,
+		Option.exists(Array.last(rows), row => widthOf(row) < wide / 2) ? Number.max(0, rows.length - 2) : rows.length
+	)
+	return pipe(
+		[...whole, Array.flatten(last)],
+		Array.filter(Array.isReadonlyArrayNonEmpty),
+		Array.map(row =>
+			Block.Pictures({
+				pictures: Array.map(row, picture =>
+					// One alone stands less tall.
+					row.length > 1 ? picture : Struct.assign(picture, {shape: Number.max(3 / 4, picture.shape)})
+				)
+			})
+		)
 	)
 }
 
-// A text in the parts its headings make. Where several are light, such as a row of palettes, each has its picture beside its words.
-export function partsOf(text: string) {
-	const parts = Array.chop(blocksOf(text), left => {
-		const [more, rest] = Array.span(Array.tailNonEmpty(left), block => !Block.is('Heading')(block))
-		const whole = [Array.headNonEmpty(left), ...more]
-		const aside = Array.findFirst(whole, Block.is('Picture'))
-		return [
-			{
-				light: {aside, blocks: Array.filter(whole, block => !Option.contains(aside, block))},
-				whole: {aside: Option.none(), blocks: whole}
-			},
-			rest
-		]
-	})
-	const several = Array.countBy(parts, part => isLight(part.light)) > 1
-	return Array.map(parts, part => (several && isLight(part.light) ? part.light : part.whole))
+const lettersOf = Block.match({
+	Code: code => String.split(code.text, '\n').length * LINE_LETTERS,
+	Heading: Function.constant(0),
+	List: list => Number.sumAll(Array.map(list.lines, line => Number.max(LINE_LETTERS, line.text.length))),
+	Paragraph: paragraph => paragraph.text.length,
+	Pictures: Function.constant(0),
+	Quote: quote => quote.text.length,
+	Swatches: swatches => swatches.colours.length * LINE_LETTERS,
+	Table: table => table.rows.length * LINE_LETTERS
+})
+
+const isHeading = Block.is('Heading')
+const isPictures = Block.is('Pictures')
+
+// Whether a cell has all it holds, so that this block starts the next: at a heading, once its words have their pictures, and where it would grow long.
+function isWhole(cell: readonly Block[], next: Block) {
+	const words = Array.filter(cell, block => !isHeading(block) && !isPictures(block))
+	if (Array.every(cell, isHeading)) return false
+	if (isHeading(next)) return true
+	return Array.isReadonlyArrayEmpty(words)
+		? isPictures(next)
+		: Option.exists(Array.last(cell), isPictures) || Number.sumAll(Array.map([...cell, next], lettersOf)) > 700
+}
+
+// Whether a cell reads well only over two columns.
+export function isWide(cell: readonly Block[]) {
+	return Array.some(cell, block => Block.is('Table')(block) && block.head.length > 4)
+}
+
+export type CellOptions = {
+	// The picture shown over the text already.
+	readonly lead: Option.Option<number>
+	// How many there are, each shown once: the ones the text does not place come after it.
+	readonly pictures: number
+	readonly shapes: Readonly<Record<string, number>>
+}
+
+// A text in the cells a page packs: a heading with its lines, some words with the pictures they are about, or a row of pictures. None is long, so that they close up.
+export function cellsOf(text: string, options: CellOptions) {
+	const seen = MutableHashSet.fromIterable(Option.toArray(options.lead))
+	// Each at its first place, and with its shape.
+	function fresh(pictures: readonly Picture[]) {
+		return pipe(
+			pictures,
+			Array.filter(picture => {
+				const isNew = picture.position < options.pictures && !MutableHashSet.has(seen, picture.position)
+				MutableHashSet.add(seen, picture.position)
+				return isNew
+			}),
+			Array.map(picture =>
+				Struct.assign(picture, {
+					shape: pipe(
+						Record.get(options.shapes, `${picture.position}`),
+						Option.getOrElse(Function.constant(1)),
+						Number.clamp(SHAPES)
+					)
+				})
+			)
+		)
+	}
+	const cells = pipe(
+		blocksOf(text),
+		// A long list goes on in the next cell.
+		Array.flatMap(block =>
+			Block.is('List')(block) && lettersOf(block) > 500
+				? pipe(
+						block.lines,
+						Array.chunksOf(5),
+						Array.map(lines => Block.List({lines}))
+					)
+				: [block]
+		),
+		Array.chop(left => {
+			const [together, rest] = Array.span(left, isPictures)
+			return Array.isReadonlyArrayEmpty(together)
+				? [Array.take(left, 1), Array.drop(left, 1)]
+				: [rowsOf(fresh(Array.flatMap(together, Struct.get('pictures'))), ROW.few), rest]
+		}),
+		Array.flatten,
+		Array.chop(left =>
+			pipe(
+				Array.range(1, left.length),
+				Array.findFirst(count => {
+					const next = left[count]
+					return Predicate.isNotUndefined(next) && isWhole(Array.take(left, count), next)
+				}),
+				Option.getOrElse(() => left.length),
+				count => Array.splitAt(left, count)
+			)
+		)
+	)
+	const left = fresh(
+		Array.makeBy(options.pictures, position =>
+			Picture.make({label: `Picture ${Number.increment(position)}`, position, shape: 1})
+		)
+	)
+	return [...cells, ...Array.map(rowsOf(left, left.length > 12 ? ROW.many : ROW.few), row => [row])]
 }
