@@ -22,6 +22,6 @@ for pose in os.environ['POSES'].split(','):
     for _ in range(6):
         ad('open', B, t=150); ad('fold', pose); time.sleep(3); shot('lit')
         n = f"{O}/lit-{'fold' if pose == 'closed' else 'open'}.png"
-        if os.path.exists(n) and os.path.getsize(n) > 60000: break
+        if os.path.exists(n) and os.path.getsize(n) > 150000: break
     for s in ['aboard', 'waiting', 'go', 'late', 'change', 'tight', 'missed', 'last', 'flight', 'before', 'stale', 'cancelled', 'empty']:
         serve(s); sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, B); time.sleep(9); shot(f'{pose}-{s}')
