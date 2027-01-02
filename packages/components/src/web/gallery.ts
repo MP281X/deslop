@@ -96,6 +96,7 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 							key: `tiles:${scheme}`,
 							label: 'Chapters',
 							layout: panelLayout(12),
+							opened: Option.none(),
 							rows: Array.makeBy(12, at => ({id: `${at}`})),
 							tile: note => ({
 								badge: {
@@ -112,7 +113,8 @@ export function Gallery<M>(h: Html.H<M>, scheme: Scheme, still: Press) {
 								progress: note.id === '0' ? 0.4 : undefined,
 								src: Option.liftPredicate(COVER, () => note.id !== '4'),
 								title: `Chapter ${note.id}`
-							})
+							}),
+							words: () => ['211']
 						}),
 					filters: TagRail(h, 'Series').children(
 						Array.map(['All', 'Manga', 'Webcomic'], (tag, index) =>

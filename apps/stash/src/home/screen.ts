@@ -294,7 +294,7 @@ function kept(from: Saved, now: DateTime.Utc, make: () => Save) {
 }
 
 // Everything saved, with what was asked of it shown as done: what is stuck first, then the shares on their way, a link dropped among them, then the notes, newest first.
-export function savesOf(model: Model, now: DateTime.Utc) {
+function listSaves(model: Model, now: DateTime.Utc) {
 	const notes = pipe(
 		notesOf(model.notes),
 		Array.filter(note => !isDeleted(model, note.id)),
@@ -406,6 +406,19 @@ export function savesOf(model: Model, now: DateTime.Utc) {
 		Filter.fromPredicate(save => Option.isSome(save.stuck))
 	)
 	return [...stuck, ...fine]
+}
+
+const listed = MutableRef.make<{readonly from: readonly unknown[]; readonly saves: readonly Save[]}>({
+	from: [],
+	saves: []
+})
+
+// Worked out again only when one of them, what was asked of them or the clock changes, not as one is opened or its picture comes.
+export function savesOf(model: Model, now: DateTime.Utc) {
+	const from = [model.notes, model.shown, model.refused, now]
+	const last = MutableRef.get(listed)
+	if (from.length === last.from.length && Array.every(from, (part, at) => part === last.from[at])) return last.saves
+	return MutableRef.setAndGet(listed, {from, saves: listSaves(model, now)}).saves
 }
 
 // The first in the wall's bar, in place of a tag.

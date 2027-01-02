@@ -1,5 +1,5 @@
 import type {Cause, Queue} from 'effect'
-import {Array, Effect, Number, Option, Order, Predicate, Record, Scheduler, Stream, Struct, pipe} from 'effect'
+import {Array, Effect, HashSet, Number, Option, Order, Predicate, Record, Scheduler, Stream, Struct, pipe} from 'effect'
 
 // What takes a held item over from the page.
 const TAKES = ['wheel', 'touchstart', 'pointerdown', 'keydown']
@@ -94,6 +94,23 @@ export function firstIn(node: Element, list: Element, last: Option.Option<Elemen
 	return Array.getSomes([first, Option.flatMapNullishOr(first, Struct.get('nextElementSibling'))])
 }
 
+// Where a tile starts and ends down the page.
+export type Reach = {readonly bottom: number; readonly top: number}
+
+// The runs of so many tiles with one that reaches into the view, and those of the tiles kept wherever they stand.
+export function runsNear(
+	tiles: readonly Reach[],
+	view: Reach & {readonly kept: readonly number[]; readonly run: number}
+) {
+	return pipe(
+		tiles,
+		Array.flatMap((tile, at) => (tile.bottom > view.top && tile.top < view.bottom ? [at] : [])),
+		Array.appendAll(view.kept),
+		Array.map(at => Math.floor(at / view.run)),
+		HashSet.fromIterable
+	)
+}
+
 // The one rule for a reader's place: what they read stays on its line whatever moves around it, a fold or a change to the list, until they scroll. `locate` finds it. A focused or opened item that was whole in view comes along.
 export function keepReading(
 	node: Element,
@@ -103,7 +120,9 @@ export function keepReading(
 		)
 ) {
 	const viewport = node === document.documentElement ? document : node
-	const place = {follow: Option.none<Element>(), left: 0, line: Array.empty<{at: Element; under: number}>(), size: ''}
+	// `stood` is how far under the top the last change left it, which the page's end can keep from its line.
+	type Line = {readonly at: Element; readonly stood: number; readonly under: number}
+	const place = {follow: Option.none<Element>(), left: 0, line: Array.empty<Line>(), size: ''}
 	function first() {
 		return Option.map(Array.head(place.line), Struct.get('at'))
 	}
@@ -118,7 +137,7 @@ export function keepReading(
 	function remember() {
 		place.left = node.scrollTop
 		place.size = sizeOf(node)
-		place.line = node.scrollTop > 0 ? Array.map(locate(first()), at => ({at, under: under(at)})) : []
+		place.line = node.scrollTop > 0 ? Array.map(locate(first()), at => ({at, stood: under(at), under: under(at)})) : []
 	}
 	// What a new size scrolls says nothing of where the reader went.
 	function scrolled() {
@@ -126,12 +145,19 @@ export function keepReading(
 		remember()
 		follow()
 	}
+	// A scroll of theirs that is still to be heard, which goes on from the line. One the browser cut short is none of theirs.
+	function unheard() {
+		if (sizeOf(node) !== place.size) return 0
+		const by = node.scrollTop - place.left
+		return by < 0 && node.scrollTop > node.scrollHeight - node.clientHeight - 2 ? 0 : by
+	}
+	// A scroll of theirs goes on from where it stood, anything else goes back to its line.
+	function goal(item: Line, moved: number) {
+		return moved === 0 ? item.under : item.stood - moved
+	}
 	function restore() {
 		const isFold = sizeOf(node) !== place.size
-		// One the browser cut short is no scroll of theirs.
-		const isCut = node.scrollTop < place.left && node.scrollTop > node.scrollHeight - node.clientHeight - 2
-		// A scroll of theirs that is still to be heard goes on from here.
-		const moved = isFold || isCut ? 0 : node.scrollTop - place.left
+		const moved = unheard()
 		const kept = Array.findFirst(place.line, item => item.at.isConnected)
 		Option.match(kept, {
 			onNone: () => {
@@ -140,14 +166,17 @@ export function keepReading(
 			onSome: item => {
 				// In a fold, one shorter now than what was cut from it still shows.
 				const least = isFold ? 2 - item.at.getBoundingClientRect().height : -Infinity
-				const off = under(item.at) - Number.max(item.under - moved, least)
+				const off = under(item.at) - Number.max(goal(item, moved), least)
 				if (Math.abs(off) >= 1) node.scrollBy(0, off)
 			}
 		})
-		Option.map(place.follow, item => item.scrollIntoView({block: 'nearest'}))
+		// Once they scroll on, it is left where it is.
+		if (moved === 0) Option.map(place.follow, item => item.scrollIntoView({block: 'nearest'}))
 		if (moved !== 0 || Option.getOrUndefined(kept) !== place.line[0]) {
 			remember()
 			follow()
+		} else {
+			place.line = Array.map(place.line, item => ({...item, stood: under(item.at)}))
 		}
 		place.left = node.scrollTop
 		place.size = sizeOf(node)
@@ -166,7 +195,19 @@ export function keepReading(
 	viewport.addEventListener('scroll', scrolled, {passive: true})
 	node.addEventListener('focusin', follow)
 	return {
+		// How far down the page will be once what they read stands at its new top, which `topOf` gives.
+		aim: (topOf: (item: Element) => Option.Option<number>) =>
+			pipe(
+				place.line,
+				Array.map(item => Option.map(topOf(item.at), top => top - goal(item, unheard()))),
+				Option.firstSomeOf,
+				Option.getOrElse(() => node.scrollTop)
+			),
 		first,
+		// What comes next moves the page under them, and the reading goes on from there.
+		forget: () => {
+			place.line = []
+		},
 		remember,
 		restore,
 		// Brings what was just opened into sight.
