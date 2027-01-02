@@ -9,7 +9,7 @@ import {clamp, larger, lerp, smaller, smooth, wrap} from './math.ts'
 import {HERO_MOTIONS} from './motions.ts'
 import {ROPE} from './passage.ts'
 import type {Tape} from './tape.ts'
-import {ActorInput, DT, HZ, MS, Word, lateOf} from './wire.ts'
+import {ActorInput, DT, FRIENDS, HZ, MS, Word, lateOf} from './wire.ts'
 
 // The cuts that follow one another, by name.
 const ROW = pipe(
@@ -148,6 +148,8 @@ export class Pilot {
 	}
 
 	private throw(who: number) {
+		// Only whom he is locked on. On a friend his page alone knows that.
+		if (who >= FRIENDS && who !== this.input.lock) return
 		if (!this.me.hook.available || !this.me.hook.reaches(who, ROPE.slack)) return
 		this.readies()
 		this.me.hook.fire(who)

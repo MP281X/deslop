@@ -1,8 +1,9 @@
-import {Array, Number, Option, Struct, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
+import {exactCos, exactSin} from '#rules/exact.ts'
 import type {Game} from '#rules/game.ts'
-import {codeOf, holdsNear} from '#rules/holds.ts'
-import {ROPE} from '#rules/passage.ts'
+import {codeOf, holdsAt} from '#rules/holds.ts'
+import {EIGHTHS} from '#rules/math.ts'
 import type {Solid} from '#rules/solid.ts'
 import {Vec} from '#rules/vector.ts'
 
@@ -18,16 +19,22 @@ export function standing(solids: readonly Solid[]) {
 	}
 }
 
-// What the phone sends for the hold nearest to a place that his rope gets to from where he is.
+// Round a place on top of something, and a little under that.
+const ROUND = Array.flatMap([0, 0.5, 1], deep =>
+	Array.map(EIGHTHS, turn => ({deep, x: exactSin(turn), z: exactCos(turn)}))
+)
+
+// What the phone sends for a hold near a place that his rope gets to from where he is.
 export function holdBy(game: Game, slot: number, at: Vec, within = 1) {
 	return Option.flatMap(game.m.fighter(slot), me =>
 		pipe(
-			holdsNear(game.land, new Vec(me.place.x, me.place.y + me.alt, me.place.z), ROPE.hold),
-			Array.map(Struct.get('at')),
-			Array.filter(one => one.distance(at) < within),
-			Array.sortWith(one => one.distance(at), Number.Order),
-			Array.findFirst(one => Option.isSome(me.hook.finds(codeOf(one)))),
-			Option.map(codeOf)
+			ROUND,
+			Array.map(by => new Vec(at.x + by.x * within, at.y - by.deep * within, at.z + by.z * within)),
+			Array.prepend(at),
+			Array.flatMap(spot => holdsAt(game.land, spot, within)),
+			Array.sortWith(hold => hold.distance(at), Number.Order),
+			Array.map(codeOf),
+			Array.findFirst(code => Option.isSome(me.hook.finds(code)))
 		)
 	)
 }

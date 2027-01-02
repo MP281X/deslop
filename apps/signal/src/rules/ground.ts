@@ -295,9 +295,10 @@ export class Ground {
 		}
 	}
 
-	// On his feet, or hopping with them still in the water.
+	// On his feet, or hopping with them still in the water. Who hangs on a rope is drawn over it.
 	private get wades() {
 		const at: Vec = this.body.place
+		if (this.body.hook.swings) return false
 		return this.body.alt <= 0 || at.y + this.body.alt < this.land.water(at.x, at.z) + 0.04
 	}
 

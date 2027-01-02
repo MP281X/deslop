@@ -14,6 +14,8 @@ import {ACTORS, FRIENDS, HZ} from './wire.ts'
 
 // Metres at which one would have to defend himself: whoever is still only a picture there dissolves.
 const TOUCH = 11
+// Of the world, that one picture may take for them.
+const STEPS = 3
 const POSTS: readonly number[] = Array.range(FRIENDS, Number.decrement(ACTORS))
 
 export type View = {
@@ -40,8 +42,6 @@ export class Folk {
 	private readonly empty = MutableHashMap.empty<number, number>()
 	private readonly fades = new Float64Array(ACTORS)
 	private round = 0
-	private previous = 0
-	private budget = 4
 
 	constructor(land: Land) {
 		this.land = land
@@ -64,12 +64,9 @@ export class Folk {
 		}
 		const late = view.tick - this.many.tick
 		if (Math.abs(late) > HZ) this.many.chronicle.tick = view.tick
-		// Only these distant bodies can trail the fight. Pay back a gap over
-		// several pictures, still stepping at 120 Hz, rather than all in one.
-		else forRange(0, smaller(late, this.budget), () => this.many.step())
-		// At a steady rate below 30 pictures/s keep up, with one step to spare.
-		this.budget = smaller(8, larger(4, Number.increment(view.tick - this.previous)))
-		this.previous = view.tick
+		// Only these distant bodies can trail the fight: a late picture never makes the next one late, too. Below 40
+		// pictures a second they fall behind, and the clock takes them along once a second is lost.
+		else forRange(0, smaller(late, STEPS), () => this.many.step())
 		for (const slot of this.here) if (this.isOver(slot, view)) this.many.leave(slot)
 		this.round = Number.increment(this.round) % 12
 		if (this.round === 0) {

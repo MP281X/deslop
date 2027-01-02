@@ -247,6 +247,7 @@ describe('run + jump, sprint curve and curbs', () => {
 		run.game.join(FRIENDS, Option.some({...ORIGIN, yaw: Math.PI, z: 11.5}), {ground: -1, kind: 1, nth: 0})
 		const foe = Option.getOrThrow(run.game.m.fighter(FRIENDS))
 		const input = new ActorInput()
+		input.lock = FRIENDS
 		input.word = Word.Hook
 		input.who = FRIENDS
 		assert.isTrue(run.me.hook.reaches(input.who))

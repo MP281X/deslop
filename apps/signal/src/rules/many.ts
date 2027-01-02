@@ -457,8 +457,7 @@ export class Many {
 	// Has the land ahead of one of them surveyed a little further.
 	scout() {
 		Option.map(Option.all([this.land.country, Array.get(this.present, this.tick % this.present.length)]), pair => {
-			const at: Vec = pair[1].fighter.place
-			pair[0].scout(at.x, at.z)
+			pair[0].scout(pair[1].fighter.place, pair[1].fighter.velocity)
 		})
 	}
 
