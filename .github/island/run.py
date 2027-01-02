@@ -37,13 +37,21 @@ S = {
  '11-missed': lambda: p(leg(21, 90, problem='Check connection', paces=red)),
  '12-moved-stale': lambda: p(leg(21, 90, post=dict(label='Platform', value='14', last=True))),
 }
-for pose in ['closed', 'open']:
-    if pose == 'open' or True: ad('open', 'com.apple.Preferences'); ad('fold', pose); time.sleep(2)
-    for name, make in S.items():
-        start('island', make()); home(); shot(f'{pose}-{name}', pose)
-        if name[:2] in ('01', '04', '06', '11'):
-            x, y = (28, 60) if pose == 'closed' else (334, 30)
-            ad('longpress', str(x), str(y), '1200', t=40); shot(f'{pose}-{name}-held', pose); home()
-    start('beside', S['06-aboard']()); start('island', S['01-waiting']()); home(); shot(f'{pose}-two', pose)
-    sh('xcrun', 'simctl', 'launch', '--terminate-running-process', D, 'xyz.scratch.beside')
-    time.sleep(1)
+def shift(text):
+    d = json.loads(text); by = time.time() * 1000 - d['now']; p = json.loads(d['props'])
+    for l in p['legs']:
+        for k in ('arrivesAt', 'departsAt', 'goAt'): l[k] = round(l[k] + by)
+    p.pop('freshUntil', None); return p
+DAY = {f.stem: (lambda f=f: shift(f.read_text())) for f in sorted(pathlib.Path('.github/island/day').glob('*.json'))}
+pose = os.environ['POSE']
+ad('open', 'com.apple.Preferences'); ad('fold', pose); time.sleep(2)
+for name, make in {**S, **{'day-' + k: v for k, v in DAY.items()}}.items():
+    start('island', make()); home(); shot(f'{pose}-{name}', pose)
+start('beside', S['06-aboard']()); 
+for name in ['01-waiting', '03-unknown', '04-late', '06-aboard', '10-arrived', '11-missed']:
+    start('island', S[name]()); home(); shot(f'{pose}-two-{name}', pose)
+sh('xcrun', 'simctl', 'uninstall', D, 'xyz.scratch.beside')
+for name in ['01-waiting', '04-late', '06-aboard', '07-change', '08-gate', '11-missed']:
+    start('island', S[name]()); home()
+    x, y = (os.environ.get('AT') or ('28 60' if pose == 'closed' else '334 30')).split()
+    ad('longpress', x, y, '1200', t=40); shot(f'{pose}-held-{name}', pose)
