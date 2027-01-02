@@ -53,13 +53,11 @@ public struct SidebarPage<Content: View>: View {
   let signOut: () -> Void
   let content: (PagePose) -> Content
   @Environment(\.horizontalSizeClass) private var width
-  @Environment(\.accessibilityReduceTransparency) private var solid
   @State private var face = AccountFace()
   // The item the person chose last, lit at once while its page is on the way.
   @State private var wanted: String?
   // The items asked of the app for it and not answered yet. A slide passes several faster than they open, and one asked for before the last has answered would be dropped.
   @State private var asked: [String] = []
-  @State private var top = TopRail()
 
   // A page with nothing to choose beside it but the account.
   public init(
@@ -92,70 +90,23 @@ public struct SidebarPage<Content: View>: View {
   public var body: some View {
     GeometryReader { bounds in
       let pose = PagePose(bounds, open: width == .regular, tabletop: Crease.horizontal(in: bounds, open: width == .regular) != nil)
-      // With Reduce Transparency iOS lays a solid strip over all that stands at the side as soon as its bar holds a button there, so the bar's own stand there by themselves.
-      let apart = solid && !pose.across
-      ZStack {
-        NavigationStack {
-          content(pose)
-            .environment(\.pagePose, pose)
-            // What an empty bar leaves above the page.
-            .safeAreaPadding(.top, apart ? 24 : 0)
-            .navigationBarTitleDisplayMode(.inline)
-            // Rows fade out under the bar rather than end at a line.
-            .scrollEdgeEffectStyle(.soft, for: .top)
-            .toolbar {
-              along(pose)
-              if pose.across { warning(pose, at: .topBarLeading) }
-              if !apart { profile(pose.window) }
-              if !apart { button(pose.window) }
-              // Another one than along the top, or iOS stands it before the account once the phone turns.
-              if !apart, !pose.across { warning(pose, at: .topBarTrailing) }
-            }
-        }
-        if items.count > 1 || apart {
-          if pose.across {
-            // They stand in the top bar itself.
-            Color.clear.onChange(
-              of: TopRail.Shown(items: items, selected: wanted ?? selected, accent: accent, window: pose.window), initial: true
-            ) { [top] in
-              top.rail = AnyView(rail(pose, room: pose.barRoom) { [weak top] in top?.choose($0) })
-            }
-          } else {
-            // The items alone measure from the screen's edges; the page keeps its safe area, which a stack that pushes over it would not give back.
-            GeometryReader { screen in
-              let strip = pose.strip(screen)
-              if items.count > 1 {
-                rail(pose, room: strip.height, open: choose)
-                  .frame(width: strip.width, height: strip.height, alignment: .bottom)
-                  .position(x: strip.midX, y: strip.midY)
-              }
-              if apart {
-                menu(account, size: 48).glassEffect(.regular.interactive(), in: .circle)
-                  .position(x: strip.midX, y: strip.minY - 104)
-              }
-              if apart, let tool {
-                Button(action: tool.act) {
-                  VStack(spacing: 1) {
-                    Image(systemName: tool.symbol).font(.beside(17))
-                    Text(tool.title).font(.figure(10)).multilineTextAlignment(.center).lineLimit(2)
-                  }
-                  .foregroundStyle(tool.on ? Color(.systemBackground) : .primary)
-                  .frame(width: 64, height: 64).contentShape(.circle)
-                }
-                // Lit as iOS lights the switch in its bar.
-                .buttonStyle(.plain).glassEffect(.regular.tint(tool.on ? accent : nil).interactive(), in: .circle)
-                .accessibilityAddTraits(tool.on ? .isSelected : [])
-                .position(x: strip.midX, y: strip.minY - 40)
-              }
-              if apart, let warned {
-                told(warned, size: 48).glassEffect(.regular.interactive(), in: .circle)
-                  .position(x: strip.midX, y: strip.minY + (tool == nil ? -48 : 24))
-              }
-            }
-            .ignoresSafeArea()
+      let rail = items.count > 1 ? SidebarRail(items: items, selected: wanted ?? selected, accent: accent, open: choose) : nil
+      NavigationStack {
+        content(pose)
+          .environment(\.pagePose, pose)
+          .navigationBarTitleDisplayMode(.inline)
+          // Rows fade out under the bar rather than end at a line.
+          .scrollEdgeEffectStyle(.soft, for: .top)
+          .overlay { if let rail, !pose.across { SideRail(rail: rail).ignoresSafeArea() } }
+          .toolbar {
+            if pose.across { warning(pose, at: .topBarLeading) }
+            profile(pose.window)
+            button(pose.window)
+            // Another one than along the top, or iOS stands it before the account once the phone turns.
+            if !pose.across { warning(pose, at: .topBarTrailing) }
           }
-        }
       }
+      .overlay(alignment: .topLeading) { if let rail, pose.across { TopRail(rail: rail) } }
     }
     .tint(accent)
     .task(id: account?.avatar) { await face.load(account?.avatar) }
@@ -165,24 +116,10 @@ public struct SidebarPage<Content: View>: View {
       if let answered { asked.removeSubrange(...answered) }
       settle(on: answered != nil && wanted != selected)
     }
-    .onChange(of: top.chosen) { if let chosen = $1 { choose(chosen.id) } }
     .task(id: asked) {
       // One the app will not open is let go.
       try? await Task.sleep(for: .seconds(1))
       if !Task.isCancelled, !asked.isEmpty { settle(on: wanted != asked.last) }
-    }
-  }
-
-  private func rail(_ pose: PagePose, room: CGFloat, open: @escaping (String) -> Void) -> some View {
-    SidebarRail(
-      now: items, selected: wanted ?? selected ?? "", window: pose.window, across: pose.across, room: room, accent: accent, open: open)
-  }
-
-  // Along the top the items are the bar's own, since a bar lies over the page and takes the touches of all it covers.
-  private func along(_ pose: PagePose) -> some ToolbarContent {
-    // One that comes to the bar with nothing to show can stay empty there, so it comes with its items.
-    ForEach(pose.across && items.count > 1 && top.rail != nil ? [pose.window] : [], id: \.self) { _ in
-      ToolbarItem(placement: .topBarLeading) { TopRailView(top: top) }.sharedBackgroundVisibility(.hidden)
     }
   }
 
@@ -246,14 +183,14 @@ public struct SidebarPage<Content: View>: View {
     }
   }
 
-  private func told(_ warning: Warning, size: CGFloat? = nil) -> some View {
+  private func told(_ warning: Warning) -> some View {
     Menu {
       Section(warning.notice) {
         Button("Retry", systemImage: "arrow.clockwise", action: retry)
         if warning.signsIn { signInButton }
       }
     } label: {
-      warningSign.frame(width: size, height: size).contentShape(.rect)
+      warningSign
     }
     .accessibilityLabel(warning.notice)
   }
@@ -263,8 +200,8 @@ public struct SidebarPage<Content: View>: View {
   // Its words are the menu's title, as on the web's bar.
   private var warningSign: some View { Image(systemName: "exclamationmark.triangle").foregroundStyle(Color.odd) }
 
-  // A person until the server says who it is, as on the web's bar. All of `size` takes the tap; in a bar iOS sees to that.
-  private func menu(_ account: SidebarAccount?, size: CGFloat? = nil) -> some View {
+  // A person until the server says who it is, as on the web's bar.
+  private func menu(_ account: SidebarAccount?) -> some View {
     let name = account?.name.map { "@\($0)" }
     return Menu {
       if account?.signsIn == true {
@@ -279,7 +216,7 @@ public struct SidebarPage<Content: View>: View {
         Text(name ?? "")
       }
     } label: {
-      AccountPicture(face: face, initial: account?.initial).frame(width: size, height: size).contentShape(.rect)
+      AccountPicture(face: face, initial: account?.initial)
     }
     .disabled(name == nil && account?.signsIn != true && account?.signsOut != true)
     .accessibilityLabel(name.map { "Account, \($0)" } ?? "Account")
@@ -327,190 +264,6 @@ public struct PagePose {
     leading = insets.leading > insets.trailing
     strip = open && !wide ? nil : insets.strip
     window = "\(Int(size.width.rounded()))x\(Int(size.height.rounded())) \(leading)"
-  }
-
-  // What the clock, the account and the warning leave of a bar along the top.
-  var barRoom: CGFloat { width - 330 }
-
-  // Where the items lie at the side, on the whole screen: what the system, the account and the warning leave of the strip. The warning has its room before it comes, so nothing moves for it.
-  func strip(_ screen: GeometryProxy) -> CGRect {
-    // What the system draws there: its clock, the camera and a Live Activity, which pushes the controls along. Only a view that reaches under them is told.
-    let taken = screen.reservedRegions(kind: .occlusion).map(\.frame)
-    // Each control takes 52 from under the clock, or from the top with the clock and the camera at the foot.
-    let middle = size.height / 2
-    let beside = taken.filter { leading ? $0.minX < insets.leading : $0.maxX > size.width - insets.trailing }
-    let top = beside.filter { $0.midY < middle }.map(\.maxY).max() ?? 24
-    let foot = beside.filter { $0.midY >= middle }.map(\.minY).min() ?? size.height - 20
-    let start = top + 52 * 2 + 24
-    let center = max(insets.leading, insets.trailing) - 36
-    return CGRect(
-      x: (leading ? center : size.width - center) - SidebarRail.breadth / 2, y: start, width: SidebarRail.breadth,
-      height: max(foot - start, 0))
-  }
-}
-
-// The items along the top. The bar keeps an item as it first drew it, so its view reads what changed here itself, and says here which one was chosen: the page it was drawn from may be an older one.
-@MainActor
-@Observable
-private final class TopRail {
-  struct Shown: Equatable {
-    let items: [SidebarItem]
-    let selected: String?
-    let accent: Color
-    let window: String
-  }
-
-  struct Choice: Equatable {
-    let id: String
-    // The same one chosen again is another choice.
-    let count: Int
-  }
-
-  var rail: AnyView?
-  private(set) var chosen: Choice?
-
-  func choose(_ id: String) { chosen = Choice(id: id, count: (chosen?.count ?? 0) + 1) }
-}
-
-private struct TopRailView: View {
-  let top: TopRail
-
-  var body: some View { top.rail }
-}
-
-// The items under the thumb. A tap opens one, and a slide opens each it comes to, at once, with a tick.
-private struct SidebarRail: View {
-  nonisolated static let breadth: CGFloat = 60
-  // How far beside the list the thumb still holds an item.
-  private static let reach: CGFloat = 60
-  private static let margin: CGFloat = 4
-
-  let now: [SidebarItem]
-  let selected, window: String
-  let across: Bool
-  // How long it may be: with many items each takes less of it.
-  let room: CGFloat
-  let accent: Color
-  let open: (String) -> Void
-  // The list as a slide began on it, kept until the thumb lifts: the pages it opens may bring other controls or items.
-  @State private var held: [SidebarItem]?
-  // Where a sliding thumb is along the list; none once it lifts, leaves the list or the system takes the touch away.
-  @State private var thumb: CGFloat?
-  // The item this slide opened last.
-  @State private var slid: String?
-  @GestureState private var sliding = false
-
-  private var items: [SidebarItem] { held ?? now }
-  private var step: CGFloat { min(43, (room - Self.margin * 2) / CGFloat(max(items.count, 1))) }
-  private var length: CGFloat { CGFloat(items.count) * step + Self.margin * 2 }
-
-  // How much of the list the light behind an item takes.
-  private var light: CGFloat { step - 1 }
-
-  private func index(of id: String) -> Int? { items.firstIndex { $0.id == id } }
-
-  // The item under a point along the list.
-  private func at(_ point: CGFloat) -> Int { min(max(Int(point / step), 0), items.count - 1) }
-
-  // The item in the light: the one under the thumb, else the one on show.
-  private var lit: String { thumb.map { items[at($0)].id } ?? selected }
-
-  private func closeness(_ id: String) -> CGFloat {
-    guard let thumb, !Motion.still, let found = index(of: id) else { return 0 }
-    return max(0, 1 - abs(thumb / step - CGFloat(found) - 0.5) / 2.2)
-  }
-
-  var body: some View {
-    list.highPriorityGesture(slide).padding(across ? .horizontal : .vertical, Self.margin)
-    .id(window)
-    // A fold or the system can take the touch away without an end.
-    .onChange(of: sliding) { if !$1 { ended() } }
-    .onChange(of: window) { ended() }
-    .frame(width: across ? length : 48, height: across ? 48 : length)
-    .clipShape(.capsule)
-    .glassEffect(.regular.interactive(), in: .capsule)
-    // Under the thumb the light is where the thumb is; it moves by itself to where the thumb lands and to where it lifts.
-    .animation(Motion.press, value: thumb == nil ? selected : nil)
-    .sensoryFeedback(.selection, trigger: lit)
-  }
-
-  // The thumb slides as soon as it moves, before an item takes it for a tap: a tap may lift further off than the next item.
-  private var slide: some Gesture {
-    DragGesture(minimumDistance: 6).updating($sliding) { _, on, _ in on = true }.onChanged { moved($0.location) }
-      // A fast thumb lifts further along than it was last seen.
-      .onEnded {
-        moved($0.location)
-        ended()
-      }
-  }
-
-  private func moved(_ at: CGPoint) {
-    let (along, beside) = across ? (at.x, at.y) : (at.y, at.x)
-    guard (-4...(length + 4)).contains(along), (-Self.reach...(48 + Self.reach)).contains(beside) else { return thumb = nil }
-    thumb = along
-    if held == nil { held = now }
-    let id = items[self.at(along)].id
-    guard id != slid ?? selected else { return }
-    slid = id
-    open(id)
-  }
-
-  private func ended() {
-    thumb = nil
-    slid = nil
-    held = nil
-  }
-
-  private func tapped(_ point: CGPoint) {
-    open(items[at(across ? point.x : point.y)].id)
-  }
-
-  private var list: some View {
-    let stack = across ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))
-    return stack { ForEach(items) { stop($0) } }
-    .background(alignment: across ? .leading : .top) {
-      if let at = index(of: lit) {
-        let start = min(max((thumb ?? (CGFloat(at) + 0.5) * step) - light / 2, 0), CGFloat(items.count) * step - light)
-        Capsule().fill(.fill).frame(width: across ? light : 42, height: across ? 42 : light)
-          .offset(x: across ? start : 0, y: across ? 0 : start)
-      }
-    }
-    .contentShape(.rect)
-    .onTapGesture { tapped($0) }
-  }
-
-  private func stop(_ item: SidebarItem) -> some View {
-    face(item)
-      .scaleEffect(min(1, step / 30) * (1 + closeness(item.id) * 0.3))
-      .frame(width: across ? step : 48, height: across ? 48 : step)
-      .accessibilityElement(children: .ignore)
-      .accessibilityLabel(item.title)
-      .accessibilityValue(item.count > 0 ? "\(item.count)" : "")
-      .accessibilityAddTraits(item.id == selected ? [.isButton, .isSelected] : .isButton)
-      .accessibilityAction { open(item.id) }
-      // A thumb that rests on it at the largest text sizes reads its name in the middle of the screen, as on the system's own bars.
-      .accessibilityShowsLargeContentViewer { Label { Text(item.title) } icon: { face(item) } }
-  }
-
-  private func face(_ item: SidebarItem) -> some View {
-    // A bar draws its symbols larger, so the size is said here for both places.
-    Image(systemName: item.symbol).font(.system(size: 26 * 0.68, weight: .regular)).imageScale(.medium).frame(width: 26, height: 26)
-      .foregroundStyle(item.id == lit ? AnyShapeStyle(accent) : AnyShapeStyle(.primary))
-      .overlay(alignment: .topTrailing) {
-        if item.count > 0 {
-          let many = item.count > 99
-          Text(many ? "99+" : "\(item.count)")
-            .font(.system(size: many ? 10 : 11, weight: .bold))
-            .foregroundStyle(.white)
-            .padding(.horizontal, 4.5)
-            .frame(minWidth: 16, minHeight: many ? 14 : 16)
-            // As a style of any kind: the glass along the top makes a bare system colour see-through, and the symbol shows.
-            .background(AnyShapeStyle(Color(uiColor: .systemRed)), in: .capsule)
-            .fixedSize()
-            // Three signs would cover half of the symbol, so they stand over it.
-            .offset(x: many ? 3 : 7, y: many ? -9 : -5)
-        }
-      }
   }
 }
 
