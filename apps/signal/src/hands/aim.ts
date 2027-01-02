@@ -305,8 +305,8 @@ export class Aim {
 		const kept = Option.exists(this.was, was => was.who === LAND && was.at.distance(at) < 1.5) ? feel.hook.keep : 0
 		const turn = Math.atan2(aside, ahead)
 		const off = turn * shy.aside + larger(0, turn - shy.wide.from) * shy.wide.each + view - kept
-		// A floor right before him would draw him nowhere.
-		if (!how.lifts && up < 0 && flat < feel.hook.short) return Infinity
+		// A floor right before him would draw him nowhere, unless it is a step up.
+		if (!how.lifts && at.y < this.feet.y + feel.hook.step && flat < feel.hook.short) return Infinity
 		if (!how.lifts) return off + shy.low + Math.abs(flat - feel.hook.drawn) * shy.metre
 		const room = at.y - this.me.place.y - 1.9
 		return (

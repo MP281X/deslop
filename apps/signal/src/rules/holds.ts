@@ -21,9 +21,14 @@ const MEANT = 0.6
 const BOUGH = 9
 const CROWN = {from: 0.5, to: 0.84, wide: 0.24}
 
+// A tree grows from one round trunk. The legs of a giant are as solid and as bare as walls.
+function hasCrown(solid: Solid) {
+	return structureOf(solid).sort === 'tree' && solid.radius > 0
+}
+
 // The nearest a hook gets on it to some place: out in a crown the rope hangs clear of the trunk.
 export function biteOn(solid: Solid, to: Vec, out: Vec, way: Way) {
-	if (structureOf(solid).sort !== 'tree') {
+	if (!hasCrown(solid)) {
 		const d = solid.gap(to.x, to.y, to.z, way).d
 		return out.put(to.x + way.x * (OFF - d), to.y + way.y * (OFF - d), to.z + way.z * (OFF - d))
 	}
@@ -70,7 +75,7 @@ export function holdsAt(land: Land, meant: Vec, within = MEANT): readonly Vec[] 
 			solid =>
 				isBiteable(solid) &&
 				solid.y1 > meant.y - within - BOUGH &&
-				solid.beside(meant.x, meant.z, structureOf(solid).sort === 'tree' ? BOUGH : within)
+				solid.beside(meant.x, meant.z, hasCrown(solid) ? BOUGH : within)
 		),
 		Array.map(solid => biteOn(solid, meant, new Vec(), way)),
 		Array.appendAll(Option.toArray(floorBite(land, meant.x, meant.z, meant.y + within))),

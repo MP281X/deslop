@@ -141,6 +141,8 @@ export const feel = {
 		],
 		// Points a tap may move, and from its middle within which a sign is touched.
 		slop: 10,
+		// Metres over his boots from which a floor right before him is a step up.
+		step: 0.8,
 		touch: 64,
 		// Ropes tried for one picture.
 		tries: 30,
