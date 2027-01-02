@@ -14,7 +14,7 @@ const CLAUDE_INPUT_USD: Record<ClaudeModel, {readonly base: number; readonly lon
 }
 
 const Count = Schema.Finite.pipe(Schema.withDecodingDefaultKey(Effect.succeed(0)))
-const OptionalCount = Schema.OptionFromOptionalKey(Schema.Finite)
+const OptionalCount = Schema.OptionFromNullishOr(Schema.Finite).pipe(Schema.withDecodingDefaultKey(Effect.undefined))
 
 const Message = Schema.fromJsonString(
 	Schema.Struct({
@@ -100,7 +100,7 @@ const generatedUse = Effect.fnUntraced(function* (answer: string) {
 			costUsd: Option.getOrElse(generated.usageMetadata.cost, Function.constant(0)),
 			model: generated.modelVersion,
 			tokens: Number.sumAll(counts),
-			tokensUncertain: Array.isReadonlyArrayEmpty(counts)
+			tokensUncertain: Option.isNone(generated.usageMetadata.promptTokenCount)
 		}))
 	)
 })

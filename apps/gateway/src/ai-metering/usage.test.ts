@@ -62,5 +62,25 @@ it.effect(
 			tokens: 0,
 			tokensUncertain: true
 		})
+		const partialTokens = yield* useOf(
+			'opencode',
+			'{"usageMetadata":{"candidatesTokenCount":5,"cost":0.5,"opencode":{"billing_source":"balance"}}}'
+		)
+		assert.deepInclude(Option.getOrThrow(partialTokens), {
+			costUncertain: false,
+			costUsd: 0.5,
+			tokens: 5,
+			tokensUncertain: true
+		})
+		const nullTokens = yield* useOf(
+			'opencode',
+			'{"usageMetadata":{"promptTokenCount":null,"cost":0.5,"opencode":{"billing_source":"balance"}}}'
+		)
+		assert.deepInclude(Option.getOrThrow(nullTokens), {
+			costUncertain: false,
+			costUsd: 0.5,
+			tokens: 0,
+			tokensUncertain: true
+		})
 	})
 )
