@@ -2,7 +2,7 @@ import {assert, it} from '@effect/vitest'
 
 import {Array} from 'effect'
 
-import {isByHand} from './server.ts'
+import {socketProof} from './server.ts'
 
 const LOGIN = '/user.slice/user-1000.slice'
 const AGENT = `${LOGIN}/user@1000.service/app.slice/app-t3.slice/t3code-claude-1.scope`
@@ -12,7 +12,9 @@ function held(cgroup: string, state = 'ESTAB') {
 }
 
 it('takes a call for the admin’s own only from what somebody runs in this login', () => {
-	for (const lines of [held(AGENT), held(`${LOGIN}/session-4.scope`)]) assert.isTrue(isByHand(lines, 1000), lines)
+	for (const lines of [held(AGENT), held(AGENT) + held(AGENT), held(`${LOGIN}/session-4.scope`)]) {
+		assert.strictEqual(socketProof(lines, 1000), 'login')
+	}
 	const others = [
 		// Gone, or between two states.
 		'',
@@ -32,7 +34,7 @@ it('takes a call for the admin’s own only from what somebody runs in this logi
 		held(AGENT) + held(`${LOGIN}/user@1000.service/deslop.slice/deslop-stash.service`)
 	]
 	assert.deepStrictEqual(
-		Array.filter(others, lines => isByHand(lines, 1000)),
-		[]
+		Array.map(others, lines => socketProof(lines, 1000)),
+		['absent', 'not-established', ...Array.replicate('disallowed', 8), 'ambiguous']
 	)
 })

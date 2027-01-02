@@ -94,7 +94,7 @@ export function isPrivateAttribute(key: string) {
 		Option.isSome(
 			String.match(
 				key,
-				/authorization|cookie|token|secret|passw(?:or)?d|credential|api[._-]?key|forwarded|e-?mail|(?:^|[._-])user(?:[._-]?(?:agent|id|login|name)|[._-]profile[\w.-]*)$|(?:^|[._-])ip$|(?:client|remote)[._-]?(?:addr(?:ess)?|ip)$|^(?:client|enduser|user|user_agent)\.|^http\.(?:client_ip|request\.header\.)|^net(?:work)?\.(?:sock\.)?peer|^url\.(?:query|fragment|user)$/iu
+				/^(?:mcp\.session\.id|url\.full|http\.url|http\.target|browser(?:\..*)?|referer|referrer|x-real-ip|cf-connecting-ip|true-client-ip|x-deslop-(?:client|port|connection)|sec-ch-ua.*)$|authorization|cookie|token|secret|passw(?:or)?d|credential|api[._-]?key|forwarded|e-?mail|(?:^|[._-])user(?:[._-]?(?:agent|id|login|name)|[._-]profile[\w.-]*)$|(?:^|[._-])ip$|(?:client|remote)[._-]?(?:addr(?:ess)?|ip)$|^(?:client|enduser|user|user[._-]?agent)\.|^http\.(?:client_ip|request\.header\.)|^net(?:work)?\.(?:sock\.)?peer|^url\.(?:query|fragment|user)$/iu
 			)
 		)
 	)
@@ -127,6 +127,11 @@ export function plainAddress(text: string) {
 export function publicText(text: string) {
 	return pipe(
 		text,
+		String.replaceAll(
+			/\b(?:user[._-]?agent(?:\.original)?|url\.query|forwarded|x-forwarded-for|sec-ch-ua|browser\.name)["']?\s*[:=]\s*[^\r\n]+/giu,
+			'[private]'
+		),
+		String.replaceAll(/\bMozilla\/\d[^\r\n]+/giu, '[private]'),
 		String.replaceAll(/\b(?:Bearer|Basic)\s+[^\s,;]+/giu, '[private]'),
 		String.replaceAll(
 			/["']?(?<![\w-])[\w-]{0,64}(?:authorization|cookie|passw(?:or)?d|token|secret|api[_-]?key|credential)[\w-]{0,64}["']?\s*[:=]\s*[^\r\n]+/giu,

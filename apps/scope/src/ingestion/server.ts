@@ -79,6 +79,13 @@ export class Ingestion extends Context.Service<Ingestion>()('@deslop/scope/inges
 				const now = yield* DateTime.now
 				while (yield* pruneBatch(now)) yield* Effect.sleep(PAUSE)
 				yield* telemetry.forget(DateTime.subtractDuration(now, KEPT))
+				// A negative budget starts a merge across levels. Continue in small transactions until FTS
+				// only writes the command itself, giving exporters a turn between chunks.
+				const budget = {pages: -8}
+				while (yield* store.mergeLogs(budget.pages)) {
+					budget.pages = 8
+					yield* Effect.sleep(PAUSE)
+				}
 				const page = {last: yield* store.sweep(0)}
 				while (Option.isSome(page.last)) {
 					yield* Effect.sleep(PAUSE)

@@ -94,6 +94,37 @@ function ended(...messages: readonly string[]) {
 	}
 }
 
+it('keeps only the diagnosis in span and log attributes, exceptions and text', () => {
+	const message = 'retry https://example.test/next?key=hidden 203.0.113.8 [2001:db8::1]'
+	const fields = [
+		{key: 'client.address', value: {stringValue: 'hidden'}},
+		{key: 'user_agent.original', value: {stringValue: 'hidden'}},
+		{key: 'url.query', value: {stringValue: 'hidden'}}
+	]
+	const body = {kvlistValue: {values: [...fields, {key: 'message', value: {stringValue: message}}]}}
+	const attributes = [
+		...fields,
+		{key: 'nested', value: body},
+		{key: 'gen_ai.usage.input_tokens', value: {intValue: '12'}}
+	]
+	const [row] = spansOf(exported('deploy-server', [span({...ended(message), attributes})]), RECEIVED)
+	const [log] = logsOf(
+		Schema.decodeSync(LogsWire)({
+			resourceLogs: [{scopeLogs: [{logRecords: [{attributes, body, severityNumber: 9, timeUnixNano: '0'}]}]}]
+		}),
+		RECEIVED
+	)
+	const safe = 'retry https://example.test/next [private] [[private]]'
+	assert.deepStrictEqual(row?.error, Option.some(safe))
+	assert.deepStrictEqual(row?.exception, Option.some(safe))
+	assert.strictEqual(log?.message, `message ${safe}`)
+	assert.deepStrictEqual(row?.attributes, {
+		'gen_ai.usage.input_tokens': 12,
+		nested: {kvlistValue: {values: [{}, {}, {}, {key: 'message', value: {stringValue: safe}}]}}
+	})
+	assert.deepStrictEqual(log?.attributes, row?.attributes)
+})
+
 it('passes a subscription whose connection dropped, with the words it ended on, and fails any other', () => {
 	const stream = {key: 'rpc.stream', value: {boolValue: true}}
 	const rows = spansOf(
