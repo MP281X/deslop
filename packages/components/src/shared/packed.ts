@@ -1,7 +1,7 @@
 import {Array, Function, Number, Option, Order, Struct, pipe} from 'effect'
 
 // The narrowest column a line reads well in, and the widest.
-const COLUMN = {maximum: 440, minimum: 280}
+const COLUMN = {maximum: 480, minimum: 280}
 // The most of the screen's height the large picture takes, so that what it is stays in sight.
 const TALLEST = {alone: 0.6, beside: 0.82}
 // What the large picture may leave empty beside a column before it grows.
