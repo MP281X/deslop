@@ -23,4 +23,5 @@ for row in $(jq -c '.[]' <<< "$up"); do
   offline env DEPLOYMENT=$(sed -n 's/^deployment=//p' "$GITHUB_OUTPUT") "$node" tools/build/src/release.ts testflight-record >> "$here/$2.log" 2>&1
 done
 git checkout -q -- .
-echo "$2: built: phones $(grep -c 'deslop-iphone ○' "$here/$2.log" || true)/6, servers $(grep -c 'deslop-server ○' "$here/$2.log" || true)/8 + Portfolio · npm [$(paste -sd' ' "$PUBLISHED")] · TestFlight [$(jq -r '[.[].app]|join(" ")' <<< "$up")] · build ${built}s, all $((SECONDS-start))s"
+hits() { sed 's/\x1b\[[0-9;]*m//g' "$here/$log" | grep -c "$1 .*cache hit" || true; }; log=$2.log
+echo "$2: kept: phones $(hits deslop-iphone)/6, servers $(hits deslop-server)/8 · npm [$(paste -sd' ' "$PUBLISHED")] · TestFlight [$(jq -r '[.[].app]|join(" ")' <<< "$up")] · build ${built}s, all $((SECONDS-start))s"

@@ -20,7 +20,7 @@ printf '\0' >> apps/purcit-in-ostarie/src/festival/festa-sm.avif; c asset; s 06-
 git diff 145e848b4f^ 145e848b4f -- pnpm-lock.yaml | git apply -R -3 || exit 1; c "lock 1671"; s 07-lockfile-1671 8
 ;;
 C)
-vp install --no-frozen-lockfile > "$here/up.log" 2>&1 || vp update > "$here/up.log" 2>&1; git diff --stat -- pnpm-lock.yaml | tail -1; c "newest packages"; s 08-newest-packages 9
+vp update -r > "$here/up.log" 2>&1; git diff --stat -- pnpm-lock.yaml | tail -1; c "newest packages"; s 08-newest-packages 9
 clean 08-clean-rebuild 10
 ;;
 D)

@@ -39,5 +39,5 @@ jobs:
           node-version: '26'
       - run: |
           mkdir "$RUNNER_TEMP/replay"; cp -r .replay/* "$RUNNER_TEMP/replay/"
-          git clone -q . "$RUNNER_TEMP/replay/clone"; git -C "$RUNNER_TEMP/replay/clone" reset -q --hard abd85d7dffabccdf8977b270991798b3d6f81e00
+          git clone -q . "$RUNNER_TEMP/replay/clone"; git -C "$RUNNER_TEMP/replay/clone" reset -q --hard d670d193fbbd833dc196e6310a2a687683a691c2
           env -u GITHUB_TOKEN -u GH_TOKEN -u ACTIONS_ID_TOKEN_REQUEST_URL bash "$RUNNER_TEMP/replay/run.sh" ${{ matrix.part }}
