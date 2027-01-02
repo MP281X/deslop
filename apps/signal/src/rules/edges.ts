@@ -1,5 +1,5 @@
-// The open side of a street that has houses on one side only: low parapets, projecting lookout balconies, planter trees,
-// covered market stalls, cloister arcades (on abbey towns) and gate battlements (on fortress bastions). Never blank walls.
+// The open side of a street that has houses on one side only: five distinct rim treatments matched to town morphology
+// (cloister colonnade, fortified battlements, market stalls, sunlit open promenade, or cantilevered lookout balconies).
 import {Number, Schema} from 'effect'
 
 import {STOREY} from './house.ts'
@@ -11,7 +11,7 @@ import {Yard} from './yard.ts'
 const DEEP = 1.2
 const GateEnd = Schema.Literals(['end', 'none', 'start'])
 export type RimMode = typeof RimMode.Type
-const RimMode = Schema.Literals(['battlement', 'cloister', 'market', 'promenade'])
+const RimMode = Schema.Literals(['balconies', 'battlement', 'cloister', 'market', 'promenade'])
 
 // The street's edge: where it runs, how high, what gap stays open for the climbing avenue, and which side is outside.
 export type Edge = {
@@ -69,7 +69,7 @@ function parapet(m: Yard, bay: Bay) {
 	)
 }
 
-// Low stone balustrade with a warm street lantern post on the valley rim: opens the view while framing the foreground.
+// Low stone balustrade with a ground-rooted warm street lantern post on the valley rim.
 function lanternParapet(m: Yard, bay: Bay) {
 	parapet(m, bay)
 	const v = bay.edge.v + bay.out * 0.48
@@ -77,10 +77,10 @@ function lanternParapet(m: Yard, bay: Bay) {
 	m.put('lamp', {u: bay.u, v: v - bay.out * 0.35, y: bay.edge.y + 2.9}, Facing.Down, [0.76, 0.98, 0.76])
 }
 
-// A stone balcony jutting out over the drop with a tall banner mast: foreground frame and valley overlook in one.
+// A stone balcony jutting out over the drop with low parapet and warm corner lantern (no cluttering thin mast).
 function balcony(m: Yard, bay: Bay) {
-	const v0 = bay.out < 0 ? bay.edge.v - 2.4 : bay.edge.v
-	const v1 = bay.out < 0 ? bay.edge.v : bay.edge.v + 2.4
+	const v0 = bay.out < 0 ? bay.edge.v - 2.6 : bay.edge.v
+	const v1 = bay.out < 0 ? bay.edge.v : bay.edge.v + 2.6
 	const half = bay.width * 0.44
 	m.deck({u0: bay.u - half, u1: bay.u + half, v0, v1, y0: bay.edge.y - 0.4, y1: bay.edge.y})
 	m.box({u: bay.u, v: (v0 + v1) / 2}, [half - 0.2, 0.9], [bay.edge.y - 4.4, bay.edge.y - 0.4], 'pier')
@@ -88,35 +88,24 @@ function balcony(m: Yard, bay: Bay) {
 	const railV = bay.out < 0 ? v0 + 0.21 : v1 - 0.21
 	m.box({u: bay.u, v: railV}, [half, 0.21], [bay.edge.y, Number.increment(bay.edge.y)], 'parapet')
 	m.put('parapet', {u: bay.u, v: railV, y: bay.edge.y}, Facing.Down, [half * 2, 1, 0.42])
-	m.mast({u: bay.u + half - 0.65, v: railV - bay.out * 0.4}, bay.edge.y)
+	m.put('post', {u: bay.u + half - 0.65, v: railV - bay.out * 0.32, y: bay.edge.y}, Facing.Down, [0.28, 3.2, 0.28])
+	m.put(
+		'lamp',
+		{u: bay.u + half - 0.65, v: railV - bay.out * 0.55, y: bay.edge.y + 2.8},
+		Facing.Down,
+		[0.76, 0.98, 0.76]
+	)
 }
 
-// A wind-bent tree rooted in a low stone planter on the downhill rim, arching foliage gently over the street.
-function planterTree(m: Yard, bay: Bay) {
-	parapet(m, bay)
-	const v = bay.edge.v + bay.out * 0.72
-	m.put('flags', {u: bay.u, v, y: bay.edge.y - 0.1}, Facing.Down, [1.8, 0.65, 1.8])
-	m.box({u: bay.u, v}, [0.85, 0.85], [bay.edge.y - 0.4, bay.edge.y + 0.55], 'slab')
-	m.put('bent_pine_wood', {u: bay.u, v, y: bay.edge.y - 0.1}, Facing.Down, [4.6, 8.8, 4.6])
-	m.box({u: bay.u, v}, [0.35, 0.35], [bay.edge.y + 0.5, bay.edge.y + 3.4], 'column')
-}
-
-function mastParapet(m: Yard, bay: Bay) {
-	parapet(m, bay)
-	m.mast({u: bay.u + bay.width / 2 - 0.9, v: bay.edge.v + bay.out * 1.25}, bay.edge.y)
+function cloisterBay(m: Yard, bay: Bay) {
+	m.arcade({u: bay.u, v: bay.edge.v + bay.out * 0.55}, bay.edge.side, bay.edge.y, [-0.5, 0.5])
 }
 
 type Piece = (m: Yard, bay: Bay) => void
 const BY_MODE: Readonly<Record<RimMode, readonly [Piece, ...Piece[]]>> = {
-	battlement: [balcony, mastParapet, lanternParapet, buttress],
-	cloister: [
-		(m, bay) => {
-			m.arcade({u: bay.u, v: bay.edge.v + bay.out * 0.55}, bay.edge.side, bay.edge.y, [-0.5, 0.5])
-		},
-		lanternParapet,
-		planterTree,
-		balcony
-	],
+	balconies: [balcony, parapet, balcony, lanternParapet],
+	battlement: [parapet, balcony, lanternParapet],
+	cloister: [cloisterBay, cloisterBay, lanternParapet, cloisterBay],
 	market: [
 		lanternParapet,
 		(m, bay) => {
@@ -129,11 +118,16 @@ const BY_MODE: Readonly<Record<RimMode, readonly [Piece, ...Piece[]]>> = {
 				[1.5, 1.4, 1.1]
 			)
 		},
-		balcony,
-		planterTree,
-		mastParapet
+		parapet
 	],
-	promenade: [balcony, lanternParapet, planterTree, parapet, mastParapet]
+	promenade: [
+		lanternParapet,
+		parapet,
+		(m, bay) => {
+			parapet(m, bay)
+			m.thing('basin', {u: bay.u, v: bay.edge.v + bay.out * 0.95, y: bay.edge.y - 0.1}, Facing.Down, [1.8, 0.95, 1.8])
+		}
+	]
 }
 
 function isWaterEnd(run: Run, edge: Edge, k: number, n: number) {

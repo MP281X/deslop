@@ -459,15 +459,19 @@ function orielOf(m: Mason, home: House, front: Side, width: number) {
 	m.solid({u0: a.u, u1: b.u, v0: a.v, v1: b.v, y0: y + 0.3, y1: y + STOREY}, 'wall')
 }
 
-// Leaning pent roof on timber posts over the street front, plus a warm wall bracket lantern.
-function eavesOf(m: Mason, home: House, front: Side, width: number) {
-	if (home.top !== 'ruin' && home.top !== 'crown' && m.style !== 'comb' && m.roll() < 0.52) {
+// Leaning pent roof on timber posts over the street front (only on timber-lane towns), plus a warm wall lantern.
+function eavesOf(m: Mason, home: House, front: Side, eave: {readonly pent: boolean; readonly width: number}) {
+	if (eave.pent && home.top !== 'ruin' && home.top !== 'crown' && m.style !== 'comb' && m.roll() < 0.65) {
 		const eaves = home.y + 2.95
 		forRange(0, front.bays, k => {
-			m.put('roof', {u: home.u + (k + 0.5) * width, v: home.v - 0.68, y: eaves}, Facing.Down, [width, 1, 1.48])
+			m.put('roof', {u: home.u + (k + 0.5) * eave.width, v: home.v - 0.68, y: eaves}, Facing.Down, [
+				eave.width,
+				1,
+				1.48
+			])
 		})
 		forRange(0, Number.increment(front.bays), k => {
-			const u = clamp(home.u + k * width, home.u + 0.22, home.u + home.width - 0.22)
+			const u = clamp(home.u + k * eave.width, home.u + 0.22, home.u + home.width - 0.22)
 			m.put('post', {u, v: home.v - 1.18, y: home.y}, Facing.Down, [0.24, 3.02, 0.24])
 			m.solid({u0: u - 0.12, u1: u + 0.12, v0: home.v - 1.3, v1: home.v - 1.06, y0: home.y, y1: eaves}, 'perch')
 		})
@@ -478,18 +482,18 @@ function eavesOf(m: Mason, home: House, front: Side, width: number) {
 	}
 	if (home.top === 'ruin' || m.roll() >= 0.72) return
 	const sideBay = home.door === 0 ? Number.decrement(front.bays) : 0
-	const u = home.u + (sideBay + 0.5) * width
+	const u = home.u + (sideBay + 0.5) * eave.width
 	const y = home.y + 3.25
 	m.put('boards', {u, v: home.v - 0.48, y}, Facing.Down, [0.2, 0.22, 0.96])
 	m.put('lamp', {u, v: home.v - 0.88, y: y - 0.32}, Facing.Down, [0.72, 0.96, 0.72])
 }
 
 // What stands out over the street: a bay window borne on corbels, pent roof, wall lantern, or roof dormers.
-function dress(m: Mason, home: House, top: number) {
+function dress(m: Mason, home: House, top: number, options: {readonly pent: boolean}) {
 	const front = sides(home)[0]
 	const width = front.length / front.bays
 	orielOf(m, home, front, width)
-	eavesOf(m, home, front, width)
+	eavesOf(m, home, front, {pent: options.pent, width})
 	if (home.top !== 'long' || m.style === 'comb') return
 	const run = home.depth / 2
 	forRange(0, front.bays, k => {
@@ -500,7 +504,12 @@ function dress(m: Mason, home: House, top: number) {
 	})
 }
 
-export function raise(m: Mason, home: House, exposed: Exposed, openTop: (facing: Facing) => boolean) {
+export function raise(
+	m: Mason,
+	home: House,
+	exposed: Exposed,
+	options: {readonly openTop: (facing: Facing) => boolean; readonly pent: boolean}
+) {
 	const walls = sides(home)
 	const loft = home.trade === 'mill' || home.top === 'crown' ? 9 : larger(1, Number.decrement(home.storeys))
 	const wells = Array.empty<Well>()
@@ -514,6 +523,6 @@ export function raise(m: Mason, home: House, exposed: Exposed, openTop: (facing:
 	const top = home.y + home.storeys * STOREY
 	const well = Array.get(wells, Number.decrement(home.storeys))
 	ceiling(m, home, top, well)
-	roof(m, home, top, {openTop, well})
-	dress(m, home, top)
+	roof(m, home, top, {openTop: options.openTop, well})
+	dress(m, home, top, {pent: options.pent})
 }

@@ -17,7 +17,7 @@ import {forRange, larger, smaller} from './math.ts'
 import type {Solid} from './solid.ts'
 import {FIELD, REALM, scatter, survey} from './survey.ts'
 import type {WardOptions} from './ward.ts'
-import {grade, rowAt, Site, STREET, streets} from './ward.ts'
+import {FORECOURT, grade, rowAt, Site, STREET, streets} from './ward.ts'
 
 // Far enough apart to be two places.
 const APART = 90
@@ -196,7 +196,9 @@ export function holding(town: Town, i: number, j: number) {
 export function shape(town: Town, x: number, z: number, ground: Ground & {readonly axis: number}) {
 	const carved = Predicate.isUndefined(town.falls) ? ground : carve(town.falls, x, z, ground)
 	const graded = grade(town.wards, x, z, carved)
-	return Predicate.isUndefined(town.falls) ? graded : path(town.falls, x, z, graded)
+	// The shoulders of the bridge end at the first house.
+	const settled = Array.some(town.wards, site => site.beyond(x, z) === 0)
+	return Predicate.isUndefined(town.falls) || settled ? graded : path(town.falls, x, z, graded)
 }
 
 // Where a road may reach a settlement: first the grand Foot Gate of each climbing avenue (framing the stairs and summit keep),
@@ -212,7 +214,7 @@ export function gatesOf(town: Town, place: readonly Site[]) {
 		return Array.filter(
 			[
 				{
-					at: {x: site.frame.east(footU, -2.4), y: site.options.y, z: site.frame.south(footU, -2.4)},
+					at: {x: site.frame.east(footU, -FORECOURT), y: site.options.y, z: site.frame.south(footU, -FORECOURT)},
 					front: true,
 					out: {x: -site.options.uphill.x, z: -site.options.uphill.z},
 					side: 0

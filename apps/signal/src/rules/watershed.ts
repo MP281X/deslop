@@ -625,10 +625,11 @@ export class Watershed {
 					const ahead = (dx * gate.out.x + dz * gate.out.z) / run
 					const climb = Math.abs(target.site.y - gate.at.y)
 					const prefer = gate.front ? 0.84 : 1
+					const maxRun = gate.front ? 340 : 280
 					return {
 						choice: [gate.k, target.district] as const,
 						cost:
-							ahead > -0.2 && climb < run * 0.25 && run < 280
+							ahead > -0.2 && climb < run * 0.25 && run < maxRun
 								? (run * (1.3 - 0.3 * ahead) + climb * 1.5) * prefer
 								: Infinity,
 						gate,
