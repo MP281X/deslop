@@ -3,9 +3,11 @@ import {Array, Effect, Function, Number, Option, Schema, String, Struct, pipe} f
 import {SqlSchema} from 'effect/sql'
 import type {SqlClient} from 'effect/sql'
 
+import {NoteGuess} from '#notes/contract.ts'
+
 // A question's scaffolding still finds notes, but isn't evidence against the subject.
 const FILLER =
-	/^(?:a|an|and|are|about|at|best|can|did|do|does|for|from|how|i|in|is|it|my|of|on|or|post|that|the|this|to|was|way|what|where|with|you|che|come|con|da|di|del|della|e|gli|il|la|le|lo|per|su|un|una)$/u
+	/^(?:a|an|and|are|about|at|best|can|did|do|does|for|from|how|i|in|is|it|my|of|on|or|post|that|the|this|to|was|way|what|where|with|you|why|when|who|which|would|should|use|show|me|one|using|please|find|saved|che|quando|perché|usare|quale|dove|come|con|da|di|del|della|e|gli|il|la|le|lo|per|su|un|una)$/u
 
 // One shared deletion also admits unrelated pairs (trail / trial, but also bread / ready).
 // Check the first difference; only insertion, omission, substitution or a neighboring swap counts.
@@ -23,6 +25,10 @@ export function oneEdit(a: string, b: string) {
 		String.slice(left, 1) === String.slice(right, 1) ||
 		(left[0] === right[1] && left[1] === right[0] && String.slice(left, 2) === String.slice(right, 2))
 	)
+}
+
+function fragments(form: string) {
+	return [form, ...Array.makeBy(form.length, i => String.slice(form, 0, i) + String.slice(form, Number.increment(i)))]
 }
 
 function quoted(word: string) {
@@ -43,7 +49,7 @@ export function ranking(sql: SqlClient.SqlClient) {
 	}
 	const variants = SqlSchema.findAll({
 		Request: Schema.fromJsonString(Schema.Array(Schema.String)),
-		Result: Schema.Struct({word: Schema.String}),
+		Result: NoteGuess.select.mapFields(Struct.pick(['word'])),
 		execute: input =>
 			sql`SELECT DISTINCT word FROM note_guesses WHERE fragment IN (SELECT value FROM json_each(${input}))`
 	})
@@ -54,14 +60,16 @@ export function ranking(sql: SqlClient.SqlClient) {
 		const exact = Array.map(terms, quoted)
 		const fallback = terms.length === input.length ? [] : [post(pipe(input, Array.map(quoted), Array.join(' OR ')), 0)]
 		// Still count coverage for pasted paragraphs, without an unbounded compound SELECT.
-		if (terms.length > 8) {
+		if (terms.length > 48) {
 			const phrases = yield* Schema.encodeEffect(Schema.fromJsonString(Schema.Array(Schema.String)))(exact)
 			return union([
 				...fallback,
-				sql`SELECT note_posts.rowid AS hit, 1 AS points FROM json_each(${phrases}) CROSS JOIN note_posts WHERE note_posts MATCH value`
+				sql`SELECT note_posts.rowid AS hit, 1 AS points FROM json_each(${phrases}) CROSS JOIN note_posts WHERE note_posts MATCH value
+					UNION ALL SELECT note_search.rowid AS hit, 2 AS points FROM json_each(${phrases}) CROSS JOIN note_search WHERE note_search MATCH value`
 			])
 		}
 		const last = Option.getOrElse(Array.last(input), Function.constant(''))
+		const completing = Option.contains(Array.last(terms), last)
 		const words = Array.map(terms, (term, index) =>
 			term === last && index === Number.decrement(terms.length) && Option.isSome(String.match(term, /^\p{L}{3,}$/u))
 				? `${quoted(term)}*`
@@ -71,15 +79,14 @@ export function ranking(sql: SqlClient.SqlClient) {
 			terms,
 			Effect.fnUntraced(function* (term) {
 				if (Option.isNone(String.match(term, /^[a-zа-яё]{4,24}$/u))) return Array.empty<string>()
+				const singular = String.endsWith(term, 's') ? String.slice(term, 0, -1) : term
 				return pipe(
-					yield* variants([
-						term,
-						...Array.makeBy(term.length, i => String.slice(term, 0, i) + String.slice(term, Number.increment(i)))
-					]),
+					yield* variants(singular === term ? fragments(term) : [...fragments(term), ...fragments(singular)]),
 					Array.filter(
 						row =>
 							row.word !== term &&
 							(oneEdit(term, row.word) ||
+								(singular !== term && oneEdit(singular, row.word)) ||
 								(String.endsWith(row.word, 's') && oneEdit(term, String.slice(row.word, 0, -1))))
 					),
 					Array.map(Struct.get('word'))
@@ -94,22 +101,29 @@ export function ranking(sql: SqlClient.SqlClient) {
 			others,
 			(word, more) => `(${Array.join([word, ...Array.map(more, quoted)], ' OR ')})`
 		)
-		const parts = Array.flatten(
-			Array.zipWith(exact, any, (spelled, word) => [
-				post(spelled, 1),
-				field(spelled, 2),
-				field(word, 2),
-				field(`{title byline}: ${word}`, 4),
-				field(`{summary rules tags}: ${word}`, 2)
-			])
-		)
+		// Prefer a real word even to a tempting correction in the title. Give the
+		// same field credit to both numbers of an ordinary plural.
+		const parts = Array.flatMap(terms, (term, i) => {
+			const spelled = quoted(term)
+			const word = any[i] ?? spelled
+			const other = String.endsWith(term, 's') ? String.slice(term, 0, -1) : `${term}s`
+			const forms = Option.isSome(String.match(term, /^[a-z]{3,24}$/u)) ? `(${spelled} OR ${quoted(other)})` : spelled
+			return [
+				post(spelled, 4),
+				field(forms, 4),
+				field(word, 1),
+				field(`{title byline}: ${forms}`, 4),
+				field(`{summary rules tags}: ${forms}`, 2)
+			]
+		})
 		const alternate = Array.flatten(others)
 		const raw = Array.isReadonlyArrayEmpty(alternate)
 			? []
 			: [sql`SELECT DISTINCT hit, 1 AS points FROM note_words WHERE word IN ${sql.in(alternate)}`]
-		const prefix = Option.isSome(String.match(last, /^[a-zа-яё]{3,24}$/u))
-			? [sql`SELECT DISTINCT hit, 1 AS points FROM note_words WHERE word > ${last} AND word < ${`${last}\uFFFF`}`]
-			: []
+		const prefix =
+			completing && Option.isSome(String.match(last, /^[a-zа-яё]{3,24}$/u))
+				? [sql`SELECT DISTINCT hit, 1 AS points FROM note_words WHERE word > ${last} AND word < ${`${last}\uFFFF`}`]
+				: []
 		const hits = [...fallback, ...parts, ...raw, ...prefix]
 		if (!Number.between(terms.length, {maximum: 5, minimum: 2})) return union(hits)
 		// Check one correction at a time rather than every combination of spellings.
@@ -139,9 +153,11 @@ export function ranking(sql: SqlClient.SqlClient) {
 		return union([
 			...hits,
 			post(near(exact), 18),
-			field(nearAny, 12),
+			field(nearAny, 10),
 			field(Array.join(any, ' AND '), 4),
-			field(`{title summary rules byline}: (${Array.join(any, ' AND ')})`, 4),
+			field(Array.join(exact, ' AND '), 5),
+			field(`{title byline}: (${Array.join(words, ' AND ')})`, 12),
+			field(`{title summary rules byline}: (${Array.join(words, ' AND ')})`, 5),
 			field(Array.join(words, ' + '), 4),
 			...partial
 		])

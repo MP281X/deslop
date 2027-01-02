@@ -212,6 +212,23 @@ export class NoteAnswer extends Model.Class<NoteAnswer>('NoteAnswer')({
 	static readonly table = 'note_answers'
 }
 
+// The unstemmed words a note can be found by. Its tags can change without another read.
+export class NoteWord extends Model.Class<NoteWord>('NoteWord')({
+	hit: Schema.Int,
+	tagged: Schema.BooleanFromBit,
+	word: Schema.String
+}) {
+	static readonly table = 'note_words'
+}
+
+// A spelling suggested by a shared fragment.
+export class NoteGuess extends Model.Class<NoteGuess>('NoteGuess')({
+	fragment: Schema.String,
+	word: NoteWord.fields.word
+}) {
+	static readonly table = 'note_guesses'
+}
+
 // A site's icon, or none where it could not be had.
 export class SiteIcon extends Model.Class<SiteIcon>('SiteIcon')({
 	checkedAt: Schema.DateTimeUtcFromMillis,

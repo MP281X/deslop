@@ -282,9 +282,12 @@ it.layer(fixture)(test =>
 		Effect.fnUntraced(function* () {
 			const listing = yield* Listing
 			const notes = yield* Notes
-			const title = 'Nine quiet habits of people who finish large projects'
+			const title = 'Nine quiet habits of people who finish large projects early despite serious challenges'
 			yield* notes.capture(
-				Capture.make({id: FIRST, text: `${title}. Sourdough, gradient, organization, accessibility, glaciers.`})
+				Capture.make({
+					id: FIRST,
+					text: `${title}. Sourdough, gradient, organization, accessibility, glaciers, tiramisù.`
+				})
 			)
 			yield* notes.capture(Capture.make({id: SECOND, text: 'The best way to learn how to do a large project'}))
 			const found = Effect.fnUntraced(function* (query: string) {
@@ -293,11 +296,48 @@ it.layer(fixture)(test =>
 					Struct.get('id')
 				)
 			})
-			for (const query of [title, 'how to do sourdough', 'gradeint', 'organiz', 'accessib', 'glaceir']) {
+			for (const query of [
+				title,
+				'how to do sourdough',
+				'gradeint',
+				'gradeints',
+				'organiz',
+				'accessib',
+				'glaceir',
+				'tiramsu'
+			]) {
 				assert.strictEqual((yield* found(query))[0], FIRST, query)
 			}
 			yield* notes.capture(Capture.make({id: THIRD, text: 'Gradeint'}))
 			assert.deepStrictEqual(yield* found('gradeint'), [THIRD, FIRST])
+		})
+	)
+)
+
+it.layer(fixture)(test =>
+	test.effect(
+		'prefers the remembered word to a similar title and ranks a pasted title above a transcript',
+		Effect.fnUntraced(function* () {
+			const sql = yield* SqliteClient.SqliteClient
+			const listing = yield* Listing
+			const title = 'Nine quiet habits people develop before finishing large projects early despite serious challenges'
+			yield* sql`INSERT INTO notes (id, createdAt, source, status, title, summary, document) VALUES
+				(${FIRST}, 1, 'Note', 'ready', ${title}, 'Components built with React. Long form design. Cart abandonment.', 'Test'),
+				(${SECOND}, 2, 'Note', 'ready', 'Reach more readers. Lessons from design. Chart abandonment. Best trail shoes.', '', ${title})`
+			yield* indexNotes(sql, sql`1`)
+			for (const query of [
+				'react',
+				'form',
+				'test',
+				'cart',
+				'form design',
+				'cart abandonment',
+				title,
+				String.replace(title, 'quiet', 'qiuet')
+			]) {
+				const page = yield* listing.list({limit: 1, offset: 0, query, status: Option.none()})
+				assert.strictEqual(page.items[0]?.id, FIRST, query)
+			}
 		})
 	)
 )

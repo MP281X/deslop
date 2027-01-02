@@ -198,7 +198,7 @@ export const migrations = {
 		yield* sql`DROP TABLE note_search`
 		yield* sql`CREATE VIRTUAL TABLE note_search USING fts5(title, summary, rules, note, tags, byline, prefix = '3 4')`
 		yield* sql`CREATE VIRTUAL TABLE note_posts USING fts5(title, summary, rules, note, tags, byline, post, tokenize = 'porter unicode61')`
-		yield* sql`CREATE TABLE note_words (hit INTEGER, word TEXT, PRIMARY KEY (hit, word)) STRICT, WITHOUT ROWID`
+		yield* sql`CREATE TABLE note_words (hit INTEGER, tagged INTEGER, word TEXT, PRIMARY KEY (hit, tagged, word)) STRICT, WITHOUT ROWID`
 		yield* sql`CREATE INDEX note_words_by_word ON note_words (word)`
 		// A spelling and its single-letter deletions, once per distinct word, not per document.
 		yield* sql`CREATE TABLE note_guesses (fragment TEXT, word TEXT, PRIMARY KEY (fragment, word)) STRICT, WITHOUT ROWID`
