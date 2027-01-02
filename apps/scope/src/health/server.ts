@@ -106,7 +106,10 @@ export class Health extends Context.Service<Health>()('@deslop/scope/health/serv
 			turned: Stream.fromPubSub(stands).pipe(
 				Stream.filter(Exit.isSuccess),
 				Stream.map(last =>
-					Array.map(last.value.incidents, incident => `${routeId(incident)}:${incident.open}:${incident.state}`)
+					Array.map(
+						last.value.incidents,
+						incident => `${routeId(incident)}:${incident.failingSpan}:${incident.open}:${incident.state}`
+					)
 				),
 				Stream.changesWith(Array.makeEquivalence(String.Equivalence))
 			),

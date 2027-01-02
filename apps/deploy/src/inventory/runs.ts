@@ -77,7 +77,18 @@ export function within(at: DateTime.Utc, span: HourSpan) {
 	return DateTime.isGreaterThan(at, span.after) && DateTime.isLessThanOrEqualTo(at, span.now)
 }
 
-// How each run that ended in the span ended, the newest first. A process asked to stop, as an update does, exits by that signal, which systemd files under failures: nothing went wrong.
+// Whether a systemd failure record is a requested stop (SIGINT/SIGTERM exit or stopped by signal), never a crash.
+export function isRequestedStop(
+	result: Option.Option<string>,
+	status: Option.Option<number>,
+	options: {readonly stopped: boolean}
+) {
+	const kind = Option.getOrElse(result, Function.constant('exit-code'))
+	if (kind === 'exit-code') return Option.exists(status, code => code === 130 || code === 143)
+	return options.stopped && kind === 'signal' && Option.exists(status, code => code === 2 || code === 15)
+}
+
+// How each run that ended in the span ended, the newest first. A process asked to stop, as an update or restart does, exits by SIGINT or SIGTERM, which systemd files under failures: nothing went wrong.
 export function stopsOf(entries: readonly AppLifecycleEvent[], span: HourSpan) {
 	return pipe(
 		entries,
@@ -90,7 +101,9 @@ export function stopsOf(entries: readonly AppLifecycleEvent[], span: HourSpan) {
 			}
 			const failed = entryOf(FAILED)
 			const status = Option.flatMap(entryOf(EXITED), Struct.get('EXIT_STATUS'))
-			const asked = Option.isSome(entryOf(STOPPED)) && Option.exists(status, code => code === 130 || code === 143)
+			const asked = isRequestedStop(Option.flatMap(failed, Struct.get('UNIT_RESULT')), status, {
+				stopped: Option.isSome(entryOf(STOPPED))
+			})
 			return pipe(
 				failed,
 				Option.orElse(() => entryOf(STOPPED)),
