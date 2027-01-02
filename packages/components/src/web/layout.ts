@@ -129,17 +129,24 @@ export function keepReading(
 	function under(item: Element) {
 		return item.getBoundingClientRect().top - windowOf(node).top
 	}
-	// The selected, focused or opened item, while it is whole in view.
+	// What is selected, while it is in view, or else the focused or opened item, while it is whole in view.
 	function follow() {
 		place.follow = pipe(
 			Option.fromNullOr(getSelection()),
 			Option.filter(selection => !selection.isCollapsed),
 			Option.flatMapNullishOr(selection => selection.anchorNode?.parentElement),
-			Option.filter(selected => node.contains(selected)),
+			// Some of what is selected is enough, as it may be longer than the screen.
+			Option.filter(selected => {
+				const box = selected.getBoundingClientRect()
+				return node.contains(selected) && box.bottom > windowOf(node).top && box.top < windowOf(node).bottom
+			}),
 			Option.orElse(() =>
-				Option.fromNullOr(node.querySelector(':focus') ?? node.querySelector('[data-row-link][aria-current="true"]'))
-			),
-			Option.filter(found => fullyShown(node, found))
+				pipe(
+					node.querySelector(':focus') ?? node.querySelector('[data-row-link][aria-current="true"]'),
+					Option.fromNullOr,
+					Option.filter(found => fullyShown(node, found))
+				)
+			)
 		)
 	}
 	function remember() {
