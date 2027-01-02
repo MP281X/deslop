@@ -25,7 +25,7 @@ actor PendingShares {
   private var retrying = Set<String>()
   // When each was last sent again, by itself or on request.
   private var resent: [String: Date] = [:]
-  private static let pause: TimeInterval = 300
+  static let pause: TimeInterval = 300
 
   // Whoever opens Trips finds those that wait sent again at once.
   func opened() { resent = [:] }
@@ -140,7 +140,7 @@ final class SharedBookings {
   // The ride a row led to last, for the line to go to.
   private(set) var sought: Sought?
 
-  // Looks at once, whenever the queue changes, such as a booking shared from beside Trips or an answer that came, and every few seconds while one is on its way or waits to be sent again.
+  // Looks at once, whenever the queue changes, such as a booking shared from beside Trips or an answer that came, every few seconds while one is on its way, and when one that waits is to be sent again.
   func watch() async {
     ShareFailure.ask()
     guard let uploads = try? ShareQueue(app: .main)?.uploads else { return }
@@ -156,9 +156,10 @@ final class SharedBookings {
     for await _ in changes {
       await look()
       again?.cancel()
-      guard shares.contains(where: { $0.rides == nil && !$0.refused }) else { continue }
+      let sending = shares.contains { $0.state == .sending }
+      guard sending || shares.contains(where: { $0.rides == nil && !$0.refused }) else { continue }
       again = Task {
-        try await Task.sleep(for: .seconds(ShareQueue.busy))
+        try await Task.sleep(for: .seconds(sending ? ShareQueue.busy : PendingShares.pause))
         change.yield()
       }
     }

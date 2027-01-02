@@ -99,9 +99,12 @@ public final class ShareSessions {
 
   // Ends the upload of a share let go, whichever process began it.
   public func cancel(_ id: String, uploads: ShareUploads) async {
-    guard await hasUpload(id, uploads: uploads), let session = sessions.removeValue(forKey: id) else { return }
+    attach(id, uploads: uploads)
+    guard let session = sessions[id] else { return }
     for task in await session.allTasks { task.cancel() }
-    session.finishTasksAndInvalidate()
+    // Its last event may have let it go meanwhile.
+    guard sessions[id] === session else { return }
+    sessions.removeValue(forKey: id)?.finishTasksAndInvalidate()
     for done in completions.removeValue(forKey: id) ?? [] { done() }
   }
 
