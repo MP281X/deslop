@@ -1,3 +1,6 @@
+#if canImport(DeslopComponents)
+  import DeslopComponents
+#endif
 import Foundation
 import ImageIO
 import UIKit
