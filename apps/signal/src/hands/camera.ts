@@ -538,8 +538,11 @@ export class Camera {
 			return smaller(least, this.fitting(0, 0) + inside.in * (Math.abs(by) / inside.steps))
 		})
 		this.nearest.set(this.room.at)
-		const beside = Array.reduce(inside.tilts, near, (least, by) =>
-			smaller(least, this.fitting(0, by) + inside.in * (Math.abs(by) / inside.swings))
+		// While he stands and it leans, tilting the view does not tilt it.
+		const beside = Array.reduce(
+			this.bend.toPitch !== 0 && Math.hypot(hero.velocity.x, hero.velocity.z) < 0.1 ? [] : inside.tilts,
+			near,
+			(least, by) => smaller(least, this.fitting(0, by) + inside.in * (Math.abs(by) / inside.swings))
 		)
 		this.raise(this.pose.beside, this.pose.pitch)
 		return larger(inside.least, smaller(soon, beside))

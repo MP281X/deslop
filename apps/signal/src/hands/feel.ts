@@ -19,7 +19,7 @@ export const feel = {
 			passes: 0.6,
 			rate: 10,
 			shy: {pitch: 0.12, yaw: 0.35},
-			tilts: [-14, 4, 11, 28, 45, 62, 78],
+			tilts: [-14, 4, 11, 28, 45, 62, 78, 87],
 			turns: [0, -30, 30, -60, 60]
 		},
 		// How much of the springs reduced motion leaves.
