@@ -24,6 +24,9 @@ const S = {
 	before: () => [ride('FR', '90412', UD, BO, 4340, 4476, {coach: '4', seat: '12A'}), ride('RV', '93921', BO, RN, 4497, 4570), ride('FR', '90777', RN, UD, 8900, 9100, {coach: '7', seat: '3C'})],
 	stale: () => [ride('FR', '90412', UD, BO, 42, 178, {coach: '4', seat: '12A', old: 75, live: {departureGate: '5'}}), ride('RV', '93921', BO, RN, 199, 272)],
 	cancelled: () => [ride('FR', '90412', UD, BO, 42, 178, {coach: '4', seat: '12A', live: {state: 'cancelled'}}), ride('RV', '93921', BO, RN, 199, 272)],
+	overdue: () => [ride('FR', '90412', UD, BO, -150, -18, {coach: '4', seat: '12A', live: {state: 'departed', departureActual: at(-150), arrivalGate: '6'}}), ride('RV', '93921', BO, RN, 2.5, 75, {live: {departureGate: '11'}})],
+	wide: () => [ride('FR', '90412', UD, BO, -96, 30, {coach: '4', seat: '12A', live: {state: 'departed', departureActual: at(-96), arrivalEstimated: at(44), arrivalGate: '12'}}), ride('RV', '93921', BO, FI, 50, 138, {live: {departureGate: '14', departureEstimated: at(75)}})],
+	tronco: () => [ride('FR', '90412', UD, BO, -96, 30, {coach: '4', seat: '12A', live: {state: 'departed', departureActual: at(-96), arrivalEstimated: at(44), arrivalGate: '12 Tronco'}}), ride('RV', '93921', BO, FI, 50, 138, {live: {departureGate: '14 Tronco', departureEstimated: at(75)}})],
 	empty: () => [ride('FR', '90412', UD, BO, -2900, -2764, {live: {state: 'arrived', arrivalActual: at(-2764)}})]
 }
 

@@ -32,8 +32,8 @@ S = {
  '06-aboard': lambda: p(leg(-30, 44, onward=dict(text='21 min', tone='healthy')), after()),
  '07-change': lambda: p(leg(21, 90, changes=True, post=dict(label='Platform', value='3'))),
  '08-gate': lambda: p(leg(188, 290, glyph='airplane', title='BA 553', to='London', post=dict(label='Gate', value='E38'), **{'from': 'Roma'})),
- '09-last': lambda: p(leg(-30, 104, alights='2 Tronco')),
- '10-arrived': lambda: p(leg(-90, -1, alights='12')),
+ '09-last': lambda: p(leg(-30, 104, alights=dict(label='Platform', value='2 Tronco'))),
+ '10-arrived': lambda: p(leg(-90, -1, alights=dict(label='Platform', value='12'))),
  '11-missed': lambda: p(leg(21, 90, problem='Check connection', paces=red)),
  '12-moved-stale': lambda: p(leg(21, 90, post=dict(label='Platform', value='14', last=True))),
 }
