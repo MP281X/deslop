@@ -195,8 +195,12 @@ struct ReadShare: Shape {
     func along(_ from: TileOutline.Corner, _ to: TileOutline.Corner, _ part: CGFloat) -> CGPoint {
       CGPoint(x: from.first + (to.first - from.first) * part, y: from.second + (to.second - from.second) * part)
     }
-    let top = along(outline.corners.first.second, outline.corners.first.first, share - lean)
-    let foot = along(outline.corners.second.first, outline.corners.second.second, share + lean)
+    // Less of a side that is higher is as much of the tile.
+    let right = outline.corners.second.first.second - outline.corners.first.second.second
+    let left = outline.corners.second.second.second - outline.corners.first.first.second
+    let middle = share - share * (1 - share) * (right - left) / (right + left)
+    let top = along(outline.corners.first.second, outline.corners.first.first, middle - lean)
+    let foot = along(outline.corners.second.first, outline.corners.second.second, middle + lean)
     func across(_ y: CGFloat) -> CGFloat { rect.minX + (top.x + (foot.x - top.x) * (y - top.y) / (foot.y - top.y)) * rect.width }
     return Path { path in
       path.addLines([

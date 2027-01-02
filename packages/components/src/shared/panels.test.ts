@@ -82,6 +82,6 @@ it('darkens the share of a panel that was read, from its right', () => {
 				return [...(from.past >= 0 ? [from] : []), ...(from.past * to.past < 0 ? [crossed] : [])]
 			})
 		)
-		assert.closeTo(areaOf(dark) / areaOf(read.corners), read.share, 0.06)
+		assert.closeTo(areaOf(dark) / areaOf(read.corners), read.share, 0.04)
 	}
 })

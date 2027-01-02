@@ -117,8 +117,11 @@ export function readEdge(
 		return {bottom: 1 - share, top: 1 - share}
 	}
 	const lean = (topLeft.x + topRight.x < bottomLeft.x + bottomRight.x ? -0.28 : 0.28) * share * (1 - share)
-	const top = along([topRight, topLeft], share - lean)
-	const bottom = along([bottomRight, bottomLeft], share + lean)
+	// Less of a side that is higher is as much of the panel.
+	const [right, left] = [bottomRight.y - topRight.y, bottomLeft.y - topLeft.y]
+	const middle = share - (share * (1 - share) * (right - left)) / (right + left)
+	const top = along([topRight, topLeft], middle - lean)
+	const bottom = along([bottomRight, bottomLeft], middle + lean)
 	function across(y: number) {
 		return rounded(along([top, bottom], (y - top.y) / (bottom.y - top.y)).x)
 	}
