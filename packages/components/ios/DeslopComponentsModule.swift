@@ -21,7 +21,10 @@ import WidgetKit
         // Best first, so one that only stands by behind it changes nothing.
         let ways = path.status == .satisfied ? path.availableInterfaces : []
         let way = ways.first { $0.type != .other } ?? ways.first
-        if started, previous != way, way != nil { self.sendEvent("reconnected") }
+        if started, previous != way, way != nil {
+          PictureLoad.wake()
+          self.sendEvent("reconnected")
+        }
         started = true
         previous = way
       }
@@ -30,6 +33,7 @@ import WidgetKit
 
   nonisolated public func definition() -> ModuleDefinition {
     Name("DeslopComponents")
+    Constant("nativeVersion") { Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String }
     Constant("linkScheme") { () -> String? in
       let types = Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]]
       return (types?.first?["CFBundleURLSchemes"] as? [String])?.first
@@ -42,8 +46,23 @@ import WidgetKit
     AsyncFunction("prepareOfflineFiles") { (folder: String) throws in
       try Snapshot.prepare(folder)
     }.runOnQueue(Snapshot.queue)
-    AsyncFunction("readSnapshot") { (app: String, entry: String) throws -> String? in
-      try Snapshot(app, entry).read()
+    AsyncFunction("readSnapshot") { (app: String, entry: String, promise: Promise) throws in
+      let snapshot = try Snapshot(app, entry)
+      do {
+        promise.resolve(try snapshot.read())
+      } catch CocoaError.fileReadNoPermission {
+        // Before first unlock, leave the queue free for the session and any wipe. Subscribe before checking:
+        // the phone may have unlocked since the failed read. Read the file afresh once; a real denial must fail.
+        Task { @MainActor in
+          let available = NotificationCenter.default.notifications(named: UIApplication.protectedDataDidBecomeAvailableNotification)
+          if !UIApplication.shared.isProtectedDataAvailable {
+            for await _ in available { break }
+          }
+          Snapshot.queue.async {
+            do { promise.resolve(try snapshot.read()) } catch { promise.reject(error) }
+          }
+        }
+      }
     }.runOnQueue(Snapshot.queue)
     AsyncFunction("writeSnapshot") { (app: String, entry: String, value: String?) throws in
       try Snapshot(app, entry).write(value)
@@ -67,6 +86,7 @@ import WidgetKit
     }
     OnStopObserving("folded") { DispatchQueue.main.async { self.folds?.stop(); self.folds = nil } }
     OnDestroy { DispatchQueue.main.async { self.monitor?.cancel(); self.folds?.stop(); self.folds = nil } }
+    OnAppEntersForeground { DispatchQueue.main.async { PictureLoad.wake() } }
     OnAppEntersBackground {
       DispatchQueue.main.async { self.folds?.stop() }
       // What was just seen or changed in the app stands on the Home Screen too.

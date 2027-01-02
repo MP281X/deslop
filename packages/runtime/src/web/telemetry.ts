@@ -36,7 +36,6 @@ export function layerWebTelemetry(applicationName: string) {
 					{signal}
 				)
 			}),
-		runtime: 'web',
 		service: `${applicationName}-client`
 	}).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer))
 }

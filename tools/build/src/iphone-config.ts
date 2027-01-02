@@ -54,7 +54,7 @@ export function iphoneConfig(manifest: ManifestEncoded) {
 		scheme: simulator ? `${slug}-dev` : origins.scheme,
 		slug,
 		updates: {
-			checkAutomatically: 'ON_LOAD' as const,
+			checkAutomatically: 'ON_ERROR_RECOVERY' as const,
 			enabled: !simulator,
 			fallbackToCacheTimeout: 0,
 			url: new URL(IPHONE_UPDATE_PATH, origins.appOrigin).href

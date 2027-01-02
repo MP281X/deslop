@@ -3,6 +3,7 @@ import {AppState} from '@effect/ui-native/kit'
 import {
 	Clock,
 	Context,
+	Deferred,
 	Duration,
 	Effect,
 	Exit,
@@ -14,6 +15,7 @@ import {
 	Option,
 	Predicate,
 	Record,
+	Schema,
 	Stream,
 	Struct
 } from 'effect'
@@ -21,14 +23,19 @@ import {
 import {FetchHttpClient} from 'effect/http'
 import {Atom} from 'effect/reactivity'
 import {requireNativeModule} from 'expo'
+import {isEmbeddedLaunch, isEnabled, manifest} from 'expo-updates'
 
 import {LaunchShown, LaunchSink} from '#client/launch.ts'
 import {noteLeaving} from '#iphone/notifications.ts'
 import {layerOtlp, otlpDrain} from '#shared/otlp.ts'
-import {RUNTIME_PATH} from '#shared/schema.ts'
+import {AppVersion, RUNTIME_PATH} from '#shared/schema.ts'
 import {FirstValueSink, clientTelemetry} from '#shared/telemetry.ts'
 
-declare type LaunchModule = {takeLaunch: () => PromiseLike<number | null>}
+export class FirstFrame extends Context.Service<FirstFrame, Deferred.Deferred<void>>()(
+	'@deslop/runtime/iphone/telemetry/FirstFrame'
+) {}
+
+declare type LaunchModule = {nativeVersion: string | null; takeLaunch: () => PromiseLike<number | null>}
 
 // A commit reaches the main thread, one frame starts after it and the next shows it.
 const drawn = Effect.callback<void>(resume => {
@@ -47,6 +54,7 @@ const drawn = Effect.callback<void>(resume => {
 const layerLaunch = Layer.effect(
 	LaunchSink,
 	Effect.gen(function* () {
+		const frame = yield* FirstFrame
 		const sink = yield* FirstValueSink
 		const told = MutableHashSet.empty<LaunchShown['_tag']>()
 		const over = MutableRef.make(false)
@@ -66,6 +74,7 @@ const layerLaunch = Layer.effect(
 			if (MutableHashSet.has(told, shown._tag)) return
 			MutableHashSet.add(told, shown._tag)
 			const end = yield* Clock.currentTimeNanos
+			if (Predicate.isTagged(shown, 'Frame')) yield* Deferred.succeed(frame, undefined)
 			const start = Option.getOrUndefined(yield* Fiber.join(began))
 			if (MutableRef.get(over) || Predicate.isUndefined(start)) return
 			const content = Option.liftPredicate(shown, LaunchShown.isAnyOf(['Content']))
@@ -123,6 +132,15 @@ const layerFolds = Layer.effectDiscard(
 // The same telemetry as the web's, sent when the app leaves the foreground.
 export function layerIPhoneTelemetry(app: string, appOrigin: string) {
 	return Effect.gen(function* () {
+		const native = Schema.decodeUnknownOption(AppVersion)(
+			requireNativeModule<LaunchModule>('DeslopComponents').nativeVersion
+		)
+		const bundle = isEmbeddedLaunch
+			? native
+			: Option.map(
+					Schema.decodeUnknownOption(Schema.Struct({extra: Schema.Struct({version: AppVersion})}))(manifest),
+					update => update.extra.version
+				)
 		const telemetry = yield* clientTelemetry({
 			config: new URL(RUNTIME_PATH, appOrigin).href,
 			exporter: Effect.succeed({layerOtlp, otlpDrain}),
@@ -133,11 +151,14 @@ export function layerIPhoneTelemetry(app: string, appOrigin: string) {
 					Stream.runForEach(() => Effect.sync(flush)),
 					Effect.forkScoped
 				),
-			runtime: 'mobile',
+			phone: {bundle: isEnabled ? bundle : Option.none(), native},
 			service: `${app}-ios`
 		})
 		// The atoms' RPC reads run in a runtime of their own, which takes global layers.
 		yield* Effect.sync(() => Atom.runtime.addGlobalLayer(telemetry))
-		return Layer.provideMerge(Layer.mergeAll(layerLaunch, layerFolds), telemetry)
+		return Layer.provideMerge(
+			Layer.mergeAll(layerLaunch, layerFolds),
+			Layer.merge(telemetry, Layer.effect(FirstFrame, Deferred.make<void>()))
+		)
 	}).pipe(Layer.unwrap, Layer.provide(FetchHttpClient.layer))
 }

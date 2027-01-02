@@ -10,6 +10,7 @@ import {
 	MutableRef,
 	Option,
 	Predicate,
+	Record,
 	Schedule,
 	Schema,
 	Struct,
@@ -124,7 +125,7 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 	readonly layerFetch: Layer.Layer<never>
 	// Calls back when the page or app is left, so what is buffered leaves with it.
 	readonly onLeave: (flush: () => void) => Effect.Effect<void, never, Scope.Scope>
-	readonly runtime: Exclude<Runtime, 'server'>
+	readonly phone?: {readonly bundle: Option.Option<string>; readonly native: Option.Option<string>}
 	readonly service: string
 }) {
 	const localTracer = yield* Effect.tracer
@@ -151,7 +152,20 @@ export const clientTelemetry = Effect.fnUntraced(function* (options: {
 				const url = Option.getOrUndefined(loaded.config.traces)
 				if (Predicate.isUndefined(url)) return
 				const exported = yield* loaded.exporter
-					.layerOtlp(options.service, url, {runtime: options.runtime, version: loaded.config.version})
+					.layerOtlp(
+						options.service,
+						url,
+						Predicate.isNotUndefined(options.phone)
+							? {
+									attributes: {
+										'server.version': loaded.config.version,
+										...Record.getSomes({'native.version': options.phone.native})
+									},
+									runtime: 'mobile',
+									...Record.getSomes({version: options.phone.bundle})
+								}
+							: {runtime: 'web', version: loaded.config.version}
+					)
 					.pipe(Layer.provide(options.layerFetch), Layer.build)
 				const tracer = Context.getOrUndefined(exported, Tracer.Tracer)
 				if (Predicate.isUndefined(tracer)) return

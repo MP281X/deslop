@@ -731,15 +731,10 @@ private struct PersonPicture: View {
       }
     }
     .task(id: address) {
+      picture = nil
       guard let url = URL(string: address) else { return }
-      let asked = KeptPictures.cleared
-      while !Task.isCancelled, KeptPictures.cleared == asked {
-        if let (data, _) = try? await KeptPictures.data(from: url, asked: asked) {
-          if !Task.isCancelled { picture = UIImage(data: data) }
-          return
-        }
-        try? await Task.sleep(for: .seconds(10))
-      }
+      let loaded = await PictureLoad.avatar(url)
+      if !Task.isCancelled { picture = loaded }
     }
   }
 }

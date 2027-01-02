@@ -65,6 +65,7 @@ public enum KeptPictures {
   }
 
   public static func clear() throws {
+    defer { Task { @MainActor in PictureLoad.forget() } }
     try clears.withLock { now in
       now.generation += 1
       now.session?.invalidateAndCancel()
