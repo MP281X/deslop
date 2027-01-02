@@ -213,11 +213,11 @@
 		z-index: -1;
 	}
 
-	/* What was read of it. Lighter than black, which would not show on a black cover, and the same over a cover on its way. */
+	/* What was read of it, the same over a cover on its way. */
 	.ui-tile-read {
 		position: absolute;
 		inset: 0;
-		background: rgb(51 51 51 / 76%);
+		background: var(--read);
 	}
 
 	/* A face is mostly in a cover's upper half. */
@@ -256,6 +256,6 @@
 	}
 	.ui-tile > a:focus-visible > .ui-tile-cover::after {
 		background: var(--ink);
-		padding: 2px;
+		padding: calc(4px / 2);
 	}
 }
