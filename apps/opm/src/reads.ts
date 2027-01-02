@@ -66,10 +66,10 @@ const makeReads = Effect.fnUntraced(function* () {
 	yield* outbox.change(owner.get(shell.credentials), Function.identity)
 
 	const reopened = MutableRef.make(Option.none<Catalogue>())
-	const library = yield* shell.stream(Client, Library, (call, _, generation, latest) =>
+	const library = yield* shell.stream(Client, Library, (call, _, read) =>
 		revisions(
 			reopened,
-			{generation, latest},
+			read,
 			request => call('chapters.events', request),
 			(before, event) =>
 				Option.match(event.entries, {
@@ -78,8 +78,8 @@ const makeReads = Effect.fnUntraced(function* () {
 				})
 		)
 	)
-	const positions = yield* shell.stream(Client, Progress, (call, _, generation) =>
-		Stream.tap(call('chapters.progress', undefined), points => outbox.change(generation, received(points)))
+	const positions = yield* shell.stream(Client, Progress, (call, _, read) =>
+		Stream.tap(call('chapters.progress', undefined), points => outbox.change(read.generation, received(points)))
 	)
 	const catalogueAtom = library({})
 	const progressAtom = positions({})

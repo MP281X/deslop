@@ -117,8 +117,7 @@ function makeShell(
 			open: (
 				call: Call,
 				args: Args['Type'],
-				generation: number,
-				latest: Option.Option<Success['Type']>
+				read: {readonly generation: number; readonly latest: Option.Option<Success['Type']>}
 			) => Stream.Stream<Success['Type'], Failure['Type'] | RpcClientError.RpcClientError, Self>
 		) {
 			const fetch = Effect.fnUntraced(function* (args: Args['Type']) {
@@ -131,7 +130,7 @@ function makeShell(
 				// A retry reopens the stream, so look up the answer this generation actually holds on each attempt.
 				return pipe(
 					Effect.zipWith(client.useSync(Function.identity<Call>), query.peek(args), (call, read) =>
-						open(call, args, generation, AsyncResult.value(read))
+						open(call, args, {generation, latest: AsyncResult.value(read)})
 					),
 					Stream.unwrap,
 					Stream.provideContext(context),

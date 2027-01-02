@@ -27,7 +27,7 @@ import {AuthError} from '@deslop/runtime/shared/auth'
 import {RpcStream} from '@deslop/runtime/shared/rpc'
 import {WallRoute} from '@deslop/runtime/shared/wall'
 
-import {NoteId, NotePage, NoteTile, NotesError, NotesRpcs, TagMark} from '#notes/contract.ts'
+import {NoteId, NotePage, NoteTile, NotesError, NotesRpcs, WallList} from '#notes/contract.ts'
 
 // How many of the newest notes a device lists offline, beside those opened last.
 const OFFLINE_NOTES = 1000
@@ -51,10 +51,11 @@ export class Refused extends Schema.Class<Refused, {readonly brand: unique symbo
 
 // The notes, the revision that names them and every tag.
 export class List extends Schema.Class<List, {readonly brand: unique symbol}>('stash/List')({
-	notes: Schema.Array(NoteTile),
-	revision: Schema.String,
-	tags: Schema.Array(TagMark)
+	...WallList.fields,
+	revision: Schema.String
 }) {}
+
+const NO_LIST = List.make({notes: [], revision: '', tags: []})
 
 // What a note says, asked for after the list had the note as it is here: never older than it.
 export type Gathered = {readonly page: NotePage; readonly tile: NoteTile}
@@ -182,18 +183,16 @@ const makeReads = Effect.fnUntraced(function* () {
 	// What this launch reopened.
 	const reopened = MutableRef.make(Option.none<List>())
 	// The list outlives a dropped connection and the app: opened again, it says which one it holds. Another account starts over.
-	const listing = yield* shell.stream(Client, Notes, (call, _, generation, latest) =>
+	const listing = yield* shell.stream(Client, Notes, (call, _, read) =>
 		revisions(
 			reopened,
-			{generation, latest},
+			read,
 			request => call('notes.events', request),
-			(before, event) => {
-				const notes = Option.match(before, {onNone: Array.empty<NoteTile>, onSome: Struct.get('notes')})
-				return List.make({
-					notes: Option.getOrElse(event.notes, Function.constant(notes)),
-					...Struct.pick(event, ['revision', 'tags'])
+			(before, event) =>
+				Option.match(event.list, {
+					onNone: () => Option.getOrElse(before, Function.constant(NO_LIST)),
+					onSome: list => List.make({notes: list.notes, revision: event.revision, tags: list.tags})
 				})
-			}
 		)
 	)
 	yield* shell.connect(Client)
