@@ -47,21 +47,6 @@ export function ReadingSections<M>(h: WebHost<M>) {
 					)
 				)
 		),
-		// Each job names the company and role over its period and what was done there.
-		section(
-			h,
-			'Experience',
-			Array.map(ProfileScreen.experience, job =>
-				entry(h, {
-					body: [
-						h.p.class('portfolio-period').children(job.period),
-						h.ul.children(Array.map(job.highlights, line => h.li.key(line).children(line)))
-					],
-					line: Array.join(job.details, ' · '),
-					name: job.company
-				})
-			)
-		),
 		// Each project names itself and what it is over its description, its stack and its source, whose label says whose it is to assistive technology.
 		section(
 			h,
@@ -78,6 +63,21 @@ export function ReadingSections<M>(h: WebHost<M>) {
 					],
 					line: project.role,
 					name: project.name
+				})
+			)
+		),
+		// Each job names the company and role over its period and what was done there.
+		section(
+			h,
+			'Experience',
+			Array.map(ProfileScreen.experience, job =>
+				entry(h, {
+					body: [
+						h.p.class('portfolio-period').children(job.period),
+						h.ul.children(Array.map(job.highlights, line => h.li.key(line).children(line)))
+					],
+					line: Array.join(job.details, ' · '),
+					name: job.company
 				})
 			)
 		),
