@@ -51,11 +51,11 @@ function corner(
 		const wide = reach + 0.1
 		// At a hairpin the inner rail would run across the other deck.
 		// Join the two inner edges at their intersection instead.
-		if (wide > 3) {
-			Option.map(next.spans, () => {
-				if (v < 0) trim.left = larger(trim.left, reach)
-				else trim.right = larger(trim.right, reach)
-			})
+		// An unrailed approach needs that opening too, but no
+		// extension across the bare road on the opposite side.
+		if (wide > 3 || Option.isNone(next.spans)) {
+			if (v < 0) trim.left = larger(trim.left, reach)
+			else trim.right = larger(trim.right, reach)
 			return
 		}
 		rail(m, {

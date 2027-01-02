@@ -7,7 +7,7 @@ import type {Mark, PartName, Stamp} from './mason.ts'
 import {forRange, larger, smaller} from './math.ts'
 import {PITCH} from './survey.ts'
 import type {Watershed} from './watershed.ts'
-import {Yard} from './yard.ts'
+import {footprint, Yard} from './yard.ts'
 
 // The extrema of a rectangle on a triangular bed are at its corners,
 // enclosed knots and intersections with the three families of edges.
@@ -74,26 +74,26 @@ export class Bank extends Yard {
 	// Broken masonry has a fixed crown, not a loose base. Run the existing
 	// shaft down to the bank, without moving the ledge or adding a plinth.
 	override embed(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
-		const centre = this.locate(at, facing)
-		// Only the outer 78 cm of a half-vault touch earth. The other end
-		// meets its opposite over the road, often several metres higher.
-		const offset = part === 'vault_rib' ? -2.61 : 0
-		const base = relief(this.land, {
-			at: [centre.at[0] + offset * centre.turn[0], at.y, centre.at[2] + offset * centre.turn[1]],
-			size: [part === 'vault_rib' ? 0.78 : size[0], 0, size[2]],
-			turn: centre.turn
-		})
+		const base = relief(this.land, {...this.locate(at, facing), size})
 		const y = smaller(at.y, base.low - 0.02)
 		this.put(part, {...at, y}, facing, [size[0], size[1] + (at.y - y), size[2]])
 	}
 
-	override readonly footing = (at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) => {
+	override readonly footing = (
+		at: Mark & {readonly y: number},
+		facing: Facing,
+		size: Stamp['size'],
+		options: {readonly passage: boolean}
+	) => {
 		const foot = {...this.locate(at, facing), size}
 		const range = relief(this.land, foot)
 		const seat = range.high - range.low < 0.126 ? range.low - 0.01 : range.high - 0.08
 		const bottom = range.low - 0.025
 		if (seat - bottom > 0.4 || Math.abs(seat - at.y) > 0.45) this.fits = false
-		if (seat - bottom > 0.04) this.put('flags', {...at, y: bottom}, facing, [size[0], seat - bottom, size[2]])
+		if (seat - bottom > 0.04) {
+			this.put('flags', {...at, y: bottom}, facing, [size[0], seat - bottom, size[2]])
+			if (options.passage) this.box(at, footprint(facing, size), [bottom, seat], 'slab')
+		}
 		return seat
 	}
 }

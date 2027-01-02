@@ -41,7 +41,7 @@ const BUILDERS = {
 	arch(m: Yard, ground: Ground) {
 		const y = larger(smaller(ground(-3.7, 0), ground(3.7, 0)), ground(0, 0) - 0.7)
 		m.put('root_arch', {u: 0, v: 0, y: y - 0.2}, Facing.Down, [10.4, 5.2, 2.4])
-		for (const side of [-1, 1]) m.box({u: side * 3.7, v: 0}, [1.1, 0.9], [y - 1.6, y + 3.4])
+		for (const side of [-1, 1]) m.box({u: side * 3.7, v: 0}, [1.1, 0.9], [y - 3.6, y + 3.4])
 		m.box({u: 0, v: 0}, [2.6, 0.85], [y + 3.5, y + 4.9], 'perch')
 	},
 	// Over the road, which runs along v. It came later than the watercourse, and went between two of its piers.
@@ -95,7 +95,7 @@ const BUILDERS = {
 		m.put('streamers', {u: 0, v: 0, y}, Facing.Down, [6.4, 5.4, 0.6])
 		for (const u of [-3, 3]) {
 			const facing = u > 0 ? Facing.Down : Facing.Up
-			const seat = m.footing({u, v: 0, y: ground(u, 0)}, facing, [0.4, 5.4, 0.6])
+			const seat = m.footing({u, v: 0, y: ground(u, 0)}, facing, [0.4, 5.4, 0.6], {passage: false})
 			m.put('lamp_post', {u, v: 0, y: seat}, facing, [1.6, y + 5.4 - seat, 0.6])
 			m.box({u, v: 0}, [0.2, 0.29], [seat - 0.5, y + 5.34], 'mast')
 		}
@@ -120,7 +120,7 @@ const BUILDERS = {
 	// shorter than its roof; the high room takes the hook.
 	watch(m: Yard, ground: Ground) {
 		const at = {u: 0, v: 5.6}
-		const y = m.footing({...at, y: ground(0, at.v)}, Facing.Down, [3.8, 1, 3.8])
+		const y = m.footing({...at, y: ground(0, at.v)}, Facing.Down, [3.8, 1, 3.8], {passage: false})
 		const h = m.roll(8.5, 13.8)
 		m.put('watch', {...at, y}, Facing.Down, [4.8, h, 4.8])
 		m.box(at, [1.78, 1.78], [y - 0.12, y + 0.53 * h], 'wall')
@@ -163,7 +163,7 @@ function stands(land: Watershed, plot: Plot, solid: Solid, first: Solid) {
 		return false
 	}
 	if (!planted(land, plot, solid, bed)) return false
-	if (solid.y0 > bed + CLEAR || solid.name === 'roof') return true
+	if (solid.y0 > bed + CLEAR || Array.contains(['roof', 'slab'], solid.name)) return true
 	return (
 		solid.y0 < bed + 0.1 &&
 		solid.y1 > bed + 0.3 &&

@@ -60,8 +60,8 @@ const KINDS = [
 		m.arcade({u: bay.u, v: bay.edge.v + bay.out * 0.5}, bay.edge.side, bay.edge.y, [-0.5, 0.5])
 	},
 	(m: Yard, bay: Bay) => {
-		m.stall({u: bay.u + 0.45, v: bay.edge.v + bay.out * 1.1}, Facing.Down, bay.edge.y - 0.19)
-		m.thing('crates', {u: bay.u - 2.12, v: bay.edge.v + bay.out, y: bay.edge.y - 0.19}, Facing.Down, [1.5, 1.4, 1.1])
+		m.stall({u: bay.u + 0.45, v: bay.edge.v + bay.out * 1.1}, Facing.Down, bay.edge.y)
+		m.thing('crates', {u: bay.u - 2.12, v: bay.edge.v + bay.out, y: bay.edge.y}, Facing.Down, [1.5, 1.4, 1.1])
 	},
 	parapet,
 	wall,

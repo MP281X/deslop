@@ -14,6 +14,12 @@ export type ImageName = typeof ImageName.Type
 const ImageName = Schema.Literals(['altar_niche', 'basin', 'statue'])
 export const IMAGES: readonly [ImageName, ...ImageName[]] = ['statue', 'altar_niche', 'basin', 'statue']
 
+export function footprint(facing: Facing, size: Stamp['size']) {
+	return facing === Facing.Up || facing === Facing.Down
+		? ([size[0] / 2, size[2] / 2] as const)
+		: ([size[2] / 2, size[0] / 2] as const)
+}
+
 export class Yard extends Mason {
 	override readonly outdoors = true
 	// By its half sizes round a middle.
@@ -25,12 +31,16 @@ export class Yard extends Mason {
 	}
 	// A court or a paved street comes with a surveyed floor. On
 	// open land the bank must first find a seat under the whole base.
-	readonly footing: (at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) => number = Struct.get('y')
+	readonly footing: (
+		at: Mark & {readonly y: number},
+		facing: Facing,
+		size: Stamp['size'],
+		options: {readonly passage: boolean}
+	) => number = Struct.get('y')
 	thing(part: PartName, spot: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
-		const at = {...spot, y: this.footing(spot, facing, size)}
+		const at = {...spot, y: this.footing(spot, facing, size, {passage: false})}
 		this.put(part, at, facing, size)
-		const along = facing === Facing.Up || facing === Facing.Down
-		this.box(at, [(along ? size[0] : size[2]) / 2, (along ? size[2] : size[0]) / 2], [at.y - 0.6, at.y + size[1]], part)
+		this.box(at, footprint(facing, size), [at.y - 0.6, at.y + size[1]], part)
 	}
 	// On a surveyed floor the mason already knows where the rubble ends.
 	embed(part: PartName, at: Mark & {readonly y: number}, facing: Facing, size: Stamp['size']) {
@@ -57,7 +67,7 @@ export class Yard extends Mason {
 		}
 		for (const k of bays) {
 			const at = shifted(middle, k * BAY)
-			const y = this.footing({...at, y: level}, facing, [BAY, 4.2, 0.7])
+			const y = this.footing({...at, y: level}, facing, [BAY, 4.2, 0.7], {passage: true})
 			this.put(this.roll() < 0.35 ? 'cloister_ivy' : 'cloister', {...at, y}, facing, [BAY, 4.2, 0.7])
 			for (const side of [-1.2, 1.2]) {
 				this.box(shifted(at, side), way.jamb, [y - 0.6, y + 3.2])
@@ -68,8 +78,8 @@ export class Yard extends Mason {
 	// Half a vault on each hand of `u` = 0; where one has fallen the sky comes in.
 	ribs(v: number, y: number, hands: readonly number[]) {
 		for (const hand of hands) {
-			this.embed('vault_rib', {u: hand * -3, v, y: y - 0.1}, hand === 1 ? Facing.Up : Facing.Down, [6, 6.5, 0.8])
-			this.box({u: hand * -5.61, v}, [0.39, 0.4], [y - 1.6, y + 2.8])
+			this.put('vault_rib', {u: hand * -3, v, y: y - 0.1}, hand === 1 ? Facing.Up : Facing.Down, [6, 6.5, 0.8])
+			this.box({u: hand * -5.61, v}, [0.39, 0.4], [y - 2.1, y + 2.8])
 			this.box({u: hand * -4.9, v}, [0.5, 0.31], [y + 2.8, y + 4.6])
 			this.box({u: hand * -3.4, v}, [1.1, 0.31], [y + 4.4, y + 5.9])
 			this.box({u: hand * -1.2, v}, [1.2, 0.31], [y + 5.4, y + 6.4], 'perch')
@@ -83,17 +93,17 @@ export class Yard extends Mason {
 	}
 	// One that lies where it fell.
 	fallen(at: Mark, level: number, facing: Facing = Facing.Down) {
-		const y = this.footing({...at, y: level}, facing, [5, 1.6, 1.6])
+		const y = this.footing({...at, y: level}, facing, [5, 1.6, 1.6], {passage: false})
 		this.put('fallen', {...at, y}, facing, [5, 1.6, 1.6])
 		this.box(at, facing === Facing.Down ? [2.4, 0.6] : [0.6, 2.4], [y - 0.6, y + 1.2], 'fallen')
 	}
 	mast(at: Mark, level: number, sunk = 0) {
-		const y = this.footing({...at, y: level}, Facing.Down, [1.4, 11, 1.4])
+		const y = this.footing({...at, y: level}, Facing.Down, [1.4, 11, 1.4], {passage: false})
 		this.put('mast', {...at, y}, Facing.Down, [1.4, 11 - sunk, 1.4])
 		this.box(at, [0.5, 0.5], [y - 0.8, y + 2], 'mast')
 	}
 	stall(at: Mark, facing: Facing, level: number) {
-		const y = this.footing({...at, y: level}, facing, [2.8, 2.6, 2])
+		const y = this.footing({...at, y: level}, facing, [2.8, 2.6, 2], {passage: false})
 		this.put('stall', {...at, y}, facing, [2.8, 2.6, 2])
 		const half = facing === Facing.Down ? ([1.35, 0.95] as const) : ([0.95, 1.35] as const)
 		this.box(at, half, [y - 0.4, Number.increment(y)], 'counter')
@@ -101,7 +111,7 @@ export class Yard extends Mason {
 	}
 	// Stones that let the snow slide over: open to the front.
 	shelter(at: Mark, level: number) {
-		const y = this.footing({...at, y: level}, Facing.Down, [5.6, 3.6, 4.4])
+		const y = this.footing({...at, y: level}, Facing.Down, [5.6, 3.6, 4.4], {passage: true})
 		this.put('shelter', {...at, y}, Facing.Down, [5.6, 3.6, 4.4])
 		forRange(0, 5, k => {
 			const v = at.v + 2.2 - (k + 0.5) * 0.88
@@ -115,7 +125,7 @@ export class Yard extends Mason {
 		})
 	}
 	horn(at: Mark, level: number) {
-		const y = this.footing({...at, y: level}, Facing.Down, [1.6, 5.2, 1.6])
+		const y = this.footing({...at, y: level}, Facing.Down, [1.6, 5.2, 1.6], {passage: false})
 		this.put('horn_post', {...at, y}, Facing.Down, [1.6, 5.2, 1.6])
 		this.box(at, [0.3, 0.3], [y - 0.6, y + 4.4], 'mast')
 	}

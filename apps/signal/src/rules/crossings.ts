@@ -11,7 +11,8 @@ import {feature} from './structures.ts'
 import type {Feature} from './structures.ts'
 import {FIELD} from './survey.ts'
 import {Vec} from './vector.ts'
-import type {Watershed} from './watershed.ts'
+import {distanceToRoad} from './watershed.ts'
+import type {Leg, Watershed} from './watershed.ts'
 
 // A bank may rise across a tread even when its centre is clear.
 // Check the full block, including its rotated ends, against both surfaces.
@@ -166,7 +167,7 @@ export function crossing(
 	land: Watershed,
 	at: {readonly angle: number; readonly x: number; readonly z: number},
 	seed: number,
-	options: {readonly gated: boolean}
+	options: {readonly gated: boolean; readonly roads: readonly Leg[]}
 ) {
 	const bed = land.read(at.x, at.z, 'bed')
 	const water = land.read(at.x, at.z, 'water')
@@ -177,7 +178,14 @@ export function crossing(
 			const angle = at.angle + (k * Math.PI) / 6
 			return Option.liftPredicate(
 				over(land, {angle, cos: exactCos(angle), seed, sin: exactSin(angle), water, x: at.x, z: at.z}, options),
-				Array.isReadonlyArrayNonEmpty
+				span =>
+					Array.isReadonlyArrayNonEmpty(span) &&
+					Array.every(
+						span,
+						item =>
+							item.solid.name !== 'anchor' ||
+							distanceToRoad(options.roads, item.solid.centre.x, item.solid.centre.z) > 1.45
+					)
 			)
 		}),
 		Option.getOrElse(() => Array.empty<Feature>())

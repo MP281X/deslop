@@ -214,7 +214,14 @@ function stairs(m: Mason, home: House, storey: number) {
 
 function floor(m: Mason, home: House, y: number, well: readonly Well[]) {
 	const part = y > home.y + 0.1 ? 'boards' : 'slab'
-	const inner = {u0: home.u + WALL, u1: home.u + home.width - WALL, v0: home.v + WALL, v1: home.v + home.depth - WALL}
+	// Upstairs the walls frame the boards. Downstairs they rest on the slab.
+	const inset = part === 'slab' ? 0 : WALL
+	const inner = {
+		u0: home.u + inset,
+		u1: home.u + home.width - inset,
+		v0: home.v + inset,
+		v1: home.v + home.depth - inset
+	}
 	const level = {y0: y - FLOOR, y1: y}
 	const hole = well[0]
 	if (Predicate.isUndefined(hole)) {

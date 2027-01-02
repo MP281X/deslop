@@ -21,7 +21,7 @@ export const ROOM = 8
 const BUILDERS = {
 	arch(m: Yard, y: number) {
 		m.put('root_arch', {u: 0, v: 0, y: y - 0.4}, Facing.Down, [9, 4.6, 2.4])
-		for (const side of [-1, 1]) m.box({u: side * 3.2, v: 0}, [1, 0.9], [y - 0.9, y + 2.9])
+		for (const side of [-1, 1]) m.box({u: side * 3.2, v: 0}, [1, 0.9], [y - 3.4, y + 2.9])
 		m.box({u: 0, v: 0}, [2.4, 0.85], [y + 2.9, y + 4.15], 'perch')
 		return {u: 0, v: -2}
 	},
@@ -31,7 +31,7 @@ const BUILDERS = {
 		return {u: 0, v: -1.4}
 	},
 	camp(m: Yard, ground: number) {
-		const y = m.footing({u: 0, v: 0, y: ground}, Facing.Down, [3, 1.2, 3])
+		const y = m.footing({u: 0, v: 0, y: ground}, Facing.Down, [3, 1.2, 3], {passage: false})
 		m.put('camp', {u: 0, v: 0, y}, Facing.Down, [3, 1.2, 3])
 		for (const u of [-1.18, 1.18]) m.box({u, v: 0}, [0.3, 0.96], [y - 0.3, y + 0.5], 'bench')
 		m.box({u: 0, v: 0}, [0.5, 0.5], [y - 0.3, y + 0.3], 'hearth')
@@ -64,7 +64,7 @@ const BUILDERS = {
 	gateway(m: Yard, y: number) {
 		for (const v of [-2.6, 3]) {
 			m.put('root_arch', {u: 0, v, y: y - 0.15}, v < 0 ? Facing.Down : Facing.Up, [9, 4.6, 2.4])
-			for (const side of [-1, 1]) m.box({u: side * 3.2, v}, [1, 0.9], [y - 0.6, y + 3.1])
+			for (const side of [-1, 1]) m.box({u: side * 3.2, v}, [1, 0.9], [y - 3.15, y + 3.1])
 			m.box({u: 0, v}, [2.4, 0.85], [y + 3.2, y + 4.4], 'perch')
 		}
 		m.fallen({u: 6.6, v: 0.2}, y, Facing.Back)
@@ -129,16 +129,16 @@ const BUILDERS = {
 	},
 	tank(m: Yard, y: number) {
 		const at = {u: -1.6, v: 1.6}
-		m.put('cistern', {...at, y: y - 0.1}, Facing.Down, [4.2, 5, 4.2])
+		m.embed('cistern', {...at, y: y - 0.1}, Facing.Down, [4.2, 5, 4.2])
 		m.box(at, [1.95, 1.95], [y - 0.6, y + 4.9], 'stump')
 		m.horn({u: 3.4, v: 2}, y)
 		m.goods({u: 3.2, v: -1.4, y}, Facing.Down)
 		return {u: 0.4, v: -3}
 	},
 	vault(m: Yard, y: number) {
-		m.embed('vault_rib', {u: -0.6, v: 1.6, y: y - 0.1}, Facing.Up, [6, 6.5, 0.8])
+		m.put('vault_rib', {u: -0.6, v: 1.6, y: y - 0.1}, Facing.Up, [6, 6.5, 0.8])
 		m.image(m.pick(IMAGES), {u: 0, v: 1.6, y}, 1.12)
-		m.box({u: -3.21, v: 1.6}, [0.39, 0.4], [y - 0.6, y + 2.8])
+		m.box({u: -3.21, v: 1.6}, [0.39, 0.4], [y - 2.1, y + 2.8])
 		m.box({u: -1, v: 1.6}, [1.1, 0.31], [y + 4.4, y + 5.9])
 		m.box({u: 1.2, v: 1.6}, [1.2, 0.31], [y + 5.4, y + 6.4], 'perch')
 		return {u: 0, v: -1.2}

@@ -54,7 +54,7 @@ function ways(land: Watershed, plot: Plot) {
 					land,
 					{angle: exactAtan2(fall.dx, -fall.dz), x: fall.x + fall.dx * 4, z: fall.z + fall.dz * 4},
 					plot.seed,
-					{gated: false}
+					{gated: false, roads: plot.roads}
 				)
 			: []
 	if (Array.isReadonlyArrayNonEmpty(rim) || plot.seed >= 0.78 || land.reserved(x + 20, z + 20, 30)) return rim
@@ -65,7 +65,10 @@ function ways(land: Watershed, plot: Plot) {
 			const v = z + 14 + 12 * scatter(plot.i, plot.j, land.seed + k + 40)
 			if (larger(Math.abs(u), Math.abs(v)) < 40) return Option.none()
 			return Option.liftPredicate(
-				crossing(land, {angle: (plot.seed * Math.PI) / 6, x: u, z: v}, plot.seed, {gated: plot.seed < 0.045}),
+				crossing(land, {angle: (plot.seed * Math.PI) / 6, x: u, z: v}, plot.seed, {
+					gated: plot.seed < 0.045,
+					roads: plot.roads
+				}),
 				Array.isReadonlyArrayNonEmpty
 			)
 		}),

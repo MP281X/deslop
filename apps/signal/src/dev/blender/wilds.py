@@ -31,11 +31,11 @@ giant           16 x 34 x 16      oak-cedar           X[-916,880] Y[-90,948] Z[-
 giant_crown     16 x 34 x 16      19 clouds, moss     X[-1043,1109] Y[342,1007] Z[-980,961]
 giant_b         16 x 34 x 16      fork and arch       X[-877,917] Y[-90,1055] Z[-786,744]
 giant_b_crown   16 x 34 x 16      20 clouds, moss     X[-1031,1120] Y[437,1117] Z[-1003,946]
-root_arch       9 x 4.6 x 2.4     root crossing       Z[-495,508]
+root_arch       9 x 4.6 x 2.4     root crossing       Y[-668,1024] Z[-495,508]
 root_step       3 x 1.7 x 3.2     ten risers
 cloister        2.8 x 4.2 x .7    open bay            Zmax 760
 cloister_ivy    2.8 x 4.2 x .7    trailing ivy        Zmax 757
-vault_rib       6 x 6.5 x .8      broken arch
+vault_rib       6 x 6.5 x .8      broken arch         Y[-315,1024]
 fallen          5 x 1.6 x 1.6     toppled column      Z[-487,487]
 horn_post       1.6 x 5.2 x 1.6   horn and ember pan
 camp            3 x 1.2 x 3       hearth and packs    X[-505,505] Z[-328,328]
@@ -370,7 +370,8 @@ for a, b, top, base, z in sections:
     ]:
         row.append((a + (b - a) * t, top + (base - top) * t, z + d))
     rows.append(row[::-1])
-loft(6, rows)
+# Continue down from the toes without changing the height or curve of the opening.
+loft(6, [[(x, -3, z) for x, _, z in rows[0]], *rows, [(x, -3, z) for x, _, z in rows[-1]]])
 for s in signs:
     limb(
         [
@@ -432,7 +433,8 @@ for name in ('cloister', 'cloister_ivy'):
                 x, b, y = p.verts[i]
                 p.verts[i] = (max(-1.39, min(-1.045, x) if y < 3.36 else x), b, y)
 begin('vault_rib', 6, 6.5, 0.8)
-box(4, -2.61, 1.39, 0, 0.78, 2.78, 0.8)
+# The shaft reaches its buried collider; the spring above is never stretched.
+box(4, -2.61, 0.39, 0, 0.78, 4.78, 0.8)
 for i in range(8):
 
     def curve(j, t):
@@ -582,7 +584,7 @@ for i in range(12):
 
 for part in parts:
     w, h, d = part.norm_scale
-    bottom = -3 if part.name in ('giant', 'giant_b') else 0
+    bottom = -3 if part.name in ('giant', 'giant_b', 'root_arch', 'vault_rib') else 0
     if part.name.startswith('giant'):
         assert len(part.verts) <= (6000 if part.alpha else 5000), part.name
         w, h, d = 36, 38, 34

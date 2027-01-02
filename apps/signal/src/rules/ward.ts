@@ -332,7 +332,7 @@ function flank(m: Mason, options: WardOptions) {
 function gate(m: Mason, options: WardOptions) {
 	const u = m.roll() < 0.5 ? -0.89 : options.length + 0.89
 	const v = STREET / 2
-	const y: number = options.y
+	const y = options.y - PAVING / 2
 	const side = {u0: u - 0.9, u1: u + 0.9}
 	m.put('gate', {u, v, y}, Facing.On, [5.6, 6.8, 1.8])
 	m.solid({...side, v0: v - 2.8, v1: v - 1.5, y0: Number.decrement(y), y1: y + 6.8}, 'rampart')
@@ -429,7 +429,9 @@ function rim(m: Mason, options: WardOptions, alleys: readonly {readonly row: num
 			...edge,
 			alley,
 			length: options.length,
-			wet: options.river === 'none' ? -1 : options.river * options.length
+			wet: options.river === 'none' ? -1 : options.river * options.length,
+			// Outside the last paving slab the graded bank is half a slab lower.
+			y: edge.y - PAVING / 2
 		})
 	}
 }
