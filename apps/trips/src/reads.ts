@@ -15,6 +15,7 @@ import {
 } from 'effect'
 
 import {AsyncResult, Atom, AtomRegistry, AtomRpc} from 'effect/reactivity'
+import type {RpcClientError} from 'effect/rpc'
 import {Command, Query, UiRpc} from 'effect/ui'
 
 import {Failure} from '@deslop/runtime/client/actions'
@@ -36,29 +37,31 @@ import type {BookingDocument, TicketPage} from '#rides/contract.ts'
 import {resumeTicketRead} from '#tickets/screen.ts'
 import type {TicketCode} from '#tickets/shared.ts'
 
+export type TicketReadError = AuthError | RidesError | RpcClientError.RpcClientError
+
 // What each host does on its own: keeping tickets offline, opening tickets and Live Activities.
 export class Handset extends Context.Service<
 	Handset,
 	{
 		readonly activation: Stream.Stream<void>
 		// Keeps the board's tickets on the device, and lets go of the ones that left it.
-		readonly keepDocuments: <E>(
+		readonly keepDocuments: (
 			ids: readonly DocumentId[],
-			read: (id: DocumentId) => Effect.Effect<BookingDocument, E>
+			read: (id: DocumentId) => Effect.Effect<BookingDocument, TicketReadError>
 		) => Effect.Effect<void>
 		// Each time the person leaves the app or its tab.
 		readonly leaving: Stream.Stream<void>
 		// Wallet opens in the system presenter.
-		readonly openDocument: <E>(
+		readonly openDocument: (
 			id: DocumentId,
-			read: Effect.Effect<BookingDocument, E>
-		) => Effect.Effect<void, E | RidesError>
+			read: Effect.Effect<BookingDocument, TicketReadError>
+		) => Effect.Effect<void, TicketReadError>
 		// Scoped local URL for an inline PDF or image.
-		readonly previewDocument: <E>(
+		readonly previewDocument: (
 			id: DocumentId,
-			read: Effect.Effect<BookingDocument, E>,
-			rendered: Effect.Effect<readonly TicketPage[], E>
-		) => Effect.Effect<{pages: readonly TicketCode[]; uri: string}, E | RidesError, Scope.Scope>
+			read: Effect.Effect<BookingDocument, TicketReadError>,
+			rendered: Effect.Effect<readonly TicketPage[], TicketReadError>
+		) => Effect.Effect<{pages: readonly TicketCode[]; uri: string}, TicketReadError, Scope.Scope>
 		// Refreshes the Live Activities of this app's bundle and restarts any iOS dropped.
 		readonly restoreActivities: Option.Option<{
 			readonly bundle: PushBundle

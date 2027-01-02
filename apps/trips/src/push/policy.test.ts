@@ -267,6 +267,36 @@ it('measures a train that left by its arrival against the booked one, told apart
 	)
 	// The departure's 30-minute step told on the ground leaves the landing's own 30-minute step owed.
 	assert.isTrue(owes([alertOf('delay', '30')], alertOf('delay', 'lands 30')))
+	// Once past the estimated arrival or already arrived, never alert with a past arrival clock.
+	const overdue = airborne(0, 30)
+	assert.deepStrictEqual(
+		Array.filter(
+			alertsOf(overdue, DateTime.addDuration(departs, Duration.minutes(95)), NO_CONTEXT),
+			alert => alert.category === 'delay'
+		),
+		[]
+	)
+	const finished = Ride.make({
+		...RIDE,
+		arrives: DateTime.addDuration(departs, Duration.hours(1)),
+		departs,
+		live: Option.some(
+			Schema.decodeSync(RideTracking)({
+				arrivalActual: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
+				checkedAt: DateTime.toEpochMillis(DateTime.addDuration(departs, Duration.minutes(90))),
+				departureActual: DateTime.toEpochMillis(departs),
+				state: 'arrived'
+			})
+		),
+		mode: 'train'
+	})
+	assert.deepStrictEqual(
+		Array.filter(
+			alertsOf(finished, DateTime.addDuration(departs, Duration.minutes(95)), NO_CONTEXT),
+			alert => alert.category === 'delay'
+		),
+		[]
+	)
 })
 
 // FR 1234 from Bergamo at 10:30 on 24 November (09:30 UTC), and the trip to Bergamo saved as two hours.
@@ -422,6 +452,15 @@ it('warns of a tight connection, but not from a diverted or cancelled flight', (
 		],
 		[Option.some(airborne), ['connection'], ['connection'], [], []]
 	)
+	// Neither a landed flight nor one at the gate fires a tight-change warning after landing.
+	for (const state of ['landed', 'arrived'] as const) {
+		const finished = liveFor(RYANAIR, {
+			arrivalActual: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T12:40:00Z')),
+			checkedAt: DateTime.toEpochMillis(DateTime.makeUnsafe('2026-11-24T12:40:00Z')),
+			state
+		})
+		assert.deepStrictEqual(categories(finished, '2026-11-24T12:41:00Z'), ['boarding'])
+	}
 })
 
 it('calls boarding ten minutes before the pass says, moved by the delay, and again when the delay crosses a step', () => {

@@ -69,4 +69,9 @@ it('is red while a ride leaves late, green once it left, however late it arrives
 	)
 	// The clock passed its new time before the next report, or a report since still has it waiting.
 	assert.deepStrictEqual([late('11:42', 'scheduled', '11:40'), late('11:42', 'scheduled')], ['healthy', 'error'])
+	// Once past its arrival while still moving, it turns amber instead of staying green.
+	assert.deepStrictEqual(
+		[late('13:27', 'departed'), late('13:28', 'departed'), late('13:48', 'departed')],
+		['healthy', 'warning', 'warning']
+	)
 })

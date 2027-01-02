@@ -65,7 +65,7 @@ function document(id: DocumentId, mime: DocumentMime) {
 	return BookingDocument.make({data: new Uint8Array([1, 2, 3]), id, mime})
 }
 
-function saved(tickets: ReturnType<typeof makeTickets>) {
+function saved<E>(tickets: ReturnType<typeof makeTickets<E>>) {
 	return Effect.map(Stream.runHead(tickets.saved), Option.getOrThrow)
 }
 
@@ -99,7 +99,7 @@ it.effect(
 			MutableHashMap.set(memory.files, `${PDF}.pdf`, new Uint8Array([1]))
 			MutableHashMap.set(memory.files, `${PASS}.pkpass.partial`, new Uint8Array([1]))
 			const locked = MutableRef.make(true)
-			const tickets = makeTickets({
+			const tickets = makeTickets<string>({
 				...memory.disk,
 				list: () => {
 					check(locked, 'list', broken)
@@ -213,7 +213,7 @@ it.effect(
 	'resumes after an outage, retaining an older saved pass and opening both tickets offline',
 	Effect.fnUntraced(function* () {
 		const memory = memoryDisk()
-		const tickets = makeTickets(memory.disk)
+		const tickets = makeTickets<AuthError>(memory.disk)
 		const attempts = MutableRef.make(0)
 		yield* tickets.open(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass')))
 		const changes = yield* tickets.saved.pipe(Stream.take(2), Stream.runCollect, Effect.forkChild)
@@ -251,5 +251,151 @@ it.effect(
 			assert.strictEqual(failure, error)
 		}
 		assert.strictEqual(MutableRef.get(attempts), 2)
+	})
+)
+
+it.effect(
+	'fetches and writes each ticket once across concurrent keep and open, without blocking other tickets',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const writes = MutableRef.make(0)
+		const reads = MutableRef.make(0)
+		const tickets = makeTickets({
+			...memory.disk,
+			write: (name, bytes) => {
+				MutableRef.increment(writes)
+				memory.disk.write(name, bytes)
+			}
+		})
+		const started = yield* Deferred.make<void>()
+		const release = yield* Deferred.make<void>()
+		const readPdf = Effect.gen(function* () {
+			MutableRef.increment(reads)
+			yield* Deferred.succeed(started, undefined)
+			yield* Deferred.await(release)
+			return document(PDF, 'application/pdf')
+		})
+		const keeping = yield* Effect.forkChild(tickets.keep([PDF], () => readPdf))
+		yield* Deferred.await(started)
+		const opening = yield* Effect.forkChild(tickets.open(PDF, readPdf))
+		// Another document downloads concurrently without waiting for the first.
+		assert.strictEqual(
+			yield* tickets.open(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass'))),
+			`file:///tickets/${PASS}.pkpass`
+		)
+		yield* Deferred.succeed(release, undefined)
+		yield* Fiber.join(keeping)
+		assert.strictEqual(yield* Fiber.join(opening), `file:///tickets/${PDF}.pdf`)
+		assert.deepStrictEqual([MutableRef.get(reads), MutableRef.get(writes)], [1, 2])
+		assert.deepStrictEqual(yield* saved(tickets), Array.sort([PDF, PASS], String.Order))
+	})
+)
+
+it.effect(
+	'a cancelled preview never cancels keeping the file, and a failed download can be tried again',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const reads = MutableRef.make(0)
+		const writes = MutableRef.make(0)
+		const tickets = makeTickets<AuthError>({
+			...memory.disk,
+			write: (name, bytes) => {
+				MutableRef.increment(writes)
+				memory.disk.write(name, bytes)
+			}
+		})
+		const started = yield* Deferred.make<void>()
+		const release = yield* Deferred.make<void>()
+		const readPdf = Effect.gen(function* () {
+			MutableRef.increment(reads)
+			yield* Deferred.succeed(started, undefined)
+			yield* Deferred.await(release)
+			return document(PDF, 'application/pdf')
+		})
+		// Preview starts first, keep joins, then preview is cancelled.
+		const preview = yield* Effect.forkChild(tickets.open(PDF, readPdf))
+		yield* Deferred.await(started)
+		const keeping = yield* Effect.forkChild(tickets.keep([PDF], () => readPdf))
+		yield* Effect.yieldNow
+		yield* Fiber.interrupt(preview)
+		yield* Deferred.succeed(release, undefined)
+		yield* Fiber.join(keeping)
+		assert.deepStrictEqual([MutableRef.get(reads), MutableRef.get(writes)], [1, 1])
+		assert.deepStrictEqual(yield* saved(tickets), [PDF])
+
+		// A failed download clears its in-flight slot so the next try succeeds.
+		const failed = AuthError.make({message: 'Offline', reason: 'Unavailable'})
+		const first = yield* Effect.flip(tickets.open(PASS, Effect.fail(failed)))
+		assert.strictEqual(first, failed)
+		assert.strictEqual(
+			yield* tickets.open(PASS, Effect.succeed(document(PASS, 'application/vnd.apple.pkpass'))),
+			`file:///tickets/${PASS}.pkpass`
+		)
+	})
+)
+
+it.effect(
+	'a new sign-in never shares an earlier sign-in’s in-flight read or lets it overwrite disk',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const tickets = makeTickets(memory.disk)
+		const started = yield* Deferred.make<void>()
+		const releaseOld = yield* Deferred.make<void>()
+		const oldBytes = new Uint8Array([9, 9, 9])
+		const newBytes = new Uint8Array([1, 2, 3, 4])
+		const oldOpen = yield* Effect.forkChild(
+			Effect.flip(
+				tickets.open(
+					PDF,
+					Effect.andThen(
+						Deferred.succeed(started, undefined),
+						Effect.as(
+							Deferred.await(releaseOld),
+							BookingDocument.make({data: oldBytes, id: PDF, mime: 'application/pdf'})
+						)
+					)
+				)
+			)
+		)
+		yield* Deferred.await(started)
+		yield* tickets.clear
+		// New sign-in fetches its own bytes immediately while old read is still pending.
+		assert.strictEqual(
+			yield* tickets.open(
+				PDF,
+				Effect.succeed(BookingDocument.make({data: newBytes, id: PDF, mime: 'application/pdf'}))
+			),
+			`file:///tickets/${PDF}.pdf`
+		)
+		yield* Deferred.succeed(releaseOld, undefined)
+		yield* Fiber.join(oldOpen)
+		assert.deepStrictEqual(MutableHashMap.get(memory.files, `${PDF}.pdf`), Option.some(newBytes))
+	})
+)
+
+it.effect(
+	'pruning a removed booking cancels its in-flight keep download so it is never written back',
+	Effect.fnUntraced(function* () {
+		const memory = memoryDisk()
+		const tickets = makeTickets(memory.disk)
+		const started = yield* Deferred.make<void>()
+		const release = yield* Deferred.make<void>()
+		const keeping = yield* Effect.forkChild(
+			tickets.keep([PDF], id =>
+				Effect.uninterruptible(
+					Effect.andThen(
+						Deferred.succeed(started, undefined),
+						Effect.as(Deferred.await(release), document(id, 'application/pdf'))
+					)
+				)
+			)
+		)
+		yield* Deferred.await(started)
+		yield* Fiber.interrupt(keeping)
+		yield* tickets.keep([], () => Effect.die('read'))
+		yield* Deferred.succeed(release, undefined)
+		yield* Effect.yieldNow
+		assert.strictEqual(MutableHashMap.size(memory.files), 0)
+		assert.deepStrictEqual(yield* saved(tickets), [])
 	})
 )

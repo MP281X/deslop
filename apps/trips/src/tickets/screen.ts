@@ -1,10 +1,15 @@
 import {
 	Array,
+	Deferred,
 	Effect,
+	Fiber,
 	Function,
 	HashMap,
+	HashSet,
+	MutableHashMap,
 	MutableRef,
 	Option,
+	Predicate,
 	Record,
 	Schedule,
 	Schema,
@@ -65,12 +70,21 @@ function failed(cause: unknown) {
 }
 
 // The tickets kept whole on the iPhone, each written under a temporary name, checked and only then named. Built without running anything, so a sign-out can clear it before the app's layers are up.
-export function makeTickets(disk: TicketDisk) {
+export function makeTickets<E = never>(disk: TicketDisk) {
+	type Pending = {
+		readonly at: number
+		readonly cancelled: MutableRef.MutableRef<boolean>
+		readonly done: Deferred.Deferred<string, E | RidesError>
+		readonly fiber: MutableRef.MutableRef<Option.Option<Fiber.Fiber<void>>>
+		readonly opens: MutableRef.MutableRef<number>
+	}
 	const registry = AtomRegistry.make()
 	const keptAtom = Atom.keepAlive(Atom.make(HashMap.empty<DocumentId, string>()))
 	// A sign-out moves to the next epoch; a ticket read under an earlier one is never written.
 	const epoch = MutableRef.make(0)
 	const lock = Semaphore.makeUnsafe(1)
+	// One download per document and sign-in epoch, so opening a ticket while it is being kept reads and writes it once.
+	const pending = MutableHashMap.empty<DocumentId, Pending>()
 	// Whether a sign-out could not empty the folder: what it left is nobody's, so it goes before the folder is read or written again.
 	const leftover = MutableRef.make(false)
 	const empty = Effect.try({
@@ -115,8 +129,8 @@ export function makeTickets(disk: TicketDisk) {
 	)
 
 	// Written under a temporary name and named only once its size is checked, so a cut-off ticket is never opened.
-	const store = Effect.fnUntraced(function* (at: number, id: DocumentId, document: BookingDocument) {
-		if (at !== MutableRef.get(epoch)) return yield* failed('signed out')
+	const store = Effect.fnUntraced(function* (entry: Pending, id: DocumentId, document: BookingDocument) {
+		if (entry.at !== MutableRef.get(epoch) || MutableRef.get(entry.cancelled)) return yield* failed('signed out')
 		yield* settled
 		const name = `${id}.${EXTENSIONS[document.mime]}`
 		const partial = `${name}.partial`
@@ -152,17 +166,77 @@ export function makeTickets(disk: TicketDisk) {
 		return known
 	})
 
-	const fetch = Effect.fnUntraced(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
+	const cancel = Effect.fnUntraced(function* (entry: Pending, reason: string) {
+		MutableRef.set(entry.cancelled, true)
+		yield* Deferred.fail(entry.done, failed(reason))
+		const fiber = MutableRef.get(entry.fiber)
+		if (Option.isSome(fiber)) yield* Effect.forkDetach(Fiber.interrupt(fiber.value))
+	})
+
+	const join = Effect.fnUntraced(function* (
+		id: DocumentId,
+		read: Effect.Effect<BookingDocument, E>,
+		options: {readonly opened: boolean}
+	) {
 		const known = yield* whole(id)
 		if (Option.isSome(known)) return known.value
 		const at = MutableRef.get(epoch)
-		const document = yield* read
-		return yield* lock.withPermit(store(at, id, document))
+		const active = MutableHashMap.get(pending, id)
+		if (Option.isSome(active) && active.value.at === at) {
+			if (options.opened) MutableRef.increment(active.value.opens)
+			return active.value
+		}
+		const done = Deferred.makeUnsafe<string, E | RidesError>()
+		const entry: Pending = {
+			at,
+			cancelled: MutableRef.make(false),
+			done,
+			fiber: MutableRef.make(Option.none()),
+			opens: MutableRef.make(options.opened ? 1 : 0)
+		}
+		MutableHashMap.set(pending, id, entry)
+		// Detached so a cancelled preview never stops keeping the file, or strands another caller.
+		const fiber = yield* read.pipe(
+			Effect.flatMap(document => lock.withPermit(store(entry, id, document))),
+			Effect.interruptible,
+			Effect.onExit(exit => {
+				if (pipe(pending, MutableHashMap.get(id), Option.contains(entry))) MutableHashMap.remove(pending, id)
+				return Deferred.done(done, exit)
+			}),
+			Effect.exit,
+			Effect.asVoid,
+			Effect.forkDetach
+		)
+		MutableRef.set(entry.fiber, Option.some(fiber))
+		return entry
+	})
+
+	const fetch = Effect.fnUntraced(function* (
+		id: DocumentId,
+		read: Effect.Effect<BookingDocument, E>,
+		options: {readonly opened: boolean}
+	) {
+		const step = yield* Effect.uninterruptible(join(id, read, options))
+		if (Predicate.isString(step)) return step
+		if (!options.opened) return yield* Deferred.await(step.done)
+		return yield* Effect.ensuring(
+			Deferred.await(step.done),
+			Effect.sync(() => {
+				MutableRef.decrement(step.opens)
+			})
+		)
 	})
 
 	// Drops every file but the tickets asked for, unless a sign-out came first. A wanted one stays even when its size reads as nothing, which is also how iOS answers when it cannot tell; a file that cannot be removed stays for the next time.
 	const prune = Effect.fnUntraced(function* (at: number, ids: readonly DocumentId[]) {
 		if (at !== MutableRef.get(epoch)) return
+		const wanted = HashSet.fromIterable(ids)
+		for (const pair of Array.fromIterable(pending)) {
+			if (!HashSet.has(wanted, pair[0]) && MutableRef.get(pair[1].opens) === 0) {
+				MutableHashMap.remove(pending, pair[0])
+				yield* cancel(pair[1], 'pruned')
+			}
+		}
 		const seen = yield* look
 		yield* pipe(
 			seen.found,
@@ -188,19 +262,22 @@ export function makeTickets(disk: TicketDisk) {
 		clear: lock.withPermit(
 			Effect.gen(function* () {
 				MutableRef.increment(epoch)
+				const active = Array.fromIterable(MutableHashMap.values(pending))
+				MutableHashMap.clear(pending)
+				for (const entry of active) yield* cancel(entry, 'signed out')
 				yield* change(HashMap.empty)
 				yield* Effect.mapError(empty, cause => SnapshotError.make({cause}))
 			})
 		),
 		// Keeps each ticket until its booking leaves the board. A sign-out stops pending downloads.
 		keep: Effect.fnUntraced(
-			function* <E>(ids: readonly DocumentId[], read: (id: DocumentId) => Effect.Effect<BookingDocument, E>) {
+			function* (ids: readonly DocumentId[], read: (id: DocumentId) => Effect.Effect<BookingDocument, E>) {
 				const at = MutableRef.get(epoch)
 				yield* lock.withPermit(prune(at, ids))
 				yield* Effect.forEach(
 					ids,
 					id =>
-						Effect.ignore(at === MutableRef.get(epoch) ? fetch(id, read(id)) : Effect.void, {
+						Effect.ignore(at === MutableRef.get(epoch) ? fetch(id, read(id), {opened: false}) : Effect.void, {
 							log: 'Warn',
 							message: TICKET_FAILED
 						}),
@@ -210,7 +287,8 @@ export function makeTickets(disk: TicketDisk) {
 			Effect.ignore({log: 'Warn', message: TICKET_FAILED})
 		),
 		// The file of a ticket, read from the server and kept first when the iPhone has none.
-		open: <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) => Effect.map(fetch(id, read), disk.uri),
+		open: (id: DocumentId, read: Effect.Effect<BookingDocument, E>) =>
+			Effect.map(fetch(id, read, {opened: true}), disk.uri),
 		// The tickets whole on the iPhone now and after every change.
 		saved: Atom.toStream(keptAtom).pipe(
 			Stream.map(entries => Array.sort(HashMap.keys(entries), String.Order)),

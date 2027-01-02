@@ -1,6 +1,6 @@
 import {assert, it} from '@effect/vitest'
 
-import {Array, DateTime, Duration, Equal, Option, Schema, Struct, pipe} from 'effect'
+import {Array, DateTime, Duration, Equal, Option, Predicate, Schema, Struct, pipe} from 'effect'
 
 import {Activity, ActivityPropsJson, ChannelId} from './contract.ts'
 import {activeWindow, lapses, seenOf, urgencyOf} from './policy.ts'
@@ -237,6 +237,37 @@ it('waits for a late landing before moving the activity to the next service', ()
 	const next = projection(landed, stepOf(landed, now), now)
 	assert.deepStrictEqual(next.held, Option.none())
 	assert.deepStrictEqual(Array.map(next.legs, Struct.get('title')), ['FR 206'])
+})
+
+it('keeps the Island window open past +15 min while a ride is still moving past its arrival, and closes once it arrives or expires', () => {
+	function train(seen: string, options: {readonly actual?: string; readonly state?: RideTracking['state']} = {}) {
+		return Array.make(
+			Ride.make({
+				...FIRST,
+				live: live({
+					...(Predicate.isNotUndefined(options.actual) && {arrivalActual: DateTime.toEpochMillis(at(options.actual))}),
+					checkedAt: DateTime.toEpochMillis(at(seen)),
+					departureActual: DateTime.toEpochMillis(at('09:30')),
+					state: options.state ?? 'departed'
+				}),
+				mode: 'train'
+			})
+		)
+	}
+	// Still moving 20 and 30 minutes past 11:35 ETA: window stays open with Check arrival.
+	for (const time of ['11:50', '11:55', '12:05']) {
+		assert.isTrue(Option.isSome(activeWindow(train(time), at(time), [])), time)
+	}
+	// Once the last 12:05 report expires at 12:12, the train is treated as arrived and the window closes.
+	assert.isTrue(Option.isNone(activeWindow(train('12:05'), at('12:12'), [])))
+	// An actual landing at 11:55 keeps the window for 15 minutes until 12:10, then closes.
+	assert.isTrue(Option.isSome(activeWindow(train('11:55', {actual: '11:55', state: 'arrived'}), at('12:09'), [])))
+	assert.isTrue(Option.isNone(activeWindow(train('11:55', {actual: '11:55', state: 'arrived'}), at('12:10'), [])))
+	// An airborne flight keeps the Island open at +60 minutes past ETA.
+	const airborne = Array.make(
+		Ride.make({...FIRST, live: live({checkedAt: DateTime.toEpochMillis(at('11:00')), state: 'airborne'})})
+	)
+	assert.isTrue(Option.isSome(activeWindow(airborne, at('12:35'), [])))
 })
 
 function posts(props: ReturnType<typeof projection>) {

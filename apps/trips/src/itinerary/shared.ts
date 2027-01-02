@@ -12,6 +12,7 @@ import {
 	divertedOf,
 	landingDelayOf,
 	stepOf,
+	stillArriving,
 	stillBoardable,
 	stillBoarding
 } from '#journey/shared.ts'
@@ -77,16 +78,15 @@ export function lateWords(minutes: number) {
 
 // The minutes a leg runs late while its report is fresh, on a live or a saved board alike: its departure until it leaves, then its arrival; nothing for a leg that will not run or whose report went quiet.
 function lateOf(step: Step, now: DateTime.Utc) {
-	if (step.phase === 'cancelled' || step.phase === 'diverted' || Option.isNone(reported(step.ride, now))) {
+	if (Array.contains(['cancelled', 'diverted'], step.phase) || Option.isNone(reported(step.ride, now))) {
 		return Option.none<number>()
 	}
-	// Past its departure with no new time, nobody knows how late it is, only that it is not on time.
-	if (stillBoarding(step) && delayOf(step.ride) < 1) return Option.none<number>()
-	return Option.some(
-		step.phase === 'airborne' || step.phase === 'taxiing' || step.phase === 'landed'
-			? landingDelayOf(step.ride)
-			: delayOf(step.ride)
-	)
+	const minutes = Array.contains(['airborne', 'taxiing', 'landed'], step.phase)
+		? landingDelayOf(step.ride)
+		: delayOf(step.ride)
+	// Past its departure or arrival with no new time, nobody knows how late it is, only that it is not on time.
+	if (minutes < 1 && (stillBoarding(step) || stillArriving(step, now))) return Option.none<number>()
+	return Option.some(minutes)
 }
 
 export type UpdateOptions = {readonly current?: boolean}
@@ -147,6 +147,8 @@ export function legOf(day: Journey, index: number, now: DateTime.Utc, options: U
 			clockIn(ride.arrives, ride.to.timeZone),
 			() => !cancelled && step.phase !== 'diverted' && landingDelayOf(ride) >= 1
 		),
+		// Its arrival passed and it is still under way.
+		arriving: stillArriving(step, now),
 		boarding: pipe(
 			ride.boardingAt,
 			Option.filter(() => step.phase === 'gate' && ride.mode === 'flight'),

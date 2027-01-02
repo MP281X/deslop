@@ -5,7 +5,7 @@ import {bundleIds} from '@deslop/runtime/shared/bundle-id'
 
 import type {Activity, ActivityProps, ActivityLeg} from '#activities/contract.ts'
 import {dayEndOf} from '#day/shared.ts'
-import {autoStartOf, gaveWay, stepOf} from '#journey/shared.ts'
+import {autoStartOf, gaveWay, stepOf, stillArriving, stillBoarding} from '#journey/shared.ts'
 import type {Journey} from '#journey/shared.ts'
 import type {Alert} from '#push/policy.ts'
 import type {Ride, RideId, RideList} from '#rides/contract.ts'
@@ -98,11 +98,16 @@ export function activeWindow(journey: Journey, now: DateTime.Utc, activities: re
 	}
 	const start = autoStartOf(journey)
 	const landed = dayEndOf(journey)
+	const current = stepOf(journey, now)
 	const end = pipe(
-		stepOf(journey, now).ride.live,
+		current.ride.live,
 		Option.filter(live => live.state === 'cancelled'),
 		Option.map(live => pipe(live.checkedAt, DateTime.addDuration(HOUR), DateTime.min(landed))),
-		Option.getOrElse(() => landed)
+		Option.getOrElse(() =>
+			stillBoarding(current) || stillArriving(current, now)
+				? DateTime.max(landed, DateTime.addDuration(now, Duration.minutes(15)))
+				: landed
+		)
 	)
 	const leg = Array.some(
 		activities,

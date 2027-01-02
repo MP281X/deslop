@@ -46,6 +46,8 @@ export class Crawl extends Context.Service<Crawl>()('@deslop/opm/chapters/crawl'
 		const discovery = yield* makeDiscovery
 		const repairs = yield* Queue.sliding<void>(1)
 		const confirmed = yield* Ref.make(HashSet.empty<string>())
+		// Pages whose repair round hit a reader outage or save failure: retried at the next scheduled reader round without bypassing rest.
+		const retry = yield* Ref.make(HashSet.empty<string>())
 
 		const reportedPage = SqlSchema.findOneOption({
 			Request: ChapterRepair,
@@ -125,13 +127,18 @@ export class Crawl extends Context.Service<Crawl>()('@deslop/opm/chapters/crawl'
 			const current = yield* saved
 			// Noted before a site is asked, so storage that fails asks none again. Also a site that does not answer rests, as it is asked three times.
 			for (const kind of due) yield* rest(SourceRest.make({kind, until: DateTime.addDuration(now, RESTS[kind])}))
+			const queued = yield* Ref.get(retry)
+			const batch = HashSet.union(missing, queued)
 			// With the indexes, every page that is gone is looked for elsewhere.
 			const lost = pipe(
 				yield* gonePages,
-				Array.filter(page => Array.contains(due, 'indexes') || HashSet.has(missing, page.src)),
+				Array.filter(page => Array.contains(due, 'indexes') || HashSet.has(batch, page.src)),
 				Array.map(page => ChapterRepair.make({chapter: keyOf(page), src: page.src}))
 			)
 			const gone = HashSet.fromIterable(Array.map(yield* goneAddresses(), Struct.get('src')))
+			// Consume this batch before asking the sites, so an outage still rests; any page lost meanwhile stays for an early wake, and failed repairs carry to the next due round.
+			yield* Ref.update(confirmed, HashSet.difference(missing))
+			yield* Ref.update(retry, HashSet.difference(queued))
 			const round = yield* discovery.round(current, due, lost, gone)
 			const changed = Array.isReadonlyArrayNonEmpty(round.fresh) || Array.isReadonlyArrayNonEmpty(round.revisions)
 			const changes = Effect.gen(function* () {
@@ -148,34 +155,34 @@ export class Crawl extends Context.Service<Crawl>()('@deslop/opm/chapters/crawl'
 					yield* revise({number: chapter.number, pages: chapter.pages, series: chapter.series, source: chapter.source})
 				}
 			})
-			yield* Effect.withSpan(
-				Effect.gen(function* () {
-					if (changed) {
-						yield* pipe(
-							changes,
-							sql.withTransaction,
-							Reactivity.mutation([
-								'chapters',
-								...Array.map([...round.fresh, ...round.revisions], ChapterIdentity.format)
-							])
-						)
-					}
-					yield* Effect.annotateCurrentSpan({
-						committed: changed,
-						fresh: round.fresh.length,
-						revised: round.revisions.length,
-						rows: current.length + round.fresh.length
-					})
-				}),
-				'Chapters.catalogue'
+			yield* Effect.gen(function* () {
+				if (changed) {
+					yield* pipe(
+						changes,
+						sql.withTransaction,
+						Reactivity.mutation([
+							'chapters',
+							...Array.map([...round.fresh, ...round.revisions], ChapterIdentity.format)
+						])
+					)
+				}
+				yield* Effect.annotateCurrentSpan({
+					committed: changed,
+					fresh: round.fresh.length,
+					revised: round.revisions.length,
+					rows: current.length + round.fresh.length
+				})
+			}).pipe(
+				Effect.withSpan('Chapters.catalogue'),
+				Effect.tapError(() => Ref.update(retry, HashSet.union(batch)))
 			)
 			if (Array.isReadonlyArrayNonEmpty(round.unreadable)) {
 				yield* Effect.logWarning('No readable source for chapters', round.unreadable)
 			}
 			if (round.readerOutage) {
+				yield* Ref.update(retry, HashSet.union(batch))
 				return yield* ChaptersError.make({message: 'No chapter reader could be read.'})
 			}
-			yield* Ref.update(confirmed, HashSet.difference(missing))
 			return changed
 		})
 

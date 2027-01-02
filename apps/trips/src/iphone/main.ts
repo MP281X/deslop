@@ -10,6 +10,7 @@ import {layerIPhoneShell} from '@deslop/runtime/iphone/shell'
 
 import {TripsApp} from '#app.ts'
 import {Handset, layerTrips} from '#reads.ts'
+import type {TicketReadError} from '#reads.ts'
 
 import type {ActivitySnapshot} from '#activities/contract.ts'
 import {nativeCall} from '#capture/screen.ts'
@@ -27,7 +28,7 @@ const trips = requireNativeModule<ActivityModule>('TripsActivity')
 // The tickets of the board, kept whole in the app's own files.
 const folder = new Directory(Paths.document, 'tickets')
 
-const tickets = makeTickets({
+const tickets = makeTickets<TicketReadError>({
 	clear: () => {
 		// The folder itself carries iOS's exclusion from backups.
 		if (folder.exists) Array.forEach(folder.list(), file => file.delete())
@@ -94,14 +95,17 @@ const layerActions = Layer.succeed(Handset, {
 	activation: turned('active'),
 	keepDocuments: tickets.keep,
 	leaving: turned('background'),
-	openDocument: Effect.fn('Trips.openTicket')(function* <E>(id: DocumentId, read: Effect.Effect<BookingDocument, E>) {
+	openDocument: Effect.fn('Trips.openTicket')(function* (
+		id: DocumentId,
+		read: Effect.Effect<BookingDocument, TicketReadError>
+	) {
 		const uri = yield* tickets.open(id, read)
 		yield* nativeCall(() => trips.openDocument(uri), 'The booking file could not be opened.')
 	}),
-	previewDocument: Effect.fnUntraced(function* <E>(
+	previewDocument: Effect.fnUntraced(function* (
 		id: DocumentId,
-		read: Effect.Effect<BookingDocument, E>,
-		_rendered: Effect.Effect<readonly TicketPage[], E>
+		read: Effect.Effect<BookingDocument, TicketReadError>,
+		_rendered: Effect.Effect<readonly TicketPage[], TicketReadError>
 	) {
 		const uri = yield* tickets.open(id, read)
 		return {pages: [], uri}
