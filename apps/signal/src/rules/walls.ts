@@ -1,5 +1,5 @@
 // What stands round a body: the solids near it, which of them it can step over, and how much room they leave.
-import {Array, Number, pipe} from 'effect'
+import {Array, Number, Option, pipe} from 'effect'
 
 import type {Body} from './body.ts'
 import {exactCos, exactHypot, exactSin} from './exact.ts'
@@ -44,6 +44,7 @@ export class Walls {
 	private readonly asked = new Vec(UNSEEN, 0, 0)
 	private readonly listed = new Vec(UNSEEN, 0, 0)
 	private stale = true
+	private surveyed = -1
 
 	constructor(body: Body, land: Land) {
 		this.body = body
@@ -61,7 +62,7 @@ export class Walls {
 		const y = this.body.place.y + alt
 		// A foot in the air cannot step the last half metre up onto a thin rail.
 		const step = alt > 0 && structureOf(solid).thin ? 0 : this.body.feel.ground.step
-		if (y > solid.y1 - step - 0.01 || y + 1.75 < solid.y0) return true
+		if (y > solid.top(this.body.place.x, this.body.place.z) - step - 0.01 || y + 1.75 < solid.y0) return true
 		if (alt > 0 || solid.y1 > y + 1.4) return false
 		const way = solid.away(this.body.place.x, this.body.place.z, this.spare)
 		const up = -(way.x * this.body.ground.rail.x + way.z * this.body.ground.rail.z) * smaller(larger(0, way.d), 0.7)
@@ -94,7 +95,12 @@ export class Walls {
 	// Asked anew when he has gone a little. A rope takes him past walls faster than his own steps
 	// would find them, so this comes at the start of each.
 	survey() {
-		if (this.since(this.seen) >= 1) this.gather(this.body.place.x, this.body.place.z)
+		const moving = Option.getOrUndefined(this.land.fort)?.carriage
+		const version = moving?.nearby(this.body.place.x, this.body.place.z, 9) === true ? moving.version : -1
+		if (this.since(this.seen) >= 1 || version !== this.surveyed) {
+			this.surveyed = version
+			this.gather(this.body.place.x, this.body.place.z)
+		}
 	}
 
 	look() {
@@ -216,6 +222,7 @@ export class Walls {
 		tape.keep(now, 'seenX', 'seenZ', 'stale')
 		tape.keep(was, 'askedX', 'askedZ', 'listedX', 'listedZ')
 		if (!tape.loads || tape.warming) return
+		this.surveyed = -1
 		this.gather(was.listedX, was.listedZ)
 		this.near(was.askedX, was.askedZ)
 		if (now.stale) this.gather(now.seenX, now.seenZ)

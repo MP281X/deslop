@@ -3,6 +3,8 @@ import {Array, Filter, Function, Number, Option, Order, Predicate, Result, pipe}
 
 import {ActorView} from './actor.ts'
 import {HEARD} from './alarm.ts'
+import type {Berth} from './carriage.ts'
+import {Citadel} from './citadel.ts'
 import {Absences, isBoss, leaderOf} from './encounter.ts'
 import type {Arena, BossHalf, Encounter} from './encounter.ts'
 import {Errand} from './errand.ts'
@@ -15,6 +17,7 @@ import type {EnemyName} from './kinds.ts'
 import {BODY_RADIUS} from './land.ts'
 import type {Land, SpawnPoint} from './land.ts'
 import {FIRST_POST, Many} from './many.ts'
+import {MOOR} from './march.ts'
 import {clamp, f64, forRange, isFiniteNumber, smaller} from './math.ts'
 import type {Flat, Spot} from './math.ts'
 import {Manner} from './mind.ts'
@@ -31,7 +34,7 @@ import type {ActorInput} from './wire.ts'
 
 // Shared timing, dashes, ground recovery, falls, wipes and hook landings must match on the phone and server.
 // Store each half exactly, even in a Float64 tape.
-const RULES = [0x51_c3_7e_2d, 0x77_ac_39_33] as const
+const RULES = [0x51_c3_7e_2d, 0x77_ac_39_34] as const
 
 // Horizontal metres from a shrine altar centre at which a living hero clears it.
 const ALTAR_REACH = 2.3
@@ -141,6 +144,8 @@ function safer(at: SpawnPoint, calm: SpawnPoint) {
 }
 
 export class Game {
+	readonly fort: Citadel
+	byFort = false
 	// Somebody came or left: phones have to know before they replay the next step.
 	changed = false
 	readonly friends: readonly Friend[]
@@ -158,7 +163,17 @@ export class Game {
 
 	constructor(land: Land) {
 		// Replays share geometry, never mutable weather with the live simulation.
-		this.land = {...land, exposure: (x, z, y) => land.exposure(x, z, y) * this.sky.wind, rain: () => this.sky.rain}
+		this.fort = new Citadel(land)
+		const moving = this.fort.carriage
+		this.land = {
+			...land,
+			exposure: (x, z, y) => land.exposure(x, z, y) * this.sky.wind,
+			floor: (x, z, y) => moving.floor(x, z, y),
+			fort: Option.some(this.fort),
+			near: (x, z, r) => moving.near(x, z, r),
+			rain: () => this.sky.rain,
+			roof: (x, z, y) => moving.roof(x, z, y)
+		}
 		this.m = new Many({land: this.land, seed: 1655})
 		this.friends = Array.makeBy(FRIENDS, () => new Friend(land.start.hero))
 		const measure = new Tape(new Float64Array(0), {loads: false})
@@ -306,7 +321,10 @@ export class Game {
 
 	// What stands round a place between his feet and so far over them.
 	private wallsAt(at: Spot, around: number, tall: number) {
-		return Array.filter(this.land.near(at.x, at.z, around), solid => solid.y1 > at.y && solid.y0 <= at.y + tall)
+		return Array.filter(
+			this.land.near(at.x, at.z, around),
+			solid => solid.top(at.x, at.z) > at.y + 0.01 && solid.y0 <= at.y + tall
+		)
 	}
 
 	private isBarred(walls: readonly Solid[], at: Spot, margin: number) {
@@ -498,6 +516,25 @@ export class Game {
 
 	// Only a genuinely new seat draws a location. Replays receive the exact pose.
 	arrive(slot: number, random: number) {
+		if (this.byFort && Option.isSome(this.land.country)) {
+			this.fort.pose(this.m.tick)
+			const deck: Flat = this.fort.deck.at
+			const yaw = exactAtan2(deck.x - MOOR.x, deck.z - MOOR.z)
+			const x = deck.x + exactSin(yaw) * 55
+			const z = deck.z + exactCos(yaw) * 55
+			if (
+				this.join(
+					slot,
+					this.place({x, y: Number.increment(this.land.ground(x, z)), yaw: yaw + Math.PI, z}, slot, {
+						max: 18,
+						min: 0,
+						safe: true
+					})
+				)
+			) {
+				return true
+			}
+		}
 		const ahead = pipe(
 			this.arrival,
 			Option.flatMap(errand => errand.value),
@@ -565,7 +602,15 @@ export class Game {
 
 	// His place was kept. Away for long, only move to nearby safe ground if an enemy is right on top of him.
 	resume(slot: number, options: {readonly arrives: boolean}) {
-		if (this.m.on[slot] !== 1) this.m.resume(slot)
+		if (this.m.on[slot] !== 1) {
+			this.m.resume(slot)
+			Option.map(this.m.fighter(slot), who => {
+				if (who.rider.part < 0) return
+				this.fort.active = true
+				this.fort.pose(this.m.tick)
+				who.rider.move(who, this.fort.joints)
+			})
+		}
 		this.read()
 		this.changed = true
 		const view = this.v[slot]
@@ -575,12 +620,29 @@ export class Game {
 	}
 
 	// Returning after a seat expired: restore his last world spot (or nearest safe ground 15 m away if enemies sit on it).
-	rejoin(slot: number, saved: {readonly at: SpawnPoint; readonly calm: SpawnPoint; readonly colour: number}) {
+	rejoin(
+		slot: number,
+		saved: {
+			readonly at: SpawnPoint
+			readonly calm: SpawnPoint
+			readonly colour: number
+			readonly ride: Option.Option<Berth>
+		}
+	) {
 		if (this.m.on[slot] === 1) return true
+		const at = Option.match(saved.ride, {
+			onNone: () => saved.at,
+			onSome: ride => {
+				this.fort.active = true
+				this.fort.pose(this.m.tick)
+				const p = this.fort.joints[ride.part]?.point(new Vec(), ride.local.x, ride.local.y, ride.local.z)
+				return Predicate.isUndefined(p) ? saved.at : {x: p.x, y: p.y, yaw: saved.at.yaw, z: p.z}
+			}
+		})
 		if (
 			!this.join(
 				slot,
-				Option.orElse(this.returnSpot(slot, saved), () => this.threshold(slot))
+				Option.orElse(this.returnSpot(slot, {at, calm: saved.calm}), () => this.threshold(slot))
 			)
 		) {
 			return false
@@ -827,6 +889,7 @@ export class Game {
 			}
 			this.m.hear(slot, input)
 		})
+		this.walk(Number.increment(this.m.tick))
 		this.m.scout()
 		this.m.step()
 		forRange(before, this.m.events.head, nth => {
@@ -964,7 +1027,14 @@ export class Game {
 		else if (friend.down >= AID.wait) this.raise(one.slot, this.refuge(one.slot, one.view))
 	}
 
+	private walk(tick: number) {
+		this.fort.active =
+			Option.isSome(this.land.country) &&
+			Array.some(this.v, (view, i) => i < FRIENDS && view.on && Citadel.near(view, 470))
+		if (this.fort.active) this.fort.pose(tick)
+	}
 	private keep(tape: Tape) {
+		this.fort.keep(tape)
 		tape.keep(this, 'absences')
 		tape.keep(this.sky, 'fog', 'hour', 'rain', 'wind')
 		const manner = Array.takeWhile(Manner.literals, one => one !== this.m.manner).length
@@ -988,6 +1058,7 @@ export class Game {
 		tape.seek(this.m.size)
 		this.keep(tape)
 		this.read()
+		this.walk(this.m.tick)
 		return true
 	}
 }

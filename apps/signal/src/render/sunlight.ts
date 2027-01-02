@@ -83,6 +83,7 @@ export class Sunlight {
 		passes.render('movingShadow', onto(this.moving), pass => {
 			pass.setBindGroup(0, group)
 			parts.cast.shadow(pass)
+			parts.scenery.moving(pass)
 		})
 	}
 }

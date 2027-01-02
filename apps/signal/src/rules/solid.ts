@@ -31,13 +31,15 @@ export class Way {
 
 // One side of an outline on the floor: where it starts, how long it is and which way is out.
 export class Edge {
-	readonly length: number
-	readonly nx: number
-	readonly nz: number
-	readonly x: number
-	readonly z: number
-
+	length = 0
+	nx = 0
+	nz = 0
+	x = 0
+	z = 0
 	constructor(from: Vec, to: Vec) {
+		this.place(from, to)
+	}
+	place(from: Vec, to: Vec) {
 		const x = to.x - from.x
 		const z = to.z - from.z
 		const length = exactHypot(x, z)
@@ -96,19 +98,19 @@ export type Room = Area & {readonly y0: number; readonly y1: number}
 export class Solid {
 	readonly axes: readonly [Vec, Vec, Vec]
 	readonly centre: Vec
-	readonly far: number
+	far: number
 	readonly half: Vec
 	readonly name: string
 	readonly outline: readonly Edge[]
 	readonly polygon: boolean
 	readonly radius: number
 	readonly stand: boolean
-	readonly x0: number
-	readonly x1: number
-	readonly y0: number
-	readonly y1: number
-	readonly z0: number
-	readonly z1: number
+	x0: number
+	x1: number
+	y0: number
+	y1: number
+	z0: number
+	z1: number
 
 	constructor(placed: PlacedOptions) {
 		const [right, up, front] = placed.axes
@@ -151,6 +153,9 @@ export class Solid {
 		this.z1 = mostOf(deep)
 	}
 
+	top(_x: number, _z: number) {
+		return this.y1
+	}
 	covers(x: number, z: number) {
 		if (this.polygon) return Array.every(this.outline, edge => edge.out(x, z) <= 1e-8)
 		const [right, , front] = this.axes

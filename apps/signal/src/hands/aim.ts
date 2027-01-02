@@ -60,6 +60,7 @@ export class Aim {
 	private readonly shoulder = new Vec()
 	private readonly looked = new Vec(1e9)
 	private looking = false
+	private moved = -1
 	// Those already found hidden, while the trying goes on over some pictures.
 	private readonly hidden = MutableHashSet.empty<number>()
 	private tries = 0
@@ -100,8 +101,11 @@ export class Aim {
 	// Looks round anew. That is all that is done for this picture, and never for two in a row.
 	private looks() {
 		const feet = this.feet.put(this.me.place.x, this.me.place.y + this.me.alt, this.me.place.z)
-		this.looking = !this.looking && (feet.distance(this.looked) > 1 || this.offers.lacks)
+		const carriage = Option.getOrUndefined(this.me.land.fort)?.carriage
+		const motion = carriage?.nearby(feet.x, feet.z, feel.hook.sees) === true ? Math.floor(carriage.time / 10) : -1
+		this.looking = !this.looking && (feet.distance(this.looked) > 1 || this.offers.lacks || motion !== this.moved)
 		if (!this.looking) return false
+		this.moved = motion
 		this.looked.set(feet)
 		this.offers.look(feet, {most: ONCE.looks, reach: feel.hook.sees})
 		this.passage.around(feet, AROUND)

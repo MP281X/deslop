@@ -8,6 +8,7 @@ import {elderOf} from './elders.ts'
 import type {Encounter} from './encounter.ts'
 import {exactAtan2, exactHypot} from './exact.ts'
 import type {IronRing} from './land.ts'
+import {MOOR} from './march.ts'
 import type {Stamp} from './mason.ts'
 import {larger, smaller} from './math.ts'
 import {placeAt, ROOM} from './places.ts'
@@ -132,7 +133,12 @@ function* scene(land: Watershed, plot: Plot, court: Option.Option<Site>) {
 	const span = ways(land, plot)
 	const rings = Array.getSomes(Array.map(span, Struct.get('ring')))
 	function isFree(list: readonly Feature[], x: number, z: number, r: number) {
-		return larger(Math.abs(x), Math.abs(z)) > 29 && isAside(rings, x, z, r) && isClearOf(list, x, z, r)
+		return (
+			exactHypot(x - MOOR.x, z - MOOR.z) > 49 + r &&
+			larger(Math.abs(x), Math.abs(z)) > 29 &&
+			isAside(rings, x, z, r) &&
+			isClearOf(list, x, z, r)
+		)
 	}
 	yield
 	const place = pipe(

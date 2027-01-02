@@ -103,6 +103,7 @@ export class Pilot {
 	// A flick up parries a blow on its way to him, and is a jump without one.
 	private meant(word: number) {
 		if (word === Word.Guard) return Word.Parry
+		if (word === Word.Parry && Option.exists(this.me.land.fort, fort => fort.threatens(this.me))) return Word.Parry
 		return word === Word.Parry && Option.isNone(this.threat) ? Word.Jump : word
 	}
 
@@ -159,7 +160,7 @@ export class Pilot {
 		if (!this.me.hook.available) return
 		Option.map(this.me.hook.finds(code), at => {
 			this.readies()
-			this.me.hook.bite(at)
+			this.me.hook.bite(at, code)
 		})
 	}
 

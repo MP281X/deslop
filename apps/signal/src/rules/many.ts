@@ -325,6 +325,8 @@ export class Many {
 		// A raised body can be seen before the next tick. Its bones must already be here.
 		const seat = this.seatAt(slot, at, kindOf(slot, f64(this.kinds, slot)))
 		seat.fighter.pose(DT)
+		const fort = Option.getOrUndefined(this.land.fort)
+		if (fort?.active === true) fort.carriage.board(seat.fighter)
 		this.seats[slot] = Option.some(seat)
 		this.on[slot] = 1
 		this.born[slot] = Number.increment(u32(this.born, slot))
@@ -464,6 +466,8 @@ export class Many {
 
 	step() {
 		this.chronicle.pass()
+		const fort = Option.getOrUndefined(this.land.fort)
+		if (fort?.active === true) for (const one of this.friends) one.rider.move(one, fort.joints)
 		for (const seat of this.present) {
 			if (!seat.fighter.sound) this.replace(seat.fighter)
 		}
@@ -480,6 +484,7 @@ export class Many {
 		for (const seat of this.present) seat.fighter.settle()
 		for (const pilot of this.pilots) pilot.settle(now)
 		for (const mind of this.minds) mind.settle()
+		if (fort?.active === true) fort.fight(this.friends)
 	}
 
 	// All bodies one step on, out of each other and of the walls, and then what their edges meet.

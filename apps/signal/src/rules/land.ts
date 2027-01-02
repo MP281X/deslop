@@ -2,6 +2,7 @@
 import {Option, Schema} from 'effect'
 
 // Shared collision and movement contract for server, browser and camera.
+import type {Citadel} from './citadel.ts'
 import type {Country} from './country.ts'
 import type {Encounter} from './encounter.ts'
 import type {Solid} from './solid.ts'
@@ -40,6 +41,7 @@ export type Land = {
 	readonly exposure: (x: number, z: number, y: number) => number
 	// The highest place to stand on up to a step above `y`: minus infinity over a void, infinity inside the earth.
 	readonly floor: (x: number, z: number, y: number) => number
+	readonly fort: Option.Option<Citadel>
 	// The bare ground, with nothing built on it.
 	readonly ground: (x: number, z: number) => number
 	readonly near: (x: number, z: number, radius: number) => readonly Solid[]

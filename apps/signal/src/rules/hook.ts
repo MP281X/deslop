@@ -17,7 +17,7 @@ import {Passage, ROPE, shoulderOf} from './passage.ts'
 import {BACK, Rope} from './rope.ts'
 import type {Tape} from './tape.ts'
 import {Vec} from './vector.ts'
-import {ACTORS, DT, FRIENDS, LAND} from './wire.ts'
+import {FLAGS, ACTORS, DT, FRIENDS, LAND} from './wire.ts'
 
 // Metres beyond which an enemy is no danger to who lands there.
 const DANGER = 8
@@ -264,7 +264,9 @@ export class Hook {
 	}
 
 	// At the land itself, where the sign stood.
-	bite(at: Vec) {
+	moving = -1
+	bite(at: Vec, code = -1) {
+		this.moving = code - FLAGS
 		this.eyelet.set(at)
 		this.fire(LAND)
 	}
@@ -296,8 +298,13 @@ export class Hook {
 
 	// The rope goes to where somebody is.
 	private hold(who: number) {
-		if (who === LAND) this.at.set(this.eyelet)
-		else Option.map(this.other(who), one => this.at.set(one.hook.target))
+		if (who === LAND) {
+			const grip = Option.getOrUndefined(this.land.fort)?.grips[this.moving]
+			if (Predicate.isNotUndefined(grip)) this.eyelet.set(grip.at)
+			this.at.set(this.eyelet)
+		} else {
+			Option.map(this.other(who), one => this.at.set(one.hook.target))
+		}
 	}
 
 	// It finds no hold, or loses it.
@@ -365,6 +372,15 @@ export class Hook {
 			return
 		}
 		const was = this.wished.put(fighter.velocity.x, fighter.vy, fighter.velocity.z)
+		const grip = this.who === LAND ? Option.getOrUndefined(this.land.fort)?.grips[this.moving] : undefined
+		if (Predicate.isNotUndefined(grip) && grip.lip && this.rope.ripe && this.rope.far < 4.2 && !this.rope.lets) {
+			this.loose()
+			fighter.vy = larger(fighter.vy, 16)
+			fighter.velocity.difference(grip.landing, fighter.place)
+			fighter.velocity.y = 0
+			fighter.velocity.scale(1.7)
+			return
+		}
 		this.rope.sway(dt)
 		this.trailBehind(dt, was)
 		this.face(dt)
@@ -708,6 +724,6 @@ export class Hook {
 
 	keep(tape: Tape) {
 		tape.keep(this, 'arm', 'by', 'since', 'speed', 'who', 'limp', 'out', 'pulls', 'flying', 'at', 'tilt')
-		tape.keep(this, 'eyelet', 'rope', 'tiltSpeed', 'trail', 'trailSpeed', 'course')
+		tape.keep(this, 'moving', 'eyelet', 'rope', 'tiltSpeed', 'trail', 'trailSpeed', 'course')
 	}
 }

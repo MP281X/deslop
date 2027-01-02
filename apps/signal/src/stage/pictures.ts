@@ -290,6 +290,7 @@ export class Pictures {
 			state: {
 				alt: Option.match(hero, {onNone: Function.constant(0), onSome: one => one.body.alt}),
 				calm: this.on.calm.matches,
+				fort: Option.map(moment.session.link.phone, phone => phone.live.fort),
 				hero: [moment.focus.x, moment.focus.y, moment.focus.z, cloak?.main ?? 0],
 				punch: this.accent.punch(events, slot, moment.now),
 				seals: Option.match(moment.session.link.roster, {onNone: () => [], onSome: roster => roster.seals()}),

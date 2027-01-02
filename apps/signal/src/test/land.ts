@@ -90,6 +90,7 @@ export function createTestLand(): Land & {readonly solids: readonly Solid[]} {
 			)
 			return best === -Infinity && inside ? Infinity : best
 		},
+		fort: Option.none(),
 		ground: testGroundHeight,
 		near: (x, z, radius) =>
 			Array.filter(solids, solid => exactHypot(solid.centre.x - x, solid.centre.z - z) < solid.far + radius),

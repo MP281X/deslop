@@ -5,6 +5,7 @@ import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
 import {clamp} from './math.ts'
 import type {Tape} from './tape.ts'
 
+const MOVING = 14
 const BYTE = 256
 // A 32-bit gesture: five lock bits, four verb bits, fifteen direction
 // bits and eight hold/target bits. A full-turn error stays below 0.006°.
@@ -28,7 +29,7 @@ export const ACTORS = FRIENDS + ENEMIES
 // Whom a hook holds when that is nobody: the land itself.
 export const LAND = 64
 // A gesture is the lock, the word, the way and how long it was held, from the highest bits to the lowest.
-const FLAGS = TURN * BYTE
+export const FLAGS = TURN * BYTE
 const LOCK = FLAGS * 16
 
 // How far the stick leans when he is to run: past its edge.
@@ -63,8 +64,13 @@ function stickByte(value: number) {
 	return unsigned(clamp(Number.round(value * 100, 0), -127, 127), BYTE)
 }
 
-export function wordOfGesture(gesture: number) {
+// A moving hold travels as its index, not as the world position that it occupied a packet ago.
+// The extra encoding still asks for precisely the same bite.
+function verb(gesture: number) {
 	return Math.floor(gesture / FLAGS) % 16
+}
+export function wordOfGesture(gesture: number) {
+	return verb(gesture) === MOVING ? Word.Bite : verb(gesture)
 }
 
 export function lockOfGesture(gesture: number) {
@@ -91,6 +97,7 @@ export function isGesture(gesture: number) {
 	const target = targetOf(gesture)
 	return (
 		lockOfGesture(gesture) <= ENEMIES &&
+		(verb(gesture) !== MOVING || gesture % FLAGS < 256) &&
 		wordOfGesture(gesture) <= Word.Loose &&
 		(wordOfGesture(gesture) !== Word.Hook || target < ACTORS)
 	)
@@ -150,6 +157,7 @@ export class ActorInput {
 	}
 
 	get gesture() {
+		if (this.word === Word.Bite && this.who >= FLAGS) return this.locked * LOCK + MOVING * FLAGS + (this.who % FLAGS)
 		return this.locked * LOCK + (this.word % 16) * FLAGS + this.rest
 	}
 
@@ -185,7 +193,8 @@ export class ActorInput {
 		this.lock = lock > 0 ? Number.decrement(FRIENDS) + lock : -1
 		this.word = word <= Word.Loose ? word : 0
 		const slot = word === Word.Hook ? targetOf(gesture) : -1
-		this.who = word === Word.Bite ? gesture % FLAGS : slot
+		const code = verb(gesture) === MOVING ? FLAGS : 0
+		this.who = word === Word.Bite ? (gesture % FLAGS) + code : slot
 		this.way = (signed(Math.floor(gesture / BYTE) % TURN, TURN) * Math.PI) / 16_383
 		this.held = (gesture % BYTE) * 4
 	}

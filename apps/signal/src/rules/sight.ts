@@ -48,6 +48,7 @@ export class Sight {
 	// 0 for nobody, else who it is: a new one in an old place is news too.
 	private has: readonly number[] = Array.makeBy(ACTORS, Function.constant(0))
 	private next = this.has
+	private revision = 0
 	private readonly until = new Float64Array(ACTORS)
 
 	sees(slot: number) {
@@ -82,7 +83,9 @@ export class Sight {
 			)
 		)
 		this.next = Array.map(whole, (isIn, slot) => (isIn ? whoIs(game, slot) : 0))
-		return Array.some(this.next, (who, slot) => who !== this.has[slot])
+		const changed = this.revision !== game.fort.revision
+		this.revision = game.fort.revision
+		return changed || Array.some(this.next, (who, slot) => who !== this.has[slot])
 	}
 
 	take() {

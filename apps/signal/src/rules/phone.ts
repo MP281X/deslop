@@ -357,8 +357,11 @@ export class Phone {
 		}
 		for (const puppet of this.friends) {
 			const slot: number = puppet.body.slot
-			if (this.closed.v[slot]?.on === true && this.hears(slot)) puppet.sample(this.playback.tick, picture.dt)
-			else puppet.hide()
+			if (this.closed.v[slot]?.on === true && this.hears(slot)) {
+				puppet.sample(this.playback.tick, picture.dt, this.live.land.fort)
+			} else {
+				puppet.hide()
+			}
 		}
 		this.shown[this.slot]?.path.read(pictureMs)
 		forRange(FRIENDS, ACTORS, slot => {

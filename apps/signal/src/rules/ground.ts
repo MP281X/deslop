@@ -176,6 +176,11 @@ export class Ground {
 		const dz = this.body.place.z - this.spot.z
 		if (dx * dx + dz * dz < 1e-8 && this.spot.y === this.body.place.y) return this.mean
 		this.spot.set(this.body.place)
+		if (Option.getOrUndefined(this.land.fort)?.carriage.slope(this.body.place, this.rail) === true) {
+			this.mean = this.body.place.y
+			this.whole = 1
+			return this.mean
+		}
 		this.fit.start(0.02, this.body.place.y)
 		for (const at of SPOTS) {
 			const most = 0.1 + this.feel.steep * at.radius
@@ -642,7 +647,7 @@ export class Ground {
 			this.dry(x, y, z + 0.48) &&
 			!Array.some(
 				this.land.near(x, z, 0.5),
-				solid => solid.y1 > y + this.feel.step && solid.y0 < y + 1.75 && solid.away(x, z, this.gap).d < 0.48
+				solid => solid.top(x, z) > y + this.feel.step && solid.y0 < y + 1.75 && solid.away(x, z, this.gap).d < 0.48
 			)
 		)
 	}

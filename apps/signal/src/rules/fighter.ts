@@ -1,10 +1,11 @@
-// A body in a fight: whom it fights, what it can take, and what a blow does to it.
 import {Array, Equal, Function, Number, Option, Predicate, Schema, String} from 'effect'
 
 import type {Hit} from './act.ts'
 import {Body} from './body.ts'
 import type {Start} from './body.ts'
 import {SENTINEL} from './builds.ts'
+// A body in a fight: whom it fights, what it can take, and what a blow does to it.
+import {Rider} from './carriage.ts'
 import {Drawn} from './drawn.ts'
 import type {Chronicle, EventName} from './events.ts'
 import {exactAtan2, exactCos, exactHypot, exactSin} from './exact.ts'
@@ -67,6 +68,7 @@ export type Ring = {
 }
 
 export class Fighter extends Body {
+	readonly rider = new Rider()
 	readonly slot: number
 	// Kilograms.
 	weight: number
@@ -797,6 +799,7 @@ export class Fighter extends Body {
 		tape.keep(this, 'evaded', 'hook')
 		if (this.rig.build.weapon.claw) this.drawn.keep(tape)
 		tape.keep(this, 'denied', 'pause', 'stood', 'chain', 'chainAt', 'sprint', 'hurry', 'fast', 'flinch', 'friends')
+		if (!this.kind.foe) this.rider.keep(tape)
 		tape.keep(this, 'full', 'hp', 'immune', 'ink', 'last', 'quick', 'quiet', 'rest', 'scraped', 'slow', 'steel')
 		tape.keep(this, 'struckBy', 'taken', 'vanish', 'thin', 'wish', 'aimed', 'airdash', 'bore', 'enough', 'locked')
 		tape.keep(this, 'pierced', 'rehearsing', 'rests', 'spare', 'wasted')

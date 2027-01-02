@@ -114,6 +114,13 @@ export class Camera {
 			this.track.reset(one.me.yaw)
 			this.opening = 0.38
 		}
+		if (
+			reset &&
+			Option.exists(one.me.land.fort, fort => fort.active && fort.deck.at.distance(one.me.place) < 105) &&
+			one.me.rider.part < 0
+		) {
+			this.track.pitch = -0.35
+		}
 		this.returned = Option.some(hero.ground.returned)
 		// Close before the last downed tick. Reopen only after the new pose
 		// and the new eye are together, never flying between the two places.

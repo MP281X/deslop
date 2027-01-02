@@ -33,7 +33,7 @@ export const feel = {
 		opening: {aside: 0.235, closer: 1.56, from: 0.4, pitch: -0.027, to: 5.5},
 		// `keeps` is the share of the picture under its middle he does not sink below. If he would, it looks `after` him so
 		// fast, and `most` so far down.
-		pitch: {after: 18, down: 40, keeps: 0.36, most: 62, rest: 11, up: -14},
+		pitch: {after: 18, down: 40, keeps: 0.36, most: 62, rest: 11, up: -55},
 		// Metres it falls back when he runs and flies.
 		pull: {flies: 0.55, rate: 5, runs: 0.35},
 		// How fast all of that wears off once he is locked on.
